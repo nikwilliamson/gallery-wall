@@ -1,6 +1,8 @@
 import { inches } from '@salon/geometry';
 import { describe, expect, it } from 'vitest';
+import { newGroupId } from './ids';
 import {
+  ARRANGE_WITHIN_WALL,
   describeEngineError,
   describeFailure,
   describeSalonSeed,
@@ -88,6 +90,7 @@ describe('describeFailure', () => {
       text: 'These pieces need 14" more width and 0" more height at a 2" gap.',
       advice: 'Use a smaller gap, or select fewer pieces.',
       gapAction: 'Use a 1 1/4" gap',
+      wallAction: null,
     });
   });
 
@@ -113,6 +116,12 @@ describe('describeFailure', () => {
       text: 'They’d fit an empty wall, but fixtures leave too little clear space.',
       advice: 'Select fewer pieces, or lock some in place and arrange the rest.',
       gapAction: null,
+      wallAction: null,
+    });
+    // Blocked, but a smaller gap would get the pieces past what is in the way: the gap is offered.
+    expect(describeFailure({ ...failure, reason: 'blocked', overflowW: inches(0) }, 'imperial')).toMatchObject({
+      advice: 'Use a smaller gap, or select fewer pieces.',
+      gapAction: 'Use a 1 1/4" gap',
     });
     for (const m of [message, describeFailure(failure, 'imperial')]) expect(`${m.text} ${m.advice} ${m.gapAction}`).not.toMatch(/zone|grow|bigger/i);
   });
@@ -141,9 +150,38 @@ describe('describeSalonSeed', () => {
   });
 });
 
+describe('describeFailure for a group run', () => {
+  const group = newGroupId(() => 'g');
+  const inBox = { ...failure, scope: { kind: 'group', id: group } as const };
+
+  it('held to the group’s box, it offers the whole wall', () => {
+    expect(describeFailure(inBox, 'imperial')).toEqual({
+      text: 'These pieces need 14" more width and 0" more height at a 2" gap than the group’s box has.',
+      advice: 'Arrange them within the whole wall, or use a smaller gap.',
+      gapAction: 'Use a 1 1/4" gap',
+      wallAction: 'Arrange within the whole wall instead',
+    });
+    expect(describeFailure({ ...inBox, gapThatFits: null }, 'imperial').advice).toBe('Arrange them within the whole wall, or try another layout.');
+    expect(describeFailure({ ...inBox, reason: 'blocked', gapThatFits: null }, 'imperial')).toMatchObject({
+      text: 'The group’s pieces would fit its box if it were empty, but what else is there leaves too little clear space.',
+      wallAction: ARRANGE_WITHIN_WALL,
+    });
+  });
+
+  it('already given the whole wall, it reads like any other failure and offers nothing more', () => {
+    const onWall = { ...failure, scope: { kind: 'group', id: group, within: 'wall' } as const };
+    expect(describeFailure(onWall, 'imperial')).toMatchObject({ text: 'These pieces need 14" more width and 0" more height at a 2" gap.', wallAction: null });
+  });
+
+  it('labels the undo step with the group’s name', () => {
+    expect(layoutCommitLabel(3, 'row', 'Sofa cluster')).toBe('Arrange Sofa cluster: Row');
+    expect(layoutCommitLabel(3, 'row')).toBe('Arrange 3 pieces: Row');
+  });
+});
+
 describe('describeEngineError', () => {
-  it('says plainly when a mode is not built yet, and passes other errors on', () => {
-    expect(describeEngineError('salon', 'Layout mode "salon" arrives in v1')).toBe('Salon isn’t available yet: Layout mode "salon" arrives in v1.');
+  it('names the mode and passes the engine’s own sentence on', () => {
+    expect(describeEngineError('salon', 'boom')).toBe('Salon couldn’t run: boom');
     expect(describeEngineError('grid', 'Layout worker failed: boom')).toBe('Grid couldn’t run: Layout worker failed: boom');
   });
 });

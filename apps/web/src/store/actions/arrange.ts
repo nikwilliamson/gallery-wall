@@ -3,8 +3,8 @@
  * step, however many pieces move. Which pieces take part and where they go is decided in
  * `interaction/arrange.ts`; this applies the plan.
  */
+import { isEffectivelyLocked, piecesName } from '../../doc/groups';
 import type { ItemId, WallDoc } from '../../doc/types';
-import { itemName } from '../../doc/items';
 import {
   ALIGN_NAMES,
   alignPlan,
@@ -18,10 +18,12 @@ import {
 import type { DocStore } from '../docStore';
 import type { UiStore } from '../uiStore';
 
+/** `Frame 2`, `Group 1` when the moves are exactly one group's pieces, `4 pieces` otherwise. */
 function describe(doc: WallDoc, moves: readonly ArrangeMove[]): string {
-  const only = moves.length === 1 ? moves[0] : undefined;
-  const item = only === undefined ? undefined : doc.items[only.id];
-  return item === undefined ? `${moves.length} pieces` : itemName(item);
+  return piecesName(
+    doc,
+    moves.map((move) => move.id),
+  );
 }
 
 /** Applies a plan as one commit. True when the command applied to this selection, even if nothing had to move. */
@@ -29,10 +31,12 @@ function apply(store: DocStore, plan: ArrangePlan, label: (pieces: string) => st
   if (!plan.ok) return false;
   const { moves } = plan;
   if (moves.length === 0) return true;
-  store.getState().commit(label(describe(store.getState().doc, moves)), (draft) => {
+  const { doc } = store.getState();
+  store.getState().commit(label(describe(doc, moves)), (draft) => {
     for (const move of moves) {
       const item = draft.items[move.id as ItemId];
-      if (item === undefined || item.locked) continue;
+      // The plan left locked pieces out already; this is the last line of defence (LOCK-1, LOCK-2).
+      if (item === undefined || isEffectivelyLocked(doc, move.id)) continue;
       item.rect.x = (item.rect.x + move.dx) as typeof item.rect.x;
       item.rect.y = (item.rect.y + move.dy) as typeof item.rect.y;
     }

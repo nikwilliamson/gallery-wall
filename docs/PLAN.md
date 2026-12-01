@@ -22,7 +22,7 @@
 - **Folding doors.** Doors have an optional `style`: hinged, folding, or double-folding. Additive; no schema version bump.
 - **TV pulled forward** from M1.12. M1.12 now covers shelves and sculpture/object pieces only.
 
-**Status, 2026-12-01:** M1.0–M1.4 and M1.6–M1.10 are built (M1.5 and M1.14 moved to v1.1). Remaining in v1: M1.11 groups, M1.12 shelves and objects, M1.13 Symmetric, M1.15 finish and gate. Salon (M1.10) meets its engine contract and time budget, but by a strict count fewer than 3 of the top 5 layouts are hangable on five of the eight test walls; see `docs/spikes/M1.10-salon.md`.
+**Status, 2026-12-01:** M1.0–M1.4 and M1.6–M1.11 are built (M1.5 and M1.14 moved to v1.1). Remaining in v1: M1.12 shelves and objects, M1.13 Symmetric, M1.15 finish and gate. M1.11 notes: a group with a locked piece in it is held whole (it moves rigidly or not at all); a piece is moved from one group to another by ungrouping and regrouping, not by dragging its Layers row; a group does not rotate or resize. Salon (M1.10) meets its engine contract and time budget, but by a strict count fewer than 3 of the top 5 layouts are hangable on five of the eight test walls; see `docs/spikes/M1.10-salon.md`.
 
 ---
 

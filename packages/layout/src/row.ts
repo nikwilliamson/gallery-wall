@@ -35,9 +35,12 @@
  *    the zone with gaps of exactly `gap` (rounded up to the grid when `gap` is
  *    not a multiple of the quantum).
  *
- * 5. Failure. `overflowW` is sum(widths) + gaps - zone width when that is
- *    positive; otherwise (obstacles or grid rounding are to blame) it is how
- *    far the left-edge pass ran past the zone's right edge. `unplaced` lists
+ * 5. Failure. When the same items fit the zone with no obstacles in it (the
+ *    tallest fits and the packed row is no wider than the zone), obstacles
+ *    alone are to blame: the reason is 'blocked' and the overflow is 0/0, as
+ *    in Grid. Otherwise the reason is 'overflow': `overflowW` is sum(widths) +
+ *    gaps - zone width when that is positive; otherwise (grid rounding is to
+ *    blame) it is how far the left-edge pass ran past the zone's right edge. `unplaced` lists
  *    the items of that pass that ended past the edge (or, for a height failure,
  *    the items that are too tall). `gapThatFits` is found by binary search over
  *    smaller grid gaps with the same left-edge pass, which is valid because a
@@ -214,10 +217,16 @@ function largestFittingGap(slots: readonly Slot[], zone: Rect, gap: number, q: n
   return lo * q;
 }
 
-function failure(overflowW: number, overflowH: number, unplaced: string[], gapThatFits: number | null): LayoutFailure {
+function failure(
+  overflowW: number,
+  overflowH: number,
+  unplaced: string[],
+  gapThatFits: number | null,
+  reason: LayoutFailure['reason'] = 'overflow',
+): LayoutFailure {
   return {
     ok: false,
-    reason: 'overflow',
+    reason,
     overflowW: sx(overflowW),
     overflowH: sx(overflowH),
     unplaced,
@@ -248,8 +257,13 @@ export const layoutRow: LayoutFn = (items, obstacles, zone, opts) => {
     const zoneRight = zone.x + zone.w;
     const tightest = greedyRun(slots, ceilTo(zone.x, q), gap, q);
     const unplaced = tightest.placed.filter((p) => p.x + p.slot.item.w > zoneRight).map((p) => p.slot.item.id);
+    const fitting = largestFittingGap(slots, zone, gap, q);
+    // The same row fits the zone when nothing is in it: only the obstacles are in the way.
+    if (bestRun(toSlots(vertical.rows, []), zone, gap, q) !== null) {
+      return failure(0, 0, unplaced, fitting, 'blocked');
+    }
     const overflowW = plainOverflowW > 0 ? plainOverflowW : tightest.end - zoneRight;
-    return failure(overflowW, 0, unplaced, largestFittingGap(slots, zone, gap, q));
+    return failure(overflowW, 0, unplaced, fitting);
   }
 
   const placements: Placement[] = run.placed.map((p) => ({ id: p.slot.item.id, x: sx(p.x), y: sx(p.slot.y) }));

@@ -1,14 +1,16 @@
-import { fixtureRect, formatLength, wallBounds } from '@salon/geometry';
+import { fixtureRect, formatLength, union, wallBounds } from '@salon/geometry';
 import { memo, useMemo, type ReactNode, type Ref } from 'react';
 import { selectCollisions, severityByItem, type Severity } from '../doc/collisions';
 import { fixtureList } from '../doc/fixtures';
+import { groupOf, isEffectivelyLocked, leafItemIds, lockingGroup, selectionUnits } from '../doc/groups';
 import { itemList } from '../doc/items';
-import type { GalleryItem, WallDoc } from '../doc/types';
+import type { GalleryItem, Rect, WallDoc } from '../doc/types';
 import { previewCopyId } from '../interaction/preview';
+import { liveEnteredGroup } from '../interaction/selection';
 import type { MoveSet, PlacingPreview, Resizing } from '../store/transientStore';
 import { CenterlineLayer } from './layers/CenterlineLayer';
 import { FixturesLayer } from './layers/FixturesLayer';
-import { GuidesLayer } from './layers/GuidesLayer';
+import { GuidesLayer, type SelectionOutline } from './layers/GuidesLayer';
 import { ItemsLayer } from './layers/ItemsLayer';
 import { MovingLayer } from './layers/MovingLayer';
 import { TrimLayer } from './layers/TrimLayer';
@@ -35,10 +37,15 @@ export interface WallSvgProps {
    * look the same at every zoom. Defaults to the theme's guess for a wall that fills a pane.
    */
   pxPerUnit?: number;
-  /** Ids of the selected objects; each gets an outline. */
+  /**
+   * Ids of the selected objects; each gets an outline. A selected group gets one dashed
+   * outline around all its pieces, and its pieces none of their own.
+   */
   selection?: readonly string[];
   /** The key object among them (SNAP-3), whose outline is heavier. */
   keyObjectId?: string | null;
+  /** The group that is entered (GROUP-2): it shows a faint boundary, and pieces outside it are drawn fainter. */
+  enteredGroupId?: string | null;
   /**
    * A drag in progress: these pieces are lifted into the moving layer, drawn where the drag
    * started. This prop stays the same object for the whole drag, so the wall is not
@@ -75,6 +82,7 @@ export const WallSvg = memo(function WallSvg({
   pxPerUnit,
   selection,
   keyObjectId = null,
+  enteredGroupId = null,
   moving = null,
   movingRef,
   resizing = null,
@@ -116,24 +124,66 @@ export const WallSvg = memo(function WallSvg({
   // At rest the collisions are the doc's own (memoized); mid-drag they follow the preview.
   const collisions = liveCollisions ?? severityByItem(selectCollisions(doc));
 
-  const isSelected = (id: string): boolean => selection?.includes(id) === true;
-  // The moving pieces carry their own outlines; in a copy drag the originals give theirs up to the copies.
-  const outlines = [
-    ...allFixtures.filter((f) => isSelected(f.id) && !lifted.has(f.id)).map((f) => ({ id: f.id, rect: fixtureRect(f) })),
-    ...allItems
-      .filter((item) => isSelected(item.id) && !lifted.has(item.id))
-      .map((item) => ({ id: item.id, rect: item.rect, isKey: item.id === keyObjectId })),
-  ];
-  const locks =
-    mode !== 'edit'
-      ? []
-      : items
-          .filter((item) => item.locked && (isSelected(item.id) || item.id === hoverLockedId))
-          .map((item) => ({ id: item.id, rect: item.rect }));
+  // Outlines, locks and the entered group are worked out from the doc and the selection,
+  // not on every frame of a drag: the moving layer carries its outlines along by itself.
+  const chrome = useMemo(() => {
+    const rectOf = new Map<string, Rect>(allItems.map((item) => [item.id, item.rect]));
+    const boxOf = (ids: readonly string[]): Rect | null =>
+      union(
+        ids.flatMap((id) => {
+          const rect = rectOf.get(id);
+          return rect === undefined ? [] : [rect];
+        }),
+      );
+    const copying = moving?.copy === true;
+    const staying: SelectionOutline[] = allFixtures.filter((f) => selection?.includes(f.id) === true && !lifted.has(f.id)).map((f) => ({ id: f.id, rect: fixtureRect(f) }));
+    const travelling: SelectionOutline[] = [];
+    const locks: SelectionOutline[] = [];
+    const locked = new Set<string>();
+    for (const unit of selectionUnits(doc, selection ?? [])) {
+      const leafIds = unit.leaves.map((leaf) => leaf.id);
+      const rect = boxOf(leafIds);
+      if (rect === null) continue;
+      // The moving pieces carry their own outlines; in a copy drag the originals give theirs up to the copies.
+      const moves = leafIds.some((id) => lifted.has(id));
+      const outline: SelectionOutline = { id: moves && copying ? previewCopyId(unit.id) : unit.id, rect, isKey: unit.id === keyObjectId, ...(unit.kind === 'group' ? { group: true } : {}) };
+      (moves ? travelling : staying).push(outline);
+      // A locked group shows one badge on its outline; a locked piece its own, in a selected group too.
+      if (mode !== 'edit' || moves) continue;
+      if (unit.kind === 'group' && unit.group.locked) locks.push({ id: unit.id, rect });
+      for (const leaf of unit.leaves) {
+        if (!leaf.locked || locked.has(leaf.id)) continue;
+        locked.add(leaf.id);
+        locks.push({ id: leaf.id, rect: rectOf.get(leaf.id) ?? leaf.rect });
+      }
+    }
+    // A locked piece under the pointer shows its lock; a piece held by its group shows the group's.
+    if (mode === 'edit' && hoverLockedId !== null && !lifted.has(hoverLockedId) && !locks.some((lock) => lock.id === hoverLockedId)) {
+      const hovered = allItems.find((item) => item.id === hoverLockedId);
+      const holder = hovered === undefined || hovered.locked ? null : lockingGroup(doc, hovered.id);
+      const holderBox = holder === null ? null : boxOf(leafItemIds(doc, holder.id));
+      if (hovered?.locked === true) locks.push({ id: hovered.id, rect: hovered.rect });
+      else if (holder !== null && holderBox !== null && !locks.some((lock) => lock.id === holder.id)) locks.push({ id: holder.id, rect: holderBox });
+    }
 
-  // Resize handles: on the one selected gallery item, unless it is locked or being dragged.
+    const enteredId = liveEnteredGroup(doc, enteredGroupId);
+    const enteredLeaves = enteredId === null ? [] : leafItemIds(doc, enteredId);
+    const enteredBox = boxOf(enteredLeaves);
+    const inside = new Set<string>(enteredLeaves);
+    return {
+      staying,
+      travelling,
+      locks,
+      entered: enteredId === null || enteredBox === null ? null : { id: enteredId, rect: enteredBox },
+      dimmed: enteredId === null ? undefined : new Set(allItems.filter((item) => !inside.has(item.id)).map((item) => item.id)),
+      pinned: new Set(allItems.filter((item) => !item.locked && isEffectivelyLocked(doc, item.id)).map((item) => item.id)),
+    };
+  }, [doc, allItems, allFixtures, lifted, moving, selection, keyObjectId, enteredGroupId, hoverLockedId, mode]);
+
+  // Resize handles: on the one selected gallery item, unless a lock holds it or it is being
+  // dragged. A group has none: it does not resize.
   const only = mode === 'edit' && selection?.length === 1 && moving === null ? allItems.find((item) => item.id === selection[0]) : undefined;
-  const handles = only === undefined || only.locked ? null : { id: only.id, rect: only.rect };
+  const handles = only === undefined || groupOf(doc, only.id) !== undefined || isEffectivelyLocked(doc, only.id) ? null : { id: only.id, rect: only.rect };
 
   const fixtureLayer = {
     bounds,
@@ -163,6 +213,8 @@ export const WallSvg = memo(function WallSvg({
         collisions={collisions}
         wallHeight={bounds.h}
         interactive={mode === 'edit'}
+        pinned={chrome.pinned}
+        dimmed={chrome.dimmed}
         theme={theme}
         pxPerUnit={scale}
       />
@@ -172,12 +224,21 @@ export const WallSvg = memo(function WallSvg({
           items={movingItems}
           fixtures={movingFixtures}
           floorBound={moving.floorBound}
-          keyObjectId={keyObjectId}
+          outlines={chrome.travelling}
           collisions={collisions}
           {...fixtureLayer}
         />
       )}
-      <GuidesLayer outlines={outlines} locks={locks} handles={handles} placing={placing} wallHeight={bounds.h} theme={theme} pxPerUnit={scale}>
+      <GuidesLayer
+        outlines={chrome.staying}
+        locks={chrome.locks}
+        handles={handles}
+        entered={chrome.entered}
+        placing={placing}
+        wallHeight={bounds.h}
+        theme={theme}
+        pxPerUnit={scale}
+      >
         {overlay}
       </GuidesLayer>
     </svg>

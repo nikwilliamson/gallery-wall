@@ -5,7 +5,7 @@
  */
 import type { LayoutFitFailure } from '../../doc/layoutMessages';
 import { movablePieces, type LayoutScope } from '../../doc/toLayoutRequest';
-import type { ItemId, LayoutMode, WallDoc } from '../../doc/types';
+import type { LayoutMode, WallDoc } from '../../doc/types';
 import { selectAllIds } from '../../interaction/selection';
 import type { LayoutSession, RunOptions, RunOutcome } from '../layoutSession';
 import type { UiState, UiStore } from '../uiStore';
@@ -34,6 +34,17 @@ export function runAutoLayout(
 }
 
 /**
+ * A group run's "Arrange within the whole wall instead" (A-15): the same members and the
+ * same mode again, with the whole layout area to go in rather than the group's own box.
+ * Null when the failure was not a group run held to its box.
+ */
+export function retryWithinWall(session: LayoutSession, ui: UiStore, failure: LayoutFitFailure): Promise<RunOutcome> | null {
+  const { scope } = failure;
+  if (scope.kind !== 'group' || scope.within === 'wall') return null;
+  return runAutoLayout(session, ui, { kind: 'group', id: scope.id, within: 'wall' }, failure.mode);
+}
+
+/**
  * The fit failure's "Use a 1 1/4" gap" button: makes that the panel's gap (one gap, so a
  * grid's two are dropped) and runs the same mode over the same pieces again. The wall's
  * own minimum gap is not touched.
@@ -46,13 +57,13 @@ export function retryWithGapThatFits(session: LayoutSession, ui: UiStore, failur
 }
 
 export interface ScopeChoice {
-  /** Two or more unlocked pieces are selected, so "Selected pieces" can be chosen. */
+  /** Two or more unlocked pieces are selected, so "Selected pieces" can be chosen. A group counts as one. */
   readonly selectionAvailable: boolean;
-  /** The unlocked selected pieces. */
-  readonly selectedIds: readonly ItemId[];
+  /** The unlocked selected pieces and groups. */
+  readonly selectedIds: readonly string[];
   /** What the panel starts on for this selection. */
   readonly defaultKind: LayoutScope['kind'];
-  /** Unlocked pieces on the whole wall. */
+  /** Unlocked pieces on the whole wall, a group counting as one. */
   readonly wallCount: number;
 }
 
@@ -62,7 +73,7 @@ export interface ScopeChoice {
  * that is the whole wall by another name, and it is what a whole-wall run leaves selected.
  */
 export function scopeChoice(doc: WallDoc, selection: readonly string[]): ScopeChoice {
-  const selectedIds = movablePieces(doc, { kind: 'selection', ids: selection as readonly ItemId[] }).movable.map((item) => item.id);
+  const selectedIds = movablePieces(doc, { kind: 'selection', ids: selection }).movable.map((unit) => unit.id);
   const wallCount = selectAllIds(doc).length;
   const selectionAvailable = selectedIds.length >= 2;
   return {

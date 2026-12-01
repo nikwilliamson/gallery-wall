@@ -199,16 +199,37 @@ describe('layoutRow fit failure', () => {
     // It blocks a 160-wide item's left edge in (390, 590): `c` wants 400, jumps to 590 and ends at 750.
     const post: Obstacle = { id: 'post', rect: rect(560, 190, 20, 20), clearance: sx(10) };
     const result = expectFailure(layoutRow(three, [post], zone, options(40)));
-    expect(result.overflowW).toBe(150);
+    // Only the obstacle is in the way: 'blocked', with nothing to add to the zone.
+    expect(result.reason).toBe('blocked');
+    expect(result.overflowW).toBe(0);
     expect(result.overflowH).toBe(0);
     expect(result.unplaced).toEqual(['c']);
-    expect(result.suggestion.zoneGrowth).toEqual({ w: 150, h: 0 });
+    expect(result.suggestion.zoneGrowth).toEqual({ w: 0, h: 0 });
     // 320 + 2g <= 390 gives g = 34 on the 1/8" grid.
     expect(result.suggestion.gapThatFits).toBe(34);
 
     const atSuggestion = expectOk(layoutRow(three, [post], zone, options(34)));
     expect(validatePlacements(three, atSuggestion.placements, [post], zone, sx(34))).toEqual([]);
     expect(layoutRow(three, [post], zone, options(36)).ok).toBe(false);
+  });
+
+  it('stays an overflow when the row is too wide for the zone, obstacle or not', () => {
+    // 480 + 2 * 80 = 640 > 600: too wide for an empty zone as well, so the post is not the only reason.
+    const post: Obstacle = { id: 'post', rect: rect(560, 190, 20, 20), clearance: sx(10) };
+    const result = expectFailure(layoutRow(three, [post], zone, options(80)));
+    expect(result.reason).toBe('overflow');
+    expect(result.overflowW).toBe(40);
+    expect(result.overflowH).toBe(0);
+  });
+
+  it('is blocked, not an overflow, when an obstacle off to one side still leaves too little room', () => {
+    // 3 * 160 + 2 * 40 = 560 fits 600 empty; a wide obstacle across the band's left third does not leave it.
+    const wide: Obstacle = { id: 'cabinet', rect: rect(0, 150, 200, 100), clearance: sx(10) };
+    const result = expectFailure(layoutRow(three, [wide], zone, options(40)));
+    expect(result).toMatchObject({ reason: 'blocked', overflowW: 0, overflowH: 0 });
+    expect(result.unplaced.length).toBeGreaterThan(0);
+    // No gap makes three 160s fit in the 390 left over.
+    expect(result.suggestion.gapThatFits).toBeNull();
   });
 
   it('fails with overflowH when an item is taller than the zone', () => {
@@ -325,7 +346,9 @@ describe('layoutRow randomized sweep', () => {
         expect([...xs].sort((a, b) => a - b)).toEqual(xs);
       } else {
         failCount++;
-        expect(result.overflowW + result.overflowH).toBeGreaterThan(0);
+        // Blocked by obstacles alone: nothing to add to the zone. Otherwise there is an excess to report.
+        if (result.reason === 'blocked') expect(result.overflowW + result.overflowH).toBe(0);
+        else expect(result.overflowW + result.overflowH).toBeGreaterThan(0);
         expect(result.unplaced.length).toBeGreaterThan(0);
         const fit = result.suggestion.gapThatFits;
         if (fit !== null) {

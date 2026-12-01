@@ -4,35 +4,46 @@
  * a locked item where it is (LOCK-1), and the three that could touch a fixture (move, nudge,
  * delete) take the wall setup state and leave fixtures alone outside wall setup
  * (`canEditFixtures` in `interaction/selection.ts`).
+ *
+ * Ids here may name groups as well as items. A group stands for all its pieces and is
+ * handled as one unit (GROUP-4): it moves rigidly or, when a lock holds any piece of it,
+ * not at all (LOCK-2); it is copied as a group, removed with its members, and reordered
+ * as one block.
  */
-import { castDraft } from 'immer';
 import { duplicateItems, type Offset } from '../../doc/duplicate';
 import { fixtureMovedBy, fixtureOrigin } from '../../doc/fixtures';
 import type { IdGenerator } from '../../doc/ids';
+import { groupOf, isEffectivelyLocked, moveUnitToRow, piecesName, reorderUnits, selectionLeaves, selectionUnits, unitOf } from '../../doc/groups';
 import { canRotate, itemName, rotatedItem } from '../../doc/items';
-import { bringToFront, moveToLayerRow, sendToBack } from '../../doc/order';
-import type { FixtureId, ItemId, WallDoc } from '../../doc/types';
+import type { FixtureId, GroupId, ItemId, WallDoc } from '../../doc/types';
 import { boundsOf, limitDelta, moveLimits } from '../../interaction/move';
 import { sceneOf } from '../../interaction/scene';
 import { liveSelection, movableIds, removableIds, selectAllIds, selectedItems, type WallSetupState } from '../../interaction/selection';
 import type { CommitOptions, DocStore } from '../docStore';
 import type { UiStore } from '../uiStore';
 import { removeFixtureFromDraft } from './fixtures';
+import { commitDoc } from './commitDoc';
 import { removeItemFromDraft } from './items';
 
-/** `Frame 1` for one piece, `3 pieces` for several. */
+/** `Frame 1` for one piece, `Group 1` for exactly one group's pieces, `3 pieces` for several. */
 function describePieces(doc: WallDoc, ids: readonly string[]): string {
   const only = ids.length === 1 ? ids[0] : undefined;
-  if (only === undefined) return `${ids.length} pieces`;
-  const item = doc.items[only as ItemId];
-  return item !== undefined ? itemName(item) : (doc.fixtures[only as FixtureId]?.label ?? '1 piece');
+  if (only !== undefined) {
+    const fixture = doc.fixtures[only as FixtureId];
+    if (fixture !== undefined) return fixture.label === '' ? '1 piece' : fixture.label;
+    const group = groupOf(doc, only);
+    if (group !== undefined) return group.name;
+  }
+  // Fixtures in the set are counted with the rest.
+  return ids.some((id) => doc.fixtures[id as FixtureId] !== undefined) ? `${ids.length} pieces` : piecesName(doc, ids);
 }
 
 /**
  * Moves every piece named by `ids` by `delta` (wall units, +y up), as one undo step.
  * Locked items and unknown ids are left out, and so is every fixture unless `setup` says
- * wall setup is open; a door keeps to the floor. Nothing on the wall blocks a move (A-7).
- * Returns the ids that moved.
+ * wall setup is open; a door keeps to the floor. A group id moves all the group's pieces,
+ * or none when a lock holds one of them. Nothing on the wall blocks a move (A-7).
+ * Returns the ids of the items and fixtures that moved.
  */
 export function movePieces(
   store: DocStore,
@@ -83,38 +94,51 @@ export function nudgeSelection(store: DocStore, ui: UiStore, delta: Offset, setu
   const ids = movableIds(doc, ui.getState().selection, setup);
   if (ids.length === 0) return false;
   const scene = sceneOf(doc, setup);
-  const movers = scene.pieces.filter((p) => ids.includes(p.id as ItemId | FixtureId));
+  // Only the wall limits a nudge; which pieces go was settled above, locks included.
+  const movers = scene.pieces.filter((p) => ids.includes(p.id as ItemId | FixtureId)).map((p) => ({ ...p, locked: false }));
   const limited = limitDelta(moveLimits(movers, scene.wall), delta);
   const moved = movePieces(store, ids, limited, setup, { verb: 'Nudge', coalesceKey: `nudge:${ids.join(',')}` });
   return moved.length > 0;
 }
 
-/** Locks or unlocks the items named by `ids`. Fixtures have no lock and are skipped. */
+/**
+ * Locks or unlocks what `ids` names: an item's own lock, a group's own lock. Fixtures have
+ * no lock and are skipped. Locking a group pins every piece in it, in place and relative
+ * to each other (LOCK-2); it does not touch the pieces' own locks.
+ */
 export function setItemsLocked(store: DocStore, ids: readonly string[], locked: boolean): void {
   const { doc } = store.getState();
-  const changing = selectedItems(doc, ids)
-    .filter((item) => item.locked !== locked)
-    .map((item) => item.id);
+  const changing = selectionUnitsExact(doc, ids).filter((unit) => unit.locked !== locked);
   if (changing.length === 0) return;
-  store.getState().commit(`${locked ? 'Lock' : 'Unlock'} ${describePieces(doc, changing)}`, (draft) => {
-    for (const id of changing) {
-      const item = draft.items[id];
-      if (item !== undefined) item.locked = locked;
+  const only = changing.length === 1 ? changing[0] : undefined;
+  const what = only !== undefined ? only.name : `${changing.length} pieces`;
+  store.getState().commit(`${locked ? 'Lock' : 'Unlock'} ${what}`, (draft) => {
+    for (const unit of changing) {
+      const target = unit.kind === 'item' ? draft.items[unit.id] : draft.groups[unit.id];
+      if (target !== undefined) target.locked = locked;
     }
   });
 }
 
+/** Each id as a unit, including one that sits inside another unit named with it. */
+function selectionUnitsExact(doc: WallDoc, ids: readonly string[]) {
+  return ids.flatMap((id, i) => {
+    const unit = ids.indexOf(id) === i ? unitOf(doc, id) : null;
+    return unit === null ? [] : [unit];
+  });
+}
+
 /**
- * Cmd/Ctrl+L: locks every selected item, or, when they are all locked already, unlocks
- * them. False when no item is selected.
+ * Cmd/Ctrl+L: locks every selected item and group, or, when they are all locked already,
+ * unlocks them. False when no item or group is selected.
  */
 export function toggleLockSelection(store: DocStore, ui: UiStore): boolean {
-  const items = selectedItems(store.getState().doc, ui.getState().selection);
-  if (items.length === 0) return false;
+  const units = selectionUnits(store.getState().doc, ui.getState().selection);
+  if (units.length === 0) return false;
   setItemsLocked(
     store,
-    items.map((item) => item.id),
-    !items.every((item) => item.locked),
+    units.map((unit) => unit.id),
+    !units.every((unit) => unit.locked),
   );
   return true;
 }
@@ -122,7 +146,8 @@ export function toggleLockSelection(store: DocStore, ui: UiStore): boolean {
 /**
  * Turns every unlocked item named by `ids` a quarter turn about its own centre (ITEM-1):
  * width and height swap, and `rotation` flips between 0 and 90, as one undo step. Locked
- * items, shelves and fixtures are skipped. Returns the ids that turned.
+ * items (their own lock, or a locked group around them), shelves and fixtures are
+ * skipped, and so is a group: a group does not rotate. Returns the ids that turned.
  *
  * Hang hardware: `hangPoints` is always empty in v1, so there is nothing to reset. From
  * v1.1 a rotation must reset them to the type's default and flag the piece "re-measure
@@ -131,7 +156,7 @@ export function toggleLockSelection(store: DocStore, ui: UiStore): boolean {
 export function rotatePieces(store: DocStore, ids: readonly string[]): ItemId[] {
   const { doc } = store.getState();
   const turning = selectedItems(doc, ids)
-    .filter((item) => !item.locked && canRotate(item))
+    .filter((item) => !isEffectivelyLocked(doc, item.id) && canRotate(item))
     .map((item) => item.id);
   if (turning.length === 0) return [];
   store.getState().commit(`Rotate ${describePieces(doc, turning)}`, (draft) => {
@@ -146,14 +171,14 @@ export function rotatePieces(store: DocStore, ids: readonly string[]): ItemId[] 
   return turning;
 }
 
-/** `R`: rotates the selected items. False when no item is selected. */
+/** `R`: rotates the selected items. False when no item or group is selected. A selected group stays as it is. */
 export function rotateSelection(store: DocStore, ui: UiStore): boolean {
   const { doc } = store.getState();
-  const items = selectedItems(doc, ui.getState().selection);
-  if (items.length === 0) return false;
+  const { selection } = ui.getState();
+  if (selectionUnits(doc, selection).length === 0) return false;
   rotatePieces(
     store,
-    items.map((item) => item.id),
+    selectedItems(doc, selection).map((item) => item.id),
   );
   return true;
 }
@@ -176,9 +201,11 @@ export function setMountFixed(store: DocStore, id: ItemId, mountFixed: boolean):
 }
 
 /**
- * Copies the items named by `ids`, `offset` away from their originals (SEL-6): one undo
- * step. The copies become the selection and `offset` becomes the one Cmd/Ctrl+D repeats.
- * Fixtures are not duplicated. Returns the copies' ids, empty when there was nothing to copy.
+ * Copies what `ids` names, `offset` away from the originals (SEL-6): one undo step. An
+ * item's copy joins the group its original is in; a group is copied whole, as a new group
+ * (`doc/duplicate.ts`). The copies become the selection (a copied group as the group) and
+ * `offset` becomes the one Cmd/Ctrl+D repeats. Fixtures are not duplicated. Returns the
+ * copied items' ids, empty when there was nothing to copy.
  */
 export function duplicatePieces(
   store: DocStore,
@@ -188,19 +215,12 @@ export function duplicatePieces(
   idGen?: IdGenerator,
 ): readonly ItemId[] {
   const { doc } = store.getState();
-  const { doc: next, copies } = duplicateItems(doc, ids, offset, idGen);
+  const { doc: next, copies, units } = duplicateItems(doc, ids, offset, idGen);
   if (copies.length === 0) return [];
-  const originals = selectedItems(doc, ids).map((item) => item.id);
-  store.getState().commit(`Duplicate ${describePieces(doc, originals)}`, (draft) => {
-    for (const id of copies) {
-      const copy = next.items[id];
-      if (copy !== undefined) draft.items[id] = castDraft(copy);
-      const ref = next.positionRefs?.[id];
-      if (ref !== undefined) draft.positionRefs = { ...draft.positionRefs, [id]: { ...ref } };
-    }
-    draft.itemOrder = [...next.itemOrder];
-  });
-  ui.getState().setSelection(copies);
+  const originals = selectionUnits(doc, ids);
+  const only = originals.length === 1 ? originals[0] : undefined;
+  commitDoc(store, `Duplicate ${only !== undefined ? only.name : `${originals.length} pieces`}`, next);
+  ui.getState().setSelection(units);
   ui.getState().setLastDuplicateOffset(offset);
   return copies;
 }
@@ -211,29 +231,30 @@ export function duplicatePieces(
  * standard gap.
  */
 export function defaultDuplicateOffset(doc: WallDoc, ids: readonly string[]): Offset {
-  const bounds = boundsOf(selectedItems(doc, ids).map((item) => item.rect));
+  const bounds = boundsOf(selectionLeaves(doc, ids).map((item) => item.rect));
   return { x: (bounds?.w ?? 0) + doc.constraints.minGap, y: 0 };
 }
 
 /**
- * Cmd/Ctrl+D: duplicates the selected items by the last duplicate offset (from an
- * Alt-drag or an earlier Cmd/Ctrl+D), or by `defaultDuplicateOffset` the first time. The
- * copies become the selection, so pressing it again steps on by the same offset.
+ * Cmd/Ctrl+D: duplicates the selected items and groups by the last duplicate offset (from
+ * an Alt-drag or an earlier Cmd/Ctrl+D), or by `defaultDuplicateOffset` the first time.
+ * The copies become the selection, so pressing it again steps on by the same offset.
  */
 export function duplicateSelection(store: DocStore, ui: UiStore, idGen?: IdGenerator): readonly ItemId[] {
   const { doc } = store.getState();
-  const ids = selectedItems(doc, ui.getState().selection).map((item) => item.id);
+  const ids = selectionUnits(doc, ui.getState().selection).map((unit) => unit.id);
   if (ids.length === 0) return [];
   const offset = ui.getState().lastDuplicateOffset ?? defaultDuplicateOffset(doc, ids);
   return duplicatePieces(store, ui, ids, offset, idGen);
 }
 
 /**
- * Delete/Backspace: removes every unlocked selected item and, in wall setup only, every
- * selected fixture, as one undo step. A locked item is not deleted by a keystroke, and
- * outside wall setup neither is a fixture: they stay, and stay selected. (The inspector's
- * Remove button is the way to remove a locked item without unlocking it.) False when
- * nothing was removed.
+ * Delete/Backspace: removes every unlocked selected item, every selected group that no
+ * lock holds (with all its members) and, in wall setup only, every selected fixture, as
+ * one undo step. A locked item is not deleted by a keystroke, nor is a group with a
+ * locked piece in it, and outside wall setup neither is a fixture: they stay, and stay
+ * selected. (The inspector's Remove button is the way to remove a locked piece without
+ * unlocking it.) False when nothing was removed.
  */
 export function deleteSelection(store: DocStore, ui: UiStore, setup: WallSetupState): boolean {
   const { doc } = store.getState();
@@ -250,37 +271,54 @@ export function deleteSelection(store: DocStore, ui: UiStore, setup: WallSetupSt
   return true;
 }
 
-function reorder(store: DocStore, label: string, next: (order: readonly ItemId[]) => ItemId[]): boolean {
+function reorder(store: DocStore, label: string, order: readonly ItemId[]): boolean {
   const current = store.getState().doc.itemOrder;
-  const order = next(current);
   if (order.length === current.length && order.every((id, i) => id === current[i])) return false;
   store.getState().commit(label, (draft) => {
-    draft.itemOrder = order;
+    draft.itemOrder = [...order];
   });
   return true;
 }
 
-/** `]`: brings the selected items to the front, keeping their order among themselves. */
+/** What a reorder of the selection is called: the one unit's name, or how many. */
+function describeUnits(doc: WallDoc, ids: readonly string[]): string {
+  const units = selectionUnits(doc, ids);
+  const only = units.length === 1 ? units[0] : undefined;
+  return only !== undefined ? only.name : `${units.length} pieces`;
+}
+
+/**
+ * `]`: brings the selected items and groups to the front, keeping their order among
+ * themselves. A group moves as one block, and a member of a group comes to the front of
+ * its group, not out of it.
+ */
 export function bringSelectionToFront(store: DocStore, ui: UiStore): boolean {
   const { doc } = store.getState();
-  const ids = selectedItems(doc, ui.getState().selection).map((item) => item.id);
-  return ids.length > 0 && reorder(store, `Bring ${describePieces(doc, ids)} to front`, (order) => bringToFront(order, ids));
+  const ids = selectionUnits(doc, ui.getState().selection).map((unit) => unit.id);
+  return ids.length > 0 && reorder(store, `Bring ${describeUnits(doc, ids)} to front`, reorderUnits(doc, ids, 'front'));
 }
 
-/** `[`: sends the selected items to the back, keeping their order among themselves. */
+/** `[`: sends the selected items and groups to the back, the same way. */
 export function sendSelectionToBack(store: DocStore, ui: UiStore): boolean {
   const { doc } = store.getState();
-  const ids = selectedItems(doc, ui.getState().selection).map((item) => item.id);
-  return ids.length > 0 && reorder(store, `Send ${describePieces(doc, ids)} to back`, (order) => sendToBack(order, ids));
+  const ids = selectionUnits(doc, ui.getState().selection).map((unit) => unit.id);
+  return ids.length > 0 && reorder(store, `Send ${describeUnits(doc, ids)} to back`, reorderUnits(doc, ids, 'back'));
 }
 
-/** A drag in the Layers panel: `id` ends up on row `toRow`, counting from the front. */
-export function moveItemToLayerRow(store: DocStore, id: ItemId, toRow: number): boolean {
-  const item = store.getState().doc.items[id];
-  return item !== undefined && reorder(store, `Reorder ${itemName(item)}`, (order) => moveToLayerRow(order, id, toRow));
+/**
+ * A drag in the Layers panel: the item or group `id` ends up on row `toRow` among its
+ * siblings, counting from the front. It stays in the group it is in.
+ */
+export function moveItemToLayerRow(store: DocStore, id: ItemId | GroupId, toRow: number): boolean {
+  const { doc } = store.getState();
+  const unit = unitOf(doc, id);
+  return unit !== null && reorder(store, `Reorder ${unit.kind === 'item' ? itemName(unit.item) : unit.name}`, moveUnitToRow(doc, id, toRow));
 }
 
-/** Cmd/Ctrl+A: every unlocked gallery item, and no fixtures (SEL-3). */
+/**
+ * Cmd/Ctrl+A: every outermost group and loose item that can move, or, with a group
+ * entered, that group's members; never a fixture (SEL-3).
+ */
 export function selectAll(store: DocStore, ui: UiStore): void {
-  ui.getState().setSelection(selectAllIds(store.getState().doc));
+  ui.getState().setSelection(selectAllIds(store.getState().doc, ui.getState().enteredGroupId));
 }

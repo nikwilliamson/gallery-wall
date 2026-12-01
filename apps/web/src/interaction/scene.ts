@@ -5,9 +5,10 @@
 import { wallBounds } from '@salon/geometry';
 import type { Box } from '../canvas/viewport';
 import { fixtureBody, fixtureList, POSITION_QUANTUM } from '../doc/fixtures';
+import { unitOf } from '../doc/groups';
 import { itemList } from '../doc/items';
 import type { WallDoc } from '../doc/types';
-import { canEditFixtures, PLANNING, type WallSetupState } from './selection';
+import { canEditFixtures, liveEnteredGroup, PLANNING, resolveClick, resolveDoubleClick, type WallSetupState } from './selection';
 import { snapSourceOf, type SnapSource } from './snap';
 
 export type PieceKind = 'item' | 'fixture';
@@ -24,6 +25,20 @@ export interface ScenePiece {
   readonly locked: boolean;
   /** `'x'`: a door, which slides along the floor and never moves up or down. */
   readonly axes: 'x' | 'xy';
+  /**
+   * What a click on this piece selects and a drag of it moves (`resolveClick`): its
+   * outermost group, the entered group's member that holds it, or, left out, the piece
+   * itself. Every piece of one unit carries the same `locked`: a group moves whole or not
+   * at all.
+   */
+  readonly unit?: string;
+  /**
+   * Set with `unit` when that is a group: the member of that group this piece belongs to,
+   * which is what gets selected once a double-click has entered the group.
+   */
+  readonly inner?: string;
+  /** With a group entered: this item is not in it, so a marquee passes it by. */
+  readonly outside?: boolean;
 }
 
 export interface Scene {
@@ -34,6 +49,13 @@ export interface Scene {
   readonly quantum: number;
   /** What a move snaps to besides the pieces. Left out: moves on this scene do not snap. */
   readonly snap?: SnapSource;
+  /** The group that is entered (GROUP-2), if one is: a click on empty wall then leaves it. */
+  readonly entered?: string | null;
+}
+
+/** The pieces of the unit `id`: the one piece with that id, or every piece of that group. */
+export function unitPieces(scene: Scene, id: string): ScenePiece[] {
+  return scene.pieces.filter((p) => (p.unit ?? p.id) === id);
 }
 
 export const EMPTY_SCENE: Scene = { pieces: [], wall: { x: 0, y: 0, w: 0, h: 0 }, quantum: POSITION_QUANTUM };
@@ -41,15 +63,37 @@ export const EMPTY_SCENE: Scene = { pieces: [], wall: { x: 0, y: 0, w: 0, h: 0 }
 /**
  * The scene for a press. `setup` says whether wall setup is open: outside it every fixture
  * is locked, which is what keeps a drag from moving one. Left out, it is planning, so a
- * caller that forgets can never unlock anything.
+ * caller that forgets can never unlock anything. `enteredGroupId` is the group whose
+ * members are picked one by one (GROUP-2); left out, an item in a group stands for its
+ * outermost group.
+ *
+ * An item's `locked` is its unit's: its own effective lock when it is picked alone, and
+ * for a piece of a group, whether any piece of that group is effectively locked (LOCK-2).
  */
-export function sceneOf(doc: WallDoc, setup: WallSetupState = PLANNING): Scene {
+export function sceneOf(doc: WallDoc, setup: WallSetupState = PLANNING, enteredGroupId: string | null = null): Scene {
   const fixturesLocked = !canEditFixtures(setup);
-  const items = itemList(doc).map(
-    (item): ScenePiece => ({ id: item.id, kind: 'item', rect: item.rect, locked: item.locked, axes: 'xy' }),
-  );
+  const entered = liveEnteredGroup(doc, enteredGroupId);
+  const pinned = new Map<string, boolean>();
+  const items = itemList(doc).map((item): ScenePiece => {
+    const click = resolveClick(doc, { enteredGroupId: entered }, item.id);
+    const unit = click?.target ?? item.id;
+    let locked = pinned.get(unit);
+    if (locked === undefined) {
+      locked = unitOf(doc, unit)?.pinned ?? item.locked;
+      pinned.set(unit, locked);
+    }
+    return {
+      id: item.id,
+      kind: 'item',
+      rect: item.rect,
+      locked,
+      axes: 'xy',
+      ...(unit === item.id ? {} : { unit, inner: resolveDoubleClick(doc, { enteredGroupId: entered }, item.id)?.target ?? item.id }),
+      ...(entered !== null && click?.enteredGroupId !== entered ? { outside: true } : {}),
+    };
+  });
   const fixtures = fixtureList(doc).map(
     (f): ScenePiece => ({ id: f.id, kind: 'fixture', rect: fixtureBody(f), locked: fixturesLocked, axes: f.type === 'door' ? 'x' : 'xy' }),
   );
-  return { pieces: [...items, ...fixtures], wall: wallBounds(doc.wall), quantum: POSITION_QUANTUM, snap: snapSourceOf(doc) };
+  return { pieces: [...items, ...fixtures], wall: wallBounds(doc.wall), quantum: POSITION_QUANTUM, snap: snapSourceOf(doc), ...(entered === null ? {} : { entered }) };
 }

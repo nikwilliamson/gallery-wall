@@ -1,6 +1,7 @@
 import { RotateCw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { collisionsForItem, describeCollision, selectCollisions } from '../../doc/collisions';
+import { isEffectivelyLocked, lockingGroup } from '../../doc/groups';
 import { canRotate, itemName, ITEM_TYPE_NAMES } from '../../doc/items';
 import type { GalleryItem, ItemId } from '../../doc/types';
 import { removeItem, updateItem, type ItemChange } from '../../store/actions/items';
@@ -46,8 +47,13 @@ function Warnings({ id }: { id: ItemId }) {
 /** Shown in the inspector when a gallery piece is selected. */
 export function ItemInspector({ item }: { item: GalleryItem }) {
   const unit = useDocStore((s) => s.doc.displayUnit);
+  // A locked group around the piece pins it as its own lock would (LOCK-2).
+  const holder = useDocStore((s) => (item.locked ? null : lockingGroup(s.doc, item.id)));
+  const pinned = useDocStore((s) => isEffectivelyLocked(s.doc, item.id));
   const change = (c: ItemChange): void => updateItem(docStore, item.id, c);
   const fields = { unit, change };
+  // The position and size fields read `locked` to know whether they can be typed in.
+  const placed = pinned && !item.locked ? { ...item, locked: true } : item;
 
   return (
     // Keyed so a draft typed for one piece never lands on the next one selected.
@@ -83,18 +89,18 @@ export function ItemInspector({ item }: { item: GalleryItem }) {
             onChange={(on) => setMountFixed(docStore, item.id, on)}
           />
         </div>
-        {item.type === 'frame' && <FramePlacement item={item} {...fields} />}
-        {item.type === 'canvas' && <CanvasPlacement item={item} {...fields} />}
-        {item.type === 'mirror' && <MirrorPlacement item={item} {...fields} />}
-        {item.type === 'tv' && <TvPlacement item={item} {...fields} />}
-        {(item.type === 'shelf' || item.type === 'object') && <PlacementFields item={item} {...fields} />}
+        {placed.type === 'frame' && <FramePlacement item={placed} {...fields} />}
+        {placed.type === 'canvas' && <CanvasPlacement item={placed} {...fields} />}
+        {placed.type === 'mirror' && <MirrorPlacement item={placed} {...fields} />}
+        {placed.type === 'tv' && <TvPlacement item={placed} {...fields} />}
+        {(placed.type === 'shelf' || placed.type === 'object') && <PlacementFields item={placed} {...fields} />}
         {(canRotate(item) || item.type === 'tv') && (
           <Button
             variant="outline"
             size="sm"
             className="self-start"
             title={item.type === 'tv' ? 'TVs stay landscape' : 'Turn the piece a quarter turn about its centre (R)'}
-            disabled={item.locked || !canRotate(item)}
+            disabled={pinned || !canRotate(item)}
             onClick={() => rotatePieces(docStore, [item.id])}
           >
             <RotateCw data-icon="inline-start" />
@@ -102,12 +108,17 @@ export function ItemInspector({ item }: { item: GalleryItem }) {
           </Button>
         )}
         {item.locked && <LockedNote />}
+        {holder !== null && (
+          <p data-testid="group-locked-note" className="text-xs text-muted-foreground">
+            Held in place by {holder.name}, which is locked. Style still changes.
+          </p>
+        )}
       </section>
       <ArrangeSection ids={[item.id]} />
       {item.type === 'frame' && <FrameStyle item={item} {...fields} />}
       {item.type === 'canvas' && <CanvasStyle item={item} {...fields} />}
-      {item.type === 'mirror' && <MirrorStyle item={item} {...fields} />}
-      {item.type === 'tv' && <TvStyle item={item} {...fields} />}
+      {placed.type === 'mirror' && <MirrorStyle item={placed} {...fields} />}
+      {placed.type === 'tv' && <TvStyle item={placed} {...fields} />}
       <div className="border-t p-3">
         {/* Works on a locked piece too: a lock guards against the Delete key, not this button. */}
         <Button variant="outline" size="sm" onClick={() => removeItemAndDeselect(item.id)}>

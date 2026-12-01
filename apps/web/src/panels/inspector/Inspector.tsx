@@ -1,27 +1,30 @@
+import { groupOf } from '../../doc/groups';
 import type { FixtureId, ItemId } from '../../doc/types';
+import { liveSelection } from '../../interaction/selection';
 import { useDocStore } from '../../store/useDocStore';
 import { useUiStore } from '../../store/useUiStore';
 import { PanelHeading } from '../PanelHeading';
 import { AutoArrangeSection } from './AutoArrangeSection';
 import { FixtureInspector } from './FixtureInspector';
+import { GroupInspector } from './GroupInspector';
 import { ItemInspector } from './ItemInspector';
 import { SelectionSummary } from './SelectionSummary';
 import { WallSettings } from './WallSettings';
 
 /**
  * The right pane. "Arrange automatically" comes first, whatever is selected (folded to its
- * heading while one thing is). Then: with one gallery piece or fixture selected it shows that; with several, a
- * summary of the selection; with nothing selected (or a selection that no longer exists,
- * after an undo) it shows the wall's own settings.
+ * heading while one thing is). Then: with one gallery piece, group or fixture selected it
+ * shows that; with several, a summary of the selection; with nothing selected (or a
+ * selection that no longer exists, after an undo) it shows the wall's own settings.
  */
 export function Inspector() {
   const selection = useUiStore((s) => s.selection);
-  const docItems = useDocStore((s) => s.doc.items);
-  const docFixtures = useDocStore((s) => s.doc.fixtures);
-  const live = selection.filter((id) => docItems[id as ItemId] !== undefined || docFixtures[id as FixtureId] !== undefined);
+  const doc = useDocStore((s) => s.doc);
+  const live = liveSelection(doc, selection);
   const selected = live.length === 1 ? live[0] : undefined;
-  const fixture = useDocStore((s) => (selected === undefined ? undefined : s.doc.fixtures[selected as FixtureId]));
-  const item = useDocStore((s) => (selected === undefined ? undefined : s.doc.items[selected as ItemId]));
+  const fixture = selected === undefined ? undefined : doc.fixtures[selected as FixtureId];
+  const item = selected === undefined ? undefined : doc.items[selected as ItemId];
+  const group = selected === undefined ? undefined : groupOf(doc, selected);
 
   return (
     <aside aria-label="Inspector" className="flex min-h-0 flex-col overflow-y-auto border-l bg-background">
@@ -32,6 +35,8 @@ export function Inspector() {
         <SelectionSummary ids={live} />
       ) : item !== undefined ? (
         <ItemInspector item={item} />
+      ) : group !== undefined ? (
+        <GroupInspector group={group} />
       ) : fixture !== undefined ? (
         <FixtureInspector fixture={fixture} />
       ) : (

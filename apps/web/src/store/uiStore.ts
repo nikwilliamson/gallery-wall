@@ -18,28 +18,37 @@ export type { AlignTarget, DistributeBy } from '../interaction/arrange';
 /**
  * Where auto-distribute stands. `revision` is the doc store's revision the outcome belongs
  * to: once the doc has changed again, the message is about a wall that no longer exists
- * and the panel stops showing it.
+ * and the panel stops showing it. `groupId` is set on a group run (A-15): its outcome
+ * shows in that group's inspector, and a run on the wall shows in "Arrange automatically".
  */
 export type LayoutRunState =
   | { readonly status: 'idle' }
-  | { readonly status: 'running'; readonly mode: LayoutMode; readonly since: number }
-  | { readonly status: 'done'; readonly summary: LayoutSummary; readonly revision: number }
-  | { readonly status: 'failed'; readonly failure: LayoutFitFailure; readonly revision: number }
-  | { readonly status: 'error'; readonly mode: LayoutMode | null; readonly message: string; readonly revision: number };
+  | { readonly status: 'running'; readonly mode: LayoutMode; readonly since: number; readonly groupId?: GroupId }
+  | { readonly status: 'done'; readonly summary: LayoutSummary; readonly revision: number; readonly groupId?: GroupId }
+  | { readonly status: 'failed'; readonly failure: LayoutFitFailure; readonly revision: number; readonly groupId?: GroupId }
+  | { readonly status: 'error'; readonly mode: LayoutMode | null; readonly message: string; readonly revision: number; readonly groupId?: GroupId };
 
 export const LAYOUT_IDLE: LayoutRunState = { status: 'idle' };
 
 export interface UiState {
   /** Null until the canvas has been measured and the wall fitted to it. */
   readonly viewport: Viewport | null;
-  /** Selected items and fixtures in the order they were picked. */
+  /**
+   * Selected items, fixtures and groups in the order they were picked: plain ids, told
+   * apart by which part of the doc has them (see `interaction/selection.ts`).
+   */
   readonly selection: readonly SelectableId[];
   /**
-   * The key object (SNAP-3): the selected piece the others align to, which itself stays
-   * put. Set by clicking a piece of a multi-selection once more; any change to the
+   * The key object (SNAP-3): the selected piece or group the others align to, which itself
+   * stays put. Set by clicking a piece of a multi-selection once more; any change to the
    * selection clears it. Null: align to the selection's bounds.
    */
-  readonly keyObjectId: ItemId | null;
+  readonly keyObjectId: ItemId | GroupId | null;
+  /**
+   * A sentence the canvas shows over the wall: why the last command was refused ("Groups
+   * nest one level deep…"). It goes when the selection next changes or a command clears it.
+   */
+  readonly notice: string | null;
   /** What a single piece aligns against: the whole wall, or the layout area inside its margins. A preference, so `reset` keeps it. */
   readonly alignTarget: AlignTarget;
   /** What Distribute makes equal: the gaps between pieces, or the spacing of their centers. A preference, so `reset` keeps it. */
@@ -79,7 +88,8 @@ export interface UiState {
    * Makes `id` the key object, or, if it is the key object already, clears that. Ignored
    * unless `id` is one of several selected pieces.
    */
-  toggleKeyObject(id: ItemId): void;
+  toggleKeyObject(id: ItemId | GroupId): void;
+  setNotice(notice: string | null): void;
   setAlignTarget(target: AlignTarget): void;
   setDistributeBy(by: DistributeBy): void;
   setEnteredGroup(id: GroupId | null): void;
@@ -99,6 +109,7 @@ export function createUiStore(): UiStore {
     viewport: null,
     selection: [],
     keyObjectId: null,
+    notice: null,
     alignTarget: 'area',
     distributeBy: 'gaps',
     enteredGroupId: null,
@@ -137,7 +148,10 @@ export function createUiStore(): UiStore {
       const current = get().selection;
       if (current.length === ids.length && current.every((id, i) => id === ids[i])) return;
       // An id is in a selection once.
-      set({ selection: ids.filter((id, i) => ids.indexOf(id) === i), keyObjectId: null });
+      set({ selection: ids.filter((id, i) => ids.indexOf(id) === i), keyObjectId: null, notice: null });
+    },
+    setNotice(notice) {
+      if (notice !== get().notice) set({ notice });
     },
     toggleKeyObject(id) {
       const { selection, keyObjectId } = get();
@@ -151,7 +165,7 @@ export function createUiStore(): UiStore {
       if (by !== get().distributeBy) set({ distributeBy: by });
     },
     setEnteredGroup(id) {
-      set({ enteredGroupId: id });
+      if (id !== get().enteredGroupId) set({ enteredGroupId: id });
     },
     setLibraryOrientation(orientation) {
       if (orientation !== get().libraryOrientation) set({ libraryOrientation: orientation });
@@ -164,6 +178,7 @@ export function createUiStore(): UiStore {
         viewport: null,
         selection: [],
         keyObjectId: null,
+        notice: null,
         enteredGroupId: null,
         lastDuplicateOffset: null,
         layout: LAYOUT_IDLE,

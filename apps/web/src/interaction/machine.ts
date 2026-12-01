@@ -7,6 +7,10 @@
  * - click a piece to select it; Shift- or Cmd/Ctrl-click to toggle it in or out; click a
  *   gallery item that is already one of several selected to make it the key object that
  *   the others align to (SNAP-3), and once more to let it go;
+ * - a piece in a group stands for the group (its `unit` in the scene): a click selects the
+ *   group and a drag moves every piece of it by the same amount. A double-click enters
+ *   the group, after which its members are picked one at a time; a click on empty wall
+ *   leaves it again (GROUP-2);
  * - drag a piece to move it and, if it is selected, everything movable selected with it;
  *   with Alt held when the press starts, the drag moves copies and leaves the originals;
  * - click empty wall to clear the selection, or drag from it to draw a marquee;
@@ -24,7 +28,7 @@
 import type { Rect, SnapGuide } from '@salon/geometry';
 import type { Box, Point } from '../canvas/viewport';
 import { boundsOf, dragDelta, moveLimits, type MoveLimits } from './move';
-import { EMPTY_SCENE, type Scene } from './scene';
+import { EMPTY_SCENE, unitPieces, type Scene } from './scene';
 import { resizeDrag, type Handle, type ResizePiece } from './resize';
 import { addIds, marqueeIds } from './selection';
 import { snapContext, snapOffset, type SnapContext } from './snap';
@@ -51,7 +55,7 @@ export interface Mods {
 export const NO_MODS: Mods = { shift: false, toggle: false, alt: false };
 
 export type PointerTarget =
-  /** An item or a fixture, already passed through `resolveClickTarget`. */
+  /** An item, a fixture or a group: what the press selects, already passed through `resolveClickTarget`. */
   | { readonly kind: 'piece'; readonly id: string }
   /** A press on a library entry. The piece is placed centred on the pointer, on `quantum`. */
   | { readonly kind: 'library'; readonly pieceId: string; readonly size: PieceSize; readonly quantum: number }
@@ -90,7 +94,13 @@ export type InteractionEvent =
       readonly mods?: Pick<Mods, 'shift' | 'alt'>;
     }
   | { readonly type: 'up' }
-  | { readonly type: 'cancel' };
+  | { readonly type: 'cancel' }
+  /**
+   * A double-click on the gallery item `id` (the item under the pointer itself, not the
+   * unit it stands for). It arrives after the two clicks that make it up have been
+   * handled, so the unit under the pointer is already selected.
+   */
+  | { readonly type: 'doubleClick'; readonly id: string; readonly scene: Scene };
 
 export type InteractionState =
   | { readonly mode: 'idle' }
@@ -114,6 +124,8 @@ export type InteractionState =
       readonly mode: 'moving';
       /** The pieces that move, back to front then fixtures. In a copy drag, the originals of the copies. */
       readonly ids: readonly string[];
+      /** The same set as the units that were picked: a group once, not its pieces. What a copy drag duplicates. */
+      readonly units: readonly string[];
       /** Those of `ids` that only slide along the floor (doors): they ignore `delta.y`. */
       readonly floorBound: readonly string[];
       readonly copy: boolean;
@@ -199,14 +211,16 @@ export type InteractionEffect =
   | { readonly type: 'select'; readonly ids: readonly string[] }
   /** Commit a finished drag: every piece in `ids` moves by `delta`, as one undo step. */
   | { readonly type: 'move'; readonly ids: readonly string[]; readonly delta: Point }
-  /** Commit a finished Alt-drag: copies of `ids`, `delta` away from them, as one undo step. */
+  /** Commit a finished Alt-drag: copies of `ids` (items, and groups whole), `delta` away from them, as one undo step. */
   | { readonly type: 'duplicate'; readonly ids: readonly string[]; readonly delta: Point }
   /** Add a library piece with its left/bottom corner at `to`: one undo step. */
   | { readonly type: 'place'; readonly pieceId: string; readonly to: Point }
   /** A plain click on a gallery item that is one of several selected: it becomes the key object, or stops being it. */
   | { readonly type: 'key'; readonly id: string }
   /** Commit a finished resize: the item `id` takes `rect`, as one undo step. */
-  | { readonly type: 'resize'; readonly id: string; readonly rect: Rect };
+  | { readonly type: 'resize'; readonly id: string; readonly rect: Rect }
+  /** Enter the group `id`, so its members are picked one at a time; null leaves whatever group is entered. */
+  | { readonly type: 'enter'; readonly id: string | null };
 
 export interface Reduction {
   readonly state: InteractionState;
@@ -251,22 +265,27 @@ function dragTo(drag: Pick<Moving, 'limits' | 'anchor' | 'scene' | 'snap' | 'box
 }
 
 /**
- * The drag a press turns into, or null if the pressed piece does not drag. A plain drag
- * moves every unlocked piece in the selection, and starts only from an unlocked one: a
- * locked piece selects but never moves (SEL-1), and outside wall setup the scene has every
- * fixture locked, so one selected along with gallery pieces stays behind. An Alt-drag
- * copies every gallery item in the selection, locked or not (the originals stay put either
+ * The drag a press turns into, or null if the pressed unit does not drag. A plain drag
+ * moves every unlocked unit in the selection, and starts only from an unlocked one: a
+ * locked piece selects but never moves (SEL-1), a group with a locked piece in it stays
+ * whole where it is (LOCK-2), and outside wall setup the scene has every fixture locked,
+ * so one selected along with gallery pieces stays behind. An Alt-drag copies every
+ * gallery item and group in the selection, locked or not (the originals stay put either
  * way), and never a fixture.
  */
 function startMoving(press: Pressing, wall: Point, threshold: number | null | undefined): InteractionState | null {
   const { scene, selection, copy, startWall } = press;
-  const pressed = scene.pieces.find((p) => p.id === press.id);
-  if (pressed === undefined) return null;
-  if (copy ? pressed.kind !== 'item' : pressed.locked) return null;
-  const movers = scene.pieces.filter((p) => selection.includes(p.id) && (copy ? p.kind === 'item' : !p.locked));
+  const pressed = unitPieces(scene, press.id);
+  const first = pressed[0];
+  if (first === undefined) return null;
+  if (copy ? first.kind !== 'item' : pressed.some((p) => p.locked)) return null;
+  const movers = scene.pieces.filter((p) => selection.includes(p.unit ?? p.id) && (copy ? p.kind === 'item' : !p.locked));
   const limits = moveLimits(movers, scene.wall);
-  const anchor = { x: pressed.rect.x, y: pressed.rect.y };
+  // The grid is measured from the corner of the pressed unit: a piece's own, or its group's bounding box.
+  const pressedBox = boundsOf(pressed.map((p) => p.rect)) ?? first.rect;
+  const anchor = { x: pressedBox.x, y: pressedBox.y };
   const ids = movers.map((m) => m.id);
+  const units = movers.map((m) => m.unit ?? m.id).filter((unit, i, all) => all.indexOf(unit) === i);
   // Snapping is for hanging pieces: a drag of fixtures alone, or one that takes a door
   // along (which keeps to the floor, so the set does not move as one box), stays on the grid.
   const snaps = movers.some((m) => m.kind === 'item') && movers.every((m) => m.axes === 'xy');
@@ -274,6 +293,7 @@ function startMoving(press: Pressing, wall: Point, threshold: number | null | un
   return {
     mode: 'moving',
     ids,
+    units,
     floorBound: movers.filter((m) => m.axes === 'x').map((m) => m.id),
     copy,
     startWall,
@@ -326,8 +346,9 @@ export function reduce(state: InteractionState, event: InteractionEvent): Reduct
       }
       if (target.kind === 'handle') {
         // Handles are only drawn on an unlocked gallery item; a press that claims otherwise is ignored.
+        // Nor on a piece that stands for its group: a group has no handles.
         const owner = scene.pieces.find((p) => p.id === target.id);
-        if (owner === undefined || owner.kind !== 'item' || owner.locked) return stay(state);
+        if (owner === undefined || owner.kind !== 'item' || owner.locked || (owner.unit ?? owner.id) !== owner.id) return stay(state);
         return stay({
           mode: 'resizing',
           id: target.id,
@@ -361,7 +382,7 @@ export function reduce(state: InteractionState, event: InteractionEvent): Reduct
       }
       // A fixture the scene has locked (wall setup is closed) is part of the wall: nothing
       // changes yet. A release selects it as a click would; a drag draws a marquee.
-      if (scene.pieces.some((p) => p.id === target.id && p.kind === 'fixture' && p.locked)) {
+      if (unitPieces(scene, target.id).some((p) => p.kind === 'fixture' && p.locked)) {
         return stay({
           mode: 'pressingEmpty',
           clicked: target.id,
@@ -447,16 +468,17 @@ export function reduce(state: InteractionState, event: InteractionEvent): Reduct
           const { id, selection, wasSelected, additive, scene } = state;
           if (!wasSelected) return stay(IDLE);
           if (additive) return { state: IDLE, effects: [{ type: 'select', ids: selection.filter((other) => other !== id) }] };
-          const isItem = scene.pieces.some((p) => p.id === id && p.kind === 'item');
+          const isItem = unitPieces(scene, id).some((p) => p.kind === 'item');
           return { state: IDLE, effects: selection.length > 1 && isItem ? [{ type: 'key', id }] : [] };
         }
         case 'moving': {
-          const { ids, delta, copy } = state;
+          const { ids, units, delta, copy } = state;
           if (ids.length === 0 || (delta.x === 0 && delta.y === 0)) return stay(IDLE);
-          return { state: IDLE, effects: [{ type: copy ? 'duplicate' : 'move', ids, delta }] };
+          // A move names every piece that goes; a copy names the units, so a group is copied as a group.
+          return { state: IDLE, effects: [copy ? { type: 'duplicate', ids: units, delta } : { type: 'move', ids, delta }] };
         }
         case 'pressingEmpty': {
-          const { clicked, base, additive } = state;
+          const { clicked, base, additive, scene } = state;
           if (clicked !== undefined) {
             // A click on a locked fixture: it is selected alone, or with Shift toggled in or
             // out. One that is already selected stays as it is (a fixture is never the key object).
@@ -464,14 +486,29 @@ export function reduce(state: InteractionState, event: InteractionEvent): Reduct
             if (additive) return { state: IDLE, effects: [{ type: 'select', ids: selected ? base.filter((id) => id !== clicked) : [...base, clicked] }] };
             return { state: IDLE, effects: selected ? [] : [{ type: 'select', ids: [clicked] }] };
           }
-          // A click on empty wall clears the selection; with Shift held it is left alone.
-          return { state: IDLE, effects: additive || base.length === 0 ? [] : [{ type: 'select', ids: [] }] };
+          // A click on empty wall clears the selection, and leaves the group that is entered
+          // (all the way to the wall); with Shift held both are left alone.
+          if (additive) return stay(IDLE);
+          const clear: InteractionEffect[] = base.length === 0 ? [] : [{ type: 'select', ids: [] }];
+          const leave: InteractionEffect[] = scene.entered === undefined || scene.entered === null ? [] : [{ type: 'enter', id: null }];
+          return { state: IDLE, effects: [...clear, ...leave] };
         }
         case 'marquee':
         case 'idle':
           return stay(IDLE);
       }
       return stay(IDLE);
+    }
+
+    case 'doubleClick': {
+      // GROUP-2: a double-click on a piece that stands for a group enters that group and
+      // selects its member under the pointer (the piece itself, or the nested group it is
+      // in, which a further double-click enters in turn). On a piece that stands for
+      // itself there is nothing to enter.
+      if (state.mode !== 'idle') return stay(state);
+      const piece = event.scene.pieces.find((p) => p.id === event.id);
+      if (piece === undefined || piece.kind !== 'item' || piece.unit === undefined || piece.inner === undefined) return stay(state);
+      return { state, effects: [{ type: 'enter', id: piece.unit }, { type: 'select', ids: [piece.inner] }] };
     }
 
     case 'cancel':

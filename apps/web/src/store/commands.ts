@@ -4,7 +4,9 @@
  */
 import { cancelGesture } from '../interaction/gesture';
 import { ALIGN_COMMAND_EDGES, isAlign, isNudge, NUDGE_DELTAS, type Command } from '../interaction/keymap';
+import { selectionUnits } from '../doc/groups';
 import { alignSelection } from './actions/arrange';
+import { groupSelection, ungroupSelection } from './actions/groups';
 import {
   bringSelectionToFront,
   deleteSelection,
@@ -15,7 +17,8 @@ import {
   sendSelectionToBack,
   toggleLockSelection,
 } from './actions/selection';
-import { selectedItems } from '../interaction/selection';
+import { liveEnteredGroup } from '../interaction/selection';
+import { parentGroupId } from '../doc/groups';
 import type { WizardStore } from '../wizard/wizardStore';
 import type { DocStore } from './docStore';
 import type { UiStore } from './uiStore';
@@ -39,7 +42,7 @@ export function runCommand(command: Command, { doc, ui, wizard }: CommandStores)
     return ui.getState().selection.length > 0;
   }
   // Ours whenever a gallery piece is selected, so the browser never acts on the chord then.
-  if (isAlign(command)) return alignSelection(doc, ui, ALIGN_COMMAND_EDGES[command]) || selectedItems(doc.getState().doc, ui.getState().selection).length > 0;
+  if (isAlign(command)) return alignSelection(doc, ui, ALIGN_COMMAND_EDGES[command]) || selectionUnits(doc.getState().doc, ui.getState().selection).length > 0;
   switch (command) {
     // Undo and redo are history, not editing: they step back through earlier wall-feature
     // edits in planning too. Entering and leaving wall setup is never a step.
@@ -52,13 +55,25 @@ export function runCommand(command: Command, { doc, ui, wizard }: CommandStores)
     case 'delete':
       return deleteSelection(doc, ui, wizard.getState());
     case 'escape': {
-      // A gesture in flight is cancelled first; then Escape clears the selection; and with
-      // nothing selected it leaves wall setup. (In a text field the key never gets here.)
+      // One thing per press, in this order, so it is always clear what the next Escape does:
+      //   1. a gesture in flight is cancelled;
+      //   2. otherwise the selection is cleared;
+      //   3. otherwise the entered group is left, one level (a nested group to the group
+      //      around it, that group to the wall);
+      //   4. otherwise wall setup is left.
+      // (In a text field the key never gets here.)
       if (cancelGesture()) return true;
       if (ui.getState().selection.length > 0) {
         ui.getState().setSelection([]);
         return true;
       }
+      const entered = liveEnteredGroup(doc.getState().doc, ui.getState().enteredGroupId);
+      if (entered !== null) {
+        ui.getState().setEnteredGroup(parentGroupId(doc.getState().doc, entered));
+        return true;
+      }
+      // A stale entered group (its group was undone away) is dropped without using up the key.
+      if (ui.getState().enteredGroupId !== null) ui.getState().setEnteredGroup(null);
       if (!wizard.getState().open) return false;
       wizard.getState().close();
       return true;
@@ -68,6 +83,13 @@ export function runCommand(command: Command, { doc, ui, wizard }: CommandStores)
       return true;
     case 'duplicate':
       duplicateSelection(doc, ui);
+      return true;
+    // Ours whether or not the selection can be grouped: Cmd+G is the browser's "find next".
+    case 'group':
+      groupSelection(doc, ui);
+      return true;
+    case 'ungroup':
+      ungroupSelection(doc, ui);
       return true;
     case 'toggleLock':
       toggleLockSelection(doc, ui);

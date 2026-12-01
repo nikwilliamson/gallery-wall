@@ -6,7 +6,7 @@
 import type { LayoutWarning } from '@salon/layout';
 import { formatDocLength } from './display';
 import type { LayoutScope, RowAlign } from './toLayoutRequest';
-import type { LayoutMode, Sx, UnitSystem } from './types';
+import type { GroupId, LayoutMode, Sx, UnitSystem } from './types';
 
 export const LAYOUT_MODE_NAMES: Record<LayoutMode, string> = {
   grid: 'Grid',
@@ -43,6 +43,8 @@ export interface LayoutSummary {
   readonly warnings: readonly LayoutWarning[];
   /** Salon, when the engine says: this is layout `index` (0 = best) of `count` different ones for these pieces. */
   readonly variants?: { readonly index: number; readonly count: number };
+  /** A group run: the group whose members were arranged. Left out for a run on the wall. */
+  readonly groupId?: GroupId;
 }
 
 /** A run whose pieces did not fit. Nothing was moved. */
@@ -60,9 +62,9 @@ export interface LayoutFitFailure {
 
 const count = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
 
-/** "Arrange 12 pieces: Grid": the undo step's label. */
-export function layoutCommitLabel(pieces: number, mode: LayoutMode): string {
-  return `Arrange ${count(pieces, 'piece', 'pieces')}: ${LAYOUT_MODE_NAMES[mode]}`;
+/** "Arrange 12 pieces: Grid", or "Arrange Group 1: Row" for a group run: the undo step's label. */
+export function layoutCommitLabel(pieces: number, mode: LayoutMode, groupName?: string): string {
+  return `Arrange ${groupName ?? count(pieces, 'piece', 'pieces')}: ${LAYOUT_MODE_NAMES[mode]}`;
 }
 
 /** One engine warning in plain words. */
@@ -114,27 +116,58 @@ export interface FailureMessage {
   readonly advice: string;
   /** The label of the button that re-runs with the gap that fits, when there is one. */
   readonly gapAction: string | null;
+  /**
+   * A group run that did not fit the group's own box: the label of the button that runs
+   * the same members again with the whole layout area to go in (A-15). Null otherwise.
+   */
+  readonly wallAction: string | null;
 }
 
-/** A fit failure in plain words. It never suggests a bigger layout area: there is none to grow. */
+export const ARRANGE_WITHIN_WALL = 'Arrange within the whole wall instead';
+
+/**
+ * A fit failure in plain words. It never suggests a bigger layout area: there is none to
+ * grow. A group run that was held to the group's own box says so, and offers the whole wall.
+ */
 export function describeFailure(failure: LayoutFitFailure, unit: UnitSystem): FailureMessage {
   const these = failure.pieces === 1 ? 'This piece' : 'These pieces';
   const gapAction = failure.gapThatFits === null ? null : `Use a ${formatDocLength(failure.gapThatFits, unit)} gap`;
+  const inBox = failure.scope.kind === 'group' && failure.scope.within !== 'wall';
+  const wallAction = inBox ? ARRANGE_WITHIN_WALL : null;
   if (failure.reason === 'blocked') {
+    if (inBox) {
+      return {
+        text: 'The group’s pieces would fit its box if it were empty, but what else is there leaves too little clear space.',
+        advice: 'Arrange them within the whole wall, or move the group somewhere clearer.',
+        gapAction,
+        wallAction,
+      };
+    }
     return {
       text:
         failure.pieces === 1
           ? 'It’d fit an empty wall, but fixtures leave too little clear space.'
           : 'They’d fit an empty wall, but fixtures leave too little clear space.',
-      advice: 'Select fewer pieces, or lock some in place and arrange the rest.',
+      advice: gapAction === null ? 'Select fewer pieces, or lock some in place and arrange the rest.' : 'Use a smaller gap, or select fewer pieces.',
       gapAction,
+      wallAction,
     };
   }
   const need = failure.pieces === 1 ? 'needs' : 'need';
+  const text = `${these} ${need} ${formatDocLength(failure.overflowW, unit)} more width and ${formatDocLength(failure.overflowH, unit)} more height ${atGap(failure.gaps, unit)}`;
+  if (inBox) {
+    return {
+      text: `${text} than the group’s box has.`,
+      advice: gapAction === null ? 'Arrange them within the whole wall, or try another layout.' : 'Arrange them within the whole wall, or use a smaller gap.',
+      gapAction,
+      wallAction,
+    };
+  }
   return {
-    text: `${these} ${need} ${formatDocLength(failure.overflowW, unit)} more width and ${formatDocLength(failure.overflowH, unit)} more height ${atGap(failure.gaps, unit)}.`,
+    text: `${text}.`,
     advice: gapAction === null ? 'Select fewer pieces, or try another layout.' : 'Use a smaller gap, or select fewer pieces.',
     gapAction,
+    wallAction,
   };
 }
 
@@ -150,6 +183,5 @@ export function describeSalonSeed(seed: number, variants?: { readonly index: num
 
 /** An engine or worker error, as shown. The engine's own sentence is kept; it is already plain. */
 export function describeEngineError(mode: LayoutMode, error: string): string {
-  if (/arrives in v1|not implemented/i.test(error)) return `${LAYOUT_MODE_NAMES[mode]} isn’t available yet: ${error}.`;
   return `${LAYOUT_MODE_NAMES[mode]} couldn’t run: ${error}`;
 }

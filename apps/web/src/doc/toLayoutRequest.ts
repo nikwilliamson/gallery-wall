@@ -8,14 +8,35 @@
  * Those are the same distances the collision warnings use (`doc/collisions.ts`), so a
  * layout the engine accepts shows no warning as long as the gap is at least the wall's
  * minimum gap.
+ *
+ * Groups (A-14, A-15). What the engine moves is a BLOCK: a piece on its own, or a group
+ * as one rigid rectangle, its bounding box, whose members are all moved by the amount
+ * the box moves.
+ *  - A whole-wall or selected-pieces run takes each outermost group in scope as one block.
+ *    A group that a lock holds (the group's own lock, or a locked piece in it) stays, and
+ *    each of its pieces is an obstacle.
+ *  - A group run arranges one group's direct members (a nested group as a block) inside
+ *    the group's bounding box as it is now, with everything else on the wall an obstacle.
+ *    `recenterOnBox` then puts the result back over the old box's center.
  */
-import { sx } from '@salon/geometry';
-import type { LayoutItem, LayoutOptions, Obstacle } from '@salon/layout';
+
+import { sx, union } from '@salon/geometry';
+import { validatePlacements, type LayoutItem, type LayoutOptions, type Obstacle, type Placement } from '@salon/layout';
+import { groupOf, isGroupLocked, memberUnits, selectionUnits, wallUnits, type Unit } from './groups';
 import { itemList } from './items';
 import { selectKeepOuts, selectLayoutArea } from './selectors';
-import type { GalleryItem, ItemId, LayoutMode, Rect, Sx, WallDoc } from './types';
+import type { GroupId, ItemId, LayoutMode, Rect, Sx, WallDoc } from './types';
 
-export type LayoutScope = { readonly kind: 'wall' } | { readonly kind: 'selection'; readonly ids: readonly ItemId[] };
+export type LayoutScope =
+  | { readonly kind: 'wall' }
+  /** Items and groups, by id. */
+  | { readonly kind: 'selection'; readonly ids: readonly string[] }
+  /**
+   * One group's members. `within` says where they may go: the group's own bounding box
+   * (the default), or the whole layout area, which is what the fit failure offers when the
+   * box is too tight.
+   */
+  | { readonly kind: 'group'; readonly id: GroupId; readonly within?: 'box' | 'wall' };
 
 export type RowAlign = 'top' | 'center' | 'bottom';
 
@@ -31,24 +52,41 @@ export interface LayoutRequestOptions {
   readonly rowAlign?: RowAlign;
 }
 
+/** One thing the engine moves: a piece, or a group as a rigid rectangle. */
+export interface LayoutBlock {
+  /** The item's or group's id; the engine's item id. */
+  readonly id: string;
+  /** Where the block is now: the piece's rect, or the group's bounding box. */
+  readonly rect: Rect;
+  /** The items that move with it, each by as much as the block does. */
+  readonly members: readonly ItemId[];
+}
+
 export interface BuiltLayoutRequest {
   readonly ok: true;
-  /** The movable pieces in reading order: top row first, each row left to right. */
+  readonly scope: LayoutScope;
+  /** The movable blocks in reading order: top row first, each row left to right. */
   readonly items: LayoutItem[];
   readonly obstacles: Obstacle[];
   readonly zone: Rect;
   readonly opts: LayoutOptions;
-  /** The ids of `items`, in the same order. */
-  readonly movable: ItemId[];
+  /** What `items` stand for, in the same order. */
+  readonly blocks: LayoutBlock[];
+  /** The ids of `blocks`, in the same order: items, and groups that move as one. */
+  readonly movable: string[];
   /** The smallest gap the engine was asked to keep between two pieces: what to validate against. */
   readonly minItemGap: Sx;
-  /** Pieces in scope that are locked, so they stay where they are. */
+  /** Pieces in scope that a lock holds, so they stay where they are. */
   readonly lockedInScope: number;
+  /** A group run: the group's bounding box before the run, which the result is centered on. */
+  readonly groupBox: Rect | null;
 }
 
 export type LayoutRequestProblem =
   /** No unlocked piece in scope. */
   | { readonly ok: false; readonly reason: 'nothing-to-arrange'; readonly lockedInScope: number }
+  /** A group run on a group that is locked, or inside a locked group. */
+  | { readonly ok: false; readonly reason: 'group-locked' }
   /** The margins and trim leave no layout area. */
   | { readonly ok: false; readonly reason: 'no-layout-area' };
 
@@ -80,19 +118,27 @@ export function readingOrder<T extends { readonly id: string; readonly rect: Rec
   return out;
 }
 
-/** The pieces a run over `scope` may move, and how many in scope are locked. */
-export function movablePieces(doc: WallDoc, scope: LayoutScope): { movable: GalleryItem[]; lockedInScope: number } {
-  const all = itemList(doc);
-  const wanted = scope.kind === 'wall' ? null : new Set<string>(scope.ids);
-  const inScope = wanted === null ? all : all.filter((item) => wanted.has(item.id));
-  const movable = inScope.filter((item) => !item.locked);
-  return { movable, lockedInScope: inScope.length - movable.length };
+/**
+ * The blocks a run over `scope` may move, and how many pieces in scope a lock holds. A
+ * block is a unit that no lock holds; a pinned unit's pieces are counted and left alone.
+ */
+export function movablePieces(doc: WallDoc, scope: LayoutScope): { movable: Unit[]; lockedInScope: number } {
+  const inScope = scope.kind === 'wall' ? wallUnits(doc) : scope.kind === 'selection' ? selectionUnits(doc, scope.ids) : memberUnits(doc, scope.id);
+  const movable = inScope.filter((unit) => !unit.pinned);
+  const lockedInScope = inScope.filter((unit) => unit.pinned).reduce((n, unit) => n + unit.leaves.length, 0);
+  return { movable, lockedInScope };
 }
 
 export function buildLayoutRequest(doc: WallDoc, scope: LayoutScope, options: LayoutRequestOptions): LayoutRequestResult {
+  if (scope.kind === 'group' && (groupOf(doc, scope.id) === undefined || isGroupLocked(doc, scope.id))) {
+    return groupOf(doc, scope.id) === undefined ? { ok: false, reason: 'nothing-to-arrange', lockedInScope: 0 } : { ok: false, reason: 'group-locked' };
+  }
   const { movable: unordered, lockedInScope } = movablePieces(doc, scope);
   if (unordered.length === 0) return { ok: false, reason: 'nothing-to-arrange', lockedInScope };
-  const zone = selectLayoutArea(doc);
+  const area = selectLayoutArea(doc);
+  // A group run keeps to the group's own box: the pieces in it now, held or not.
+  const groupBox = scope.kind === 'group' ? union(memberUnits(doc, scope.id).map((unit) => unit.rect)) : null;
+  const zone = scope.kind === 'group' && scope.within !== 'wall' ? groupBox : area;
   if (zone === null) return { ok: false, reason: 'no-layout-area' };
 
   const gap = options.gap ?? doc.constraints.minGap;
@@ -105,7 +151,7 @@ export function buildLayoutRequest(doc: WallDoc, scope: LayoutScope, options: La
   const stayGap = sx(Math.max(gapX, gapY));
 
   const movable = readingOrder(unordered);
-  const moving = new Set<string>(movable.map((item) => item.id));
+  const moving = new Set<string>(movable.flatMap((unit) => unit.leaves.map((leaf) => leaf.id)));
   const obstacles: Obstacle[] = selectKeepOuts(doc).map((o) => ({ id: o.id, rect: o.rect, clearance: o.clearance }));
   for (const item of itemList(doc)) {
     if (!moving.has(item.id)) obstacles.push({ id: item.id, rect: item.rect, clearance: stayGap });
@@ -117,19 +163,75 @@ export function buildLayoutRequest(doc: WallDoc, scope: LayoutScope, options: La
     gap: perAxis ? minItemGap : gap,
     ...(perAxis ? { gapX, gapY } : {}),
     ...(options.mode === 'row' && options.rowAlign !== undefined ? { rowAlign: options.rowAlign } : {}),
-    anchorY: doc.constraints.centerlineHeight,
+    // The wall's pieces gather round the centerline; a group's members stay at the group's own height.
+    anchorY: groupBox === null ? doc.constraints.centerlineHeight : sx(groupBox.y + Math.floor(groupBox.h / 2)),
     seed: options.seed,
     quantum: LAYOUT_QUANTUM,
   };
 
   return {
     ok: true,
-    items: movable.map((item) => ({ id: item.id, w: item.rect.w, h: item.rect.h })),
+    scope,
+    items: movable.map((unit) => ({ id: unit.id, w: unit.rect.w, h: unit.rect.h })),
     obstacles,
     zone,
     opts,
-    movable: movable.map((item) => item.id),
+    blocks: movable.map((unit) => ({ id: unit.id, rect: unit.rect, members: unit.leaves.map((leaf) => leaf.id) })),
+    movable: movable.map((unit) => unit.id),
     minItemGap,
     lockedInScope,
+    groupBox,
   };
+}
+
+/**
+ * Where each item ends up when every block goes to its placement: the block's move,
+ * applied to each of its members, so a group's pieces keep their places relative to each
+ * other (A-14). Members of a block the placements leave out are not listed.
+ */
+export function memberPlacements(request: Pick<BuiltLayoutRequest, 'blocks'>, placements: readonly Placement[]): Array<{ id: ItemId; dx: number; dy: number }> {
+  const at = new Map(placements.map((p) => [p.id, p]));
+  return request.blocks.flatMap((block) => {
+    const p = at.get(block.id);
+    if (p === undefined) return [];
+    const dx = p.x - block.rect.x;
+    const dy = p.y - block.rect.y;
+    return block.members.map((id) => ({ id, dx, dy }));
+  });
+}
+
+/**
+ * A group run's result, put back where the group was (A-15). The engine arranges the
+ * members inside the group's old bounding box, or the whole layout area, and the
+ * arrangement is rarely the size the box was. The whole result is slid, as one, so that
+ * its bounding box is centered on the old box's center: to the 1/8" grid, and where the
+ * center cannot be matched exactly, to the grid position to the left or below.
+ *
+ * The slid result is checked again with `validatePlacements`, against the same obstacles
+ * and gap, inside the layout area. If it would come too close to anything, or leave the
+ * layout area, the slide is dropped and the engine's own result is returned as it is:
+ * that one is valid by the engine's contract. So are a result that is already centered,
+ * and a request that is not a group run.
+ */
+export function recenterOnBox(request: BuiltLayoutRequest, placements: readonly Placement[], layoutArea: Rect | null): Placement[] {
+  const kept = [...placements];
+  const { groupBox, items } = request;
+  if (groupBox === null) return kept;
+  const size = new Map(items.map((item) => [item.id, item]));
+  const result = union(
+    placements.flatMap((p) => {
+      const item = size.get(p.id);
+      return item === undefined ? [] : [{ x: sx(p.x), y: sx(p.y), w: item.w, h: item.h }];
+    }),
+  );
+  if (result === null) return kept;
+  const q = request.opts.quantum ?? LAYOUT_QUANTUM;
+  // Twice the centers, so half-units stay whole; then down to the grid.
+  const slide = (old: number, oldSize: number, now: number, nowSize: number): number => Math.floor((2 * old + oldSize - (2 * now + nowSize)) / (2 * q)) * q + 0;
+  const dx = slide(groupBox.x, groupBox.w, result.x, result.w);
+  const dy = slide(groupBox.y, groupBox.h, result.y, result.h);
+  if (dx === 0 && dy === 0) return kept;
+  const slid = placements.map((p) => ({ id: p.id, x: sx(p.x + dx), y: sx(p.y + dy) }));
+  const bounds = layoutArea ?? request.zone;
+  return validatePlacements(items, slid, request.obstacles, bounds, request.minItemGap).length === 0 ? slid : kept;
 }

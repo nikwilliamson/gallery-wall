@@ -1,12 +1,13 @@
-import { useEffect, useRef, type PointerEvent as ReactPointerEvent } from 'react';
+import { useEffect, useRef, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { POSITION_QUANTUM } from '../doc/fixtures';
-import type { FixtureId, ItemId, WallDoc } from '../doc/types';
+import { isEffectivelyLocked } from '../doc/groups';
+import type { FixtureId, GroupId, ItemId, WallDoc } from '../doc/types';
 import { beginGesture } from '../interaction/gesture';
 import { IDLE, reduce, type InteractionEvent, type InteractionState, type PointerTarget } from '../interaction/machine';
 import { collisionPreviewer, resizeCollisionPreviewer } from '../interaction/preview';
 import { HANDLES, resizePieceOf, type Handle } from '../interaction/resize';
 import { sceneOf } from '../interaction/scene';
-import { resolveClickTarget } from '../interaction/selection';
+import { liveEnteredGroup, resolveClick } from '../interaction/selection';
 import { readoutsFor, snapThreshold } from '../interaction/snap';
 import { updateItem } from '../store/actions/items';
 import { duplicatePieces, movePieces } from '../store/actions/selection';
@@ -23,11 +24,22 @@ export interface CanvasPointerHandlers {
   onPointerUp(e: ReactPointerEvent<HTMLElement>): void;
   onPointerCancel(e: ReactPointerEvent<HTMLElement>): void;
   onPointerLeave(e: ReactPointerEvent<HTMLElement>): void;
+  onDoubleClick(e: ReactMouseEvent<HTMLElement>): void;
 }
 
 /** The id of the item or fixture under the pointer, read from the `data-kind` / `data-id` the layers render. */
 function idAt(e: ReactPointerEvent<HTMLElement>): string | null {
   const hit = e.target instanceof Element ? e.target.closest('[data-kind="item"], [data-kind="fixture"]') : null;
+  return hit?.getAttribute('data-id') ?? null;
+}
+
+/**
+ * The same for a double-click. Its two presses each captured the pointer, so the event
+ * arrives with the canvas itself as its target, not the piece: the piece is found from
+ * where the pointer is.
+ */
+function idUnder(e: ReactMouseEvent<HTMLElement>): string | null {
+  const hit = document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-kind="item"], [data-kind="fixture"]');
   return hit?.getAttribute('data-id') ?? null;
 }
 
@@ -37,18 +49,32 @@ function handleAt(e: ReactPointerEvent<HTMLElement>): PointerTarget | null {
   const handle = hit?.getAttribute('data-handle') as Handle | null | undefined;
   const id = hit?.getAttribute('data-handle-for');
   if (handle === null || handle === undefined || id === null || id === undefined || !HANDLES.includes(handle)) return null;
-  const item = docStore.getState().doc.items[id as ItemId];
-  if (item === undefined || item.locked) return null;
+  const { doc } = docStore.getState();
+  const item = doc.items[id as ItemId];
+  // A lock on the piece or on a group around it pins its size too (LOCK-1, LOCK-2).
+  if (item === undefined || isEffectivelyLocked(doc, item.id)) return null;
   return { kind: 'handle', id: item.id, handle, piece: resizePieceOf(item, POSITION_QUANTUM) };
 }
 
-/** What a press here is on. Every click on a piece goes through `resolveClickTarget`. */
+/**
+ * What a press here is on. Every click on a piece goes through `resolveClick`: a piece in
+ * a group stands for the group, unless that group is entered. A press on a piece outside
+ * the entered group leaves that group there and then (one level, or to the wall), and the
+ * selection made inside it goes with it, so the press starts from a clean slate.
+ */
 function targetAt(e: ReactPointerEvent<HTMLElement>): PointerTarget {
   const handle = handleAt(e);
   if (handle !== null) return handle;
   const raw = idAt(e);
-  const id = raw === null ? null : resolveClickTarget(docStore.getState().doc, uiStore.getState(), raw);
-  return id === null ? { kind: 'empty' } : { kind: 'piece', id };
+  const ui = uiStore.getState();
+  const { doc } = docStore.getState();
+  const click = raw === null ? null : resolveClick(doc, ui, raw);
+  if (click === null) return { kind: 'empty' };
+  if (click.enteredGroupId !== liveEnteredGroup(doc, ui.enteredGroupId)) {
+    ui.setSelection([]);
+    ui.setEnteredGroup(click.enteredGroupId);
+  }
+  return { kind: 'piece', id: click.target };
 }
 
 /**
@@ -92,12 +118,16 @@ export function useCanvasPointer(view: Size | null, enabled: boolean): CanvasPoi
     mods: { shift: keys.current.shift, alt: keys.current.alt },
   });
 
+  /** The wall as the machine sees it now: which pieces stand for a group, and what is locked. */
+  const scene = () => sceneOf(docStore.getState().doc, wizardStore.getState(), uiStore.getState().enteredGroupId);
+
   const dispatch = (event: InteractionEvent): void => {
     const { state: next, effects } = reduce(state.current, event);
     state.current = next;
     for (const effect of effects) {
-      if (effect.type === 'select') uiStore.getState().setSelection(effect.ids as Array<ItemId | FixtureId>);
-      else if (effect.type === 'key') uiStore.getState().toggleKeyObject(effect.id as ItemId);
+      if (effect.type === 'select') uiStore.getState().setSelection(effect.ids as Array<ItemId | FixtureId | GroupId>);
+      else if (effect.type === 'key') uiStore.getState().toggleKeyObject(effect.id as ItemId | GroupId);
+      else if (effect.type === 'enter') uiStore.getState().setEnteredGroup(effect.id as GroupId | null);
       // The scene already left wall features out unless wall setup is open; the action checks again.
       else if (effect.type === 'move') movePieces(docStore, effect.ids, effect.delta, wizardStore.getState());
       else if (effect.type === 'duplicate') duplicatePieces(docStore, uiStore, effect.ids, effect.delta);
@@ -172,11 +202,12 @@ export function useCanvasPointer(view: Size | null, enabled: boolean): CanvasPoi
     dispatch({ type });
   };
 
-  /** A locked piece under an idle pointer shows its lock badge (LOCK-2). */
+  /** A locked piece under an idle pointer shows its lock badge, and a piece its group holds shows the group's (LOCK-2). */
   const hover = (e: ReactPointerEvent<HTMLElement>): void => {
     const id = idAt(e);
-    const item = id === null ? undefined : docStore.getState().doc.items[id as ItemId];
-    transientStore.getState().setHoverLocked(item?.locked === true ? item.id : null);
+    const { doc } = docStore.getState();
+    const item = id === null ? undefined : doc.items[id as ItemId];
+    transientStore.getState().setHoverLocked(item !== undefined && isEffectivelyLocked(doc, item.id) ? item.id : null);
   };
 
   return {
@@ -184,14 +215,16 @@ export function useCanvasPointer(view: Size | null, enabled: boolean): CanvasPoi
       if (!enabled || e.button !== 0 || pointer.current !== null) return;
       const at = points(e);
       if (at === null) return;
+      // Worked out first: a press outside the entered group leaves it, which changes the selection and the scene.
+      const target = targetAt(e);
       dispatch({
         type: 'down',
         ...at,
-        target: targetAt(e),
+        target,
         mods: { shift: e.shiftKey, toggle: e.metaKey || e.ctrlKey, alt: e.altKey },
         selection: uiStore.getState().selection,
         // Outside wall setup the scene has every wall feature locked: it selects but does not drag.
-        scene: sceneOf(docStore.getState().doc, wizardStore.getState()),
+        scene: scene(),
       });
       if (state.current.mode === 'idle') return;
       pointer.current = e.pointerId;
@@ -225,6 +258,12 @@ export function useCanvasPointer(view: Size | null, enabled: boolean): CanvasPoi
     onPointerCancel: (e) => finish(e, 'cancel'),
     onPointerLeave() {
       transientStore.getState().setHoverLocked(null);
+    },
+    onDoubleClick(e) {
+      // GROUP-2: on a piece that stands for a group, enter the group and pick the member under the pointer.
+      if (!enabled || e.button !== 0) return;
+      const id = idUnder(e);
+      if (id !== null) dispatch({ type: 'doubleClick', id, scene: scene() });
     },
   };
 }

@@ -150,3 +150,45 @@ describe('uiStore: key object and arrange preferences', () => {
     expect(store.getState()).toMatchObject({ keyObjectId: null, alignTarget: 'wall', distributeBy: 'centers', selection: [] });
   });
 });
+
+describe('uiStore: the notice and the entered group', () => {
+  it('holds a notice until the selection changes or it is cleared, and a reset drops it', () => {
+    const ui = createUiStore();
+    expect(ui.getState().notice).toBeNull();
+    ui.getState().setNotice('Groups nest one level deep');
+    expect(ui.getState().notice).toBe('Groups nest one level deep');
+    // The same selection again is not a change.
+    ui.getState().setSelection([]);
+    expect(ui.getState().notice).toBe('Groups nest one level deep');
+    ui.getState().setSelection(['a' as never]);
+    expect(ui.getState().notice).toBeNull();
+    ui.getState().setNotice('again');
+    ui.getState().setNotice(null);
+    expect(ui.getState().notice).toBeNull();
+    ui.getState().setNotice('once more');
+    ui.getState().reset();
+    expect(ui.getState().notice).toBeNull();
+  });
+
+  it('does not notify when the notice or the entered group is set to what it already is', () => {
+    const ui = createUiStore();
+    let calls = 0;
+    ui.subscribe(() => calls++);
+    ui.getState().setNotice(null);
+    ui.getState().setEnteredGroup(null);
+    expect(calls).toBe(0);
+    ui.getState().setEnteredGroup('g' as never);
+    ui.getState().setEnteredGroup('g' as never);
+    ui.getState().setNotice('x');
+    ui.getState().setNotice('x');
+    expect(calls).toBe(2);
+    expect(ui.getState().enteredGroupId).toBe('g');
+  });
+
+  it('a group can be the key object', () => {
+    const ui = createUiStore();
+    ui.getState().setSelection(['g' as never, 'a' as never]);
+    ui.getState().toggleKeyObject('g' as never);
+    expect(ui.getState().keyObjectId).toBe('g');
+  });
+});

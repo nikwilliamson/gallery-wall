@@ -6,6 +6,7 @@
 import { castDraft, type Draft } from 'immer';
 import { bulkUpdate, type BulkChange, type BulkResult } from '../../doc/bulk';
 import { sizePresetFor, type Orientation } from '../../doc/framing';
+import { isEffectivelyLocked, selectionLeaves, withEffectiveLocks } from '../../doc/groups';
 import { defaultItemRect, itemName } from '../../doc/items';
 import { createPiece, libraryPiece, pieceSize } from '../../doc/library';
 import { clampTvUtility, diagonalFromOuter } from '../../doc/tv';
@@ -135,19 +136,22 @@ function tvFollowUp(current: TvItem, applied: ItemChange, change: ItemChange): T
 
 /**
  * Changes one item. Only the fields its type has are applied, and only those that differ.
- * A locked item keeps its position and size (LOCK-1): `rect` is dropped, and the rest of
- * the change (colours, mat, label) still goes through.
+ * A locked item keeps its position and size (LOCK-1), and so does an item in a locked
+ * group (LOCK-2): `rect` is dropped, and the rest of the change (colours, mat, label)
+ * still goes through.
  */
 export function updateItem(store: DocStore, id: ItemId, change: ItemChange): void {
-  const current = store.getState().doc.items[id];
+  const { doc } = store.getState();
+  const current = doc.items[id];
   if (current === undefined) return;
+  const pinned = isEffectivelyLocked(doc, id);
 
   const fields: ReadonlyArray<keyof ItemChange> = FIELDS[current.type];
   const applied: ItemChange = {};
   for (const field of fields) {
     const value = change[field];
     if (value === undefined) continue;
-    if (field === 'rect' && current.locked) continue;
+    if (field === 'rect' && pinned) continue;
     if (same(value, Reflect.get(current, field))) continue;
     Object.assign(applied, { [field]: value });
   }
@@ -169,18 +173,15 @@ export function updateItem(store: DocStore, id: ItemId, change: ItemChange): voi
 
 /**
  * Sets one field on every piece named by `ids` that has it (SEL-4, FRAME-3), as one undo
- * step: "Set frame colour on 5 pieces". Locked pieces take style edits like any other
- * (LOCK-1). All or nothing: when the value would leave any piece invalid, nothing is
- * committed and the result carries the message to show. A change that alters nothing is
- * fine and is not an undo step.
+ * step: "Set frame colour on 5 pieces". A group id stands for every piece in the group.
+ * Locked pieces, and pieces in a locked group, take style edits like any other (LOCK-1).
+ * All or nothing: when the value would leave any piece invalid, nothing is committed and
+ * the result carries the message to show. A change that alters nothing is fine and is not
+ * an undo step.
  */
 export function bulkEdit(store: DocStore, ids: readonly string[], change: BulkChange): BulkResult {
   const { doc } = store.getState();
-  const items = ids.flatMap((id) => {
-    const item = doc.items[id as ItemId];
-    return item === undefined ? [] : [item];
-  });
-  const result = bulkUpdate(items, change);
+  const result = bulkUpdate(withEffectiveLocks(doc, selectionLeaves(doc, ids)), change);
   if (!result.ok || result.updates.length === 0) return result;
   store.getState().commit(result.label, (draft) => {
     for (const { id, patch } of result.updates) {
@@ -193,11 +194,13 @@ export function bulkEdit(store: DocStore, ids: readonly string[], change: BulkCh
 
 /**
  * Moves the item so its left/bottom corner is at `to`. Nothing on the wall blocks it (A-7).
- * A locked item does not move, and a move that changes nothing is not an undo step.
+ * A locked item does not move, nor one in a locked group, and a move that changes nothing
+ * is not an undo step.
  */
 export function moveItem(store: DocStore, id: ItemId, to: Pt): void {
-  const current = store.getState().doc.items[id];
-  if (current === undefined || current.locked) return;
+  const { doc } = store.getState();
+  const current = doc.items[id];
+  if (current === undefined || isEffectivelyLocked(doc, id)) return;
   if (current.rect.x === to.x && current.rect.y === to.y) return;
   store.getState().commit(`Move ${itemName(current)}`, (draft) => {
     const item = draft.items[id];
@@ -205,7 +208,7 @@ export function moveItem(store: DocStore, id: ItemId, to: Pt): void {
   });
 }
 
-/** Takes `memberId` out of the group that lists it. A group left empty goes too, and so on up. */
+/** Takes `memberId` out of the group that lists it. A group left empty goes too (with its position reference), and so on up. */
 function leaveGroup(draft: Draft<WallDoc>, groupId: GroupId, memberId: ItemId | GroupId): void {
   const group = draft.groups[groupId];
   if (group === undefined) return;
@@ -213,6 +216,7 @@ function leaveGroup(draft: Draft<WallDoc>, groupId: GroupId, memberId: ItemId | 
   if (group.memberIds.length > 0) return;
   const parent = group.parentGroupId;
   delete draft.groups[groupId];
+  prunePositionRef(draft, groupId);
   if (parent !== null) leaveGroup(draft, parent, groupId);
 }
 

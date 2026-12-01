@@ -11,6 +11,8 @@ export interface SelectionOutline {
   readonly rect: Rect;
   /** The key object: the piece the others align to. Its outline is heavier. */
   readonly isKey?: boolean;
+  /** A group: one dashed outline around all its pieces, in place of an outline on each. */
+  readonly group?: boolean;
 }
 
 interface Shared {
@@ -24,13 +26,15 @@ export function SelectionOutlines({ outlines, wallHeight, theme, pxPerUnit }: Sh
   const offset = theme.selectionOffsetPx / pxPerUnit;
   return (
     <>
-      {outlines.map(({ id, rect, isKey = false }) => {
+      {outlines.map(({ id, rect, isKey = false, group = false }) => {
         const box = rectToSvg(rect, wallHeight);
         return (
           <rect
             key={id}
             data-selection-for={id}
+            data-selection-kind={group ? 'group' : undefined}
             data-key-object={isKey ? 'true' : undefined}
+            strokeDasharray={group ? theme.groupDashPx.map((n) => n / pxPerUnit).join(' ') : undefined}
             x={box.x - offset}
             y={box.y - offset}
             width={box.width + 2 * offset}
@@ -66,6 +70,30 @@ export function LockBadge({ id, rect, title = 'Locked', wallHeight, theme, pxPer
       <path d="M5.75 7.5 V6 a2.25 2.25 0 0 1 4.5 0 V7.5" fill="none" stroke={theme.lockGlyphFill} strokeWidth={1.25} strokeLinecap="round" />
       <rect x={4.5} y={7.25} width={7} height={5} rx={1} fill={theme.lockGlyphFill} />
     </g>
+  );
+}
+
+/**
+ * The boundary of the group that is entered (GROUP-2): a faint dotted box a little outside
+ * its pieces, so it is plain which pieces a click now picks one at a time.
+ */
+function EnteredBoundary({ id, rect, wallHeight, theme, pxPerUnit }: Shared & SelectionOutline) {
+  const box = rectToSvg(rect, wallHeight);
+  const offset = (theme.selectionOffsetPx + 5) / pxPerUnit;
+  return (
+    <rect
+      data-entered-group={id}
+      x={box.x - offset}
+      y={box.y - offset}
+      width={box.width + 2 * offset}
+      height={box.height + 2 * offset}
+      rx={3 / pxPerUnit}
+      fill="none"
+      stroke={theme.selectionStroke}
+      strokeOpacity={theme.enteredStrokeOpacity}
+      strokeWidth={theme.selectionStrokePx / pxPerUnit}
+      strokeDasharray={theme.enteredDashPx.map((n) => n / pxPerUnit).join(' ')}
+    />
   );
 }
 
@@ -162,6 +190,7 @@ export function GuidesLayer({
   outlines,
   locks = [],
   handles = null,
+  entered = null,
   placing = null,
   wallHeight,
   theme,
@@ -173,6 +202,8 @@ export function GuidesLayer({
   locks?: readonly SelectionOutline[];
   /** The piece that shows resize handles. */
   handles?: SelectionOutline | null;
+  /** The group that is entered, and its bounding box. */
+  entered?: SelectionOutline | null;
   /** A library piece to draw where it would land. The canvas draws its own, in `children`. */
   placing?: PlacingPreview | null;
   children?: ReactNode;
@@ -180,6 +211,7 @@ export function GuidesLayer({
   const shared: Shared = { wallHeight, theme, pxPerUnit };
   return (
     <g data-layer="guides" pointerEvents="none">
+      {entered !== null && <EnteredBoundary {...entered} {...shared} />}
       <SelectionOutlines outlines={outlines} {...shared} />
       {locks.map((lock) => (
         <LockBadge key={lock.id} {...lock} {...shared} />

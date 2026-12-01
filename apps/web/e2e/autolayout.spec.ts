@@ -270,19 +270,19 @@ test('Row puts five small frames in one line, centered on 57"', async ({ page })
 });
 
 test('frames that do not fit: nothing moves, the message says by how much, and "Use a … gap" re-runs and fits', async ({ page }) => {
-  // Five 16" frames with 4" gaps need 96" in a row; right of the door and its clearance there is about 90".
-  const frames = Array.from({ length: 5 }, (_, i): SeedFrame => ({ x: 52 + i * 18, y: 10, w: 16, h: 20 }));
-  const errors = await openWall(page, frames, { fixtures: true });
+  // Seven 16" frames with 5" gaps need 142" in a row; inside the margins the wall has 138".
+  const frames = Array.from({ length: 7 }, (_, i): SeedFrame => ({ x: 4 + i * 18, y: 10, w: 16, h: 20 }));
+  const errors = await openWall(page, frames);
   const before = byId(await placed(page));
-  await gapField(page).fill('4');
+  await gapField(page).fill('5');
   await gapField(page).press('Enter');
-  await expect(gapField(page)).toHaveValue('4"');
+  await expect(gapField(page)).toHaveValue('5"');
 
   await modeButton(page, 'Row').click();
   await expect(status(page)).toHaveAttribute('data-status', 'failed');
   await expect(status(page)).toHaveAttribute('data-reason', 'overflow');
   await expect(status(page)).toContainText('Nothing was moved.');
-  await expect(status(page)).toContainText(/These pieces need .+" more width and 0" more height at a 4" gap\./);
+  await expect(status(page)).toContainText('These pieces need 4" more width and 0" more height at a 5" gap.');
   await expect(status(page)).not.toContainText(/zone|grow/i);
   expect(byId(await placed(page))).toEqual(before);
   await expect(undo(page)).toBeDisabled();
@@ -292,11 +292,11 @@ test('frames that do not fit: nothing moves, the message says by how much, and "
 
   await useGap.click();
   await expect(status(page)).toHaveAttribute('data-status', 'done');
-  await expect(status(page)).toContainText('Arranged 5 pieces.');
+  await expect(status(page)).toContainText('Arranged 7 pieces.');
   expect(byId(await placed(page))).not.toEqual(before);
   // The panel's gap is now the one that fit; it is under the wall's 2" minimum or not, and the pieces keep it.
   const used = inchesOf(await gapField(page).inputValue());
-  expect(used).toBeLessThan(4);
+  expect(used).toBeLessThan(5);
   const after = await placed(page);
   for (const [i, a] of after.entries()) for (const b of after.slice(i + 1)) expect(separation(a, b)).toBeGreaterThanOrEqual(used);
   // One step, and the wall's own minimum gap is untouched.
@@ -306,6 +306,31 @@ test('frames that do not fit: nothing moves, the message says by how much, and "
   await page.mouse.click(empty.x, empty.y);
   await expect(outlines(page)).toHaveCount(0);
   await expect(inspector(page).getByRole('textbox', { name: 'Minimum gap', exact: true })).toHaveValue('2"');
+  expect(errors).toEqual([]);
+});
+
+test('a row the door is in the way of: blocked, not short of room, and the gap that gets past it is offered', async ({ page }) => {
+  // Five 16" frames with 4" gaps need 96" in a row, which the wall has; right of the door and its clearance there is about 90".
+  const frames = Array.from({ length: 5 }, (_, i): SeedFrame => ({ x: 52 + i * 18, y: 10, w: 16, h: 20 }));
+  const errors = await openWall(page, frames, { fixtures: true });
+  const before = byId(await placed(page));
+  await gapField(page).fill('4');
+  await gapField(page).press('Enter');
+  await expect(gapField(page)).toHaveValue('4"');
+
+  await modeButton(page, 'Row').click();
+  await expect(status(page)).toHaveAttribute('data-status', 'failed');
+  await expect(status(page)).toHaveAttribute('data-reason', 'blocked');
+  await expect(status(page)).toContainText('They’d fit an empty wall, but fixtures leave too little clear space.');
+  await expect(status(page)).toContainText('Use a smaller gap, or select fewer pieces.');
+  await expect(status(page)).not.toContainText(/more width|zone|grow/i);
+  expect(byId(await placed(page))).toEqual(before);
+  await expect(undo(page)).toBeDisabled();
+
+  await status(page).getByRole('button', { name: /^Use a .+ gap$/ }).click();
+  await expect(status(page)).toHaveAttribute('data-status', 'done');
+  await expect(status(page)).toContainText('Arranged 5 pieces.');
+  expect(inchesOf(await gapField(page).inputValue())).toBeLessThan(4);
   expect(errors).toEqual([]);
 });
 
@@ -330,7 +355,7 @@ test('frames blocked by what is on the wall: the blocked wording, and no gap to 
   expect(errors).toEqual([]);
 });
 
-test('Salon arranges twelve mixed frames and Shuffle gives another layout, or says plainly that it is not built yet', async ({ page }) => {
+test('Salon arranges twelve mixed frames and Shuffle gives another layout', async ({ page }) => {
   const sizes: ReadonlyArray<readonly [number, number]> = [
     [16, 20],
     [11, 14],
@@ -350,16 +375,6 @@ test('Salon arranges twelve mixed frames and Shuffle gives another layout, or sa
   const before = byId(await placed(page));
 
   await modeButton(page, 'Salon').click();
-  await expect(status(page)).toHaveAttribute('data-status', /^(done|error)$/);
-  if ((await status(page).getAttribute('data-status')) === 'error') {
-    // The engine has no Salon yet: the panel says so in plain words and nothing has moved.
-    await expect(status(page)).toHaveText('Salon isn’t available yet: Layout mode "salon" arrives in v1.');
-    expect(byId(await placed(page))).toEqual(before);
-    await expect(undo(page)).toBeDisabled();
-    expect(errors).toEqual([]);
-    return;
-  }
-
   await expect(status(page)).toContainText('Arranged 12 pieces.');
   await expectClean(page);
   const first = byId(await placed(page));

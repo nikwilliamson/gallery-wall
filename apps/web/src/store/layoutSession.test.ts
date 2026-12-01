@@ -1,14 +1,29 @@
-import { inches, sx } from '@salon/geometry';
+import { inches, rect, sx } from '@salon/geometry';
 import { distribute, type LayoutResult, type LayoutSuccess } from '@salon/layout';
 import { describe, expect, it } from 'vitest';
 import { selectCollisions } from '../doc/collisions';
+import { groupBounds, groupItems } from '../doc/groups';
+import { newGroupId } from '../doc/ids';
+import { describeFailure } from '../doc/layoutMessages';
 import { addFrames, corners, doorWall, itemId, mixedDozen, pile } from '../doc/layoutTesting';
+import { parseDoc } from '../doc/schema';
 import type { LayoutScope } from '../doc/toLayoutRequest';
-import type { ItemId, WallDoc } from '../doc/types';
+import type { Group, GroupId, ItemId, WallDoc } from '../doc/types';
+import { retryWithinWall } from './actions/layout';
 import { handleRequest } from '../worker/handleRequest';
 import type { LayoutJob, LayoutOutcome } from '../worker/protocol';
 import { createDocStore, type DocStore } from './docStore';
-import { createLayoutSession, INVALID_LAYOUT, NO_LAYOUT_AREA, NOTHING_SELECTED_TO_ARRANGE, NOTHING_TO_ARRANGE, seedFor, type LayoutSession } from './layoutSession';
+import {
+  createLayoutSession,
+  GROUP_LOCKED,
+  INVALID_LAYOUT,
+  NO_LAYOUT_AREA,
+  NOTHING_IN_GROUP_TO_ARRANGE,
+  NOTHING_SELECTED_TO_ARRANGE,
+  NOTHING_TO_ARRANGE,
+  seedFor,
+  type LayoutSession,
+} from './layoutSession';
 import { setWallWidth } from './actions/wall';
 import { createUiStore, type UiStore } from './uiStore';
 
@@ -68,6 +83,24 @@ describe('seedFor', () => {
     expect(seedFor({ lastMode: 'salon', seed: 5 }, 'salon', true)).toBe(6);
     expect(seedFor({ lastMode: 'grid', seed: 5 }, 'salon', true)).toBe(0);
     expect(seedFor({ lastMode: null, seed: 1 }, 'salon', true)).toBe(0);
+  });
+
+  it('a first Salon run is seed 0 whatever seed was left behind', () => {
+    expect(seedFor({ lastMode: null, seed: 9 }, 'salon', false)).toBe(0);
+    expect(seedFor({ lastMode: 'row', seed: 9 }, 'salon', false)).toBe(0);
+  });
+
+  it('Shuffle wraps on the size of the pool the last result reported', () => {
+    expect(seedFor({ lastMode: 'salon', seed: 3 }, 'salon', true, 11)).toBe(4);
+    expect(seedFor({ lastMode: 'salon', seed: 10 }, 'salon', true, 11)).toBe(0);
+    // A seed left past a pool that has since shrunk comes back inside it.
+    expect(seedFor({ lastMode: 'salon', seed: 20 }, 'salon', true, 4)).toBe(1);
+    expect(seedFor({ lastMode: 'salon', seed: -1 }, 'salon', true, 4)).toBe(0);
+    // No pool size known (after a reload, say): the seed counts on and the engine wraps it.
+    expect(seedFor({ lastMode: 'salon', seed: 10 }, 'salon', true)).toBe(11);
+    expect(seedFor({ lastMode: 'salon', seed: 10 }, 'salon', true, 0)).toBe(11);
+    // A plain run never steps.
+    expect(seedFor({ lastMode: 'salon', seed: 10 }, 'salon', false, 11)).toBe(10);
   });
 });
 
@@ -250,14 +283,14 @@ describe('layout session with a fake engine', () => {
 
   it('shows an engine error in plain words and moves nothing', async () => {
     const { store, ui, session } = setup(addFrames(doorWall(), pile(3)), () =>
-      Promise.resolve({ jobId: 1, ok: false, error: 'Layout mode "salon" arrives in v1' }),
+      Promise.resolve({ jobId: 1, ok: false, error: 'Layout worker failed: boom' }),
     );
     expect(await session.run(WALL, 'salon')).toBe('error');
     expect(labels(store)).toEqual([]);
     expect(ui.getState().layout).toEqual({
       status: 'error',
       mode: 'salon',
-      message: 'Salon isn’t available yet: Layout mode "salon" arrives in v1.',
+      message: 'Salon couldn’t run: Layout worker failed: boom',
       revision: 0,
     });
   });
@@ -435,8 +468,8 @@ describe('layout session with the real engine', () => {
     expect(corners(store.getState().doc)).toEqual(before);
     const { layout } = ui.getState();
     if (layout.status !== 'failed') throw new Error('expected a failure');
-    expect(layout.failure.reason).toBe('overflow');
-    expect(layout.failure.overflowW).toBeGreaterThan(0);
+    // They would fit the wall if the door were not in it: blocked, with nothing to add to the wall.
+    expect(layout.failure).toMatchObject({ reason: 'blocked', overflowW: 0, overflowH: 0 });
     const fits = layout.failure.gapThatFits;
     if (fits === null) throw new Error('expected a gap that fits');
     expect(fits).toBeLessThan(inches(4));
@@ -462,15 +495,10 @@ describe('layout session with the real engine', () => {
     expect(found.every((c) => c.severity === 'amber' && c.kind === 'item-gap')).toBe(true);
   });
 
-  it('Salon: arranges twelve mixed frames with no collision mark, or says plainly that it is not built yet', async () => {
-    const { store, ui, session } = setup(addFrames(doorWall(), mixedDozen()), realEngine);
-    const outcome = await session.run(WALL, 'salon');
-    if (outcome === 'error') {
-      expect(ui.getState().layout).toMatchObject({ status: 'error', message: expect.stringContaining('Salon isn’t available yet') });
-      expect(store.getState().undoStack).toHaveLength(0);
-      return;
-    }
-    expect(outcome).toBe('committed');
+  it('Salon: arranges twelve mixed frames with no collision mark, and Shuffle gives another layout', async () => {
+    const { store, session } = setup(addFrames(doorWall(), mixedDozen()), realEngine);
+    expect(await session.run(WALL, 'salon')).toBe('committed');
+    expect(store.getState().doc.zone).toMatchObject({ lastMode: 'salon', seed: 0 });
     expect(selectCollisions(store.getState().doc)).toEqual([]);
     const first = corners(store.getState().doc);
     expect(await session.run(WALL, 'salon', { shuffle: true })).toBe('committed');
@@ -479,5 +507,253 @@ describe('layout session with the real engine', () => {
     expect(selectCollisions(store.getState().doc)).toEqual([]);
     store.getState().undo();
     expect(corners(store.getState().doc)).toEqual(first);
+  });
+});
+
+describe('Shuffle and the pool', () => {
+  /** An engine that says every result is layout `seed mod count` of `count`. */
+  const pooled =
+    (count: number) =>
+    (job: LayoutJob): Promise<LayoutOutcome> =>
+      Promise.resolve({ jobId: 1, ok: true, ms: 1, result: { ...inARow(job), variants: { index: ((job.opts.seed % count) + count) % count, count } } });
+
+  it('a first Salon run is seed 0, and Shuffle steps through the pool and wraps to the start', async () => {
+    const { store, ui, session } = setup(addFrames(doorWall(), pile(3)), pooled(3));
+    // A seed left over from another mode does not carry into Salon.
+    store.getState().commit('seed', (draft) => {
+      draft.zone.lastMode = 'grid';
+      draft.zone.seed = 7;
+    });
+    expect(await session.run(WALL, 'salon')).toBe('committed');
+    expect(store.getState().doc.zone).toMatchObject({ lastMode: 'salon', seed: 0 });
+    const seen: number[] = [];
+    for (let i = 0; i < 5; i++) {
+      // The doc does not change between shuffles here, so keep the result current by hand.
+      expect(await session.run(WALL, 'salon', { shuffle: true })).toBe('committed');
+      seen.push(store.getState().doc.zone.seed);
+      const { layout } = ui.getState();
+      if (layout.status !== 'done') throw new Error('expected a result');
+      expect(layout.summary.variants?.index).toBeLessThan(3);
+      expect(layout.summary.seed).toBe(layout.summary.variants?.index);
+    }
+    expect(seen).toEqual([1, 2, 0, 1, 2]);
+  });
+
+  it('a seed saved past the pool is stored back inside it, and a plain run repeats it', async () => {
+    const { store, session } = setup(addFrames(doorWall(), pile(3)), pooled(4));
+    store.getState().commit('seed', (draft) => {
+      draft.zone.lastMode = 'salon';
+      draft.zone.seed = 9;
+    });
+    // No result yet in this session (a reload): the seed counts on, and the engine's index is what is kept.
+    expect(await session.run(WALL, 'salon', { shuffle: true })).toBe('committed');
+    expect(store.getState().doc.zone.seed).toBe(2);
+    expect(await session.run(WALL, 'salon')).toBe('committed');
+    expect(store.getState().doc.zone.seed).toBe(2);
+  });
+
+  it('the real engine: the hint’s layout number never passes the pool’s size', async () => {
+    const { store, ui, session } = setup(addFrames(doorWall(), pile(3)), realEngine);
+    expect(await session.run(WALL, 'salon')).toBe('committed');
+    const first = ui.getState().layout;
+    if (first.status !== 'done' || first.summary.variants === undefined) throw new Error('expected variants');
+    const { count } = first.summary.variants;
+    expect(first.summary.variants.index).toBe(0);
+    for (let i = 1; i <= count + 1; i++) {
+      await session.run(WALL, 'salon', { shuffle: true });
+      const { layout } = ui.getState();
+      if (layout.status !== 'done' || layout.summary.variants === undefined) throw new Error('expected variants');
+      expect(layout.summary.variants.index).toBe(i % count);
+      expect(store.getState().doc.zone.seed).toBe(i % count);
+    }
+  });
+});
+
+describe('layout session with groups', () => {
+  const gid = (raw: string): GroupId => newGroupId(() => raw);
+  /** Twelve 8" x 10" frames piled up; the three named `ids` are first set out as a tidy cluster and grouped as `g`. */
+  function wallWithGroup(change: Partial<Group> = {}): WallDoc {
+    const doc = addFrames(doorWall(), [
+      { id: 'a', x: 60, y: 20, w: 8, h: 10 },
+      { id: 'b', x: 70, y: 20, w: 8, h: 10 },
+      { id: 'c', x: 60, y: 32, w: 11, h: 14 },
+      ...pile(6),
+    ]);
+    const made = groupItems(doc, ['a', 'b', 'c'], () => 'g');
+    if (!made.ok) throw new Error(made.message);
+    const group = made.doc.groups[gid('g')];
+    if (group === undefined) throw new Error('no group');
+    return { ...made.doc, groups: { [group.id]: { ...group, ...change } } };
+  }
+  /** The same cluster grouped as `g`, with two tidy frames well away from it and nothing else. */
+  function clusterWall(change: Partial<Group> = {}): WallDoc {
+    const doc = addFrames(doorWall(), [
+      { id: 'a', x: 60, y: 20, w: 8, h: 10 },
+      { id: 'b', x: 70, y: 20, w: 8, h: 10 },
+      { id: 'c', x: 60, y: 32, w: 11, h: 14 },
+      { id: 'f1', x: 110, y: 60, w: 8, h: 10 },
+      { id: 'f2', x: 124, y: 60, w: 8, h: 10 },
+    ]);
+    const made = groupItems(doc, ['a', 'b', 'c'], () => 'g');
+    if (!made.ok) throw new Error(made.message);
+    const group = made.doc.groups[gid('g')];
+    if (group === undefined) throw new Error('no group');
+    return { ...made.doc, groups: { [group.id]: { ...group, ...change } } };
+  }
+  const offsets = (doc: WallDoc): Array<[number, number]> => {
+    const at = (name: string) => doc.items[itemId(name)]?.rect ?? { x: NaN, y: NaN };
+    return ['b', 'c'].map((name) => [at(name).x - at('a').x, at(name).y - at('a').y]);
+  };
+
+  it('a whole-wall run moves an unlocked group as one rigid block, with no collision afterwards (A-14)', async () => {
+    const { store, ui, session } = setup(wallWithGroup(), realEngine);
+    const before = store.getState().doc;
+    expect(await session.run(WALL, 'grid')).toBe('committed');
+    const after = store.getState().doc;
+    // The members keep their places relative to each other, to the unit.
+    expect(offsets(after)).toEqual(offsets(before));
+    expect(after.items[itemId('a')]?.rect).not.toEqual(before.items[itemId('a')]?.rect);
+    expect(selectCollisions(after)).toEqual([]);
+    expect(parseDoc(after)).toMatchObject({ ok: true });
+    // The group is one piece of the seven arranged, and is what is left selected.
+    expect(ui.getState().selection).toHaveLength(7);
+    expect(ui.getState().selection).toContain('g');
+    expect(labels(store)).toEqual(['Arrange 7 pieces: Grid']);
+    expect(ui.getState().layout).toMatchObject({ status: 'done', summary: { pieces: 7 } });
+    // The group's own mode is not the wall's.
+    expect(after.groups[gid('g')]).toMatchObject({ layoutMode: null });
+    store.getState().undo();
+    expect(corners(store.getState().doc)).toEqual(corners(before));
+  });
+
+  it('Salon and Row treat it the same way', async () => {
+    for (const mode of ['salon', 'row'] as const) {
+      const { store, session } = setup(wallWithGroup(), realEngine);
+      const before = store.getState().doc;
+      const outcome = await session.run(WALL, mode);
+      if (outcome !== 'committed') continue;
+      expect(offsets(store.getState().doc)).toEqual(offsets(before));
+      expect(selectCollisions(store.getState().doc)).toEqual([]);
+    }
+  });
+
+  it('a locked group stays exactly where it is and the rest goes round it', async () => {
+    const { store, ui, session } = setup(wallWithGroup({ locked: true }), realEngine);
+    const before = store.getState().doc;
+    expect(await session.run(WALL, 'grid')).toBe('committed');
+    const after = store.getState().doc;
+    for (const name of ['a', 'b', 'c']) expect(after.items[itemId(name)]?.rect).toEqual(before.items[itemId(name)]?.rect);
+    expect(selectCollisions(after)).toEqual([]);
+    expect(ui.getState().layout).toMatchObject({ status: 'done', summary: { pieces: 6, lockedLeft: 3 } });
+  });
+
+  it('a group run lines the members up over the old center, and saves the mode and seed on the group (A-15)', async () => {
+    const { store, ui, session } = setup(clusterWall(), realEngine);
+    const before = store.getState().doc;
+    const box = groupBounds(before, 'g');
+    if (box === null) throw new Error('no box');
+    ui.getState().setSelection([gid('g')]);
+
+    expect(await session.run({ kind: 'group', id: gid('g'), within: 'wall' }, 'row')).toBe('committed');
+    const after = store.getState().doc;
+    const row = groupBounds(after, 'g');
+    if (row === null) throw new Error('no box');
+    // One row: every member's center on one line, the standard gap between neighbours.
+    const members = ['a', 'b', 'c'].map((name) => after.items[itemId(name)]?.rect ?? rect(0, 0, 0, 0));
+    expect(new Set(members.map((r) => 2 * r.y + r.h)).size).toBe(1);
+    expect(row.w).toBe(inches(8 + 8 + 11 + 4));
+    // Centered on the old box, within 1/8".
+    expect(Math.abs(2 * row.x + row.w - (2 * box.x + box.w))).toBeLessThanOrEqual(4);
+    expect(Math.abs(2 * row.y + row.h - (2 * box.y + box.h))).toBeLessThanOrEqual(4);
+    expect(selectCollisions(after)).toEqual([]);
+    // Saved on the group, in the same step; the wall's own mode is untouched.
+    expect(after.groups[gid('g')]).toMatchObject({ layoutMode: 'row', layoutSeed: 0 });
+    expect(after.zone.lastMode).toBeNull();
+    expect(labels(store).at(-1)).toBe('Arrange Group 1: Row');
+    expect(ui.getState().selection).toEqual(['g']);
+    expect(ui.getState().layout).toMatchObject({ status: 'done', groupId: 'g', summary: { mode: 'row', pieces: 3, groupId: 'g' } });
+    // Pieces outside the group have not moved.
+    expect(after.items[itemId('f1')]?.rect).toEqual(before.items[itemId('f1')]?.rect);
+    expect(parseDoc(after)).toMatchObject({ ok: true });
+    store.getState().undo();
+    expect(store.getState().doc.groups[gid('g')]).toMatchObject({ layoutMode: null });
+    expect(corners(store.getState().doc)).toEqual(corners(before));
+  });
+
+  it('a group run held to a box that is too tight fails with the box as its scope, and the whole wall then works', async () => {
+    const { store, ui, session } = setup(clusterWall(), realEngine);
+    // The box is 18" wide; a row of the three needs 31".
+    const before = corners(store.getState().doc);
+    expect(await session.run({ kind: 'group', id: gid('g') }, 'row')).toBe('failed');
+    expect(corners(store.getState().doc)).toEqual(before);
+    const { layout } = ui.getState();
+    if (layout.status !== 'failed') throw new Error('expected a failure');
+    expect(layout).toMatchObject({ groupId: 'g', failure: { scope: { kind: 'group', id: 'g' }, pieces: 3, reason: 'overflow' } });
+    expect(layout.failure.overflowW).toBe(inches(13));
+    expect(describeFailure(layout.failure, 'imperial').wallAction).toBe('Arrange within the whole wall instead');
+    expect(store.getState().doc.groups[gid('g')]).toMatchObject({ layoutMode: null });
+
+    expect(await retryWithinWall(session, ui, layout.failure)).toBe('committed');
+    expect(store.getState().doc.groups[gid('g')]).toMatchObject({ layoutMode: 'row' });
+    expect(selectCollisions(store.getState().doc)).toEqual([]);
+    // Nothing more to offer once the wall has been tried, or for a run that was not a group's.
+    expect(retryWithinWall(session, ui, { ...layout.failure, scope: { kind: 'group', id: gid('g'), within: 'wall' } })).toBeNull();
+    expect(retryWithinWall(session, ui, { ...layout.failure, scope: WALL })).toBeNull();
+  });
+
+  it('a group run that fits its own box stays inside it', async () => {
+    // Three 4" x 4" pieces in a box 20" wide: a row fits.
+    const doc = addFrames(doorWall(), [
+      { id: 'a', x: 60, y: 20, w: 4, h: 4 },
+      { id: 'b', x: 76, y: 30, w: 4, h: 4 },
+      { id: 'c', x: 66, y: 40, w: 4, h: 4 },
+    ]);
+    const made = groupItems(doc, ['a', 'b', 'c'], () => 'g');
+    if (!made.ok) throw new Error(made.message);
+    const { store, session } = setup(made.doc, realEngine);
+    const box = groupBounds(made.doc, 'g');
+    expect(await session.run({ kind: 'group', id: gid('g') }, 'row')).toBe('committed');
+    const row = groupBounds(store.getState().doc, 'g');
+    if (box === null || row === null) throw new Error('no box');
+    expect(row.x).toBeGreaterThanOrEqual(box.x);
+    expect(row.x + row.w).toBeLessThanOrEqual(box.x + box.w);
+    expect(Math.abs(2 * row.x + row.w - (2 * box.x + box.w))).toBeLessThanOrEqual(4);
+    expect(Math.abs(2 * row.y + row.h - (2 * box.y + box.h))).toBeLessThanOrEqual(4);
+  });
+
+  it('a group’s Shuffle follows the group’s own seed and pool, not the wall’s', async () => {
+    const pooled = (job: LayoutJob): Promise<LayoutOutcome> =>
+      Promise.resolve({
+        jobId: 1,
+        ok: true,
+        ms: 1,
+        // A row in clear wall, so the fake result is valid.
+        result: { ok: true, warnings: [], variants: { index: job.opts.seed % 2, count: 2 }, placements: job.items.map((item, i) => ({ id: item.id, x: sx(inches(62) + i * inches(14)), y: inches(24) })) },
+      });
+    const { store, ui, session } = setup(clusterWall({ layoutMode: 'salon', layoutSeed: 0 }), pooled);
+    store.getState().commit('seed', (draft) => {
+      draft.zone.lastMode = 'salon';
+      draft.zone.seed = 5;
+    });
+    const scope = { kind: 'group', id: gid('g'), within: 'wall' } as const;
+    expect(await session.run(scope, 'salon', { shuffle: true })).toBe('committed');
+    expect(store.getState().doc.groups[gid('g')]).toMatchObject({ layoutMode: 'salon', layoutSeed: 1 });
+    expect(await session.run(scope, 'salon', { shuffle: true })).toBe('committed');
+    expect(store.getState().doc.groups[gid('g')]).toMatchObject({ layoutSeed: 0 });
+    expect(store.getState().doc.zone).toMatchObject({ lastMode: 'salon', seed: 5 });
+    expect(ui.getState().layout).toMatchObject({ status: 'done', groupId: 'g' });
+  });
+
+  it('a locked group, or one whose members are all locked, says why and never calls the engine', async () => {
+    const engine = manualEngine();
+    const locked = setup(wallWithGroup({ locked: true }), engine.runLayout);
+    expect(await locked.session.run({ kind: 'group', id: gid('g') }, 'row')).toBe('nothing');
+    expect(locked.ui.getState().layout).toMatchObject({ status: 'error', message: GROUP_LOCKED, groupId: 'g' });
+    const doc = wallWithGroup();
+    const pinned: WallDoc = { ...doc, items: Object.fromEntries(Object.entries(doc.items).map(([key, item]) => [key, item.groupId === null ? item : { ...item, locked: true }])) };
+    const members = setup(pinned, engine.runLayout);
+    expect(await members.session.run({ kind: 'group', id: gid('g') }, 'row')).toBe('nothing');
+    expect(members.ui.getState().layout).toMatchObject({ status: 'error', message: NOTHING_IN_GROUP_TO_ARRANGE });
+    expect(engine.jobs).toHaveLength(0);
   });
 });

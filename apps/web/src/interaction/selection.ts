@@ -1,27 +1,99 @@
 /**
  * The selection rules (docs/PLAN.md section 2.4), as pure functions over the doc and a
- * list of ids. A selection is an ordered list of item and fixture ids in the order they
- * were picked. The key object for align is kept beside it, in the UI store.
+ * list of ids.
+ *
+ * HOW A SELECTION IS HELD. One ordered list of plain ids, in the order they were picked.
+ * An id names a gallery item, a fixture or a group; which one it is, is whatever the doc
+ * says (`doc.items`, `doc.fixtures`, `doc.groups`: ids never repeat across the three). A
+ * selected group stands for all its leaves and moves, locks, aligns and duplicates as
+ * one unit (`doc/groups.ts`). The key object for align is kept beside the list, in the UI
+ * store, and may be a group.
+ *
+ * WHAT CAN BE IN IT. With no group entered: outermost groups, items that are in no
+ * group, and fixtures. With a group entered (`enteredGroupId`, GROUP-2): that group's
+ * direct members, which are items and, one level down, nested groups. `resolveClick`
+ * decides which of those a click on a piece means.
  */
 import type { Box } from '../canvas/viewport';
-import { itemList } from '../doc/items';
+import { groupChain, groupOf, isEffectivelyLocked, memberUnits, parentGroupId, selectionLeaves, selectionUnits, unitOf, wallUnits } from '../doc/groups';
 import type { FixtureId, GalleryItem, GroupId, ItemId, WallDoc } from '../doc/types';
 import type { Scene } from './scene';
 
+/** The entered group, if the doc still has it (an undo can take it away). */
+export function liveEnteredGroup(doc: WallDoc, enteredGroupId: string | null): GroupId | null {
+  return enteredGroupId !== null && groupOf(doc, enteredGroupId) !== undefined ? (enteredGroupId as GroupId) : null;
+}
+
+export interface ClickResolution {
+  /** What the click selects. */
+  readonly target: ItemId | FixtureId | GroupId;
+  /** The group that is entered once the click has landed. */
+  readonly enteredGroupId: GroupId | null;
+}
+
 /**
- * What a click on the object `id` selects. Today that is the object itself, if the doc
- * still has it. From M1.11 an item in a group resolves to its outermost group unless that
- * group is entered, which is why every click, on the canvas or in the Layers panel, goes
- * through here.
+ * What a click on the object `id` (an item or a fixture) selects, and which group is
+ * entered afterwards (GROUP-2).
+ *
+ * - A fixture selects itself and leaves any entered group.
+ * - An item inside the entered group selects the entered group's direct member that
+ *   holds it: the item itself, or the nested group it is in.
+ * - An item outside the entered group leaves it: one level, if the item is in the group
+ *   around the entered one (then that group's member is selected), otherwise all the way
+ *   to the wall.
+ * - At wall level an item in a group selects its OUTERMOST group, and an item in no
+ *   group selects itself.
+ *
+ * Null for an id the doc does not have. Every click, on the canvas or in the Layers
+ * panel's flat lists, goes through here.
  */
-export function resolveClickTarget(
+export function resolveClick(doc: WallDoc, ui: { readonly enteredGroupId: string | null }, id: string): ClickResolution | null {
+  if (Object.hasOwn(doc.fixtures, id)) return { target: id as FixtureId, enteredGroupId: null };
+  if (!Object.hasOwn(doc.items, id)) return null;
+  const chain = groupChain(doc, id);
+  const entered = liveEnteredGroup(doc, ui.enteredGroupId);
+  // The entered group, then the group around it: the first of them this item is inside.
+  const contexts = entered === null ? [] : [entered, ...groupChain(doc, entered).map((g) => g.id).reverse()];
+  for (const context of contexts) {
+    const at = chain.findIndex((g) => g.id === context);
+    if (at !== -1) return { target: chain[at + 1]?.id ?? (id as ItemId), enteredGroupId: context };
+  }
+  return { target: chain[0]?.id ?? (id as ItemId), enteredGroupId: null };
+}
+
+/** `resolveClick`'s target alone: what a click on `id` selects. */
+export function resolveClickTarget(doc: WallDoc, ui: { readonly enteredGroupId: string | null }, id: string): ItemId | FixtureId | GroupId | null {
+  return resolveClick(doc, ui, id)?.target ?? null;
+}
+
+/**
+ * What a double-click on the item `id` does (GROUP-2): it enters the group a single click
+ * there selects, and selects that group's member under the pointer. Null when a click
+ * there selects a plain item or a fixture: there is nothing to enter.
+ */
+export function resolveDoubleClick(doc: WallDoc, ui: { readonly enteredGroupId: string | null }, id: string): ClickResolution | null {
+  const single = resolveClick(doc, ui, id);
+  if (single === null || groupOf(doc, single.target) === undefined) return null;
+  return resolveClick(doc, { enteredGroupId: single.target }, id);
+}
+
+/**
+ * A click on a row of the Layers tree. A row names its item or group exactly, so the
+ * click selects that and enters the group the row is inside (none for a top-level row):
+ * a member's row selects the member and enters its group. With Shift or Cmd/Ctrl it
+ * toggles the row in or out of a selection made at the same level; from another level it
+ * starts a new selection.
+ */
+export function layerClick(
   doc: WallDoc,
-  _ui: { readonly enteredGroupId: GroupId | null },
+  ui: { readonly enteredGroupId: string | null; readonly selection: readonly string[] },
   id: string,
-): ItemId | FixtureId | null {
-  if (doc.items[id as ItemId] !== undefined) return id as ItemId;
-  if (doc.fixtures[id as FixtureId] !== undefined) return id as FixtureId;
-  return null;
+  additive: boolean,
+): { readonly selection: string[]; readonly enteredGroupId: GroupId | null } | null {
+  if (unitOf(doc, id) === null) return null;
+  const enteredGroupId = parentGroupId(doc, id);
+  const sameLevel = enteredGroupId === liveEnteredGroup(doc, ui.enteredGroupId);
+  return { selection: clickSelection(ui.selection, id, additive && sameLevel), enteredGroupId };
 }
 
 /** `id` taken out of the selection if it is in it, added at the end if it is not. */
@@ -52,28 +124,46 @@ export function touches(a: Box, b: Box): boolean {
 }
 
 /**
- * What a marquee selects: every gallery item whose bounding box it touches, back to front.
- * It never has to contain them, and it never picks up a fixture (FIX-4).
+ * What a marquee selects: every unit with a gallery item whose bounding box it touches,
+ * back to front. A group is selected whole when the marquee touches any one member; with
+ * a group entered, only that group's members can be picked. It never has to contain what
+ * it selects, and it never picks up a fixture (FIX-4).
  */
 export function marqueeIds(scene: Scene, marquee: Box): string[] {
-  return scene.pieces.filter((p) => p.kind === 'item' && touches(p.rect, marquee)).map((p) => p.id);
+  const out: string[] = [];
+  for (const p of scene.pieces) {
+    if (p.kind !== 'item' || p.outside === true || !touches(p.rect, marquee)) continue;
+    const unit = p.unit ?? p.id;
+    if (!out.includes(unit)) out.push(unit);
+  }
+  return out;
 }
 
-/** Select all: every unlocked gallery item, back to front, and no fixtures (SEL-3, FIX-3). */
-export function selectAllIds(doc: WallDoc): ItemId[] {
-  return itemList(doc)
-    .filter((item) => !item.locked)
-    .map((item) => item.id);
+/**
+ * Select all (SEL-3, FIX-3): every unit that can move, back to front, and no fixtures. At
+ * wall level those are the outermost groups and the items in no group; with a group
+ * entered, that group's direct members. A locked item is left out, and so is a group
+ * that a lock holds in place.
+ */
+export function selectAllIds(doc: WallDoc, enteredGroupId: string | null = null): Array<ItemId | GroupId> {
+  const entered = liveEnteredGroup(doc, enteredGroupId);
+  const units = entered === null ? wallUnits(doc) : memberUnits(doc, entered);
+  return units.filter((unit) => !unit.pinned).map((unit) => unit.id);
 }
 
-/** The selected gallery items, in selection order. */
+/** The gallery items named directly by the selection, in selection order. A selected group's members are not among them. */
 export function selectedItems(doc: WallDoc, selection: readonly string[]): GalleryItem[] {
   const out: GalleryItem[] = [];
   for (const id of selection) {
-    const item = doc.items[id as ItemId];
+    const item = Object.hasOwn(doc.items, id) ? doc.items[id as ItemId] : undefined;
     if (item !== undefined) out.push(item);
   }
   return out;
+}
+
+/** Every gallery item the selection stands for: the selected items and the leaves of the selected groups. */
+export function selectedLeafItems(doc: WallDoc, selection: readonly string[]): GalleryItem[] {
+  return selectionLeaves(doc, selection);
 }
 
 /** The ids in the selection that name fixtures, in selection order. */
@@ -112,23 +202,43 @@ export function canEditFixtures(setup: WallSetupState): boolean {
 }
 
 /**
- * Whether a move may move `id`: an unlocked gallery item always (LOCK-1), a fixture only
- * in wall setup. False for an id the doc does not have.
+ * Whether a move may move the item or fixture `id`: a gallery item unless it is
+ * effectively locked (its own lock, or a locked group around it; LOCK-1, LOCK-2), a
+ * fixture only in wall setup. False for an id the doc does not have.
  */
 export function isPieceMovable(doc: WallDoc, setup: WallSetupState, id: string): boolean {
-  const item = doc.items[id as ItemId];
-  if (item !== undefined) return !item.locked;
+  if (Object.hasOwn(doc.items, id)) return !isEffectivelyLocked(doc, id);
   return doc.fixtures[id as FixtureId] !== undefined && canEditFixtures(setup);
 }
 
-/** The part of a selection that a move moves (`isPieceMovable`), in selection order. */
+/**
+ * The items and fixtures a move of `selection` moves, in selection order. A selected
+ * group gives all its leaves, or none of them when any one is effectively locked: a group
+ * moves rigidly or not at all. A selected item moves unless it is effectively locked, and
+ * a fixture only in wall setup. No id comes out twice.
+ */
 export function movableIds(doc: WallDoc, selection: readonly string[], setup: WallSetupState): Array<ItemId | FixtureId> {
-  return selection.filter((id): id is ItemId | FixtureId => isPieceMovable(doc, setup, id));
+  const out: Array<ItemId | FixtureId> = [];
+  const seen = new Set<string>();
+  const add = (id: ItemId | FixtureId): void => {
+    if (!seen.has(id)) out.push(id);
+    seen.add(id);
+  };
+  for (const id of selection) {
+    if (doc.fixtures[id as FixtureId] !== undefined) {
+      if (canEditFixtures(setup)) add(id as FixtureId);
+      continue;
+    }
+    const unit = unitOf(doc, id);
+    if (unit === null || unit.pinned) continue;
+    for (const leaf of unit.leaves) add(leaf.id);
+  }
+  return out;
 }
 
 /**
- * The part of a selection that Delete removes: unlocked items, and fixtures only in wall
- * setup. In selection order.
+ * The part of a selection that Delete removes, as the items and fixtures that go: what a
+ * move would move. Locked items, groups a lock holds, and fixtures outside wall setup stay.
  */
 export function removableIds(doc: WallDoc, selection: readonly string[], setup: WallSetupState): Array<ItemId | FixtureId> {
   return movableIds(doc, selection, setup);
@@ -141,5 +251,10 @@ export function lockedFixtureIds(doc: WallDoc, selection: readonly string[], set
 
 /** The selection without ids the doc no longer has (after an undo, say). */
 export function liveSelection<T extends string>(doc: WallDoc, selection: readonly T[]): T[] {
-  return selection.filter((id) => doc.items[id as string as ItemId] !== undefined || doc.fixtures[id as string as FixtureId] !== undefined);
+  return selection.filter((id) => Object.hasOwn(doc.items, id) || Object.hasOwn(doc.fixtures, id) || Object.hasOwn(doc.groups, id));
+}
+
+/** How many things a selection is, as a person counts them: each item, fixture and group once. */
+export function selectionCount(doc: WallDoc, selection: readonly string[]): number {
+  return selectionUnits(doc, selection).length + selectedFixtureIds(doc, selection).length;
 }

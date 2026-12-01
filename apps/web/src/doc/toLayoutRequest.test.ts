@@ -1,9 +1,13 @@
-import { inches, rect } from '@salon/geometry';
+import { inches, rect, sx } from '@salon/geometry';
 import { describe, expect, it } from 'vitest';
 import { createTv } from './defaults';
+import { groupItems } from './groups';
+import { newGroupId } from './ids';
+import { selectLayoutArea } from './selectors';
 import { tvOuterSize } from './tv';
-import { addFrames, doorWall, itemId, pile } from './layoutTesting';
-import { buildLayoutRequest, movablePieces, readingOrder } from './toLayoutRequest';
+import { addFrames, doorWall, itemId, pile, type FrameSpec } from './layoutTesting';
+import { buildLayoutRequest, memberPlacements, movablePieces, readingOrder, recenterOnBox } from './toLayoutRequest';
+import type { Group, GroupId, WallDoc } from './types';
 
 const WALL = { kind: 'wall' } as const;
 const grid = { mode: 'grid', seed: 0 } as const;
@@ -196,5 +200,214 @@ describe('a TV in a layout request', () => {
     expect(request.items).toContainEqual({ id: 'tv', w: 922, h: 526 });
     expect(request.obstacles.map((o) => o.id)).not.toContain('tv');
     expect(request.lockedInScope).toBe(0);
+  });
+});
+
+describe('buildLayoutRequest with groups (A-14, A-15)', () => {
+  const gid = (raw: string): GroupId => newGroupId(() => raw);
+  /**
+   * Five 8" x 10" frames: `a` and `b` side by side with `c` above `a` (group `g`, box
+   * 60..78 x 30..52), and `d`, `e` loose to the right.
+   */
+  function grouped(change: Partial<Group> = {}, locked: readonly string[] = []): WallDoc {
+    const doc = addFrames(doorWall(), [
+      { id: 'a', x: 60, y: 30, w: 8, h: 10, locked: locked.includes('a') },
+      { id: 'b', x: 70, y: 30, w: 8, h: 10 },
+      { id: 'c', x: 60, y: 42, w: 8, h: 10 },
+      { id: 'd', x: 100, y: 30, w: 8, h: 10 },
+      { id: 'e', x: 120, y: 30, w: 8, h: 10 },
+    ]);
+    const result = groupItems(doc, ['a', 'b', 'c'], () => 'g');
+    if (!result.ok) throw new Error(result.message);
+    const group = result.doc.groups[gid('g')];
+    if (group === undefined) throw new Error('no group');
+    return { ...result.doc, groups: { [group.id]: { ...group, ...change } } };
+  }
+  const box = rect(inches(60), inches(30), inches(18), inches(22));
+
+  it('whole wall: an unlocked group is one block the size of its bounding box', () => {
+    const request = buildLayoutRequest(grouped(), WALL, grid);
+    if (!request.ok) throw new Error('expected a request');
+    expect(request.movable).toEqual(['g', 'd', 'e']);
+    expect(request.items).toEqual([
+      { id: 'g', w: inches(18), h: inches(22) },
+      { id: 'd', w: inches(8), h: inches(10) },
+      { id: 'e', w: inches(8), h: inches(10) },
+    ]);
+    expect(request.blocks[0]).toEqual({ id: 'g', rect: box, members: ['a', 'b', 'c'] });
+    expect(request.blocks[1]).toMatchObject({ id: 'd', members: ['d'] });
+    // None of the group's pieces is an obstacle to its own block.
+    expect(request.obstacles.map((o) => o.id).filter((id) => ['a', 'b', 'c', 'd', 'e'].includes(id))).toEqual([]);
+    expect(request.groupBox).toBeNull();
+    expect(request.lockedInScope).toBe(0);
+  });
+
+  it('a locked group stays: each of its pieces is an obstacle, and they are counted as locked', () => {
+    for (const doc of [grouped({ locked: true }), grouped({}, ['a'])]) {
+      const request = buildLayoutRequest(doc, WALL, grid);
+      if (!request.ok) throw new Error('expected a request');
+      expect(request.movable).toEqual(['d', 'e']);
+      expect(request.obstacles.filter((o) => ['a', 'b', 'c'].includes(o.id)).map((o) => [o.id, o.clearance])).toEqual([
+        ['a', inches(2)],
+        ['b', inches(2)],
+        ['c', inches(2)],
+      ]);
+      expect(request.lockedInScope).toBe(3);
+    }
+  });
+
+  it('selected pieces: a selected group is a block, and what is not selected is an obstacle', () => {
+    const request = buildLayoutRequest(grouped(), { kind: 'selection', ids: ['g', 'd'] }, grid);
+    if (!request.ok) throw new Error('expected a request');
+    expect(request.movable).toEqual(['g', 'd']);
+    expect(request.obstacles.some((o) => o.id === 'e')).toBe(true);
+    expect(movablePieces(grouped(), { kind: 'selection', ids: ['g', 'a', 'gone'] }).movable.map((unit) => unit.id)).toEqual(['g']);
+  });
+
+  it('group run: the members are the blocks, the zone is the group’s box, and the rest of the wall is in the way', () => {
+    const request = buildLayoutRequest(grouped(), { kind: 'group', id: gid('g') }, { mode: 'row', seed: 0 });
+    if (!request.ok) throw new Error('expected a request');
+    expect(request.movable).toEqual(['c', 'a', 'b']);
+    expect(request.zone).toEqual(box);
+    expect(request.groupBox).toEqual(box);
+    expect(request.obstacles.filter((o) => ['d', 'e'].includes(o.id))).toHaveLength(2);
+    expect(request.obstacles.some((o) => ['a', 'b', 'c'].includes(o.id))).toBe(false);
+    // Given the whole wall, the zone is the layout area; the box is still what the result goes back over.
+    const wide = buildLayoutRequest(grouped(), { kind: 'group', id: gid('g'), within: 'wall' }, { mode: 'row', seed: 0 });
+    if (!wide.ok) throw new Error('expected a request');
+    expect(wide.zone).toEqual(selectLayoutArea(grouped()));
+    expect(wide.groupBox).toEqual(box);
+  });
+
+  it('group run: a nested group is one block, and a locked member stays as an obstacle inside the box', () => {
+    const nested = groupItems(grouped(), ['a', 'c'], () => 'n');
+    if (!nested.ok) throw new Error(nested.message);
+    const request = buildLayoutRequest(nested.doc, { kind: 'group', id: gid('g') }, grid);
+    if (!request.ok) throw new Error('expected a request');
+    expect(request.blocks).toEqual([
+      { id: 'n', rect: rect(inches(60), inches(30), inches(8), inches(22)), members: ['a', 'c'] },
+      { id: 'b', rect: rect(inches(70), inches(30), inches(8), inches(10)), members: ['b'] },
+    ]);
+    const held = buildLayoutRequest(grouped({}, ['a']), { kind: 'group', id: gid('g') }, grid);
+    if (!held.ok) throw new Error('expected a request');
+    expect(held.movable).toEqual(['c', 'b']);
+    expect(held.obstacles.some((o) => o.id === 'a')).toBe(true);
+    expect(held.zone).toEqual(box);
+    expect(held.lockedInScope).toBe(1);
+  });
+
+  it('group run: a locked group, a group in a locked group, and a group that is gone are refused', () => {
+    expect(buildLayoutRequest(grouped({ locked: true }), { kind: 'group', id: gid('g') }, grid)).toEqual({ ok: false, reason: 'group-locked' });
+    expect(buildLayoutRequest(grouped(), { kind: 'group', id: gid('gone') }, grid)).toEqual({ ok: false, reason: 'nothing-to-arrange', lockedInScope: 0 });
+    const nested = groupItems(grouped({ locked: true }), ['a', 'c'], () => 'n');
+    if (!nested.ok) throw new Error(nested.message);
+    expect(buildLayoutRequest(nested.doc, { kind: 'group', id: gid('n') }, grid)).toEqual({ ok: false, reason: 'group-locked' });
+  });
+
+  it('memberPlacements gives every member of a block the block’s move', () => {
+    const request = buildLayoutRequest(grouped(), WALL, grid);
+    if (!request.ok) throw new Error('expected a request');
+    const moves = memberPlacements(request, [
+      { id: 'g', x: inches(70), y: inches(40) },
+      { id: 'd', x: inches(100), y: inches(30) },
+    ]);
+    expect(moves).toEqual([
+      { id: 'a', dx: inches(10), dy: inches(10) },
+      { id: 'b', dx: inches(10), dy: inches(10) },
+      { id: 'c', dx: inches(10), dy: inches(10) },
+      { id: 'd', dx: 0, dy: 0 },
+    ]);
+  });
+});
+
+describe('recenterOnBox (A-15)', () => {
+  const gid = (raw: string): GroupId => newGroupId(() => raw);
+  /** Three 8" x 10" frames stacked in a column (box 60..68 x 20..56), with room either side. */
+  function column(extra: FrameSpec[] = []): WallDoc {
+    const doc = addFrames(doorWall(), [
+      { id: 'a', x: 60, y: 20, w: 8, h: 10 },
+      { id: 'b', x: 60, y: 33, w: 8, h: 10 },
+      { id: 'c', x: 60, y: 46, w: 8, h: 10 },
+      ...extra,
+    ]);
+    const result = groupItems(doc, ['a', 'b', 'c'], () => 'g');
+    if (!result.ok) throw new Error(result.message);
+    return result.doc;
+  }
+  const request = (doc: WallDoc, within?: 'wall') => {
+    const built = buildLayoutRequest(doc, { kind: 'group', id: gid('g'), ...(within === undefined ? {} : { within }) }, { mode: 'row', seed: 0 });
+    if (!built.ok) throw new Error('expected a request');
+    return built;
+  };
+  /** A row of the three along y, starting at x, 10" apart: 28" wide, 10" high. */
+  const row = (x: number, y: number) => ['a', 'b', 'c'].map((id, i) => ({ id, x: inches(x + i * 10), y: inches(y) }));
+  const center = (placements: ReadonlyArray<{ x: number; y: number }>) => {
+    const xs = placements.map((p) => p.x);
+    const ys = placements.map((p) => p.y);
+    return [(Math.min(...xs) + Math.max(...xs) + inches(8)) / 2, (Math.min(...ys) + Math.max(...ys) + inches(10)) / 2];
+  };
+
+  it('slides the result so its box is centered on the old box’s center', () => {
+    const doc = column();
+    // The old box's center is (64", 38"). A row at (90", 60") has its center at (104", 65").
+    const slid = recenterOnBox(request(doc, 'wall'), row(90, 60), selectLayoutArea(doc));
+    expect(center(slid)).toEqual([inches(64), inches(38)]);
+    expect(slid).toEqual(row(50, 33));
+    // Relative places are kept: it is one slide.
+    expect(slid.map((p) => p.x - (slid[0]?.x ?? 0))).toEqual([0, inches(10), inches(20)]);
+  });
+
+  it('lands on the 1/8" grid, to the left and below when the center cannot be matched', () => {
+    const doc = column();
+    // A result 1/8" wider than the row: its center is half a grid step off the old one.
+    const odd = [
+      { id: 'a', x: inches(90), y: inches(60) },
+      { id: 'b', x: inches(100), y: inches(60) },
+      { id: 'c', x: sx(inches(110) + 2), y: inches(60) },
+    ];
+    const slid = recenterOnBox(request(doc, 'wall'), odd, selectLayoutArea(doc));
+    for (const p of slid) {
+      expect(p.x % 2).toBe(0);
+      expect(p.y % 2).toBe(0);
+    }
+    const [cx] = center(slid);
+    expect(inches(64) - (cx ?? 0)).toBeGreaterThanOrEqual(0);
+    expect(inches(64) - (cx ?? 0)).toBeLessThanOrEqual(2);
+  });
+
+  it('keeps the engine’s own result when the slide would come too close to a piece that is staying', () => {
+    // A frame 2 1/2" left of where the centered row would start: under the 2" gap once the row is there.
+    const doc = column([{ id: 'x', x: 40, y: 33, w: 9, h: 10 }]);
+    const engine = row(90, 60);
+    expect(recenterOnBox(request(doc, 'wall'), engine, selectLayoutArea(doc))).toEqual(engine);
+  });
+
+  it('keeps the engine’s own result when the slide would leave the layout area', () => {
+    // A column hard against the left margin: a row centered on it would hang past the margin.
+    const doc = addFrames(doorWall(), []);
+    const frames = addFrames(doc, [
+      { id: 'a', x: 44, y: 8, w: 8, h: 10 },
+      { id: 'b', x: 44, y: 21, w: 8, h: 10 },
+      { id: 'c', x: 44, y: 34, w: 8, h: 10 },
+    ]);
+    const made = groupItems(frames, ['a', 'b', 'c'], () => 'g');
+    if (!made.ok) throw new Error(made.message);
+    // Centered on (48", 26") a 10"-high row would sit at y 21..31, clear of the floor, but a row 60" wide would start at 18": on the door.
+    const wideRow = ['a', 'b', 'c'].map((id, i) => ({ id, x: inches(60 + i * 26), y: inches(60) }));
+    expect(recenterOnBox(request(made.doc, 'wall'), wideRow, selectLayoutArea(made.doc))).toEqual(wideRow);
+    // With no layout area to check against, the request's own zone stands in.
+    expect(recenterOnBox(request(made.doc, 'wall'), wideRow, null)).toEqual(wideRow);
+  });
+
+  it('leaves a result that is already centered, and anything that is not a group run, as it is', () => {
+    const doc = column();
+    const centered = row(50, 33);
+    expect(recenterOnBox(request(doc), centered, selectLayoutArea(doc))).toEqual(centered);
+    const wall = buildLayoutRequest(doc, WALL, grid);
+    if (!wall.ok) throw new Error('expected a request');
+    const anywhere = [{ id: 'g', x: inches(90), y: inches(40) }];
+    expect(recenterOnBox(wall, anywhere, selectLayoutArea(doc))).toEqual(anywhere);
+    // Placements for ids the request does not have change nothing.
+    expect(recenterOnBox(request(doc), [], selectLayoutArea(doc))).toEqual([]);
   });
 });

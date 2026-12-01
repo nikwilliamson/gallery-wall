@@ -44,10 +44,12 @@ const ItemGroup = memo(function ItemGroup({
   item,
   collision,
   interactive,
+  pinned,
+  dimmed,
   wallHeight,
   theme,
   pxPerUnit,
-}: ItemViewProps & { item: GalleryItem; collision: Severity | undefined; interactive: boolean }) {
+}: ItemViewProps & { item: GalleryItem; collision: Severity | undefined; interactive: boolean; pinned: boolean; dimmed: boolean }) {
   return (
     <g
       data-id={item.id}
@@ -55,9 +57,12 @@ const ItemGroup = memo(function ItemGroup({
       data-type={item.type}
       data-shape={item.type === 'mirror' ? item.shape : undefined}
       data-collision={collision}
-      data-locked={item.locked ? 'true' : undefined}
+      data-locked={item.locked || pinned ? 'true' : undefined}
+      data-group={item.groupId ?? undefined}
+      data-dimmed={dimmed ? 'true' : undefined}
       data-rotation={item.rotation}
-      cursor={interactive ? (item.locked ? 'default' : 'move') : undefined}
+      opacity={dimmed ? theme.outsideGroupOpacity : undefined}
+      cursor={interactive ? (item.locked || pinned ? 'default' : 'move') : undefined}
     >
       <title>{itemName(item)}</title>
       <ItemView item={item} wallHeight={wallHeight} theme={theme} pxPerUnit={pxPerUnit} />
@@ -76,10 +81,16 @@ export function ItemsLayer({
   collisions,
   wallHeight,
   interactive,
+  pinned,
+  dimmed,
   theme,
   pxPerUnit,
 }: {
   items: readonly GalleryItem[];
+  /** Items that do not drag because a lock holds them or their group (LOCK-2). Left out: only each item's own lock counts. */
+  pinned?: ReadonlySet<string>;
+  /** Items outside the group that is entered: drawn a little fainter. */
+  dimmed?: ReadonlySet<string>;
   /** The worst collision of each item that has one. */
   collisions: ReadonlyMap<string, Severity>;
   wallHeight: number;
@@ -97,6 +108,8 @@ export function ItemsLayer({
           item={item}
           collision={collisions.get(item.id)}
           interactive={interactive}
+          pinned={pinned?.has(item.id) === true}
+          dimmed={dimmed?.has(item.id) === true}
           wallHeight={wallHeight}
           theme={theme}
           pxPerUnit={pxPerUnit}

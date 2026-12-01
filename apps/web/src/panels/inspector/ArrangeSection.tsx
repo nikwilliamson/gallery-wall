@@ -14,9 +14,8 @@ import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import { itemName } from '../../doc/items';
+import { selectionUnits } from '../../doc/groups';
 import { alignPlan, alignReference, distributePlan, type AlignEdge, type AlignTarget, type DistributeBy } from '../../interaction/arrange';
-import { selectedItems } from '../../interaction/selection';
 import { alignSelection, distributeSelection } from '../../store/actions/arrange';
 import { docStore, useDocStore } from '../../store/useDocStore';
 import { uiStore, useUiStore } from '../../store/useUiStore';
@@ -135,7 +134,8 @@ const SPACINGS: ReadonlyArray<{ value: DistributeBy; text: string }> = [
 /**
  * Align and distribute (SNAP-3, SNAP-4), for any selection that has a gallery piece in it.
  * Several pieces align to their bounds, or to the key object once one is picked; a single
- * piece aligns to the wall or the layout area. What is possible, and why not when it is
+ * piece aligns to the wall or the layout area. A group counts as one piece: its bounding
+ * box is what lines up, and its members move together. What is possible, and why not when it is
  * not, comes from the same plans the commands apply (`interaction/arrange.ts`).
  */
 export function ArrangeSection({ ids }: { ids: readonly string[] }) {
@@ -143,7 +143,7 @@ export function ArrangeSection({ ids }: { ids: readonly string[] }) {
   const keyObjectId = useUiStore((s) => s.keyObjectId);
   const alignTarget = useUiStore((s) => s.alignTarget);
   const distributeBy = useUiStore((s) => s.distributeBy);
-  const items = selectedItems(doc, ids);
+  const items = selectionUnits(doc, ids);
   if (items.length === 0) return null;
 
   const reference = alignReference(doc, ids, keyObjectId, alignTarget);
@@ -175,7 +175,7 @@ export function ArrangeSection({ ids }: { ids: readonly string[] }) {
         <p data-testid="align-reference" className="text-xs text-muted-foreground">
           {key !== undefined ? (
             <>
-              Aligns to <span className="text-foreground">{itemName(key)}</span>, the key object, which stays put. Click it again to let it go.
+              Aligns to <span className="text-foreground">{key.name}</span>, the key object, which stays put. Click it again to let it go.
             </>
           ) : (
             'Aligns to the edges of the selection. Click a selected piece again to align to it instead.'

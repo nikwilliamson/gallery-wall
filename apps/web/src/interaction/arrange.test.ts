@@ -1,9 +1,10 @@
 import { inches, rect } from '@salon/geometry';
 import { describe, expect, it } from 'vitest';
 import { createEmptyDoc, createFrame } from '../doc/defaults';
-import { newFixtureId, newItemId } from '../doc/ids';
+import { groupItems } from '../doc/groups';
+import { newFixtureId, newGroupId, newItemId } from '../doc/ids';
 import { selectLayoutArea } from '../doc/selectors';
-import type { ItemId, WallDoc } from '../doc/types';
+import type { GroupId, ItemId, WallDoc } from '../doc/types';
 import { ALIGN_EDGES, ALIGN_NAMES, alignPlan, alignReference, alignTargetRect, distributePlan, keyObject } from './arrange';
 
 const id = (raw: string): ItemId => newItemId(() => raw);
@@ -166,5 +167,68 @@ describe('distributePlan', () => {
     doc.items[e.id] = e;
     // Unlocked: a 320..448, b 640..768, d 960..1088, e 1920..2048. Space 1472 - 256 = 1216 over 3: 406, 406, 404.
     expect(movesOf(distributePlan(doc, ['a', 'b', 'c', 'd', 'e'], 'x', 'gaps'))).toEqual({ b: [214, 0], d: [428, 0] });
+  });
+});
+
+describe('align and distribute with groups (GROUP-4)', () => {
+  /** `a` and `b` grouped as `g` (box 320..768 x 480..960); `c` loose. */
+  function withGroup(locked: readonly string[] = [], groupLocked = false): WallDoc {
+    const result = groupItems(wall(locked), ['a', 'b'], () => 'g');
+    if (!result.ok) throw new Error(result.message);
+    const group = result.doc.groups[gid('g')];
+    if (group === undefined) throw new Error('no group');
+    return { ...result.doc, groups: { [group.id]: { ...group, locked: groupLocked } } };
+  }
+  const gid = (raw: string): GroupId => newGroupId(() => raw);
+
+  it('a group is one rect, its bounding box, and its members move by the same amount', () => {
+    const doc = withGroup();
+    expect(alignReference(doc, ['g', 'c'], null, 'area')).toEqual({ kind: 'bounds', rect: rect(320, 480, 1248, 480) });
+    // Top edges: the group's top is 960, c's is 800. c goes up 160; the group is already there.
+    expect(movesOf(alignPlan(doc, ['g', 'c'], null, 'top', 'area'))).toEqual({ c: [0, 160] });
+    // Bottom edges: the group's bottom is 480, so c goes down 160.
+    expect(movesOf(alignPlan(doc, ['g', 'c'], null, 'bottom', 'area'))).toEqual({ c: [0, -160] });
+    // Right edges: c's right is 1568; the group's box ends at 768, so both its members go right 800.
+    expect(movesOf(alignPlan(doc, ['g', 'c'], null, 'right', 'area'))).toEqual({ a: [800, 0], b: [800, 0] });
+  });
+
+  it('a group alone aligns to the wall or the layout area as a single piece does', () => {
+    const doc = withGroup();
+    expect(alignReference(doc, ['g'], null, 'wall')).toEqual({ kind: 'wall', rect: alignTargetRect(doc, 'wall') });
+    // Left edge of the wall: the box is at 320.
+    expect(movesOf(alignPlan(doc, ['g'], null, 'left', 'wall'))).toEqual({ a: [-320, 0], b: [-320, 0] });
+  });
+
+  it('a group can be the key object, and then stays put', () => {
+    const doc = withGroup();
+    expect(keyObject(doc, ['g', 'c'], 'g')).toMatchObject({ kind: 'group', id: 'g' });
+    expect(alignReference(doc, ['g', 'c'], 'g', 'area')).toEqual({ kind: 'key', rect: rect(320, 480, 448, 480) });
+    expect(movesOf(alignPlan(doc, ['g', 'c'], 'g', 'left', 'area'))).toEqual({ c: [-1120, 0] });
+  });
+
+  it('a locked group never moves, and neither does a group with a locked piece in it (LOCK-2)', () => {
+    for (const doc of [withGroup([], true), withGroup(['a'])]) {
+      expect(movesOf(alignPlan(doc, ['g', 'c'], null, 'right', 'area'))).toEqual({});
+      expect(movesOf(alignPlan(doc, ['g', 'c'], null, 'top', 'area'))).toEqual({ c: [0, 160] });
+      expect(alignPlan(doc, ['g'], null, 'left', 'wall')).toEqual({ ok: false, reason: 'Unlock the group and its pieces to move it' });
+      expect(alignPlan(doc, ['g', 'c'], 'c', 'left', 'area')).toEqual({ ok: false, reason: 'Every other piece is locked' });
+    }
+  });
+
+  it('distribute spaces groups by their boxes and leaves a held group out', () => {
+    // Three units in a row: the group (box 320..768), c (1440..1568), and a new frame far right.
+    const base = withGroup();
+    const far = createFrame(rect(inches(120), inches(40), inches(8), inches(10)), { id: id('d'), label: 'Frame d' });
+    const mid = createFrame(rect(inches(52), inches(40), inches(8), inches(10)), { id: id('e'), label: 'Frame e' });
+    const doc: WallDoc = { ...base, items: { ...base.items, [far.id]: far, [mid.id]: mid }, itemOrder: [...base.itemOrder, far.id, mid.id] };
+    // Ends: the group (left 320) and d (right 2048). e and c sit between: equal gaps of
+    // (2048 - 320 - 448 - 128 - 128 - 128) / 3 = 298.67, on the 1/8" grid.
+    const plan = distributePlan(doc, ['g', 'c', 'd', 'e'], 'x', 'gaps');
+    if (!plan.ok) throw new Error(plan.reason);
+    expect(plan.moves.map((m) => m.id).sort()).toEqual(['c', 'e']);
+    // Held, the group is not one of the three.
+    const held: WallDoc = { ...doc, groups: { [gid('g')]: { ...doc.groups[gid('g')]!, locked: true } } };
+    expect(distributePlan(held, ['g', 'c', 'd'], 'x', 'gaps')).toEqual({ ok: false, reason: 'Select three or more unlocked pieces' });
+    expect(distributePlan(doc, ['g', 'c'], 'x', 'gaps')).toEqual({ ok: false, reason: 'Select three or more pieces' });
   });
 });

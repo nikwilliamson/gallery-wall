@@ -9,16 +9,24 @@
  *   - otherwise re-check the placements here with `validatePlacements` and, only if they
  *     pass, commit them as ONE undo step together with the mode, seed and grid gaps.
  *
+ * Groups: what the engine places is a block, a piece or a whole group as one rectangle,
+ * and the commit moves every member of a block by the block's move (A-14). A group run
+ * (`scope.kind === 'group'`) arranges one group's members, slides the result back over the
+ * group's old center where that is still valid (`recenterOnBox`, A-15), and saves the mode
+ * and seed on the group, not the wall.
+ *
  * The engine is injected, so all of this is tested with a fake one. No React.
  */
 import { sx } from '@salon/geometry';
 import { validatePlacements, type Violation } from '@salon/layout';
+import { groupOf } from '../doc/groups';
 import { describeEngineError, layoutCommitLabel, type LayoutGaps } from '../doc/layoutMessages';
-import { buildLayoutRequest, type BuiltLayoutRequest, type LayoutScope, type RowAlign } from '../doc/toLayoutRequest';
-import type { ItemId, LayoutMode, LayoutZone, Sx } from '../doc/types';
+import { selectLayoutArea } from '../doc/selectors';
+import { buildLayoutRequest, memberPlacements, recenterOnBox, type BuiltLayoutRequest, type LayoutScope, type RowAlign } from '../doc/toLayoutRequest';
+import type { GroupId, LayoutMode, LayoutZone, Sx } from '../doc/types';
 import { isSuperseded, type LayoutJob, type LayoutOutcome } from '../worker/protocol';
 import type { DocStore } from './docStore';
-import type { UiStore } from './uiStore';
+import type { SelectableId, UiStore } from './uiStore';
 
 export interface RunOptions {
   /** Salon: show the next layout in the ranked pool, not the one last shown. */
@@ -53,17 +61,25 @@ export interface LayoutSession {
 export const NOTHING_TO_ARRANGE = 'There are no unlocked pieces to arrange.';
 export const NOTHING_SELECTED_TO_ARRANGE = 'None of the selected pieces can move: they are locked.';
 export const NO_LAYOUT_AREA = 'The edge margin and trim leave no room on this wall. Make the edge margin smaller in the wall settings.';
+export const GROUP_LOCKED = 'This group is locked, so its pieces stay where they are. Unlock it to arrange them.';
+export const NOTHING_IN_GROUP_TO_ARRANGE = 'None of this group’s pieces can move: they are locked.';
 export const INVALID_LAYOUT = 'The layout engine returned an invalid layout, so nothing was moved. Please report this.';
 
 /**
  * The seed a run uses (A-16). A plain run of the mode last used repeats its stored seed, so
  * it reproduces the layout; a run of another mode starts from seed 0, the best-ranked
- * layout. Shuffle is the stored seed plus one, in the same mode; asked for in another mode,
- * there is nothing to follow on from, so it is a plain run.
+ * layout, and so does the first run of all. Shuffle is the stored seed plus one, in the
+ * same mode; asked for in another mode, there is nothing to follow on from, so it is a
+ * plain run.
+ *
+ * `poolSize` is how many different layouts the last result said there are (Salon's
+ * `variants.count`). With it, Shuffle wraps: after the last layout comes the first again,
+ * so the seed never runs past the pool and "Layout N of M" never shows N above M.
  */
-export function seedFor(zone: Pick<LayoutZone, 'lastMode' | 'seed'>, mode: LayoutMode, shuffle: boolean): number {
+export function seedFor(zone: Pick<LayoutZone, 'lastMode' | 'seed'>, mode: LayoutMode, shuffle: boolean, poolSize?: number): number {
   if (zone.lastMode !== mode) return 0;
-  return shuffle ? zone.seed + 1 : zone.seed;
+  if (!shuffle) return zone.seed;
+  return poolSize !== undefined && poolSize > 0 ? (((zone.seed + 1) % poolSize) + poolSize) % poolSize : zone.seed + 1;
 }
 
 export function createLayoutSession(deps: LayoutSessionDeps): LayoutSession {
@@ -73,22 +89,32 @@ export function createLayoutSession(deps: LayoutSessionDeps): LayoutSession {
   /** Counts runs, so a run that is no longer the newest leaves the panel's state alone. */
   let current = 0;
 
-  const fail = (mode: LayoutMode, message: string): void => {
-    ui.getState().setLayout({ status: 'error', mode, message, revision: doc.getState().revision });
-  };
+  const groupIdOf = (scope: LayoutScope): GroupId | undefined => (scope.kind === 'group' ? scope.id : undefined);
 
-  function commit(request: BuiltLayoutRequest, mode: LayoutMode, placements: ReadonlyArray<{ id: string; x: Sx; y: Sx }>): void {
-    const { opts } = request;
+  function commit(request: BuiltLayoutRequest, mode: LayoutMode, seed: number, placements: ReadonlyArray<{ id: string; x: Sx; y: Sx }>): void {
+    const { opts, scope } = request;
     const gridGap = mode === 'grid' && opts.gapX !== undefined && opts.gapY !== undefined ? { x: opts.gapX, y: opts.gapY } : null;
-    doc.getState().commit(layoutCommitLabel(request.movable.length, mode), (draft) => {
-      for (const p of placements) {
-        const item = draft.items[p.id as ItemId];
+    const moves = memberPlacements(request, placements);
+    const group = scope.kind === 'group' ? groupOf(doc.getState().doc, scope.id) : undefined;
+    doc.getState().commit(layoutCommitLabel(request.movable.length, mode, group?.name), (draft) => {
+      // A block's move goes to each of its members: a group's pieces keep their places in it.
+      for (const move of moves) {
+        const item = draft.items[move.id];
         if (item === undefined) continue;
-        item.rect.x = sx(p.x);
-        item.rect.y = sx(p.y);
+        item.rect.x = sx(item.rect.x + move.dx);
+        item.rect.y = sx(item.rect.y + move.dy);
+      }
+      if (scope.kind === 'group') {
+        // GROUP-3: the group carries its own mode and seed; the wall's are left alone.
+        const target = draft.groups[scope.id];
+        if (target !== undefined) {
+          target.layoutMode = mode;
+          target.layoutSeed = seed;
+        }
+        return;
       }
       draft.zone.lastMode = mode;
-      draft.zone.seed = opts.seed;
+      draft.zone.seed = seed;
       draft.zone.gridGap = gridGap;
     });
   }
@@ -97,7 +123,17 @@ export function createLayoutSession(deps: LayoutSessionDeps): LayoutSession {
     async run(scope, mode, options = {}) {
       const mine = ++current;
       const before = doc.getState();
-      const seed = seedFor(before.doc.zone, mode, options.shuffle === true);
+      const groupId = groupIdOf(scope);
+      const tag = groupId === undefined ? {} : { groupId };
+      const group = groupId === undefined ? undefined : groupOf(before.doc, groupId);
+      const stored = groupId === undefined ? before.doc.zone : { lastMode: group?.layoutMode ?? null, seed: group?.layoutSeed ?? 0 };
+      // The pool size is the last result's, when that result was for the same wall or group.
+      const last = ui.getState().layout;
+      const poolSize = last.status === 'done' && last.summary.mode === 'salon' && last.summary.groupId === groupId ? last.summary.variants?.count : undefined;
+      const seed = seedFor(stored, mode, options.shuffle === true, poolSize);
+      const fail = (failMode: LayoutMode, message: string): void => {
+        ui.getState().setLayout({ status: 'error', mode: failMode, message, revision: doc.getState().revision, ...tag });
+      };
       const request = buildLayoutRequest(before.doc, scope, {
         mode,
         seed,
@@ -108,12 +144,20 @@ export function createLayoutSession(deps: LayoutSessionDeps): LayoutSession {
       });
       if (!request.ok) {
         const message =
-          request.reason === 'no-layout-area' ? NO_LAYOUT_AREA : scope.kind === 'selection' ? NOTHING_SELECTED_TO_ARRANGE : NOTHING_TO_ARRANGE;
+          request.reason === 'no-layout-area'
+            ? NO_LAYOUT_AREA
+            : request.reason === 'group-locked'
+              ? GROUP_LOCKED
+              : scope.kind === 'selection'
+                ? NOTHING_SELECTED_TO_ARRANGE
+                : scope.kind === 'group'
+                  ? NOTHING_IN_GROUP_TO_ARRANGE
+                  : NOTHING_TO_ARRANGE;
         fail(mode, message);
         return 'nothing';
       }
 
-      ui.getState().setLayout({ status: 'running', mode, since: now() });
+      ui.getState().setLayout({ status: 'running', mode, since: now(), ...tag });
       const { items, obstacles, zone, opts } = request;
       const outcome = await runLayout({ items, obstacles, zone, opts });
 
@@ -139,6 +183,7 @@ export function createLayoutSession(deps: LayoutSessionDeps): LayoutSession {
         ui.getState().setLayout({
           status: 'failed',
           revision: before.revision,
+          ...tag,
           failure: {
             mode,
             scope,
@@ -165,15 +210,22 @@ export function createLayoutSession(deps: LayoutSessionDeps): LayoutSession {
         return 'invalid';
       }
 
-      commit(request, mode, result.placements);
+      // A group run goes back over the group's old center, if it can (A-15).
+      const placements = recenterOnBox(request, result.placements, selectLayoutArea(before.doc));
+      // The seed kept is where this layout sits in the pool, so it never runs past the pool's size.
+      const kept = result.variants === undefined ? seed : result.variants.index;
+      commit(request, mode, kept, placements);
       const after = doc.getState();
-      ui.getState().setSelection(request.movable);
+      // A group run leaves the selection as it is: the group, or whatever is picked inside it.
+      if (scope.kind !== 'group') ui.getState().setSelection(request.movable as SelectableId[]);
       ui.getState().setLayout({
         status: 'done',
         revision: after.revision,
+        ...tag,
         summary: {
           mode,
-          seed,
+          seed: kept,
+          ...tag,
           pieces: items.length,
           lockedLeft: request.lockedInScope,
           gap: request.minItemGap,

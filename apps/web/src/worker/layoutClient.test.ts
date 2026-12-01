@@ -84,9 +84,9 @@ describe('JobTracker', () => {
     const { tracker } = setup();
     const failing = tracker.runKept(job(1));
     const fine = tracker.runKept(job(2));
-    tracker.handleResponse({ jobId: 1, ok: false, error: 'not implemented' });
+    tracker.handleResponse({ jobId: 1, ok: false, error: 'engine failed' });
     tracker.handleResponse({ jobId: 2, ok: true, result: success(0), ms: 0 });
-    expect(await failing).toEqual({ jobId: 1, ok: false, error: 'not implemented' });
+    expect(await failing).toEqual({ jobId: 1, ok: false, error: 'engine failed' });
     expect(await fine).toMatchObject({ jobId: 2, ok: true });
   });
 
@@ -139,12 +139,12 @@ describe('handleRequest', () => {
 
   it('catches an engine exception into an error response', () => {
     const engine: LayoutFn = () => {
-      throw new Error('Layout mode "salon" arrives in v1');
+      throw new Error('the engine threw');
     };
     expect(handleRequest(request, engine)).toEqual({
       jobId: 7,
       ok: false,
-      error: 'Layout mode "salon" arrives in v1',
+      error: 'the engine threw',
     });
   });
 

@@ -64,6 +64,13 @@ export interface CanvasTheme {
   readonly keyObjectStrokePx: number;
   /** Gap between a selected object and its outline. */
   readonly selectionOffsetPx: number;
+  /** A selected group's one outline, around all its pieces: the selection colour, dashed. */
+  readonly groupDashPx: readonly [number, number];
+  /** The boundary of the group that is entered: the selection colour, faint. */
+  readonly enteredStrokeOpacity: number;
+  readonly enteredDashPx: readonly [number, number];
+  /** How much of a piece outside the entered group still shows. */
+  readonly outsideGroupOpacity: number;
   /** A resize handle: a small square on the selection outline. */
   readonly handlePx: number;
   readonly handleFill: string;
@@ -193,6 +200,10 @@ export const canvasTheme: CanvasTheme = {
   selectionStrokePx: 1.5,
   keyObjectStrokePx: 3.5,
   selectionOffsetPx: 3,
+  groupDashPx: [6, 3],
+  enteredStrokeOpacity: 0.45,
+  enteredDashPx: [2, 3],
+  outsideGroupOpacity: 0.5,
   handlePx: 8,
   handleFill: '#ffffff',
   sizeTagFill: '#ffffff',

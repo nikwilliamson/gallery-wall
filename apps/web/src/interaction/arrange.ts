@@ -6,8 +6,11 @@
  *
  * The rules:
  * - Only gallery items take part. Fixtures in the selection are ignored.
- * - A locked piece never moves (LOCK-1). It still counts as a reference for align: it can
- *   be the key object, and it is part of the selection's bounds.
+ * - A selected group is one piece here (GROUP-4): its bounding box is what aligns and is
+ *   spaced, and its members all move by the same amount.
+ * - A locked piece never moves (LOCK-1), nor does a group that a lock holds (LOCK-2). It
+ *   still counts as a reference for align: it can be the key object, and it is part of
+ *   the selection's bounds.
  * - Align, two or more pieces: with a key object, every other piece aligns to it and it
  *   stays put. Without one, every piece aligns to the bounding box of all the selected
  *   pieces, locked ones included.
@@ -22,9 +25,9 @@
  */
 import { alignDeltas, distributeDeltas, union, wallBounds, type AlignEdge, type Rect } from '@salon/geometry';
 import { POSITION_QUANTUM } from '../doc/fixtures';
+import { selectionUnits, type Unit } from '../doc/groups';
 import { selectLayoutArea } from '../doc/selectors';
-import type { GalleryItem, ItemId, WallDoc } from '../doc/types';
-import { selectedItems } from './selection';
+import type { ItemId, WallDoc } from '../doc/types';
 
 export type { AlignEdge } from '@salon/geometry';
 export type AlignTarget = 'wall' | 'area';
@@ -49,11 +52,11 @@ export type ArrangePlan =
 /** What an align of this selection would align to. */
 export type AlignReference = 'key' | 'bounds' | AlignTarget;
 
-/** The key object, if `keyId` names a gallery item that is one of several selected. */
-export function keyObject(doc: WallDoc, selection: readonly string[], keyId: string | null): GalleryItem | null {
+/** The key object, if `keyId` names a gallery item or group that is one of several selected. */
+export function keyObject(doc: WallDoc, selection: readonly string[], keyId: string | null): Unit | null {
   if (keyId === null) return null;
-  const items = selectedItems(doc, selection);
-  return items.length > 1 ? (items.find((item) => item.id === keyId) ?? null) : null;
+  const units = selectionUnits(doc, selection);
+  return units.length > 1 ? (units.find((unit) => unit.id === keyId) ?? null) : null;
 }
 
 /** The rect a single piece aligns against: the wall, or the layout area where there is one. */
@@ -68,19 +71,20 @@ export function alignReference(
   keyId: string | null,
   single: AlignTarget,
 ): { readonly kind: AlignReference; readonly rect: Rect } | null {
-  const items = selectedItems(doc, selection);
-  if (items.length === 0) return null;
-  if (items.length === 1) return { kind: single, rect: alignTargetRect(doc, single) };
+  const units = selectionUnits(doc, selection);
+  if (units.length === 0) return null;
+  if (units.length === 1) return { kind: single, rect: alignTargetRect(doc, single) };
   const key = keyObject(doc, selection, keyId);
   if (key !== null) return { kind: 'key', rect: key.rect };
-  const bounds = union(items.map((item) => item.rect));
+  const bounds = union(units.map((unit) => unit.rect));
   return bounds === null ? null : { kind: 'bounds', rect: bounds };
 }
 
-const moved = (items: readonly GalleryItem[], deltas: ReadonlyArray<{ dx: number; dy: number }>): ArrangeMove[] =>
-  items.flatMap((item, i) => {
+/** Each unit's move, given to every one of its leaves. Units that stay where they are give nothing. */
+const moved = (units: readonly Unit[], deltas: ReadonlyArray<{ dx: number; dy: number }>): ArrangeMove[] =>
+  units.flatMap((unit, i) => {
     const d = deltas[i];
-    return d === undefined || (d.dx === 0 && d.dy === 0) ? [] : [{ id: item.id, dx: d.dx, dy: d.dy }];
+    return d === undefined || (d.dx === 0 && d.dy === 0) ? [] : unit.leaves.map((leaf) => ({ id: leaf.id, dx: d.dx, dy: d.dy }));
   });
 
 /** How an align of the selection to `edge` would move each piece. */
@@ -88,12 +92,15 @@ export function alignPlan(doc: WallDoc, selection: readonly string[], keyId: str
   const reference = alignReference(doc, selection, keyId, single);
   if (reference === null) return { ok: false, reason: 'Select a gallery piece' };
   const key = reference.kind === 'key' ? keyObject(doc, selection, keyId) : null;
-  const movers = selectedItems(doc, selection).filter((item) => !item.locked && item.id !== key?.id);
+  const units = selectionUnits(doc, selection);
+  const movers = units.filter((unit) => !unit.pinned && unit.id !== key?.id);
   if (movers.length === 0) {
-    return { ok: false, reason: selectedItems(doc, selection).length === 1 ? 'Unlock the piece to move it' : 'Every other piece is locked' };
+    const [only] = units;
+    if (units.length > 1 || only === undefined) return { ok: false, reason: 'Every other piece is locked' };
+    return { ok: false, reason: only.kind === 'group' ? 'Unlock the group and its pieces to move it' : 'Unlock the piece to move it' };
   }
   const deltas = alignDeltas(
-    movers.map((item) => item.rect),
+    movers.map((unit) => unit.rect),
     edge,
     reference.rect,
     POSITION_QUANTUM as Rect['x'],
@@ -103,13 +110,13 @@ export function alignPlan(doc: WallDoc, selection: readonly string[], keyId: str
 
 /** How distributing the selection along `axis` would move each piece. */
 export function distributePlan(doc: WallDoc, selection: readonly string[], axis: DistributeAxis, by: DistributeBy): ArrangePlan {
-  const items = selectedItems(doc, selection);
-  const movers = items.filter((item) => !item.locked);
+  const units = selectionUnits(doc, selection);
+  const movers = units.filter((unit) => !unit.pinned);
   if (movers.length < 3) {
-    return { ok: false, reason: items.length >= 3 ? 'Select three or more unlocked pieces' : 'Select three or more pieces' };
+    return { ok: false, reason: units.length >= 3 ? 'Select three or more unlocked pieces' : 'Select three or more pieces' };
   }
   const deltas = distributeDeltas(
-    movers.map((item) => item.rect),
+    movers.map((unit) => unit.rect),
     axis,
     by,
     POSITION_QUANTUM as Rect['x'],

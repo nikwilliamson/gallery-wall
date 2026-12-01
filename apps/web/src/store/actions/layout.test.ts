@@ -1,6 +1,7 @@
 import { inches } from '@salon/geometry';
 import { distribute } from '@salon/layout';
 import { describe, expect, it } from 'vitest';
+import { groupItems } from '../../doc/groups';
 import { addFrames, doorWall, itemId, pile } from '../../doc/layoutTesting';
 import { handleRequest } from '../../worker/handleRequest';
 import type { LayoutJob, LayoutOutcome } from '../../worker/protocol';
@@ -19,6 +20,19 @@ describe('scopeChoice', () => {
     const two = scopeChoice(doc, ['f3', 'f1', 'locked']);
     expect(two).toMatchObject({ selectionAvailable: true, defaultKind: 'selection' });
     expect([...two.selectedIds].sort()).toEqual(['f1', 'f3']);
+  });
+
+  it('counts a group as one piece, and leaves out a group a lock holds', () => {
+    const made = groupItems(doc, ['f1', 'f2'], () => 'g');
+    if (!made.ok) throw new Error(made.message);
+    expect(scopeChoice(made.doc, [])).toMatchObject({ wallCount: 3 });
+    expect(scopeChoice(made.doc, ['g'])).toMatchObject({ selectionAvailable: false, selectedIds: ['g'] });
+    expect(scopeChoice(made.doc, ['g', 'f3'])).toMatchObject({ selectionAvailable: true, selectedIds: ['g', 'f3'], defaultKind: 'selection' });
+    expect(scopeChoice(made.doc, ['g', 'f3', 'f4'])).toMatchObject({ defaultKind: 'wall' });
+    const group = made.doc.groups[made.groupId];
+    if (group === undefined) throw new Error('no group');
+    const held = { ...made.doc, groups: { [group.id]: { ...group, locked: true } } };
+    expect(scopeChoice(held, ['g', 'f3'])).toMatchObject({ selectionAvailable: false, selectedIds: ['f3'], wallCount: 2 });
   });
 
   it('starts on the whole wall when every unlocked piece is selected: it is the same run', () => {

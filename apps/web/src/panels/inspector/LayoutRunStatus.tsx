@@ -1,0 +1,77 @@
+import { GalleryHorizontal, LayoutDashboard, LayoutGrid, LoaderCircle, type LucideIcon } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { layoutSession } from '../../app/layoutSession';
+import { describeFailure, describeSummary } from '../../doc/layoutMessages';
+import type { UnitSystem } from '../../doc/types';
+import { retryWithGapThatFits, retryWithinWall, type RunnableMode } from '../../store/actions/layout';
+import type { LayoutRunState } from '../../store/uiStore';
+import { uiStore } from '../../store/useUiStore';
+
+/** The layouts a run can use, as the buttons that start one: on the wall, and in a group's own inspector. */
+export const LAYOUT_MODES: ReadonlyArray<{ mode: RunnableMode; name: string; Icon: LucideIcon; title: string }> = [
+  { mode: 'grid', name: 'Grid', Icon: LayoutGrid, title: 'Rows and columns with even gaps. Best for pieces of one size.' },
+  { mode: 'row', name: 'Row', Icon: GalleryHorizontal, title: 'One line across the wall.' },
+  { mode: 'salon', name: 'Salon', Icon: LayoutDashboard, title: 'Mixed sizes packed around the largest piece.' },
+];
+
+/** How the last run ended, in words. Outcomes for an earlier state of the wall are not shown. */
+export function LayoutRunStatus({ layout, revision, unit }: { layout: LayoutRunState; revision: number; unit: UnitSystem }) {
+  if (layout.status === 'running') {
+    return (
+      // Fades in after a moment, so a run that is over in a blink shows nothing.
+      <p role="status" data-testid="layout-status" data-status="running" className="flex animate-in items-center gap-1.5 text-xs text-muted-foreground delay-200 duration-200 fill-mode-backwards fade-in">
+        <LoaderCircle aria-hidden className="size-3.5 animate-spin" />
+        Arranging…
+      </p>
+    );
+  }
+  if (layout.status === 'idle' || layout.revision !== revision) return null;
+
+  if (layout.status === 'done') {
+    const [first, ...rest] = describeSummary(layout.summary, unit);
+    return (
+      <div role="status" data-testid="layout-status" data-status="done" className="flex flex-col gap-1 text-xs">
+        <p>{first}</p>
+        {rest.map((line) => (
+          <p key={line} className="text-muted-foreground">
+            {line}
+          </p>
+        ))}
+      </div>
+    );
+  }
+
+  if (layout.status === 'failed') {
+    const { failure } = layout;
+    const message = describeFailure(failure, unit);
+    return (
+      <div
+        role="status"
+        data-testid="layout-status"
+        data-status="failed"
+        data-reason={failure.reason}
+        className="flex flex-col gap-1.5 rounded-md bg-amber-50 px-2 py-1.5 text-xs text-amber-950"
+      >
+        <p className="font-medium">Nothing was moved.</p>
+        <p>{message.text}</p>
+        <p>{message.advice}</p>
+        {message.wallAction !== null && (
+          <Button variant="outline" size="sm" className="h-auto min-h-7 self-start bg-background py-1 text-left whitespace-normal" onClick={() => void retryWithinWall(layoutSession, uiStore, failure)}>
+            {message.wallAction}
+          </Button>
+        )}
+        {message.gapAction !== null && (
+          <Button variant="outline" size="sm" className="self-start bg-background" onClick={() => void retryWithGapThatFits(layoutSession, uiStore, failure)}>
+            {message.gapAction}
+          </Button>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <p role="alert" data-testid="layout-status" data-status="error" className="rounded-md bg-destructive/10 px-2 py-1.5 text-xs text-destructive">
+      {layout.message}
+    </p>
+  );
+}

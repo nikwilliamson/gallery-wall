@@ -4,6 +4,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEven
 import { Button } from '@/components/ui/button';
 import { formatDocSize } from '../doc/display';
 import { fixtureList } from '../doc/fixtures';
+import { groupOf } from '../doc/groups';
 import { canEditFixtures } from '../interaction/selection';
 import { useDocStore } from '../store/useDocStore';
 import { useTransientStore } from '../store/useTransientStore';
@@ -37,6 +38,8 @@ export function Canvas() {
   const viewport = useUiStore((s) => s.viewport);
   const selection = useUiStore((s) => s.selection);
   const keyObjectId = useUiStore((s) => s.keyObjectId);
+  const enteredGroupId = useUiStore((s) => s.enteredGroupId);
+  const notice = useUiStore((s) => s.notice);
   // Planning or wall setup: outside wall setup the wall features are locked.
   const fixturesEditable = useWizardStore(canEditFixtures);
   // The drag's offset, the guides, the marquee and the library ghost are deliberately not
@@ -108,6 +111,7 @@ export function Canvas() {
       objectHandlers.onPointerCancel(e);
     },
     onPointerLeave: objectHandlers.onPointerLeave,
+    onDoubleClick: objectHandlers.onDoubleClick,
   };
 
   const zoomBy = (factor: number): void => {
@@ -126,6 +130,7 @@ export function Canvas() {
   const fixtureCursor = fixturesEditable ? '' : '[&_[data-kind=fixture]]:cursor-default';
   // The lock badge on each selected wall feature while they are locked.
   const lockedFixtures = fixturesEditable ? [] : fixtureList(doc).filter((f) => (selection as readonly string[]).includes(f.id));
+  const enteredName = enteredGroupId === null ? null : (groupOf(doc, enteredGroupId)?.name ?? null);
 
   return (
     <div className="relative h-full min-h-0 overflow-hidden bg-neutral-200">
@@ -149,6 +154,7 @@ export function Canvas() {
             pxPerUnit={viewport.zoom}
             selection={selection}
             keyObjectId={keyObjectId}
+            enteredGroupId={enteredGroupId}
             moving={moving}
             movingRef={movingRef}
             resizing={resizing}
@@ -174,6 +180,17 @@ export function Canvas() {
         )}
       </div>
 
+      {/* Why the last command was refused. It goes when the selection next changes. */}
+      {notice !== null && (
+        <p
+          role="status"
+          data-testid="canvas-notice"
+          className="pointer-events-none absolute top-3 left-1/2 max-w-[min(32rem,calc(100%-1.5rem))] -translate-x-1/2 rounded-md border bg-background/95 px-3 py-1.5 text-center text-xs shadow-xs"
+        >
+          {notice}
+        </p>
+      )}
+
       <div className="pointer-events-none absolute bottom-3 left-3 flex items-center gap-1.5 text-xs">
         <p data-testid="wall-size" className="rounded-md bg-background/90 px-2 py-1 text-muted-foreground tabular-nums">
           {formatDocSize(wallW, wallH, doc.displayUnit)}
@@ -182,6 +199,12 @@ export function Canvas() {
         {fixturesEditable && (
           <p data-testid="wall-setup-tag" className="rounded-md bg-primary/10 px-2 py-1 font-medium text-primary">
             Wall setup
+          </p>
+        )}
+        {/* A quiet reminder that clicks now pick this group's pieces one at a time. */}
+        {enteredName !== null && (
+          <p data-testid="entered-group-tag" className="rounded-md bg-background/90 px-2 py-1 text-muted-foreground">
+            In <span className="text-foreground">{enteredName}</span> · Esc to leave
           </p>
         )}
       </div>

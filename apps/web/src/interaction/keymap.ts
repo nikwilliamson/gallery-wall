@@ -22,6 +22,8 @@ export type Command =
   | 'escape'
   | 'selectAll'
   | 'duplicate'
+  | 'group'
+  | 'ungroup'
   | 'toggleLock'
   | 'rotate'
   | 'bringToFront'
@@ -99,6 +101,9 @@ export const KEYMAP: readonly Binding[] = [
   bind('escape', 'escape'),
   bind('a', 'selectAll', { mod: true }),
   bind('d', 'duplicate', { mod: true }),
+  // Group and ungroup (GROUP-1).
+  bind('g', 'group', { mod: true }),
+  bind('g', 'ungroup', { mod: true, shift: true }),
   bind('l', 'toggleLock', { mod: true }),
   bind('r', 'rotate'),
   bind(']', 'bringToFront'),

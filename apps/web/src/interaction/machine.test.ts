@@ -714,3 +714,125 @@ describe('interaction machine: wall features outside wall setup', () => {
     expect(run([press('a', ['a', 'switch'], { alt: true }), moveBy(80, 0), up]).effects).toEqual([{ type: 'duplicate', ids: ['a'], delta: { x: 20, y: 0 } }]);
   });
 });
+
+describe('groups in the reducer (GROUP-2, GROUP-4)', () => {
+  const inGroup = (id: string, x: number, y: number, unit: string, inner: string, locked = false): ScenePiece => ({ ...item(id, x, y, locked), unit, inner });
+  /** `a` and `b` are group `g`; `c` is the nested group `n` inside it; `d` is loose. */
+  const pieces = (locked = false): ScenePiece[] => [inGroup('a', 100, 200, 'g', 'a', locked), inGroup('b', 300, 200, 'g', 'b', locked), inGroup('c', 500, 200, 'g', 'n', locked), item('d', 900, 200)];
+  const grouped: Scene = { pieces: pieces(), wall: scene.wall, quantum: 2 };
+
+  it('a press on a piece of a group selects the group, and a drag moves every piece of it by the same amount', () => {
+    const pressed = run([down('g', [], {}, grouped)]);
+    expect(pressed.effects).toEqual([{ type: 'select', ids: ['g'] }]);
+    const dragged = run([moveBy(40, -16)], pressed.state);
+    expect(dragged.state).toMatchObject({ mode: 'moving', ids: ['a', 'b', 'c'], units: ['g'], delta: { x: 10, y: 4 } });
+    // The box that snaps and is measured is the group's bounding box.
+    expect(dragged.state).toMatchObject({ box: { x: 100, y: 200, w: 500, h: 100 }, anchor: { x: 100, y: 200 } });
+    expect(run([up], dragged.state).effects).toEqual([{ type: 'move', ids: ['a', 'b', 'c'], delta: { x: 10, y: 4 } }]);
+  });
+
+  it('a group and a loose piece selected together move together', () => {
+    const { effects } = run([down('d', ['g', 'd'], {}, grouped), moveBy(40, 0), up]);
+    expect(effects).toEqual([{ type: 'move', ids: ['a', 'b', 'c', 'd'], delta: { x: 10, y: 0 } }]);
+  });
+
+  it('a group with a locked piece in it selects but does not move, alone or with others (LOCK-2)', () => {
+    const held: Scene = { ...grouped, pieces: pieces(true) };
+    const alone = run([down('g', [], {}, held), moveBy(40, 0), up]);
+    expect(alone.effects).toEqual([{ type: 'select', ids: ['g'] }]);
+    // Dragged from the loose piece, the held group stays behind.
+    const withLoose = run([down('d', ['g', 'd'], {}, held), moveBy(40, 0), up]);
+    expect(withLoose.effects).toEqual([{ type: 'move', ids: ['d'], delta: { x: 10, y: 0 } }]);
+  });
+
+  it('an Alt-drag of a group copies it as a group: the effect names the unit, the preview the pieces', () => {
+    const { state } = run([down('g', ['g'], { alt: true }, grouped), moveBy(40, 0)]);
+    expect(state).toMatchObject({ mode: 'moving', copy: true, ids: ['a', 'b', 'c'], units: ['g'] });
+    expect(run([up], state).effects).toEqual([{ type: 'duplicate', ids: ['g'], delta: { x: 10, y: 0 } }]);
+    // A locked group copies too: the originals stay put either way.
+    const held: Scene = { ...grouped, pieces: pieces(true) };
+    expect(run([down('g', ['g'], { alt: true }, held), moveBy(40, 0), up]).effects).toEqual([{ type: 'duplicate', ids: ['g'], delta: { x: 10, y: 0 } }]);
+  });
+
+  it('a second click on a group that is one of several selected makes it the key object', () => {
+    expect(run([down('g', ['g', 'd'], {}, grouped), up]).effects).toEqual([{ type: 'key', id: 'g' }]);
+  });
+
+  it('a marquee picks a group once however many of its pieces it touches', () => {
+    const { state, effects } = run([down(null, [], {}, grouped), { type: 'move', screen: { x: 500, y: 50 }, wall: { x: 620, y: 290 } }]);
+    expect(state).toMatchObject({ mode: 'marquee', selected: ['g'] });
+    expect(effects).toEqual([{ type: 'select', ids: ['g'] }]);
+  });
+
+  it('a double-click on a piece of a group enters the group and selects its member under the pointer', () => {
+    expect(reduce(IDLE, { type: 'doubleClick', id: 'a', scene: grouped })).toEqual({
+      state: IDLE,
+      effects: [
+        { type: 'enter', id: 'g' },
+        { type: 'select', ids: ['a'] },
+      ],
+    });
+    // On a piece of the nested group, the member is that nested group: one level at a time.
+    expect(reduce(IDLE, { type: 'doubleClick', id: 'c', scene: grouped }).effects).toEqual([
+      { type: 'enter', id: 'g' },
+      { type: 'select', ids: ['n'] },
+    ]);
+  });
+
+  it('a double-click on a plain piece, a fixture or nothing, or in the middle of a gesture, does nothing', () => {
+    expect(reduce(IDLE, { type: 'doubleClick', id: 'd', scene: grouped }).effects).toEqual([]);
+    expect(reduce(IDLE, { type: 'doubleClick', id: 'switch', scene }).effects).toEqual([]);
+    expect(reduce(IDLE, { type: 'doubleClick', id: 'gone', scene: grouped }).effects).toEqual([]);
+    const pressing = run([down('g', [], {}, grouped)]).state;
+    expect(reduce(pressing, { type: 'doubleClick', id: 'a', scene: grouped })).toEqual({ state: pressing, effects: [] });
+  });
+
+  // Inside `g`: `a` and `b` are picked one at a time, `c` stands for the nested group `n`, `d` is outside.
+  const entered: Scene = {
+    ...grouped,
+    entered: 'g',
+    pieces: [item('a', 100, 200), item('b', 300, 200), inGroup('c', 500, 200, 'n', 'c'), { ...item('d', 900, 200), outside: true }],
+  };
+
+  it('inside an entered group a member moves alone', () => {
+    const { effects } = run([down('a', [], {}, entered), moveBy(40, 0), up]);
+    expect(effects).toEqual([
+      { type: 'select', ids: ['a'] },
+      { type: 'move', ids: ['a'], delta: { x: 10, y: 0 } },
+    ]);
+  });
+
+  it('inside an entered group a marquee picks its members and passes by what is outside', () => {
+    const { state } = run([down(null, [], {}, entered), { type: 'move', screen: { x: 900, y: 50 }, wall: { x: 1100, y: 290 } }]);
+    expect(state).toMatchObject({ mode: 'marquee', selected: ['a', 'b', 'n'] });
+  });
+
+  it('a click on empty wall leaves the entered group, after clearing the selection; with Shift it does neither', () => {
+    expect(run([down(null, ['a'], {}, entered), up]).effects).toEqual([
+      { type: 'select', ids: [] },
+      { type: 'enter', id: null },
+    ]);
+    expect(run([down(null, [], {}, entered), up]).effects).toEqual([{ type: 'enter', id: null }]);
+    expect(run([down(null, ['a'], { shift: true }, entered), up]).effects).toEqual([]);
+    // A marquee that ends back where it started is not a click: the group stays entered.
+    const marquee = run([down(null, [], {}, entered), moveBy(40, 40), up]);
+    expect(marquee.effects.some((effect) => effect.type === 'enter')).toBe(false);
+    // With no group entered a click on empty wall says nothing about groups.
+    expect(run([down(null, ['d'], {}, grouped), up]).effects).toEqual([{ type: 'select', ids: [] }]);
+  });
+
+  it('a double-click on a nested group’s piece, inside its parent, enters the nested group', () => {
+    expect(reduce(IDLE, { type: 'doubleClick', id: 'c', scene: entered }).effects).toEqual([
+      { type: 'enter', id: 'n' },
+      { type: 'select', ids: ['c'] },
+    ]);
+    expect(reduce(IDLE, { type: 'doubleClick', id: 'a', scene: entered }).effects).toEqual([]);
+  });
+
+  it('no resize starts on a piece that stands for its group', () => {
+    const piece: ResizePiece = { rect: rect(100, 200, 100, 100), lockByDefault: true, uniform: false, min: { w: 16, h: 16 }, standardSizes: false };
+    const event: InteractionEvent = { type: 'down', screen: { x: 0, y: 0 }, wall: { x: 0, y: 0 }, target: { kind: 'handle', id: 'a', handle: 'se' as Handle, piece }, scene: grouped };
+    expect(reduce(IDLE, event).state).toEqual(IDLE);
+    expect(reduce(IDLE, { ...event, scene: entered }).state).toMatchObject({ mode: 'resizing', id: 'a' });
+  });
+});

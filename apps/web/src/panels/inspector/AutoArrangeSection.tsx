@@ -1,17 +1,16 @@
-import { ChevronDown, ChevronRight, FlipHorizontal2, GalleryHorizontal, LayoutDashboard, LayoutGrid, LoaderCircle, Shuffle, type LucideIcon } from 'lucide-react';
+import { ChevronDown, ChevronRight, FlipHorizontal2, Shuffle } from 'lucide-react';
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { layoutSession } from '../../app/layoutSession';
-import { describeFailure, describeSalonSeed, describeSummary } from '../../doc/layoutMessages';
+import { describeSalonSeed } from '../../doc/layoutMessages';
 import type { LayoutScope, RowAlign } from '../../doc/toLayoutRequest';
-import type { UnitSystem } from '../../doc/types';
-import { retryWithGapThatFits, runAutoLayout, scopeChoice, type RunnableMode } from '../../store/actions/layout';
-import type { LayoutRunState } from '../../store/uiStore';
+import { runAutoLayout, scopeChoice, type RunnableMode } from '../../store/actions/layout';
 import { useDocStore } from '../../store/useDocStore';
 import { uiStore, useUiStore } from '../../store/useUiStore';
 import { CheckField } from './fields';
+import { LAYOUT_MODES, LayoutRunStatus } from './LayoutRunStatus';
 import { FIELD_LABEL, FIELD_ROW, LengthField } from './LengthField';
 
 export const AUTO_ARRANGE_ID = 'auto-arrange';
@@ -66,74 +65,11 @@ function Choice<T extends string>({
   );
 }
 
-const MODES: ReadonlyArray<{ mode: RunnableMode; name: string; Icon: LucideIcon; title: string }> = [
-  { mode: 'grid', name: 'Grid', Icon: LayoutGrid, title: 'Rows and columns with even gaps. Best for pieces of one size.' },
-  { mode: 'row', name: 'Row', Icon: GalleryHorizontal, title: 'One line across the wall.' },
-  { mode: 'salon', name: 'Salon', Icon: LayoutDashboard, title: 'Mixed sizes packed around the largest piece.' },
-];
-
 const ROW_ALIGNS: ReadonlyArray<{ value: RowAlign; text: string }> = [
   { value: 'top', text: 'Top' },
   { value: 'center', text: 'Center' },
   { value: 'bottom', text: 'Bottom' },
 ];
-
-/** How the last run ended, in words. Outcomes for an earlier state of the wall are not shown. */
-function RunStatus({ layout, revision, unit }: { layout: LayoutRunState; revision: number; unit: UnitSystem }) {
-  if (layout.status === 'running') {
-    return (
-      // Fades in after a moment, so a run that is over in a blink shows nothing.
-      <p role="status" data-testid="layout-status" data-status="running" className="flex animate-in items-center gap-1.5 text-xs text-muted-foreground delay-200 duration-200 fill-mode-backwards fade-in">
-        <LoaderCircle aria-hidden className="size-3.5 animate-spin" />
-        Arranging…
-      </p>
-    );
-  }
-  if (layout.status === 'idle' || layout.revision !== revision) return null;
-
-  if (layout.status === 'done') {
-    const [first, ...rest] = describeSummary(layout.summary, unit);
-    return (
-      <div role="status" data-testid="layout-status" data-status="done" className="flex flex-col gap-1 text-xs">
-        <p>{first}</p>
-        {rest.map((line) => (
-          <p key={line} className="text-muted-foreground">
-            {line}
-          </p>
-        ))}
-      </div>
-    );
-  }
-
-  if (layout.status === 'failed') {
-    const { failure } = layout;
-    const message = describeFailure(failure, unit);
-    return (
-      <div
-        role="status"
-        data-testid="layout-status"
-        data-status="failed"
-        data-reason={failure.reason}
-        className="flex flex-col gap-1.5 rounded-md bg-amber-50 px-2 py-1.5 text-xs text-amber-950"
-      >
-        <p className="font-medium">Nothing was moved.</p>
-        <p>{message.text}</p>
-        <p>{message.advice}</p>
-        {message.gapAction !== null && (
-          <Button variant="outline" size="sm" className="self-start bg-background" onClick={() => void retryWithGapThatFits(layoutSession, uiStore, failure)}>
-            {message.gapAction}
-          </Button>
-        )}
-      </div>
-    );
-  }
-
-  return (
-    <p role="alert" data-testid="layout-status" data-status="error" className="rounded-md bg-destructive/10 px-2 py-1.5 text-xs text-destructive">
-      {layout.message}
-    </p>
-  );
-}
 
 /**
  * "Arrange automatically" (LAYOUT-7..11): pick what to arrange and how, and one click on a
@@ -168,10 +104,15 @@ export function AutoArrangeSection({ collapsible }: { collapsible: boolean }) {
     nothing !== null ? nothing : lastMode === 'salon' ? null : lastMode === null ? 'Arrange with Salon first, then shuffle for another layout.' : 'Grid and Row have one result. Shuffle is for Salon.';
 
   const run = (mode: RunnableMode, shuffle = false): void => {
+    // A whole-wall run arranges the wall's own pieces and groups, so it starts from the wall, not from inside a group.
+    if (scope.kind === 'wall') uiStore.getState().setEnteredGroup(null);
     void runAutoLayout(layoutSession, uiStore, scope, mode, { shuffle });
   };
+  // A group's own run reports in that group's inspector, not here.
+  const wallLayout = layout.status !== 'idle' && layout.groupId !== undefined ? ({ status: 'idle' } as const) : layout;
   // The engine's own count belongs to the run that is still on screen; after that, the seed is all there is.
-  const variants = layout.status === 'done' && layout.revision === revision && layout.summary.mode === 'salon' ? layout.summary.variants : undefined;
+  const variants =
+    wallLayout.status === 'done' && wallLayout.revision === revision && wallLayout.summary.mode === 'salon' ? wallLayout.summary.variants : undefined;
   const Chevron = open ? ChevronDown : ChevronRight;
 
   return (
@@ -203,7 +144,7 @@ export function AutoArrangeSection({ collapsible }: { collapsible: boolean }) {
                 value: 'selection',
                 text: 'Selected pieces',
                 disabled: !choice.selectionAvailable,
-                title: choice.selectionAvailable ? undefined : 'Select two or more unlocked pieces to arrange only those.',
+                title: choice.selectionAvailable ? undefined : 'Select two or more unlocked pieces or groups to arrange only those.',
               },
             ]}
             onChange={(kind) => setPicked({ key: selectionKey, kind })}
@@ -241,7 +182,7 @@ export function AutoArrangeSection({ collapsible }: { collapsible: boolean }) {
           <Choice label="Row lines up by" stacked value={rowAlign} options={ROW_ALIGNS} onChange={(align) => uiStore.getState().setLayoutRowAlign(align)} />
 
           <div role="group" aria-label="Layout" className="grid grid-cols-2 gap-1">
-            {MODES.map(({ mode, name, Icon, title }) => (
+            {LAYOUT_MODES.map(({ mode, name, Icon, title }) => (
               <span key={mode} title={nothing ?? title} className="contents">
                 <Button
                   variant="outline"
@@ -275,7 +216,7 @@ export function AutoArrangeSection({ collapsible }: { collapsible: boolean }) {
               {nothing ?? (lastMode === 'salon' ? describeSalonSeed(seed, variants) : `${pieces} ${pieces === 1 ? 'piece' : 'pieces'} to arrange`)}
             </p>
           </div>
-          <RunStatus layout={layout} revision={revision} unit={unit} />
+          <LayoutRunStatus layout={wallLayout} revision={revision} unit={unit} />
         </>
       )}
     </section>

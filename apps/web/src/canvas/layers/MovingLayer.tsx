@@ -4,7 +4,7 @@ import type { Severity } from '../../doc/collisions';
 import type { Fixture, GalleryItem, Rect, Sx } from '../../doc/types';
 import type { CanvasTheme } from '../theme';
 import { FixturesLayer } from './FixturesLayer';
-import { SelectionOutlines } from './GuidesLayer';
+import { SelectionOutlines, type SelectionOutline } from './GuidesLayer';
 import { ItemsLayer } from './ItemsLayer';
 
 /**
@@ -25,7 +25,7 @@ export function MovingLayer({
   items,
   fixtures,
   floorBound,
-  keyObjectId = null,
+  outlines,
   collisions,
   bounds,
   clearance,
@@ -40,8 +40,11 @@ export function MovingLayer({
   fixtures: readonly Fixture[];
   /** Ids of the fixtures that keep to the floor. */
   floorBound: readonly string[];
-  /** The key object, if it is among the moving pieces: its outline stays heavier. */
-  keyObjectId?: string | null;
+  /**
+   * The selection outlines of the moving gallery pieces, where the drag started: one per
+   * piece, or one around a whole group that is moving as a unit.
+   */
+  outlines: readonly SelectionOutline[];
   collisions: ReadonlyMap<string, Severity>;
   bounds: Rect;
   clearance: Sx;
@@ -65,10 +68,7 @@ export function MovingLayer({
       )}
       {free.length > 0 && <FixturesLayer fixtures={free} {...fixtureLayer} />}
       {items.length > 0 && <ItemsLayer items={items} collisions={collisions} interactive {...shared} />}
-      <SelectionOutlines
-        outlines={[...free.map(outline), ...items.map((item) => ({ id: item.id, rect: item.rect, isKey: item.id === keyObjectId }))]}
-        {...shared}
-      />
+      <SelectionOutlines outlines={[...free.map(outline), ...outlines]} {...shared} />
     </g>
   );
 }

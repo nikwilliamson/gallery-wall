@@ -28,6 +28,8 @@ describe('keymap: chord to command', () => {
     ['Escape', {}, 'escape'],
     ['a', cmd, 'selectAll'],
     ['d', cmd, 'duplicate'],
+    ['g', cmd, 'group'],
+    ['G', { ...cmd, ...shift }, 'ungroup'],
     ['r', {}, 'rotate'],
     ['L', { altKey: true, ...shift }, 'alignLeft'],
     ['C', { altKey: true, ...shift }, 'alignCenter'],

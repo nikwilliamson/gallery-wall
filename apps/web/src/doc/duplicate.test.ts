@@ -2,12 +2,13 @@ import { inches, rect } from '@salon/geometry';
 import { describe, expect, it } from 'vitest';
 import { createEmptyDoc, createFrame, createMirror } from './defaults';
 import { duplicateItems } from './duplicate';
-import { newItemId, sequentialIds } from './ids';
+import { newGroupId, newItemId, sequentialIds } from './ids';
 import { parseDoc } from './schema';
 import { createSampleDoc } from './testing';
-import type { ItemId, WallDoc } from './types';
+import type { GroupId, ItemId, WallDoc } from './types';
 
 const id = (raw: string): ItemId => newItemId(() => raw);
+const gid = (raw: string): GroupId => newGroupId(() => raw);
 
 function twoFrames(): WallDoc {
   const doc = createEmptyDoc();
@@ -100,15 +101,64 @@ describe('duplicateItems', () => {
     expect(parseDoc(next)).toMatchObject({ ok: true });
   });
 
-  it('copies a grouped piece, a shelf and a piece on a shelf as loose pieces, keeping the doc valid', () => {
+  it('copies a shelf and a piece on a shelf as loose pieces, keeping the doc valid', () => {
     const doc = createSampleDoc();
-    // item1 is in a group, item5 is the shelf, item6 sits on it.
-    const { doc: next, copies } = duplicateItems(doc, ['item1', 'item5', 'item6'], { x: 16, y: 16 }, sequentialIds('copy'));
-    expect(copies).toHaveLength(3);
+    // item5 is the shelf, item6 sits on it.
+    const { doc: next, copies } = duplicateItems(doc, ['item5', 'item6'], { x: 16, y: 16 }, sequentialIds('copy'));
+    expect(copies).toHaveLength(2);
     for (const copyId of copies) expect(next.items[copyId]).toMatchObject({ groupId: null, parentId: null });
     expect(Object.values(next.items).find((item) => item.type === 'shelf' && item.id !== 'item5')).toMatchObject({ childIds: [] });
     expect(next.groups).toEqual(doc.groups);
     expect(next.hangGuide).toEqual(doc.hangGuide);
+    expect(parseDoc(next)).toMatchObject({ ok: true });
+  });
+
+  // group1 Outer = [item1, group2]; group2 Inner = [item2, item3]. Z-order: item1, item2, item3, …
+  it('puts the copy of a piece that is in a group into the same group, directly above it', () => {
+    const doc = createSampleDoc();
+    const { doc: next, copies, units } = duplicateItems(doc, ['item1', 'item3'], { x: 16, y: 16 }, sequentialIds('copy'));
+    expect(copies).toEqual(['copy1', 'copy2']);
+    expect(units).toEqual(['copy1', 'copy2']);
+    expect(next.items[id('copy1')]).toMatchObject({ groupId: 'group1' });
+    expect(next.items[id('copy2')]).toMatchObject({ groupId: 'group2' });
+    expect(next.groups[gid('group1')]?.memberIds).toEqual(['item1', 'copy1', 'group2']);
+    expect(next.groups[gid('group2')]?.memberIds).toEqual(['item2', 'item3', 'copy2']);
+    expect(next.itemOrder.slice(0, 5)).toEqual(['item1', 'copy1', 'item2', 'item3', 'copy2']);
+    expect(Object.keys(next.groups)).toEqual(Object.keys(doc.groups));
+    expect(parseDoc(next)).toMatchObject({ ok: true });
+  });
+
+  it('copies a whole group as a new group with its own members, as one block above the original', () => {
+    const doc = createSampleDoc();
+    const { doc: next, copies, units } = duplicateItems(doc, ['group2'], { x: 16, y: 0 }, sequentialIds('copy'));
+    // The first id made is the new group's; then its two members.
+    expect(units).toEqual(['copy1']);
+    expect(copies).toEqual(['copy2', 'copy3']);
+    expect(next.groups[gid('copy1')]).toEqual({ ...doc.groups[gid('group2')], id: 'copy1', name: 'Group 1', memberIds: ['copy2', 'copy3'], locked: false });
+    // A nested group's copy is nested in the same place.
+    expect(next.groups[gid('group1')]?.memberIds).toEqual(['item1', 'group2', 'copy1']);
+    expect(next.items[id('copy2')]).toMatchObject({ groupId: 'copy1', type: 'canvas', rect: { x: inches(81) } });
+    expect(next.itemOrder.slice(0, 5)).toEqual(['item1', 'item2', 'item3', 'copy2', 'copy3']);
+    // The originals are untouched.
+    expect(next.groups[gid('group2')]).toEqual(doc.groups[gid('group2')]);
+    expect(parseDoc(next)).toMatchObject({ ok: true });
+  });
+
+  it('copies a group that holds a group, the nested one included, and names them like any new group', () => {
+    const base = createSampleDoc();
+    const doc: WallDoc = { ...base, groups: { ...base.groups, [gid('group1')]: { ...base.groups[gid('group1')]!, name: 'Group 1', locked: true } }, positionRefs: { group1: { x: 'center' } } };
+    const { doc: next, copies, units } = duplicateItems(doc, ['group1', 'item2'], { x: 0, y: inches(40) }, sequentialIds('copy'));
+    // item2 is inside the group being copied, so it is not copied a second time on its own.
+    expect(copies).toHaveLength(3);
+    expect(units).toEqual(['copy1']);
+    const outer = next.groups[gid('copy1')];
+    expect(outer).toMatchObject({ name: 'Group 2', parentGroupId: null, locked: false, layoutMode: 'salon', layoutSeed: 7 });
+    const innerId = outer?.memberIds.find((m) => next.groups[m as GroupId] !== undefined) as GroupId;
+    expect(next.groups[innerId]).toMatchObject({ name: 'Group 3', parentGroupId: 'copy1' });
+    expect(next.groups[innerId]?.memberIds).toHaveLength(2);
+    // One block, in the original's order, straight after the original's block.
+    expect(next.itemOrder.slice(0, 6)).toEqual(['item1', 'item2', 'item3', ...copies]);
+    expect(next.positionRefs).toEqual({ group1: { x: 'center' }, copy1: { x: 'center' } });
     expect(parseDoc(next)).toMatchObject({ ok: true });
   });
 
@@ -118,7 +168,7 @@ describe('duplicateItems', () => {
     expect(copies).toEqual(['copy1']);
     expect(Object.keys(next.fixtures)).toEqual(Object.keys(doc.fixtures));
     expect(next.itemOrder).toHaveLength(doc.itemOrder.length + 1);
-    expect(duplicateItems(doc, [], { x: 16, y: 0 })).toEqual({ doc, copies: [] });
+    expect(duplicateItems(doc, [], { x: 16, y: 0 })).toEqual({ doc, copies: [], units: [] });
   });
 
   it('copies an item that is missing from the z-order, at the front', () => {
