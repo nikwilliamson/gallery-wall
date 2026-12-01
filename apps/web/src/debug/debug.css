@@ -1,0 +1,201 @@
+/* Developer test bench. Plain on purpose; the wall SVG itself is styled by theme.ts, not here. */
+.debug {
+  max-width: 1400px;
+  margin: 0 auto;
+  padding: 16px;
+  font: 14px/1.45 system-ui, sans-serif;
+  color: #1f2328;
+}
+
+.debug h1 {
+  margin: 0 0 4px;
+  font-size: 22px;
+}
+
+.debug h2 {
+  margin: 20px 0 8px;
+  font-size: 16px;
+}
+
+.debug .lede {
+  margin: 0 0 16px;
+  color: #59606a;
+}
+
+.debug .bench {
+  display: grid;
+  grid-template-columns: minmax(280px, 380px) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+@media (max-width: 800px) {
+  .debug .bench {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.debug .panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.debug label,
+.debug .field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-weight: 600;
+  font-size: 12px;
+}
+
+.debug input,
+.debug select,
+.debug textarea,
+.debug button {
+  font: inherit;
+  font-weight: 400;
+  padding: 5px 8px;
+  border: 1px solid #b6bcc6;
+  border-radius: 4px;
+  background: #fff;
+  color: inherit;
+}
+
+.debug textarea {
+  font: 12px/1.4 ui-monospace, Menlo, monospace;
+  white-space: pre;
+  resize: vertical;
+}
+
+.debug button {
+  cursor: pointer;
+  align-self: flex-start;
+}
+
+.debug button:disabled {
+  cursor: not-allowed;
+  color: #8b929c;
+  background: #f1f2f4;
+}
+
+.debug button[aria-pressed='true'] {
+  background: #2b4f86;
+  border-color: #2b4f86;
+  color: #fff;
+}
+
+.debug :focus-visible {
+  outline: 2px solid #2f6fd0;
+  outline-offset: 1px;
+}
+
+.debug .controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: flex-end;
+}
+
+.debug .controls input {
+  width: 84px;
+}
+
+.debug .modes {
+  display: flex;
+  gap: 4px;
+}
+
+.debug .result {
+  min-height: 28px;
+}
+
+.debug .result p,
+.debug .result ul {
+  margin: 0 0 6px;
+}
+
+.debug .hint,
+.debug .time {
+  color: #59606a;
+}
+
+.debug .time {
+  font-variant-numeric: tabular-nums;
+}
+
+.debug .badge {
+  display: inline-block;
+  padding: 1px 10px;
+  border-radius: 999px;
+  font-weight: 600;
+}
+
+.debug .badge-good {
+  background: #dcf3e1;
+  color: #17602b;
+}
+
+.debug .badge-bad {
+  background: #fbdcda;
+  color: #8f1d15;
+}
+
+.debug .alert {
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid #e3a09b;
+  border-radius: 4px;
+  background: #fdeceb;
+  color: #7d1610;
+  overflow-wrap: anywhere;
+}
+
+.debug .violations {
+  padding-left: 20px;
+  color: #8f1d15;
+}
+
+.debug .warnings {
+  padding-left: 20px;
+  color: #7a5200;
+}
+
+.debug .wall svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 70vh;
+  background: #f4f5f7;
+  border-radius: 4px;
+}
+
+.debug .sheet {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.debug .sheet figure {
+  margin: 0;
+}
+
+.debug .sheet svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  background: #f4f5f7;
+  border-radius: 4px;
+}
+
+.debug .sheet figcaption {
+  margin-top: 4px;
+  font-size: 12px;
+  color: #59606a;
+  font-variant-numeric: tabular-nums;
+}

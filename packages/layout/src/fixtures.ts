@@ -44,6 +44,17 @@ export const gateWallMixed: LayoutFixture = {
   ]),
 };
 
+export const gateWallMixedMedium: LayoutFixture = {
+  name: 'Gate wall, 12 mixed frames up to 11x14',
+  wall,
+  zone,
+  obstacles,
+  items: sized('n', [
+    [11, 14], [11, 14], [14, 11], [8, 10], [8, 10], [8, 10],
+    [5, 7], [5, 7], [12, 12], [10, 8], [10, 8], [7, 5],
+  ]),
+};
+
 export const gateWallSmall: LayoutFixture = {
   name: 'Gate wall, 12 small 5x7 frames',
   wall,
@@ -52,4 +63,4 @@ export const gateWallSmall: LayoutFixture = {
   items: sized('s', Array.from({ length: 12 }, () => [5, 7] as const)),
 };
 
-export const fixtures: LayoutFixture[] = [gateWallEqual, gateWallMixed, gateWallSmall];
+export const fixtures: LayoutFixture[] = [gateWallEqual, gateWallMixed, gateWallMixedMedium, gateWallSmall];

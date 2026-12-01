@@ -377,6 +377,15 @@ Sizes: S ≈ half a day, M ≈ 1–2 days, L ≈ 3–4 days. Every milestone mer
 | **M0.5 Debug UI and worker** | LAYOUT-13, UX-3 (minimal) | `apps/web/src/{debug,worker}/` | JSON fixture in, SVG out: wall, obstacles with clearance halos, zone, placements, collision count. Engine runs through the worker. Seed contact sheet (N results side by side) for S1. Playwright: load the gate fixture, click Grid, 12 item rects render, badge reads "0 overlaps". | M |
 | **M0.6 Gate** | v0 gate, LAYOUT-8 | `layout/test/gate.v0.test.ts`, `layout/test/properties.test.ts`, coverage config | **Gate:** a 144×96" wall with a door, a switch and a vent; 12 items; Grid (equal sizes), Grid (mixed) and Row (12 small items) each return `ok` and `validatePlacements` returns `[]`. Determinism: same input twice is deep-equal. Property test (fast-check): for random items, obstacles and zones, the result is either valid or a fit failure, never an invalid placement. Coverage thresholds: geometry and layout ≥ 95% lines, ≥ 90% branches, enforced in CI. | S |
 
+**v0 status, 2026-12-01:** M0.0–M0.6 are built and the gate passes locally (`packages/layout/test/gate.v0.test.ts`). Not yet done: the first GitHub Pages deploy, which needs a remote. Changes made while building:
+
+- **Grid ranking.** "Closest aspect" alone gave 12 equal frames a 5+5+2 grid. The order is now: fewest skipped cells; then blocks whose aspect is within a factor of 2 of the zone's; then fewest empty cells in the last row; then smallest aspect error.
+- **Failure reason.** `LayoutFailure.reason` is `'overflow' | 'blocked'`. `'blocked'` means the arrangement would fit an empty zone but fixtures leave too little clear space (overflow is 0/0).
+- **Gate fixtures.** The mixed-size Grid case uses frames up to 11×14". The original mixed set (up to 16×20") cannot fit as a max-cell grid around the switch and vent; it is kept as the "refuses and places nothing" case.
+- **Negative lengths.** `parseLength` accepts them; rejecting a negative size is the caller's job.
+- **Wall and fixture types** live in `packages/geometry/src/wall.ts` (ids as plain strings), because `keepOuts` needs them and geometry can't import from the app. The doc model will re-export them.
+- **Toolchain.** TypeScript is pinned below 6.1 (typescript-eslint doesn't support 7 yet) and pnpm to 10.34.9.
+
 ### v1 · Planner
 
 | # | Scope | Files | Acceptance tests | Size |

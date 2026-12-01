@@ -1,0 +1,74 @@
+/**
+ * Engine contract as a property: for any items, obstacles and zone, `distribute`
+ * returns either a layout that passes `validatePlacements` or a failure. It never
+ * returns a layout that breaks a gap, a clearance or the zone, and never throws.
+ */
+import { rect, sx } from '@salon/geometry';
+import fc from 'fast-check';
+import { describe, expect, it } from 'vitest';
+import { distribute, validatePlacements, type LayoutItem, type LayoutOptions, type Obstacle } from '../src';
+
+const itemArb: fc.Arbitrary<Omit<LayoutItem, 'id'>> = fc.record({
+  w: fc.integer({ min: 16, max: 480 }).map(sx),
+  h: fc.integer({ min: 16, max: 480 }).map(sx),
+});
+
+const scenarioArb = fc.record({
+  zone: fc
+    .record({
+      x: fc.integer({ min: -200, max: 800 }),
+      y: fc.integer({ min: -200, max: 800 }),
+      w: fc.integer({ min: 100, max: 3200 }),
+      h: fc.integer({ min: 100, max: 1600 }),
+    })
+    .map((z) => rect(z.x, z.y, z.w, z.h)),
+  items: fc.array(itemArb, { maxLength: 14 }).map((list) => list.map((it, i) => ({ id: `i${i}`, ...it }))),
+  obstacles: fc.array(
+    fc.record({
+      x: fc.integer({ min: -400, max: 4000 }),
+      y: fc.integer({ min: -400, max: 2400 }),
+      w: fc.integer({ min: 1, max: 600 }),
+      h: fc.integer({ min: 1, max: 600 }),
+      clearance: fc.integer({ min: 0, max: 96 }),
+    }),
+    { maxLength: 5 },
+  ),
+  gap: fc.integer({ min: 0, max: 96 }).map(sx),
+  quantum: fc.constantFrom(1, 2, 4).map(sx),
+  rowAlign: fc.constantFrom('center' as const, 'top' as const, 'bottom' as const),
+  anchorY: fc.option(fc.integer({ min: -200, max: 2400 }).map(sx), { nil: undefined }),
+});
+
+describe.each(['grid', 'row'] as const)('%s: valid layout or a failure, never an invalid layout', (mode) => {
+  it('holds for random walls', () => {
+    fc.assert(
+      fc.property(scenarioArb, (s) => {
+        const obstacles: Obstacle[] = s.obstacles.map((o, i) => ({
+          id: `o${i}`,
+          rect: rect(o.x, o.y, o.w, o.h),
+          clearance: sx(o.clearance),
+        }));
+        const opts: LayoutOptions = {
+          mode,
+          gap: s.gap,
+          seed: 1,
+          quantum: s.quantum,
+          rowAlign: s.rowAlign,
+          ...(s.anchorY === undefined ? {} : { anchorY: s.anchorY }),
+        };
+        const result = distribute(s.items, obstacles, s.zone, opts);
+        if (result.ok) {
+          expect(validatePlacements(s.items, result.placements, obstacles, s.zone, s.gap)).toEqual([]);
+          for (const p of result.placements) {
+            expect(Math.abs(p.x % s.quantum)).toBe(0);
+            expect(Math.abs(p.y % s.quantum)).toBe(0);
+          }
+        } else {
+          expect(result.unplaced.length + result.overflowW + result.overflowH).toBeGreaterThan(0);
+        }
+        expect(distribute(s.items, obstacles, s.zone, opts)).toEqual(result);
+      }),
+      { numRuns: 500, seed: 20261201 },
+    );
+  });
+});

@@ -54,7 +54,11 @@ export interface LayoutSuccess {
 
 export interface LayoutFailure {
   readonly ok: false;
-  readonly reason: 'overflow';
+  /**
+   * 'overflow': the arrangement is larger than the zone; overflowW/overflowH say by how much.
+   * 'blocked': it would fit an empty zone of this size, but obstacles leave too little clear space.
+   */
+  readonly reason: 'overflow' | 'blocked';
   /** How much wider/taller than the zone the arrangement would need to be. Zero when that axis fits. */
   readonly overflowW: Sx;
   readonly overflowH: Sx;
