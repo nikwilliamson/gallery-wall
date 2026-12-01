@@ -5,6 +5,8 @@ import { commandForKey } from '../interaction/keymap';
 import { Inspector } from '../panels/inspector/Inspector';
 import { LeftPanel } from '../panels/LeftPanel';
 import { docStore } from '../store/useDocStore';
+import { useWizardStore } from '../wizard/useWizardStore';
+import { WallWizard } from '../wizard/WallWizard';
 import { dismissNotice } from './session';
 import { TopBar } from './TopBar';
 import { useSession } from './useSession';
@@ -51,6 +53,7 @@ function Notice({ message }: { message: string }) {
 export function PlannerPage() {
   const phase = useSession((s) => s.phase);
   const notice = useSession((s) => s.notice);
+  const wizardOpen = useWizardStore((s) => s.open);
   useHistoryShortcuts();
 
   // Until the saved wall is loaded there is nothing to edit: edits to the placeholder would be lost.
@@ -67,12 +70,17 @@ export function PlannerPage() {
       <div className="flex h-dvh min-w-[900px] flex-col overflow-hidden text-foreground">
         <TopBar />
         {notice !== null && <Notice message={notice} />}
-        <div className="grid min-h-0 flex-1 grid-cols-[260px_minmax(0,1fr)_260px]">
+        {/* The wizard takes the inspector's place, a little wider, and the canvas stays live beside it. */}
+        <div
+          className={`grid min-h-0 flex-1 ${
+            wizardOpen ? 'grid-cols-[260px_minmax(0,1fr)_340px]' : 'grid-cols-[260px_minmax(0,1fr)_260px]'
+          }`}
+        >
           <LeftPanel />
           <main aria-label="Canvas" className="min-h-0 min-w-0">
             <Canvas />
           </main>
-          <Inspector />
+          {wizardOpen ? <WallWizard /> : <Inspector />}
         </div>
       </div>
     </TooltipProvider>

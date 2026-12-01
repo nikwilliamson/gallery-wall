@@ -1,0 +1,477 @@
+import { expect, test, type Locator, type Page } from '@playwright/test';
+import { fileURLToPath } from 'node:url';
+import { formatShapeSize } from '../src/doc/display';
+import { DOOR_DEFAULTS, FIXTURE_PRESETS, WALL_FEATURES, WINDOW_DEFAULTS } from '../src/doc/presets';
+
+/** Each test starts with no saved walls. The debug route never opens IndexedDB, so nothing blocks the delete. */
+test.beforeEach(async ({ page }) => {
+  await page.goto('./#/debug');
+  await page.evaluate(async () => {
+    const databases = await indexedDB.databases();
+    await Promise.all(
+      databases.map(
+        ({ name }) =>
+          new Promise<void>((resolve, reject) => {
+            if (name === undefined) return resolve();
+            const request = indexedDB.deleteDatabase(name);
+            request.onsuccess = () => resolve();
+            request.onerror = () => reject(request.error ?? new Error('deleteDatabase failed'));
+            request.onblocked = () => reject(new Error(`deleteDatabase("${name}") is blocked`));
+          }),
+      ),
+    );
+  });
+});
+
+/** Set SALON_SCREENSHOTS=1 to refresh the pictures in docs/screenshots while the tests run. */
+async function screenshot(page: Page, name: string): Promise<void> {
+  if (!process.env.SALON_SCREENSHOTS) return;
+  await page.screenshot({ path: fileURLToPath(new URL(`../../../docs/screenshots/${name}`, import.meta.url)) });
+}
+
+const SX_PER_INCH = 16;
+/** A rect in inches as the `x,y,w,h` sixteenths the zone carries in `data-zone`. */
+const zoneAttr = (x: number, y: number, w: number, h: number): string =>
+  [x, y, w, h].map((inches) => inches * SX_PER_INCH).join(',');
+/** The default zone on a bare 144" x 96" wall: 3" margins, 36" either side of the 57" centerline. */
+const BARE_ZONE = zoneAttr(3, 21, 138, 72);
+
+const wizard = (page: Page): Locator => page.getByRole('complementary', { name: 'Wall setup' });
+const inspector = (page: Page): Locator => page.getByRole('complementary', { name: 'Inspector' });
+const library = (page: Page): Locator => page.getByRole('region', { name: 'Library' });
+const layers = (page: Page): Locator => page.getByRole('region', { name: 'Layers' });
+const fixtures = (page: Page): Locator => page.locator('svg [data-kind="fixture"]');
+const zone = (page: Page): Locator => page.locator('svg [data-zone]');
+const wallRect = (page: Page): Locator => page.locator('svg [data-layer="wall"] [data-part="surface"]');
+const undo = (page: Page): Locator => page.getByRole('button', { name: 'Undo' });
+const field = (scope: Locator, name: string): Locator => scope.getByRole('textbox', { name, exact: true });
+
+async function type(target: Locator, text: string): Promise<void> {
+  await target.fill(text);
+  await target.press('Enter');
+}
+
+async function box(locator: Locator): Promise<{ x: number; y: number; width: number; height: number }> {
+  const b = await locator.boundingBox();
+  if (b === null) throw new Error('element has no bounding box');
+  return b;
+}
+
+async function openNewWall(page: Page): Promise<string[]> {
+  const errors: string[] = [];
+  page.on('pageerror', (err) => errors.push(err.message));
+  await page.goto('./#/');
+  await expect(wallRect(page)).toBeVisible();
+  await expect(wizard(page)).toBeVisible();
+  return errors;
+}
+
+/** A new wall with the wizard skipped: the plain planner. */
+async function openPlanner(page: Page): Promise<string[]> {
+  const errors = await openNewWall(page);
+  await page.getByRole('button', { name: 'Skip setup' }).click();
+  await expect(inspector(page)).toBeVisible();
+  return errors;
+}
+
+const addFromLibrary = (page: Page, feature: string): Promise<void> =>
+  library(page).locator(`[data-feature="${feature}"]`).click();
+
+test('a new wall opens the wizard, and completing it leaves the wall with its fixtures and a layout zone', async ({ page }) => {
+  const errors = await openNewWall(page);
+  const w = wizard(page);
+  // The wizard sits beside the canvas in place of the inspector; the wall stays visible.
+  await expect(inspector(page)).toHaveCount(0);
+  await expect(w.getByText('Step 1 of 4')).toBeVisible();
+  await expect(undo(page)).toBeDisabled();
+
+  // 1. Size: 12' x 8'.
+  await type(field(w, 'Width'), "12'");
+  await type(field(w, 'Height'), "8'");
+  await expect(page.getByTestId('wall-size')).toHaveText('144" × 96"');
+  await w.getByRole('button', { name: 'Next' }).click();
+
+  // 2. Trim: a 5" baseboard, which counts as a keep-out and is hatched.
+  await expect(w.getByText('Step 2 of 4')).toBeVisible();
+  await w.getByRole('checkbox', { name: 'Baseboard', exact: true }).check();
+  await type(field(w, 'Baseboard height'), '5');
+  await expect(page.locator('svg [data-trim="baseboard"]')).toHaveAttribute('data-keep-out', 'true');
+  await expect(page.locator('svg [data-trim="baseboard"] [data-part="keep-out-hatch"]')).toHaveCount(1);
+  await w.getByRole('button', { name: 'Next' }).click();
+
+  // 3. Doors, windows and switches, each with its position.
+  await expect(w.getByRole('heading', { name: 'Add the doors, windows and switches on this wall' })).toBeVisible();
+  await expect(w.getByText('an empty wall with no fixtures is how bad plans get made')).toBeVisible();
+  await expect(fixtures(page)).toHaveCount(0);
+  for (const feature of ['door', 'switch-single', 'vent-supply']) await w.locator(`[data-feature="${feature}"]`).click();
+  await expect(fixtures(page)).toHaveCount(3);
+
+  const door = { x: 8, width: 36, casing: 3.5 };
+  await type(field(w.getByRole('group', { name: 'Door' }), 'From left'), String(door.x));
+  await type(field(w.getByRole('group', { name: 'Single switch' }), 'From left'), '56');
+  await type(field(w.getByRole('group', { name: 'Single switch' }), 'Center height'), '48');
+  await type(field(w.getByRole('group', { name: 'Supply vent' }), 'From left'), '110');
+  await expect(field(w.getByRole('group', { name: 'Supply vent' }), 'From left')).toHaveValue('110"');
+  await screenshot(page, 'm1.2-wizard.png');
+  await w.getByRole('button', { name: 'Next' }).click();
+
+  // 4. Done.
+  await expect(w.getByText('Step 4 of 4')).toBeVisible();
+  await expect(w.getByText('Door, Single switch, Supply vent')).toBeVisible();
+  await w.getByRole('button', { name: 'Done' }).click();
+  await expect(wizard(page)).toHaveCount(0);
+  await expect(inspector(page)).toBeVisible();
+
+  // Three fixtures, all subdued, each with a clearance halo.
+  await expect(fixtures(page)).toHaveCount(3);
+  const opacities = await fixtures(page).evaluateAll((els) => els.map((el) => Number(el.getAttribute('opacity'))));
+  expect(opacities).toHaveLength(3);
+  for (const opacity of opacities) {
+    expect(opacity).toBeGreaterThan(0);
+    expect(opacity).toBeLessThan(1);
+  }
+  await expect(page.locator('svg [data-halo-for]')).toHaveCount(3);
+  expect(await fixtures(page).evaluateAll((els) => els.map((el) => el.getAttribute('data-type')))).toEqual([
+    'door',
+    'fixture',
+    'fixture',
+  ]);
+  // The door is drawn as casing around an opening.
+  await expect(page.locator('svg [data-type="door"] [data-part="casing"]')).toHaveCount(1);
+  await expect(page.locator('svg [data-type="door"] [data-part="opening"]')).toHaveAttribute('width', String(door.width * SX_PER_INCH));
+
+  // The dashed zone is the default zone for this wall: right of the door's casing plus the 3"
+  // clearance, 3" in from the right end, and symmetric about the 57" centerline between the
+  // baseboard (plus the 3" margin) and the ceiling margin. The switch and vent stay inside it.
+  const wall = { w: 144, h: 96, baseboard: 5 };
+  const rules = { clearance: 3, margin: 3, centerline: 57 };
+  const left = door.x + door.width + door.casing + rules.clearance;
+  const right = wall.w - rules.margin;
+  const half = Math.min(rules.centerline - (wall.baseboard + rules.margin), wall.h - rules.margin - rules.centerline);
+  await expect(zone(page)).toHaveCount(1);
+  await expect(zone(page)).toHaveAttribute('data-zone', zoneAttr(left, rules.centerline - half, right - left, 2 * half));
+  await expect(zone(page)).toHaveAttribute('stroke-dasharray', /\d/);
+  await expect(page.locator('svg [data-part="zone-label"]')).toHaveText('Layout zone');
+
+  // The layers panel lists them by name, and a row selects its fixture.
+  await expect(layers(page).getByRole('button')).toHaveText(['Door', 'Single switch', 'Supply vent']);
+  await layers(page).getByRole('button', { name: 'Single switch' }).click();
+  await expect(layers(page).getByRole('button', { name: 'Single switch' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(inspector(page).getByRole('heading', { name: 'Single switch' })).toBeVisible();
+  await expect(page.locator('svg [data-selection-for]')).toHaveCount(1);
+  await screenshot(page, 'm1.2-fixtures.png');
+
+  // Finishing the wizard was not an undo step: the last one is the last edit made in it.
+  await undo(page).click();
+  await expect(fixtures(page)).toHaveCount(3);
+  await layers(page).getByRole('button', { name: 'Supply vent' }).click();
+  await expect(field(inspector(page), 'From left')).not.toHaveValue('110"');
+
+  // Saved, and not offered again after a reload.
+  await expect(page.getByTestId('save-status')).toHaveText('Saved');
+  await page.reload();
+  await expect(fixtures(page)).toHaveCount(3);
+  await expect(wizard(page)).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test('the wizard can be skipped, reopened from the top bar and stepped back through', async ({ page }) => {
+  await openNewWall(page);
+  await page.getByRole('button', { name: 'Skip setup' }).click();
+  await expect(wizard(page)).toHaveCount(0);
+  await expect(inspector(page).getByRole('heading', { name: 'Wall settings' })).toBeVisible();
+  await expect(undo(page)).toBeDisabled();
+
+  await page.getByRole('button', { name: 'Wall setup' }).click();
+  const w = wizard(page);
+  await expect(w.getByText('Step 1 of 4')).toBeVisible();
+  await expect(w.getByRole('button', { name: 'Back' })).toHaveCount(0);
+  await w.getByRole('button', { name: 'Next' }).click();
+  await w.getByRole('button', { name: 'Next' }).click();
+  await expect(w.getByText('Step 3 of 4')).toBeVisible();
+  await w.getByRole('button', { name: 'Back' }).click();
+  await expect(w.getByText('Step 2 of 4')).toBeVisible();
+
+  // A value with an error has not been saved, so Next stays on the step until it is fixed.
+  await w.getByRole('button', { name: 'Back' }).click();
+  await field(w, 'Width').fill('-3');
+  await w.getByRole('button', { name: 'Next' }).click();
+  await expect(w.getByText('Step 1 of 4')).toBeVisible();
+  await expect(w.getByRole('alert')).toHaveText('Enter a size greater than zero');
+  await expect(page.getByTestId('wall-size')).toHaveText('144" × 96"');
+  await field(w, 'Width').press('Escape');
+  await w.getByRole('button', { name: 'Next' }).click();
+  await expect(w.getByText('Step 2 of 4')).toBeVisible();
+  await expect(undo(page)).toBeDisabled();
+});
+
+test('the library lists every wall feature at the size in the preset table', async ({ page }) => {
+  await openPlanner(page);
+  const rows = library(page).locator('[data-feature]');
+
+  expect(WALL_FEATURES).toHaveLength(FIXTURE_PRESETS.length + 4);
+  await expect(rows).toHaveCount(WALL_FEATURES.length);
+  for (const feature of WALL_FEATURES) {
+    const row = library(page).locator(`[data-feature="${feature.id}"]`);
+    await expect(row).toContainText(feature.name);
+    await expect(row.locator('[data-part="size"]')).toHaveText(
+      formatShapeSize(feature.shape, feature.width, feature.height, 'imperial'),
+    );
+  }
+  // Spot checks against the real-world sizes, independent of the table.
+  await expect(library(page).locator('[data-feature="switch-single"] [data-part="size"]')).toHaveText('2 3/4" × 4 1/2"');
+  await expect(library(page).locator('[data-feature="switch-double"] [data-part="size"]')).toHaveText('4 9/16" × 4 1/2"');
+  await expect(library(page).locator('[data-feature="vent-return"] [data-part="size"]')).toHaveText('20" × 20"');
+  await expect(library(page).locator('[data-feature="smoke-detector"] [data-part="size"]')).toHaveText('5 1/2" dia.');
+  await expect(library(page).locator('[data-feature="door"] [data-part="size"]')).toHaveText('36" × 80"');
+
+  // What lands on the wall is that size too, at the preset's conventional height.
+  for (const preset of FIXTURE_PRESETS) {
+    await addFromLibrary(page, preset.id);
+    const body = fixtures(page).last().locator('[data-part="body"]');
+    if (preset.shape === 'circle') await expect(body).toHaveAttribute('r', String(preset.width / 2));
+    else {
+      await expect(body).toHaveAttribute('width', String(preset.width));
+      await expect(body).toHaveAttribute('height', String(preset.height));
+    }
+  }
+  await expect(fixtures(page)).toHaveCount(FIXTURE_PRESETS.length);
+
+  await addFromLibrary(page, 'door');
+  await expect(field(inspector(page), 'Width')).toHaveValue(`${DOOR_DEFAULTS.width / SX_PER_INCH}"`);
+  await expect(field(inspector(page), 'Height')).toHaveValue(`${DOOR_DEFAULTS.height / SX_PER_INCH}"`);
+  await expect(field(inspector(page), 'Casing')).toHaveValue('3 1/2"');
+  await addFromLibrary(page, 'window');
+  await expect(field(inspector(page), 'Sill height')).toHaveValue(`${WINDOW_DEFAULTS.sillHeight / SX_PER_INCH}"`);
+  await expect(field(inspector(page), 'Height')).toHaveValue(`${WINDOW_DEFAULTS.height / SX_PER_INCH}"`);
+
+  // Metric reformats the list.
+  await page.getByRole('radio', { name: 'Metric' }).click();
+  await expect(library(page).locator('[data-feature="door"] [data-part="size"]')).toHaveText('914 mm × 2032 mm');
+});
+
+test('a custom circle fixture is added, renders as a circle and is edited by diameter', async ({ page }) => {
+  await openPlanner(page);
+  await addFromLibrary(page, 'custom-circle');
+
+  const circle = page.locator('svg [data-kind="fixture"][data-shape="circle"]');
+  await expect(circle).toHaveCount(1);
+  await expect(circle.locator('circle[data-part="body"]')).toHaveAttribute('r', String(3 * SX_PER_INCH));
+  await expect(circle.locator('rect')).toHaveCount(0);
+  const shape = await box(circle.locator('circle'));
+  expect(shape.width).toBeCloseTo(shape.height, 1);
+
+  // Adding selects it: the inspector shows a name and a diameter, not a width and height.
+  const panel = inspector(page);
+  await expect(field(panel, 'Name')).toHaveValue('Custom circle');
+  await expect(field(panel, 'Diameter')).toHaveValue('6"');
+  await expect(field(panel, 'Width')).toHaveCount(0);
+  await expect(field(panel, 'From left')).toHaveValue('72"');
+  await expect(field(panel, 'Center height')).toHaveValue('57"');
+
+  await type(field(panel, 'Diameter'), '10');
+  await expect(circle.locator('circle')).toHaveAttribute('r', String(5 * SX_PER_INCH));
+  // Resizing keeps the center where it was.
+  await expect(field(panel, 'From left')).toHaveValue('72"');
+  await type(field(panel, 'Name'), 'Porthole');
+  await expect(layers(page).getByRole('button', { name: 'Porthole' })).toBeVisible();
+
+  // A custom rectangle is a rect.
+  await addFromLibrary(page, 'custom-rect');
+  await expect(page.locator('svg [data-kind="fixture"][data-shape="rect"] rect[data-part="body"]')).toHaveCount(1);
+});
+
+test('dragging a switch moves it in one undo step, and fixtures survive a reload', async ({ page }) => {
+  const errors = await openPlanner(page);
+  await addFromLibrary(page, 'switch-single');
+  const plate = fixtures(page).locator('[data-part="body"]');
+  const panel = inspector(page);
+  await expect(field(panel, 'From left')).toHaveValue('72"');
+  await expect(field(panel, 'Center height')).toHaveValue('48"');
+
+  // Clicking empty wall clears the selection; clicking the switch selects it again.
+  const wall = await box(wallRect(page));
+  await page.mouse.click(wall.x + 20, wall.y + 20);
+  await expect(panel.getByRole('heading', { name: 'Wall settings' })).toBeVisible();
+  await expect(page.locator('svg [data-selection-for]')).toHaveCount(0);
+  await plate.click();
+  await expect(panel.getByRole('heading', { name: 'Single switch' })).toBeVisible();
+  await expect(page.locator('svg [data-selection-for]')).toHaveCount(1);
+  // A click is not a move.
+  await expect(page.getByRole('button', { name: 'Undo' })).toBeEnabled();
+  await expect(field(panel, 'From left')).toHaveValue('72"');
+
+  const before = await box(plate);
+  const pxPerInch = wall.width / 144;
+  const drag = { x: 20 * pxPerInch, y: -10 * pxPerInch };
+  await page.mouse.move(before.x + before.width / 2, before.y + before.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(before.x + before.width / 2 + drag.x / 2, before.y + before.height / 2 + drag.y / 2, { steps: 4 });
+  // Mid-drag the switch follows the pointer, but the doc has not changed yet.
+  expect((await box(plate)).x).toBeGreaterThan(before.x + drag.x / 4);
+  await expect(field(panel, 'From left')).toHaveValue('72"');
+  await page.mouse.move(before.x + before.width / 2 + drag.x, before.y + before.height / 2 + drag.y, { steps: 4 });
+  await page.mouse.up();
+
+  // 20" right and 10" up, landing on the 1/8" grid.
+  const after = await box(plate);
+  expect(after.x - before.x).toBeCloseTo(drag.x, 0);
+  expect(after.y - before.y).toBeCloseTo(drag.y, 0);
+  await expect(field(panel, 'From left')).toHaveValue(/^9[12]( \d\/[248])?"$/);
+  await expect(field(panel, 'Center height')).toHaveValue(/^5[78]( \d\/[248])?"$/);
+  const movedTo = [await field(panel, 'From left').inputValue(), await field(panel, 'Center height').inputValue()];
+
+  // One undo puts it back; a second would remove the switch, so the drag was exactly one step.
+  await undo(page).click();
+  await expect(field(panel, 'From left')).toHaveValue('72"');
+  await expect(field(panel, 'Center height')).toHaveValue('48"');
+  await expect(fixtures(page)).toHaveCount(1);
+  expect((await box(plate)).x).toBeCloseTo(before.x, 0);
+  await page.getByRole('button', { name: 'Redo' }).click();
+  await expect(field(panel, 'From left')).toHaveValue(movedTo[0] ?? '');
+
+  // A door only slides along the floor.
+  await addFromLibrary(page, 'door');
+  const opening = page.locator('svg [data-type="door"] [data-part="opening"]');
+  const doorBefore = await box(opening);
+  await page.mouse.move(doorBefore.x + doorBefore.width / 2, doorBefore.y + doorBefore.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(doorBefore.x + doorBefore.width / 2 + 60, doorBefore.y + doorBefore.height / 2 - 80, { steps: 5 });
+  await page.mouse.up();
+  const doorAfter = await box(opening);
+  expect(doorAfter.x - doorBefore.x).toBeCloseTo(60, 0);
+  expect(doorAfter.y).toBeCloseTo(doorBefore.y, 1);
+
+  // Nothing blocks a fixture: the switch can be dropped on top of the door (A-7).
+  const plateNow = await box(plate);
+  await page.mouse.move(plateNow.x + plateNow.width / 2, plateNow.y + plateNow.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(doorAfter.x + doorAfter.width / 2, doorAfter.y + doorAfter.height / 2, { steps: 6 });
+  await page.mouse.up();
+  const onDoor = await box(plate);
+  expect(onDoor.x).toBeGreaterThan(doorAfter.x);
+  expect(onDoor.x + onDoor.width).toBeLessThan(doorAfter.x + doorAfter.width);
+  await undo(page).click();
+  expect((await box(plate)).x).toBeCloseTo(plateNow.x, 0);
+
+  // Reload: both fixtures come back where they were left.
+  await expect(page.getByTestId('save-status')).toHaveText('Saved');
+  const saved = { plate: await box(plate), door: await box(opening) };
+  await page.reload();
+  await expect(fixtures(page)).toHaveCount(2);
+  await expect(wizard(page)).toHaveCount(0);
+  expect((await box(plate)).x).toBeCloseTo(saved.plate.x, 0);
+  expect((await box(plate)).y).toBeCloseTo(saved.plate.y, 0);
+  expect((await box(opening)).x).toBeCloseTo(saved.door.x, 0);
+  await plate.click();
+  await expect(field(inspector(page), 'From left')).toHaveValue(movedTo[0] ?? '');
+  await expect(field(inspector(page), 'Center height')).toHaveValue(movedTo[1] ?? '');
+  expect(errors).toEqual([]);
+});
+
+test('removing the door changes the layout zone', async ({ page }) => {
+  await openPlanner(page);
+  await expect(zone(page)).toHaveAttribute('data-zone', BARE_ZONE);
+
+  await addFromLibrary(page, 'door');
+  // Default spot: casing 4" from the corner, so the opening is at 7 1/2" and the zone starts
+  // past the casing (47") plus 3" clearance.
+  await expect(field(inspector(page), 'From left')).toHaveValue('7 1/2"');
+  await expect(zone(page)).toHaveAttribute('data-zone', zoneAttr(50, 21, 91, 72));
+
+  // A small fixture does not change the zone: it stays inside as an obstacle.
+  await addFromLibrary(page, 'switch-single');
+  await expect(zone(page)).toHaveAttribute('data-zone', zoneAttr(50, 21, 91, 72));
+
+  await layers(page).getByRole('button', { name: 'Door' }).click();
+  await inspector(page).getByRole('button', { name: 'Remove' }).click();
+  await expect(fixtures(page)).toHaveCount(1);
+  await expect(zone(page)).toHaveAttribute('data-zone', BARE_ZONE);
+  await expect(inspector(page).getByRole('heading', { name: 'Wall settings' })).toBeVisible();
+  await expect(layers(page).getByRole('button')).toHaveText(['Single switch']);
+
+  await undo(page).click();
+  await expect(fixtures(page)).toHaveCount(2);
+  await expect(zone(page)).toHaveAttribute('data-zone', zoneAttr(50, 21, 91, 72));
+});
+
+test('trim and spacing settings redraw the wall and move the zone', async ({ page }) => {
+  await openPlanner(page);
+  const panel = inspector(page);
+
+  await panel.getByRole('checkbox', { name: 'Chair rail', exact: true }).check();
+  await expect(page.locator('svg [data-trim="chairRail"]')).toHaveAttribute('data-keep-out', 'true');
+  await panel.getByRole('radio', { name: 'Wainscot' }).click();
+  await expect(page.locator('svg [data-trim="wainscot"]')).toHaveCount(1);
+  await expect(field(panel, 'Rail thickness')).toHaveCount(0);
+  // Wainscot to 36" keeps the zone above 39".
+  await expect(zone(page)).toHaveAttribute('data-zone', zoneAttr(3, 39, 138, 36));
+
+  // Trim that is not a keep-out loses its hatch and stops shaping the zone.
+  await panel.getByRole('group', { name: 'Chair rail' }).getByRole('checkbox', { name: 'Counts as keep-out' }).uncheck();
+  await expect(page.locator('svg [data-trim="wainscot"]')).toHaveAttribute('data-keep-out', 'false');
+  await expect(page.locator('svg [data-part="keep-out-hatch"]')).toHaveCount(0);
+  await expect(zone(page)).toHaveAttribute('data-zone', BARE_ZONE);
+
+  await type(field(panel, 'Edge margin'), '6');
+  await type(field(panel, 'Centerline height'), '48');
+  await expect(zone(page)).toHaveAttribute('data-zone', zoneAttr(6, 6, 132, 84));
+  await type(field(panel, 'Fixture clearance'), '0');
+  await expect(field(panel, 'Fixture clearance')).toHaveValue('0"');
+});
+
+test('invalid trim and door sizes show an error and commit nothing', async ({ page }) => {
+  await openPlanner(page);
+  const panel = inspector(page);
+  const alert = panel.getByRole('alert');
+
+  await panel.getByRole('checkbox', { name: 'Baseboard', exact: true }).check();
+  const baseboard = field(panel, 'Baseboard height');
+  await expect(baseboard).toHaveValue('4"');
+  const drawn = page.locator('svg [data-trim="baseboard"] rect').first();
+  await expect(drawn).toHaveAttribute('height', String(4 * SX_PER_INCH));
+
+  for (const [bad, message] of [
+    ['-5', 'Enter a size greater than zero'],
+    ['0', 'Enter a size greater than zero'],
+    ['tall', /./],
+    ['200', 'The baseboard can\'t be taller than the wall (96")'],
+  ] as const) {
+    await type(baseboard, bad);
+    await expect(alert).toHaveText(message);
+    await expect(baseboard).toHaveAttribute('aria-invalid', 'true');
+    await expect(drawn).toHaveAttribute('height', String(4 * SX_PER_INCH));
+  }
+  await baseboard.press('Escape');
+  await expect(baseboard).toHaveValue('4"');
+  await expect(alert).toHaveCount(0);
+
+  await type(field(panel, 'Minimum gap'), '-1');
+  await expect(alert).toHaveText('Enter a value that is not negative');
+  await field(panel, 'Minimum gap').press('Escape');
+  await type(field(panel, 'Centerline height'), '100');
+  await expect(alert).toHaveText('The centerline has to be below the ceiling (96")');
+  await field(panel, 'Centerline height').press('Escape');
+
+  await addFromLibrary(page, 'door');
+  const opening = page.locator('svg [data-type="door"] [data-part="opening"]');
+  await type(field(panel, 'Width'), '200');
+  await expect(alert).toHaveText('A door can\'t be wider than the wall (144")');
+  await expect(opening).toHaveAttribute('width', String(36 * SX_PER_INCH));
+  await field(panel, 'Width').press('Escape');
+  await type(field(panel, 'Height'), '97');
+  await expect(alert).toHaveText('A door can\'t be taller than the wall (96")');
+  await expect(opening).toHaveAttribute('height', String(80 * SX_PER_INCH));
+  await field(panel, 'Height').press('Escape');
+  await type(field(panel, 'From left'), '-4');
+  await expect(alert).toHaveText('Enter a value that is not negative');
+  await field(panel, 'From left').press('Escape');
+  await expect(alert).toHaveCount(0);
+
+  // Only the two real edits are on the undo stack: adding the door, and switching the baseboard on.
+  await undo(page).click();
+  await expect(fixtures(page)).toHaveCount(0);
+  await undo(page).click();
+  await expect(page.locator('svg [data-trim="baseboard"]')).toHaveCount(0);
+  await expect(undo(page)).toBeDisabled();
+});

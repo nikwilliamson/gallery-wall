@@ -173,3 +173,10 @@ function defaultCornerRadius(rect: Rect): Sx {
   const tenth = inchesRounded(Math.min(rect.w, rect.h) / SX_PER_INCH / 10);
   return sx(Math.min(tenth, inches(1)));
 }
+
+/** What each piece of trim starts as when it is switched on. Trim is keep-out by default (WALL-3). */
+export const DEFAULT_TRIM = {
+  baseboard: { height: inches(4), keepOut: true },
+  crown: { depth: inches(3), keepOut: true },
+  chairRail: { height: inches(36), thickness: inches(3), mode: 'rail', keepOut: true },
+} as const satisfies { [K in keyof WallDoc['wall']['trim']]: NonNullable<WallDoc['wall']['trim'][K]> };

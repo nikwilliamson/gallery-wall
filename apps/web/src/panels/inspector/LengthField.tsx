@@ -1,24 +1,34 @@
 import { useId, useState } from 'react';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { formatDocLength, parseSize } from '../../doc/display';
+import { formatDocLength, parseDistance, parseSize } from '../../doc/display';
 import type { Sx, UnitSystem } from '../../doc/types';
 
+/** Label column and gap shared by every row of a settings form. */
+export const FIELD_ROW = 'grid grid-cols-[5.5rem_minmax(0,1fr)] items-center gap-x-2 gap-y-1';
+export const FIELD_LABEL = 'text-xs leading-tight font-normal text-muted-foreground';
+
 /**
- * A size input. It shows the stored value in the display unit; typing makes a draft that is
- * parsed and committed on Enter or blur. A bad draft stays in the box with a message under it,
- * and Escape throws the draft away.
+ * A length input. It shows the stored value in the display unit; typing makes a draft that
+ * is parsed, checked and committed on Enter or blur. A bad draft stays in the box with a
+ * message under it and nothing is committed; Escape throws the draft away.
  */
 export function LengthField({
   label,
   value,
   unit,
   onCommit,
+  allowZero = false,
+  validate,
 }: {
   label: string;
   value: Sx;
   unit: UnitSystem;
   onCommit: (value: Sx) => void;
+  /** A distance or position, where zero is fine. Sizes (the default) must be above zero. */
+  allowZero?: boolean;
+  /** A further check on the parsed value: a sentence for the user, or null if it is fine. */
+  validate?: (value: Sx) => string | null;
 }) {
   const id = useId();
   const [draft, setDraft] = useState<string | null>(null);
@@ -30,18 +40,19 @@ export function LengthField({
   };
   const commit = (): void => {
     if (draft === null) return;
-    const parsed = parseSize(draft, unit);
-    if (!parsed.ok) {
-      setError(parsed.error);
+    const parsed = (allowZero ? parseDistance : parseSize)(draft, unit);
+    const problem = parsed.ok ? (validate?.(parsed.value) ?? null) : parsed.error;
+    if (!parsed.ok || problem !== null) {
+      setError(problem);
       return;
     }
     discard();
-    onCommit(parsed.value);
+    if (parsed.value !== value) onCommit(parsed.value);
   };
 
   return (
-    <div className="grid grid-cols-[4.5rem_minmax(0,1fr)] items-center gap-x-2 gap-y-1">
-      <Label htmlFor={id} className="text-xs font-normal text-muted-foreground">
+    <div className={FIELD_ROW}>
+      <Label htmlFor={id} className={FIELD_LABEL}>
         {label}
       </Label>
       <Input

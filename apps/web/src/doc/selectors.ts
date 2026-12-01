@@ -1,6 +1,6 @@
 /** Read-only views of a doc. Pure functions; nothing here changes the doc. */
-import { rect, wallBounds } from '@salon/geometry';
-import type { Rect, Wall } from './types';
+import { defaultZone, keepOuts, rect, wallBounds, type Obstacle } from '@salon/geometry';
+import type { Rect, Wall, WallDoc } from './types';
 
 export type TrimKind = 'baseboard' | 'chairRail' | 'wainscot' | 'crown';
 
@@ -36,3 +36,50 @@ export function trimBands(wall: Wall): TrimBand[] {
   if (crown !== null) out.push(band('crown', bounds.h - crown.depth, bounds.h));
   return out.filter((b) => b.rect.h > 0);
 }
+
+/** Whether `kind` of trim currently counts as a keep-out on this wall. */
+export function trimIsKeepOut(wall: Wall, kind: TrimKind): boolean {
+  const { baseboard, chairRail, crown } = wall.trim;
+  if (kind === 'baseboard') return baseboard?.keepOut === true;
+  if (kind === 'crown') return crown?.keepOut === true;
+  return chairRail?.keepOut === true;
+}
+
+/**
+ * Remembers the last result of `compute` for as long as the doc parts it reads are the same
+ * objects. Commits share every untouched part of the doc (Immer), so renaming the wall or
+ * moving an item does not recompute keep-outs or the zone.
+ */
+function memoByParts<P extends readonly unknown[], R>(
+  parts: (doc: WallDoc) => P,
+  compute: (doc: WallDoc) => R,
+): (doc: WallDoc) => R {
+  let last: { parts: P; result: R } | null = null;
+  return (doc) => {
+    const now = parts(doc);
+    if (last !== null && now.every((part, i) => part === last?.parts[i])) return last.result;
+    const result = compute(doc);
+    last = { parts: now, result };
+    return result;
+  };
+}
+
+/** Every keep-out on the wall: one per fixture, then the trim that counts as keep-out. */
+export const selectKeepOuts: (doc: WallDoc) => readonly Obstacle[] = memoByParts(
+  (doc) => [doc.wall, doc.fixtures, doc.constraints] as const,
+  (doc) => keepOuts(doc.wall, Object.values(doc.fixtures), doc.constraints),
+);
+
+/**
+ * The layout zone. A manual zone is the stored rect. An automatic one is the default zone
+ * for the wall as it is now: it avoids trim and openings with their clearance, and leaves
+ * small fixtures inside it as obstacles (A-6). Null when the wall has no clear space.
+ */
+export const selectZone: (doc: WallDoc) => Rect | null = memoByParts(
+  (doc) => [doc.wall, doc.fixtures, doc.constraints, doc.zone] as const,
+  (doc) => {
+    if (doc.zone.source === 'manual') return doc.zone.rect;
+    const blockers = selectKeepOuts(doc).filter((o) => o.kind !== 'fixture');
+    return defaultZone(wallBounds(doc.wall), blockers, doc.constraints.centerlineHeight, doc.constraints.edgeMargin);
+  },
+);

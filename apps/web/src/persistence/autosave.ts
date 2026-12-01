@@ -17,6 +17,8 @@ export interface AutosaveOptions {
   delayMs?: number;
   /** Called when a save fails. Autosave keeps running. Default: log to the console. */
   onError?: (e: unknown) => void;
+  /** Called each time a save has been written, with the doc that was saved. */
+  onSaved?: (doc: WallDoc) => void;
   /** Timer, for tests. Default: `setTimeout` / `clearTimeout`. */
   schedule?: AutosaveScheduler;
 }
@@ -30,18 +32,26 @@ const defaultScheduler: AutosaveScheduler = (fn, ms) => {
   };
 };
 
+export interface AutosaveHandle {
+  /**
+   * Saves any change still waiting for the debounce now, and resolves once every save
+   * started so far has settled. Autosave carries on afterwards.
+   */
+  flush(): Promise<void>;
+  /** Flushes, then stops listening for good. */
+  stop(): Promise<void>;
+}
+
 /**
  * Saves the store's doc to `repo` after each burst of changes (trailing debounce).
- *
- * Returns a stop function: it unsubscribes, saves any change still waiting, and resolves
- * once every save it started has settled. Saves run one at a time, in order, so an older
- * doc can never land after a newer one.
+ * Saves run one at a time, in order, so an older doc can never land after a newer one.
+ * Neither `flush` nor `stop` rejects: a failed save goes to `onError`.
  */
 export function startAutosave(
   store: AutosaveSource,
   repo: DocRepository,
   opts: AutosaveOptions = {},
-): () => Promise<void> {
+): AutosaveHandle {
   const delayMs = opts.delayMs ?? AUTOSAVE_DELAY_MS;
   const onError = opts.onError ?? ((e: unknown) => console.error('Autosave failed', e));
   const schedule = opts.schedule ?? defaultScheduler;
@@ -50,17 +60,17 @@ export function startAutosave(
   let queue: Promise<void> = Promise.resolve();
 
   const save = (): void => {
-    queue = queue.then(async () => {
-      try {
+    queue = queue
+      .then(async () => {
         // Read at save time, so a queued save writes the newest doc, not a stale one.
-        await repo.save(store.getState().doc);
-      } catch (e) {
-        onError(e);
-      }
-    });
+        const doc = store.getState().doc;
+        await repo.save(doc);
+        opts.onSaved?.(doc);
+      })
+      .catch(onError);
   };
 
-  const flush = (): void => {
+  const saveIfWaiting = (): void => {
     if (cancel === null) return;
     cancel();
     cancel = null;
@@ -70,12 +80,19 @@ export function startAutosave(
   const unsubscribe = store.subscribe((state, prev) => {
     if (state.doc === prev.doc) return;
     cancel?.();
-    cancel = schedule(flush, delayMs);
+    cancel = schedule(saveIfWaiting, delayMs);
   });
 
-  return () => {
-    unsubscribe();
-    flush();
+  const flush = (): Promise<void> => {
+    saveIfWaiting();
     return queue;
+  };
+
+  return {
+    flush,
+    stop() {
+      unsubscribe();
+      return flush();
+    },
   };
 }

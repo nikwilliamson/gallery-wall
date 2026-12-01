@@ -5,6 +5,7 @@ import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import type { UnitSystem } from '../doc/types';
 import { docStore, useDocStore } from '../store/useDocStore';
+import { useWizardStore, wizardStore } from '../wizard/useWizardStore';
 import { useSession } from './useSession';
 
 const isMac = typeof navigator !== 'undefined' && /mac|iphone|ipad/i.test(navigator.platform);
@@ -134,11 +135,21 @@ function SaveStatus() {
   );
 }
 
+function WallSetup() {
+  const open = useWizardStore((s) => s.open);
+  return (
+    <Button variant="outline" size="sm" aria-pressed={open} onClick={() => wizardStore.getState().start()}>
+      Wall setup
+    </Button>
+  );
+}
+
 export function TopBar() {
   return (
     <header className="flex h-11 shrink-0 items-center gap-3 border-b bg-background px-3">
       <span className="text-sm font-semibold tracking-tight">Salon</span>
       <WallName />
+      <WallSetup />
       <div className="ml-auto flex items-center gap-3">
         <History />
         <UnitToggle />

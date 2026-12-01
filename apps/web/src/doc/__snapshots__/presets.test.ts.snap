@@ -1,0 +1,114 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`fixture presets > has the documented real-world sizes and mounting heights 1`] = `
+[
+  {
+    "id": "switch-single",
+    "mount": "center 48" above the floor",
+    "name": "Single switch",
+    "sixteenths": [
+      44,
+      72,
+    ],
+    "size": "2 3/4" × 4 1/2"",
+  },
+  {
+    "id": "switch-double",
+    "mount": "center 48" above the floor",
+    "name": "Double switch",
+    "sixteenths": [
+      73,
+      72,
+    ],
+    "size": "4 9/16" × 4 1/2"",
+  },
+  {
+    "id": "outlet",
+    "mount": "center 14" above the floor",
+    "name": "Outlet",
+    "sixteenths": [
+      44,
+      72,
+    ],
+    "size": "2 3/4" × 4 1/2"",
+  },
+  {
+    "id": "thermostat",
+    "mount": "center 60" above the floor",
+    "name": "Thermostat",
+    "sixteenths": [
+      72,
+      72,
+    ],
+    "size": "4 1/2" × 4 1/2"",
+  },
+  {
+    "id": "vent-supply",
+    "mount": "no conventional height",
+    "name": "Supply vent",
+    "sixteenths": [
+      192,
+      96,
+    ],
+    "size": "12" × 6"",
+  },
+  {
+    "id": "vent-return",
+    "mount": "no conventional height",
+    "name": "Return vent",
+    "sixteenths": [
+      320,
+      320,
+    ],
+    "size": "20" × 20"",
+  },
+  {
+    "id": "sconce",
+    "mount": "center 66" above the floor",
+    "name": "Sconce",
+    "sixteenths": [
+      80,
+      192,
+    ],
+    "size": "5" × 12"",
+  },
+  {
+    "id": "smoke-detector",
+    "mount": "top 6" below the ceiling",
+    "name": "Smoke detector",
+    "sixteenths": [
+      88,
+      88,
+    ],
+    "size": "5 1/2" dia.",
+  },
+  {
+    "id": "doorbell-chime",
+    "mount": "center 80" above the floor",
+    "name": "Doorbell chime",
+    "sixteenths": [
+      128,
+      88,
+    ],
+    "size": "8" × 5 1/2"",
+  },
+]
+`;
+
+exports[`fixture presets > has the standard door and window defaults 1`] = `
+{
+  "door": {
+    "casingWidth": 56,
+    "height": 1280,
+    "label": "Door",
+    "width": 576,
+  },
+  "window": {
+    "casingWidth": 56,
+    "height": 768,
+    "label": "Window",
+    "sillHeight": 576,
+    "width": 576,
+  },
+}
+`;

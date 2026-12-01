@@ -2,28 +2,16 @@ import { wallBounds } from '@salon/geometry';
 import { useEffect, useId, useRef, useState } from 'react';
 import { Label } from '@/components/ui/label';
 import type { Sx } from '../../doc/types';
+import { checkCenterline, checkSpacing } from '../../doc/validate';
+import { setConstraints, setWallColor, setWallHeight, setWallWidth } from '../../store/actions/wall';
 import { docStore, useDocStore } from '../../store/useDocStore';
-import { LengthField } from './LengthField';
+import { Section } from './fields';
+import { FIELD_LABEL, FIELD_ROW, LengthField } from './LengthField';
+import { TrimFields } from './TrimFields';
 
-const setWidth = (width: Sx): void => {
-  docStore.getState().commit('Set wall width', (draft) => {
-    draft.wall.width = width;
-  });
-};
-
-// v1 walls have a level ceiling, so one height sets both ends.
-const setHeight = (height: Sx): void => {
-  docStore.getState().commit('Set wall height', (draft) => {
-    draft.wall.heightLeft = height;
-    draft.wall.heightRight = height;
-  });
-};
-
-const setColor = (color: string): void => {
-  docStore.getState().commit('Set wall colour', (draft) => {
-    draft.wall.color = color;
-  });
-};
+const setWidth = (width: Sx): void => setWallWidth(docStore, width);
+const setHeight = (height: Sx): void => setWallHeight(docStore, height);
+const setColor = (color: string): void => setWallColor(docStore, color);
 
 const HEX_COLOR = /^#[0-9a-f]{6}$/i;
 
@@ -47,8 +35,8 @@ function ColorField({ value, onCommit }: { value: string; onCommit: (color: stri
 
   const shown = draft ?? value;
   return (
-    <div className="grid grid-cols-[4.5rem_minmax(0,1fr)] items-center gap-x-2">
-      <Label htmlFor={id} className="text-xs font-normal text-muted-foreground">
+    <div className={FIELD_ROW}>
+      <Label htmlFor={id} className={FIELD_LABEL}>
         Colour
       </Label>
       <div className="flex items-center gap-2">
@@ -67,20 +55,81 @@ function ColorField({ value, onCommit }: { value: string; onCommit: (color: stri
   );
 }
 
-/** Shown in the inspector when nothing is selected. */
-export function WallSettings() {
+/** Width and height of the wall. Shared with the wall wizard's first step. */
+export function WallSizeFields() {
   const wall = useDocStore((s) => s.doc.wall);
   const unit = useDocStore((s) => s.doc.displayUnit);
   const bounds = wallBounds(wall);
-
   return (
-    <section aria-labelledby="wall-settings-heading" className="flex flex-col gap-2.5 p-3">
-      <h3 id="wall-settings-heading" className="text-sm font-medium">
-        Wall settings
-      </h3>
+    <>
       <LengthField label="Width" value={bounds.w} unit={unit} onCommit={setWidth} />
       <LengthField label="Height" value={bounds.h} unit={unit} onCommit={setHeight} />
-      <ColorField value={wall.color} onCommit={setColor} />
-    </section>
+    </>
+  );
+}
+
+function SpacingFields() {
+  const wall = useDocStore((s) => s.doc.wall);
+  const unit = useDocStore((s) => s.doc.displayUnit);
+  const c = useDocStore((s) => s.doc.constraints);
+  const ctx = { wall: wallBounds(wall), unit };
+  const spacing = checkSpacing(ctx);
+  return (
+    <>
+      <LengthField
+        label="Minimum gap"
+        value={c.minGap}
+        unit={unit}
+        allowZero
+        validate={spacing}
+        onCommit={(minGap) => setConstraints(docStore, { minGap })}
+      />
+      <LengthField
+        label="Edge margin"
+        value={c.edgeMargin}
+        unit={unit}
+        allowZero
+        validate={spacing}
+        onCommit={(edgeMargin) => setConstraints(docStore, { edgeMargin })}
+      />
+      <LengthField
+        label="Fixture clearance"
+        value={c.fixtureClearance}
+        unit={unit}
+        allowZero
+        validate={spacing}
+        onCommit={(fixtureClearance) => setConstraints(docStore, { fixtureClearance })}
+      />
+      <LengthField
+        label="Centerline height"
+        value={c.centerlineHeight}
+        unit={unit}
+        validate={checkCenterline(ctx)}
+        onCommit={(centerlineHeight) => setConstraints(docStore, { centerlineHeight })}
+      />
+    </>
+  );
+}
+
+/** Shown in the inspector when nothing is selected. */
+export function WallSettings() {
+  const color = useDocStore((s) => s.doc.wall.color);
+
+  return (
+    <>
+      <section aria-labelledby="wall-settings-heading" className="flex flex-col gap-2.5 p-3">
+        <h3 id="wall-settings-heading" className="text-sm font-medium">
+          Wall settings
+        </h3>
+        <WallSizeFields />
+        <ColorField value={color} onCommit={setColor} />
+      </section>
+      <Section title="Trim">
+        <TrimFields />
+      </Section>
+      <Section title="Spacing">
+        <SpacingFields />
+      </Section>
+    </>
   );
 }

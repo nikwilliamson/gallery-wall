@@ -1,6 +1,6 @@
 import { inches, sx } from '@salon/geometry';
 import { describe, expect, it } from 'vitest';
-import { formatDocLength, formatDocSize, parseSize } from './display';
+import { formatDocLength, formatDocSize, formatShapeSize, parseDistance, parseSize } from './display';
 
 describe('formatDocLength', () => {
   it('shows imperial lengths to the sixteenth, so nothing stored is hidden', () => {
@@ -47,5 +47,25 @@ describe('parseSize', () => {
   it('passes parse errors through', () => {
     expect(parseSize('', 'imperial')).toEqual({ ok: false, error: 'Enter a length' });
     expect(parseSize('abc', 'imperial').ok).toBe(false);
+  });
+});
+
+describe('parseDistance', () => {
+  it('accepts zero and positive values', () => {
+    expect(parseDistance('0', 'imperial')).toEqual({ ok: true, value: 0 });
+    expect(parseDistance('3 1/2', 'imperial')).toEqual({ ok: true, value: 56 });
+  });
+
+  it('rejects negatives and nonsense', () => {
+    expect(parseDistance('-1', 'imperial')).toEqual({ ok: false, error: 'Enter a value that is not negative' });
+    expect(parseDistance('far', 'imperial').ok).toBe(false);
+  });
+});
+
+describe('formatShapeSize', () => {
+  it('gives a rectangle as width by height and a circle as a diameter', () => {
+    expect(formatShapeSize('rect', sx(44), sx(72), 'imperial')).toBe('2 3/4" × 4 1/2"');
+    expect(formatShapeSize('circle', sx(88), sx(88), 'imperial')).toBe('5 1/2" dia.');
+    expect(formatShapeSize('circle', sx(88), sx(88), 'metric')).toBe('140 mm dia.');
   });
 });

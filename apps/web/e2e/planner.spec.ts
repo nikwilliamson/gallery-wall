@@ -26,12 +26,14 @@ async function openPlanner(page: Page): Promise<string[]> {
   await page.goto('./#/');
   await expect(page.getByRole('main', { name: 'Canvas' })).toBeVisible();
   await expect(wallRect(page)).toBeVisible();
+  // A brand-new wall opens the wall wizard (see wizard.spec.ts). These tests are about the planner behind it.
+  await page.getByRole('button', { name: 'Skip setup' }).click();
   return errors;
 }
 
 const wallRect = (page: Page): Locator => page.locator('svg [data-layer="wall"] [data-part="surface"]');
-const widthField = (page: Page): Locator => page.getByRole('textbox', { name: 'Width' });
-const heightField = (page: Page): Locator => page.getByRole('textbox', { name: 'Height' });
+const widthField = (page: Page): Locator => page.getByRole('textbox', { name: 'Width', exact: true });
+const heightField = (page: Page): Locator => page.getByRole('textbox', { name: 'Height', exact: true });
 
 async function box(locator: Locator): Promise<{ x: number; y: number; width: number; height: number }> {
   const b = await locator.boundingBox();

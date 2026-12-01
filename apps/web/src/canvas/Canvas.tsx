@@ -1,10 +1,12 @@
 import { wallBounds } from '@salon/geometry';
 import { Minus, Plus } from 'lucide-react';
-import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { Button } from '@/components/ui/button';
 import { formatDocSize } from '../doc/display';
 import { useDocStore } from '../store/useDocStore';
+import { useTransientStore } from '../store/useTransientStore';
 import { uiStore, useUiStore } from '../store/useUiStore';
+import { useFixturePointer } from './useFixturePointer';
 import { usePanZoom } from './usePanZoom';
 import { fitToView, visibleSvgBox, zoomAt, type Size, type ZoomLimits } from './viewport';
 import { WallSvg } from './WallSvg';
@@ -25,6 +27,8 @@ const BUTTON_ZOOM_STEP = 1.25;
 export function Canvas() {
   const doc = useDocStore((s) => s.doc);
   const viewport = useUiStore((s) => s.viewport);
+  const selection = useUiStore((s) => s.selection);
+  const fixtureMove = useTransientStore((s) => s.fixtureMove);
   const surface = useRef<HTMLDivElement>(null);
   const [view, setView] = useState<Size | null>(null);
 
@@ -57,7 +61,27 @@ export function Canvas() {
     if (fit !== null) uiStore.getState().setViewport(fit);
   }, [fit]);
 
-  const { spaceHeld, panning, handlers } = usePanZoom(surface, limits);
+  const { spaceHeld, panning, handlers: panHandlers } = usePanZoom(surface, limits);
+  // While space is held the primary button pans, so it does not select or move anything.
+  const fixtureHandlers = useFixturePointer(view, !spaceHeld);
+  const handlers = {
+    onPointerDown(e: ReactPointerEvent<HTMLElement>): void {
+      panHandlers.onPointerDown(e);
+      fixtureHandlers.onPointerDown(e);
+    },
+    onPointerMove(e: ReactPointerEvent<HTMLElement>): void {
+      panHandlers.onPointerMove(e);
+      fixtureHandlers.onPointerMove(e);
+    },
+    onPointerUp(e: ReactPointerEvent<HTMLElement>): void {
+      panHandlers.onPointerUp(e);
+      fixtureHandlers.onPointerUp(e);
+    },
+    onPointerCancel(e: ReactPointerEvent<HTMLElement>): void {
+      panHandlers.onPointerCancel(e);
+      fixtureHandlers.onPointerCancel(e);
+    },
+  };
 
   const zoomBy = (factor: number): void => {
     if (view === null) return;
@@ -90,6 +114,9 @@ export function Canvas() {
             viewBox={visibleSvgBox(viewport, view, wallH)}
             width={view.width}
             height={view.height}
+            pxPerUnit={viewport.zoom}
+            selection={selection}
+            fixtureMove={fixtureMove}
           />
         )}
       </div>

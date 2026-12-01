@@ -25,3 +25,19 @@ export function parseSize(input: string, unit: UnitSystem): ParseLengthResult {
   if (parsed.value <= 0) return { ok: false, error: 'Enter a size greater than zero' };
   return parsed;
 }
+
+/**
+ * Parses a typed distance or position (a gap, a margin, a distance from the left corner).
+ * Like `parseSize`, but zero is allowed.
+ */
+export function parseDistance(input: string, unit: UnitSystem): ParseLengthResult {
+  const parsed = parseLength(input, unit);
+  if (!parsed.ok) return parsed;
+  if (parsed.value < 0) return { ok: false, error: 'Enter a value that is not negative' };
+  return parsed;
+}
+
+/** A fixture or preset's size as text: `36" × 80"`, or `5 1/2" dia.` for a circle. */
+export function formatShapeSize(shape: 'rect' | 'circle', width: Sx, height: Sx, unit: UnitSystem): string {
+  return shape === 'circle' ? `${formatDocLength(width, unit)} dia.` : formatDocSize(width, height, unit);
+}

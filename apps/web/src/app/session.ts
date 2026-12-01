@@ -9,6 +9,7 @@ import { createIdbRepository } from '../persistence/idbRepository';
 import { createMemoryRepository } from '../persistence/memoryRepository';
 import type { DocRepository } from '../persistence/repository';
 import { docStore } from '../store/useDocStore';
+import { wizardStore } from '../wizard/useWizardStore';
 import { bootPlanner } from './boot';
 
 export interface SessionState {
@@ -56,6 +57,8 @@ export function startSession(): Promise<void> {
         sessionStore.setState((s) => ({ saveFailed: true, notice: s.notice ?? SAVE_FAILED }));
       },
     });
+    // A wall made just now is a blank 12' x 8' rectangle: walk the user through describing theirs.
+    if (boot.source === 'created') wizardStore.getState().start();
     sessionStore.setState((s) => ({ phase: 'ready', notice: notice ?? boot.error ?? s.notice }));
 
     // Don't leave the last half second of edits waiting on the debounce when the tab goes away.

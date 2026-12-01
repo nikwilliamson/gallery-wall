@@ -1,6 +1,9 @@
-import { formatLength, wallBounds } from '@salon/geometry';
+import { fixtureRect, formatLength, sx, wallBounds } from '@salon/geometry';
 import { memo } from 'react';
+import { fixtureList, withOrigin } from '../doc/fixtures';
+import { selectZone } from '../doc/selectors';
 import type { WallDoc } from '../doc/types';
+import type { FixtureMovePreview } from '../store/transientStore';
 import { FixturesLayer } from './layers/FixturesLayer';
 import { GuidesLayer } from './layers/GuidesLayer';
 import { ItemsLayer } from './layers/ItemsLayer';
@@ -24,6 +27,15 @@ export interface WallSvgProps {
   /** Size of the `<svg>` element. Defaults to filling its container. */
   width?: number | string;
   height?: number | string;
+  /**
+   * Screen pixels per sixteenth. Hairlines, dashes and labels are sized from it so they
+   * look the same at every zoom. Defaults to the theme's guess for a wall that fills a pane.
+   */
+  pxPerUnit?: number;
+  /** Ids of the selected objects; each gets an outline. */
+  selection?: readonly string[];
+  /** A fixture drag in progress: that fixture is drawn where it would land. */
+  fixtureMove?: FixtureMovePreview | null;
   theme?: CanvasTheme;
 }
 
@@ -38,12 +50,26 @@ export const WallSvg = memo(function WallSvg({
   viewBox,
   width = '100%',
   height = '100%',
+  pxPerUnit,
+  selection,
+  fixtureMove = null,
   theme = canvasTheme,
 }: WallSvgProps) {
   const bounds = wallBounds(doc.wall);
   const m = theme.defaultMargin;
   const box = viewBox ?? { x: -m, y: -m, w: bounds.w + 2 * m, h: bounds.h + 2 * m };
   const size = { system: doc.displayUnit, denominator: 16 } as const;
+  const scale = pxPerUnit !== undefined && pxPerUnit > 0 ? pxPerUnit : theme.defaultPxPerUnit;
+
+  // The doc's fixtures, with the one being dragged shown at its preview position.
+  const fixtures = fixtureList(doc).map((f) =>
+    fixtureMove !== null && fixtureMove.id === f.id
+      ? withOrigin(f, { x: sx(fixtureMove.to.x), y: sx(fixtureMove.to.y) })
+      : f,
+  );
+  const outlines = fixtures
+    .filter((f) => selection?.includes(f.id) === true)
+    .map((f) => ({ id: f.id, rect: fixtureRect(f) }));
 
   return (
     <svg
@@ -56,11 +82,26 @@ export const WallSvg = memo(function WallSvg({
       height={height}
     >
       <WallLayer bounds={bounds} color={doc.wall.color} theme={theme} />
-      <TrimLayer wall={doc.wall} wallHeight={bounds.h} theme={theme} />
-      <FixturesLayer />
-      <ZoneLayer bounds={bounds} centerlineHeight={doc.constraints.centerlineHeight} theme={theme} />
+      <TrimLayer wall={doc.wall} wallHeight={bounds.h} theme={theme} pxPerUnit={scale} />
+      <FixturesLayer
+        fixtures={fixtures}
+        bounds={bounds}
+        clearance={doc.constraints.fixtureClearance}
+        wallColor={doc.wall.color}
+        labelFloor={doc.wall.trim.baseboard?.height ?? 0}
+        interactive={mode === 'edit'}
+        theme={theme}
+        pxPerUnit={scale}
+      />
+      <ZoneLayer
+        bounds={bounds}
+        zone={selectZone(doc)}
+        centerlineHeight={doc.constraints.centerlineHeight}
+        theme={theme}
+        pxPerUnit={scale}
+      />
       <ItemsLayer />
-      <GuidesLayer />
+      <GuidesLayer outlines={outlines} wallHeight={bounds.h} theme={theme} pxPerUnit={scale} />
     </svg>
   );
 });

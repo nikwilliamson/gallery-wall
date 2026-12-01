@@ -53,15 +53,6 @@ async function loadMostRecent(repo: DocRepository): Promise<{ doc: WallDoc | nul
 export async function bootPlanner(repo: DocRepository, store: DocStore, opts: BootOptions = {}): Promise<BootResult> {
   const { onSaved, onSaveError } = opts;
 
-  // Autosave only reports failures, so successes are observed by wrapping the repository.
-  const tracked: DocRepository = {
-    ...repo,
-    async save(doc) {
-      await repo.save(doc);
-      onSaved?.(doc);
-    },
-  };
-
   const loaded = await loadMostRecent(repo);
   let error = loaded.error;
   let doc = loaded.doc;
@@ -70,7 +61,8 @@ export async function bootPlanner(repo: DocRepository, store: DocStore, opts: Bo
   if (doc === null) {
     doc = (opts.createDoc ?? createEmptyDoc)();
     try {
-      await tracked.save(doc);
+      await repo.save(doc);
+      onSaved?.(doc);
     } catch (e) {
       onSaveError?.(e);
       error ??= `This wall could not be saved. ${message(e)}`;
@@ -81,21 +73,10 @@ export async function bootPlanner(repo: DocRepository, store: DocStore, opts: Bo
 
   store.getState().replaceDoc(doc);
 
-  const start = (): (() => Promise<void>) =>
-    startAutosave(store, tracked, { ...opts.autosave, onError: (e) => onSaveError?.(e) });
-  let stopAutosave = start();
-
-  return {
-    source,
-    error,
-    flush() {
-      // Autosave can only flush by stopping, so start its replacement first: no change is missed.
-      const stopPrevious = stopAutosave;
-      stopAutosave = start();
-      return stopPrevious();
-    },
-    stop() {
-      return stopAutosave();
-    },
-  };
+  const autosave = startAutosave(store, repo, {
+    ...opts.autosave,
+    onSaved: (saved) => onSaved?.(saved),
+    onError: (e) => onSaveError?.(e),
+  });
+  return { source, error, flush: autosave.flush, stop: autosave.stop };
 }
