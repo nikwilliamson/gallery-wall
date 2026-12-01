@@ -9,6 +9,7 @@ import {
   MIRROR_PIECES,
   pieceName,
   pieceSize,
+  TV_PIECES,
   type LibraryPiece,
 } from '../../doc/library';
 import type { UnitSystem } from '../../doc/types';
@@ -16,7 +17,7 @@ import { useDocStore } from '../../store/useDocStore';
 import { uiStore, useUiStore } from '../../store/useUiStore';
 import { useLibraryDrag, type LibraryDragHandlers } from './useLibraryDrag';
 
-const KIND_NOUN = { frame: 'frame', canvas: 'canvas', mirror: 'mirror' } as const;
+const KIND_NOUN = { frame: 'frame', canvas: 'canvas', mirror: 'mirror', tv: 'TV' } as const;
 
 /** A piece's real size in the display unit: `16" × 20"`, or `24" dia.` for a round mirror. */
 function sizeText(piece: LibraryPiece, orientation: Orientation, unit: UnitSystem): string {
@@ -32,22 +33,17 @@ function SubHeading({ children }: { children: ReactNode }) {
   return <h4 className="px-3 pt-1.5 pb-1 text-xs text-muted-foreground">{children}</h4>;
 }
 
-/** Sizes as a grid of chips: fifteen frame sizes take five short rows instead of fifteen long ones. */
-function SizeChips({
-  label,
-  pieces,
-  orientation,
-  unit,
-  dragging,
-  handlersFor,
-}: {
+interface PieceListProps {
   label: string;
   pieces: readonly LibraryPiece[];
   orientation: Orientation;
   unit: UnitSystem;
   dragging: string | null;
   handlersFor: (piece: LibraryPiece) => LibraryDragHandlers;
-}) {
+}
+
+/** Sizes as a grid of chips: fifteen frame sizes take five short rows instead of fifteen long ones. */
+function SizeChips({ label, pieces, orientation, unit, dragging, handlersFor }: PieceListProps) {
   return (
     <ul aria-label={label} className="grid grid-cols-3 gap-1 px-3 pb-1">
       {pieces.map((piece) => (
@@ -62,6 +58,32 @@ function SizeChips({
             {...handlersFor(piece)}
           >
             {pieceName(piece, orientation)}
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** Pieces known by a name, not a size (a mirror's shape, a TV's diagonal): one row each, the real size beside it. */
+function NamedPieces({ label, pieces, orientation, unit, dragging, handlersFor }: PieceListProps) {
+  return (
+    <ul aria-label={label} className="pb-1">
+      {pieces.map((piece) => (
+        <li key={piece.id}>
+          <button
+            type="button"
+            data-piece={piece.id}
+            title={`${piece.label} ${KIND_NOUN[piece.kind]}, ${sizeText(piece, orientation, unit)}`}
+            className={`flex w-full items-baseline justify-between gap-2 px-3 py-0.5 text-left text-sm ${ENTRY} ${
+              dragging === piece.id ? 'cursor-grabbing bg-muted' : 'cursor-grab'
+            }`}
+            {...handlersFor(piece)}
+          >
+            <span className="min-w-0 truncate">{piece.name}</span>
+            <span data-part="size" className="shrink-0 text-xs text-muted-foreground tabular-nums">
+              {sizeText(piece, orientation, unit)}
+            </span>
           </button>
         </li>
       ))}
@@ -106,8 +128,8 @@ export function OrientationToggle() {
 }
 
 /**
- * The gallery pieces in the library: every standard frame size, a few canvases and three
- * mirrors. Click one to add it at the centerline, or drag it onto the wall. The group's
+ * The gallery pieces in the library: every standard frame size, a few canvases, three
+ * mirrors and the TV presets (always landscape, whichever way the toggle is). Click one to add it at the centerline, or drag it onto the wall. The group's
  * heading and its orientation toggle are drawn by the panel (`OrientationToggle`).
  */
 export function GalleryPieces() {
@@ -127,26 +149,10 @@ export function GalleryPieces() {
       <SizeChips label="Canvas sizes" pieces={CANVAS_PIECES} {...shared} />
 
       <SubHeading>Mirrors</SubHeading>
-      <ul aria-label="Mirrors" className="pb-1">
-        {MIRROR_PIECES.map((piece) => (
-          <li key={piece.id}>
-            <button
-              type="button"
-              data-piece={piece.id}
-              title={`${piece.label} mirror, ${sizeText(piece, orientation, unit)}`}
-              className={`flex w-full items-baseline justify-between gap-2 px-3 py-0.5 text-left text-sm ${ENTRY} ${
-                dragging === piece.id ? 'cursor-grabbing bg-muted' : 'cursor-grab'
-              }`}
-              {...handlersFor(piece)}
-            >
-              <span className="min-w-0 truncate">{piece.name}</span>
-              <span data-part="size" className="shrink-0 text-xs text-muted-foreground tabular-nums">
-                {sizeText(piece, orientation, unit)}
-              </span>
-            </button>
-          </li>
-        ))}
-      </ul>
+      <NamedPieces label="Mirrors" pieces={MIRROR_PIECES} {...shared} />
+
+      <SubHeading>TV</SubHeading>
+      <NamedPieces label="TV sizes" pieces={TV_PIECES} {...shared} />
     </div>
   );
 }

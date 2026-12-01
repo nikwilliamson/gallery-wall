@@ -5,10 +5,9 @@ import { formatDocSize } from '../doc/display';
 import { fixtureList } from '../doc/fixtures';
 import type { FixtureId } from '../doc/types';
 import { FixtureFields } from '../panels/inspector/FixtureFields';
-import { removeAndDeselect } from '../panels/inspector/FixtureInspector';
+import { kindOf, removeAndDeselect } from '../panels/inspector/FixtureInspector';
 import { TrimFields } from '../panels/inspector/TrimFields';
 import { WallSizeFields } from '../panels/inspector/WallSettings';
-import { WallFeatures } from '../panels/library/WallFeatures';
 import { useDocStore } from '../store/useDocStore';
 import { uiStore, useUiStore } from '../store/useUiStore';
 import { useWizardStore, wizardStore } from './useWizardStore';
@@ -46,21 +45,37 @@ function TrimStep() {
   );
 }
 
+/**
+ * The wall features step: the one place doors, windows and fixtures are managed. They are
+ * added from "Wall features" in the library, which is there while wall setup is open (one
+ * add list, not two). Here each one is a row; the selected one, picked here or on the
+ * wall, unfolds to every one of its fields.
+ */
 function FeaturesStep() {
   const fixturesById = useDocStore((s) => s.doc.fixtures);
   const selection = useUiStore((s) => s.selection);
   const fixtures = Object.values(fixturesById);
+  const list = useRef<HTMLUListElement>(null);
+  const selectedId = fixtures.find((f) => selection.includes(f.id as FixtureId))?.id;
+
+  // A feature just added, or picked on the wall, may be further down the list than fits.
+  useEffect(() => {
+    if (selectedId === undefined) return;
+    list.current?.querySelector(`[data-added="${CSS.escape(selectedId)}"]`)?.scrollIntoView({ block: 'nearest' });
+  }, [selectedId]);
 
   return (
     <>
-      <Lead>Add everything already on this wall, because an empty wall with no fixtures is how bad plans get made.</Lead>
-      <WallFeatures compact />
+      <Lead>
+        Add everything already on this wall: pick each one from Wall features in the library, on the left. An empty wall
+        with no fixtures is how bad plans get made.
+      </Lead>
       {fixtures.length === 0 ? (
         <p className="rounded-md border border-dashed px-3 py-4 text-center text-xs text-muted-foreground">
-          Nothing added yet. Pick from the list above, then set where each one is.
+          Nothing added yet. Pick from Wall features, on the left.
         </p>
       ) : (
-        <ul aria-label="Added to this wall" className="flex flex-col gap-2">
+        <ul ref={list} aria-label="Added to this wall" className="flex flex-col gap-1.5">
           {fixtures.map((f) => {
             const id = f.id as FixtureId;
             const selected = selection.includes(id);
@@ -70,31 +85,39 @@ function FeaturesStep() {
                 role="group"
                 aria-label={f.label}
                 data-added={f.id}
-                className={`flex flex-col gap-2 rounded-md border p-2.5 ${selected ? 'border-primary/50 bg-primary/5' : ''}`}
+                data-selected={selected ? 'true' : undefined}
+                className={`flex flex-col rounded-md border ${selected ? 'border-primary/50 bg-primary/5' : ''}`}
               >
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 pr-1 pl-2.5">
                   <button
                     type="button"
                     aria-pressed={selected}
-                    title="Show on the wall"
+                    title={selected ? undefined : 'Select to change its size and position'}
                     onClick={() => uiStore.getState().setSelection([id])}
-                    className="min-w-0 truncate rounded-sm text-left text-sm font-medium outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+                    className="min-w-0 flex-1 truncate rounded-sm py-1.5 text-left text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     {f.label}
                   </button>
+                  <span data-part="kind" className="shrink-0 text-xs text-muted-foreground">
+                    {kindOf(f)}
+                  </span>
                   <Button variant="ghost" size="xs" onClick={() => removeAndDeselect(id)}>
                     Remove
                   </Button>
                 </div>
-                <FixtureFields fixture={f} positionOnly />
+                {selected && (
+                  <div data-part="fields" className="flex flex-col gap-2.5 border-t border-primary/20 p-2.5">
+                    <FixtureFields fixture={f} />
+                  </div>
+                )}
               </li>
             );
           })}
         </ul>
       )}
-      <p className="text-xs text-muted-foreground">
-        You can also drag each one on the wall. Sizes are changed in the inspector after setup.
-      </p>
+      {fixtures.length > 0 && (
+        <p className="text-xs text-muted-foreground">Select one, here or on the wall, to change it. You can also drag it on the wall.</p>
+      )}
     </>
   );
 }
@@ -121,8 +144,8 @@ function DoneStep() {
         <dd>{features.length === 0 ? 'Nothing yet' : features.map((f) => f.label).join(', ')}</dd>
       </dl>
       <Lead>
-        Gallery pieces go around what is on the wall, and are flagged when they get too close. Everything here can
-        be changed later, from the inspector or from Wall setup in the top bar.
+        Gallery pieces go around what is on the wall, and are flagged when they get too close. Doors, windows and
+        fixtures are now part of the wall: to change one later, come back to Wall setup in the top bar.
       </Lead>
     </>
   );
@@ -140,6 +163,10 @@ const STEP_BODY: Record<WizardStep, () => ReactNode> = {
  * It is a panel docked beside the canvas in place of the inspector, not a modal, so the
  * wall is visible and live while it takes shape. Its edits are ordinary undoable commits;
  * moving between steps, finishing and skipping are not.
+ *
+ * While it is open the planner is in wall setup, the only state in which wall features can
+ * be added or changed (`canEditFixtures`). Done, Skip setup, the top bar's button and
+ * Escape (with nothing selected) all leave it; whatever is selected stays selected.
  */
 export function WallWizard() {
   const step = useWizardStore((s) => s.step);

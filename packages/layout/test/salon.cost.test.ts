@@ -1,0 +1,155 @@
+import { rect } from '@salon/geometry';
+import { describe, expect, it } from 'vitest';
+import { pieceOf } from '../src/salon/blocks';
+import { createBoard, place, probe } from '../src/salon/board';
+import { contactBonus, norm, outside, positionCost, reach } from '../src/salon/cost';
+import { choosePlan } from '../src/salon/plan';
+import { boardWith, envOf, IN, item, obstacle, SQUARE, variantOf } from './salon.helpers';
+
+describe('norm', () => {
+  it('is the p-norm for powers of two', () => {
+    expect(norm(3, 4, 2)).toBe(5);
+    expect(norm(3, 4, 1)).toBe(7);
+    expect(norm(3, 4, 4)).toBeCloseTo(Math.pow(81 + 256, 1 / 4), 12);
+    expect(norm(3, 4, 8)).toBeCloseTo(Math.pow(3 ** 8 + 4 ** 8, 1 / 8), 12);
+    expect(norm(0, 0, 8)).toBe(0);
+  });
+
+  it('approaches the larger side as p grows', () => {
+    expect(norm(10, 10, 2)).toBeGreaterThan(norm(10, 10, 4));
+    expect(norm(10, 10, 4)).toBeGreaterThan(norm(10, 10, 8));
+    expect(norm(10, 10, 8)).toBeGreaterThan(10);
+  });
+});
+
+describe('outside', () => {
+  it('is zero inside the target and counts every side it sticks out of', () => {
+    const board = boardWith(envOf(), [], { target: { x: 400, y: 400, w: 400, h: 400 } });
+    expect(outside(board, 400, 400, 100, 100)).toBe(0);
+    expect(outside(board, 390, 400, 100, 100)).toBe(10);
+    expect(outside(board, 750, 750, 100, 100)).toBe(100);
+    expect(outside(board, 390, 380, 100, 100)).toBe(30);
+  });
+
+  it('measures against the nearest of several target boxes', () => {
+    const env = envOf();
+    const pieces = [pieceOf(item('a', 100, 100))];
+    const variant = { ...variantOf(pieces, env.zone), targets: [{ x: 0, y: 0, w: 200, h: 200 }, { x: 0, y: 300, w: 200, h: 100 }] };
+    const board = createBoard(env, choosePlan(env, [item('a', 100, 100)]), variant, 10);
+    expect(outside(board, 0, 300, 100, 100)).toBe(0);
+    expect(outside(board, 0, 310, 100, 100)).toBe(10);
+    expect(outside(board, 0, 210, 100, 100)).toBe(90);
+  });
+});
+
+describe('reach', () => {
+  it('region plan: far extent from the target center, the same at a far side as at a far corner', () => {
+    const target = { x: 0, y: 0, w: 800, h: 400 };
+    const board = boardWith(envOf(), [], { target, variant: { norm: 8 } });
+    const center = reach(board, 350, 150, 100, 100);
+    const side = reach(board, 700, 150, 100, 100);
+    const corner = reach(board, 700, 300, 100, 100);
+    expect(center).toBeLessThan(side);
+    // On the target's edge the stretched extent is the scale (300) on that axis.
+    expect(side).toBeGreaterThanOrEqual(300);
+    expect(side).toBeLessThan(301);
+    expect(corner / side).toBeLessThan(1.1); // boxy norm: a corner is barely further than a side
+    const round = boardWith(envOf(), [], { target, variant: { norm: 2 } });
+    expect(reach(round, 700, 300, 100, 100) / reach(round, 700, 150, 100, 100)).toBeGreaterThan(1.3);
+  });
+
+  it('centerpiece plan: how far the piece sticks out past the obstacle, with a pull to the axis above it', () => {
+    const tv = obstacle('tv', rect(40 * IN, 40 * IN, 20 * IN, 20 * IN), 32);
+    const env = envOf([tv], SQUARE, { anchorY: 50 * IN });
+    const frames = [item('a', 160, 160)];
+    const board = createBoard(env, choosePlan(env, frames), variantOf(frames.map(pieceOf), env.zone), 10);
+    // Beside the TV within its height: only the width past the keep-out counts.
+    expect(reach(board, 960 + 32, 640, 160, 160)).toBe(160);
+    expect(reach(board, 960 + 32, 800, 160, 160)).toBe(160);
+    // Above it on the axis: only the height past its top.
+    expect(reach(board, 720, 960 + 32, 160, 160)).toBe(192);
+    // Above it and off the axis: further out by a quarter of the offset.
+    expect(reach(board, 640, 960 + 32, 160, 160)).toBe(192 + 0.25 * 80);
+  });
+});
+
+describe('positionCost', () => {
+  const target = { x: 400, y: 400, w: 800, h: 800 };
+
+  it('first piece of a region plan: distance from the start point', () => {
+    const board = boardWith(envOf(), [], { target });
+    expect(positionCost(board, 750, 750, 100, 100)).toBe(0);
+    expect(positionCost(board, 780, 790, 100, 100)).toBe(50);
+  });
+
+  it('bottom-left packing: lowest first, then leftmost', () => {
+    const board = boardWith(envOf(), [[0, 0, 100, 100]], { variant: { bottomLeft: true } });
+    expect(positionCost(board, 1500, 0, 100, 100)).toBeLessThan(positionCost(board, 0, 2, 100, 100));
+    expect(positionCost(board, 100, 2, 100, 100)).toBeLessThan(positionCost(board, 102, 2, 100, 100));
+    expect(contactBonus(board)).toBe(0);
+  });
+
+  it('charges 2 per sixteenth outside the target', () => {
+    const board = boardWith(envOf(), [[700, 700, 200, 200]], { target });
+    // Two positions mirrored about the cluster, one sticking 20 out of the target.
+    const insideCost = positionCost(board, 932, 720, 100, 100);
+    const outsideCost = positionCost(board, 932 + 188, 720, 100, 100);
+    expect(outsideCost - insideCost).toBeGreaterThan(2 * 20);
+  });
+
+  it('rewards an edge on the target and an edge on the cluster box', () => {
+    const board = boardWith(envOf(), [[700, 700, 200, 200]], { target });
+    // Same spot one sixteenth apart: on the cluster's bottom edge line or just off it.
+    const on = positionCost(board, 932, 700, 100, 100);
+    const off = positionCost(board, 932, 702, 100, 100);
+    expect(off - on).toBeGreaterThan(90);
+    expect(off - on).toBeLessThan(100);
+    // On the target's left edge: 0.5 per sixteenth of the piece's height.
+    const flush = positionCost(board, 400, 760, 100, 100);
+    const near = positionCost(board, 402, 760, 100, 100);
+    expect(near - flush).toBeGreaterThan(45);
+    expect(near - flush).toBeLessThan(55);
+  });
+
+  it('charges for pulling the center of mass off the axis', () => {
+    const board = boardWith(envOf(), [[700, 700, 200, 200]], { target });
+    // The cluster sits on the axis (800). Left and right of it cost the same; both more than above it.
+    const left = positionCost(board, 568, 750, 100, 100);
+    const right = positionCost(board, 932, 750, 100, 100);
+    expect(left).toBeCloseTo(right, 9);
+    place(board, pieceOf(item('z', 100, 100)), 932, 750);
+    // Now the mass leans right, so the left side is cheaper.
+    expect(positionCost(board, 568, 750, 100, 100)).toBeLessThan(positionCost(board, 1064, 750, 100, 100));
+  });
+
+  it('pulls a small piece toward the middle less than a large one', () => {
+    const big = boardWith(envOf(), [[700, 700, 200, 200]], { target });
+    // maxArea is 40,000 here; a 60 x 60 piece is scaled by the floor of 0.4.
+    const far = positionCost(big, 1100, 1100, 60, 60) - positionCost(big, 932, 760, 60, 60);
+    const farBig = positionCost(big, 1000, 1000, 200, 200) - positionCost(big, 932, 700, 200, 200);
+    expect(far).toBeGreaterThan(0);
+    expect(farBig).toBeGreaterThan(far);
+  });
+
+  it('copes with pieces of no area', () => {
+    const board = boardWith(envOf(), [[700, 700, 0, 0]], { target });
+    expect(Number.isFinite(positionCost(board, 732, 700, 0, 0))).toBe(true);
+  });
+});
+
+describe('contactBonus', () => {
+  it('rewards touching length, aligned edges and touched sides', () => {
+    const board = boardWith(envOf(), [
+      [500, 500, 100, 100],
+      [632, 500, 100, 60],
+    ]);
+    expect(probe(board, 500, 632, 100, 100, -1)).toBe(true);
+    // 100 of contact, two aligned edges, one side.
+    expect(contactBonus(board)).toBe(0.25 * 100 + 24 * 2 + 32);
+    expect(probe(board, 632, 592, 100, 100, -1)).toBe(true);
+    // 8 + 100 of contact on two sides, two aligned edges.
+    expect(contactBonus(board)).toBe(0.25 * 108 + 24 * 2 + 32 * 2);
+    expect(probe(board, 1000, 1000, 100, 100, -1)).toBe(true);
+    expect(contactBonus(board)).toBe(0);
+  });
+});

@@ -1,12 +1,21 @@
 import { sx } from '@salon/geometry';
 import { describe, expect, it } from 'vitest';
-import { badgeText, DEFAULT_PARAMS, describeViolation, fmtInches, parseParams, violatingIds } from './params';
+import {
+  badgeText,
+  DEFAULT_PARAMS,
+  describeViolation,
+  fmtInches,
+  isRepeat,
+  parseParams,
+  variantLabel,
+  violatingIds,
+} from './params';
 
 describe('parseParams', () => {
   it('converts the defaults to sixteenths', () => {
     expect(parseParams(DEFAULT_PARAMS)).toEqual({
       ok: true,
-      value: { gap: 32, anchorY: 912, rowAlign: 'center', seed: 1, seeds: 1 },
+      value: { gap: 32, anchorY: 912, rowAlign: 'center', seed: 0, seeds: 1 },
     });
   });
 
@@ -44,5 +53,18 @@ describe('formatting', () => {
     expect(describeViolation(overlap)).toBe('a and b overlap by 0.5"');
     expect(describeViolation(near)).toBe('c is only 1" from vent');
     expect(violatingIds([overlap, near, { kind: 'missing', id: 'd' }])).toEqual(new Set(['a', 'b', 'c', 'd']));
+  });
+});
+
+describe('Salon variants', () => {
+  it('labels a ranked layout counting from one', () => {
+    expect(variantLabel({ index: 0, count: 16 })).toBe('layout 1 of 16');
+    expect(variantLabel({ index: 15, count: 16 })).toBe('layout 16 of 16');
+    expect(variantLabel(undefined)).toBe('');
+  });
+
+  it('flags a seed that wraps around to a layout already shown', () => {
+    const indexes = [0, 1, 2, 0, undefined, 1, undefined];
+    expect(indexes.map((_, i) => isRepeat(indexes, i))).toEqual([false, false, false, true, false, true, false]);
   });
 });

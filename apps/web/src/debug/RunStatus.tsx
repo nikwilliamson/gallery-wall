@@ -1,6 +1,6 @@
 import type { Violation } from '@salon/layout';
 import type { LayoutResponse } from '../worker/protocol';
-import { badgeText, describeViolation, fmtInches } from './params';
+import { badgeText, describeViolation, fmtInches, variantLabel } from './params';
 
 export interface SeedRun {
   readonly seed: number;
@@ -9,11 +9,18 @@ export interface SeedRun {
   readonly violations: readonly Violation[];
 }
 
+/** Which ranked layout a successful Salon run returned; undefined for failures and the other modes. */
+export function variantIndexOf(run: SeedRun): number | undefined {
+  return run.response.ok && run.response.result.ok ? run.response.result.variants?.index : undefined;
+}
+
 /** One-line status for a contact sheet caption. */
 export function runSummary(run: SeedRun): string {
   if (!run.response.ok) return 'error';
   if (!run.response.result.ok) return 'does not fit';
-  return badgeText(run.violations.length);
+  const variant = variantLabel(run.response.result.variants);
+  const badge = badgeText(run.violations.length);
+  return variant === '' ? badge : `${badge} · ${variant}`;
 }
 
 /** Full status for one run: badge and violations, fit failure, or engine error. */
@@ -70,6 +77,12 @@ export function RunStatus({ run }: { readonly run: SeedRun }) {
           {badgeText(violations.length)}
         </span>{' '}
         {time}
+        {result.variants !== undefined && (
+          <span className="variant" data-testid="variant-label">
+            {' · '}
+            {variantLabel(result.variants)}
+          </span>
+        )}
       </p>
       {!clean && (
         <ul className="violations">

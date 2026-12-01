@@ -3,10 +3,16 @@ import { createSampleDoc } from '../doc/testing';
 import { sceneOf } from './scene';
 import {
   addIds,
+  canEditFixtures,
   clickSelection,
+  isPieceMovable,
   liveSelection,
+  lockedFixtureIds,
   marqueeIds,
   movableIds,
+  PLANNING,
+  removableIds,
+  WALL_SETUP,
   resolveClickTarget,
   selectAllIds,
   selectedFixtureIds,
@@ -94,8 +100,17 @@ describe('reading a selection against the doc', () => {
     expect(selectedFixtureIds(doc, selection)).toEqual(['fixture3', 'fixture1']);
   });
 
-  it('counts unlocked items and fixtures as movable, and not locked items or stale ids', () => {
-    expect(movableIds(doc, selection)).toEqual(['fixture3', 'item7', 'fixture1', 'item1']);
+  it('in wall setup counts unlocked items and fixtures as movable, and not locked items or stale ids', () => {
+    expect(movableIds(doc, selection, WALL_SETUP)).toEqual(['fixture3', 'item7', 'fixture1', 'item1']);
+    expect(removableIds(doc, selection, WALL_SETUP)).toEqual(['fixture3', 'item7', 'fixture1', 'item1']);
+    expect(lockedFixtureIds(doc, selection, WALL_SETUP)).toEqual([]);
+  });
+
+  it('in planning leaves every fixture out of what moves and what Delete removes', () => {
+    expect(movableIds(doc, selection, PLANNING)).toEqual(['item7', 'item1']);
+    expect(removableIds(doc, selection, PLANNING)).toEqual(['item7', 'item1']);
+    expect(movableIds(doc, ['fixture1', 'fixture2', 'fixture3'], PLANNING)).toEqual([]);
+    expect(lockedFixtureIds(doc, selection, PLANNING)).toEqual(['fixture3', 'fixture1']);
   });
 
   it('drops ids the doc no longer has', () => {
@@ -103,9 +118,41 @@ describe('reading a selection against the doc', () => {
   });
 });
 
+describe('canEditFixtures and isPieceMovable', () => {
+  it('wall features are editable only while wall setup is open', () => {
+    expect(canEditFixtures(PLANNING)).toBe(false);
+    expect(canEditFixtures(WALL_SETUP)).toBe(true);
+    // The wizard store's state is one of these.
+    expect(canEditFixtures({ open: true })).toBe(true);
+  });
+
+  it('a fixture of any type moves only in wall setup; an item moves unless it is locked, in either state', () => {
+    for (const fixture of ['fixture1', 'fixture2', 'fixture3']) {
+      expect(isPieceMovable(doc, PLANNING, fixture)).toBe(false);
+      expect(isPieceMovable(doc, WALL_SETUP, fixture)).toBe(true);
+    }
+    for (const setup of [PLANNING, WALL_SETUP]) {
+      expect(isPieceMovable(doc, setup, 'item1')).toBe(true);
+      expect(isPieceMovable(doc, setup, 'item4')).toBe(false);
+      expect(isPieceMovable(doc, setup, 'gone')).toBe(false);
+    }
+  });
+});
+
 describe('sceneOf', () => {
+  it('locks every fixture outside wall setup, which is also what it does when not told', () => {
+    for (const scene of [sceneOf(doc), sceneOf(doc, PLANNING)]) {
+      expect(scene.pieces.filter((p) => p.kind === 'fixture').map((p) => p.locked)).toEqual([true, true, true]);
+      expect(scene.pieces.find((p) => p.id === 'item1')).toMatchObject({ locked: false });
+      expect(scene.pieces.find((p) => p.id === 'item4')).toMatchObject({ locked: true });
+    }
+    expect(sceneOf(doc, WALL_SETUP).pieces.filter((p) => p.kind === 'fixture').map((p) => p.locked)).toEqual([false, false, false]);
+    // Locked or not, a fixture is still something a moving piece snaps to.
+    expect(sceneOf(doc, PLANNING).snap).toEqual(sceneOf(doc, WALL_SETUP).snap);
+  });
+
   it('lists items back to front and then fixtures, with what each may do', () => {
-    const scene = sceneOf(doc);
+    const scene = sceneOf(doc, WALL_SETUP);
     expect(scene.pieces.map((p) => p.id)).toEqual([...doc.itemOrder, 'fixture1', 'fixture2', 'fixture3']);
     expect(scene.pieces.find((p) => p.id === 'item4')).toMatchObject({ kind: 'item', locked: true, axes: 'xy' });
     expect(scene.pieces.find((p) => p.id === 'item1')).toMatchObject({ kind: 'item', locked: false, rect: Object.values(doc.items)[0]?.rect });

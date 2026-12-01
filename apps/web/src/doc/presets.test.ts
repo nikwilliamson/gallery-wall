@@ -9,7 +9,11 @@ import {
   createFixtureFromPreset,
   createWindow,
   DOOR_DEFAULTS,
+  DOOR_STYLE_DEFAULTS,
+  DOOR_STYLE_NAMES,
+  DOUBLE_FOLDING_DOOR_DEFAULTS,
   FIXTURE_PRESETS,
+  FOLDING_DOOR_DEFAULTS,
   fixturePreset,
   isFixturePresetId,
   WALL_FEATURES,
@@ -62,9 +66,29 @@ describe('fixture presets', () => {
     expect(DOOR_DEFAULTS.casingWidth).toBe(56); // 3 1/2"
   });
 
-  it('offers door, window, every preset and the two custom shapes, in that order', () => {
+  it('has the common bifold sizes for the folding door defaults', () => {
+    expect({ folding: FOLDING_DOOR_DEFAULTS, doubleFolding: DOUBLE_FOLDING_DOOR_DEFAULTS }).toMatchSnapshot();
+    // 30" x 80" and 60" x 80", both with 2 1/4" casing.
+    expect(FOLDING_DOOR_DEFAULTS).toMatchObject({ width: 480, height: 1280, casingWidth: 36 });
+    expect(DOUBLE_FOLDING_DOOR_DEFAULTS).toMatchObject({ width: 960, height: 1280, casingWidth: 36 });
+    for (const d of Object.values(DOOR_STYLE_DEFAULTS)) {
+      for (const size of [d.width, d.height, d.casingWidth]) expect(Number.isInteger(size) && size > 0, d.label).toBe(true);
+    }
+    expect(DOOR_STYLE_DEFAULTS.hinged).toBe(DOOR_DEFAULTS);
+    expect(Object.values(DOOR_STYLE_NAMES).map((n) => n.kind)).toEqual(['Door', 'Folding door', 'Folding doors']);
+  });
+
+  it('lists the folding doors by name and size straight after the door', () => {
+    expect(
+      WALL_FEATURES.slice(0, 3).map((f) => `${f.name}: ${formatShapeSize(f.shape, f.width, f.height, 'imperial')}`),
+    ).toEqual(['Door: 36" × 80"', 'Single folding door: 30" × 80"', 'Double folding doors: 60" × 80"']);
+  });
+
+  it('offers the three doors, window, every preset and the two custom shapes, in that order', () => {
     expect(WALL_FEATURES.map((f) => f.id)).toEqual([
       'door',
+      'folding-door',
+      'double-folding-door',
       'window',
       ...FIXTURE_PRESETS.map((p) => p.id),
       'custom-rect',
@@ -81,6 +105,25 @@ describe('fixture factories', () => {
     expect(createDoor(inches(8), { width: inches(30), label: 'Closet' })).toMatchObject({
       width: inches(30),
       label: 'Closet',
+    });
+  });
+
+  it('makes a hinged door with no style field, and a folding door from its own defaults', () => {
+    expect(createDoor(inches(8))).not.toHaveProperty('style');
+    expect(createDoor(inches(8), { style: 'folding' })).toMatchObject({
+      type: 'door',
+      style: 'folding',
+      label: 'Folding door',
+      x: inches(8),
+      width: inches(30),
+      height: inches(80),
+      casingWidth: inches(2.25),
+    });
+    expect(createDoor(inches(8), { style: 'double-folding', label: 'Hall closet' })).toMatchObject({
+      style: 'double-folding',
+      label: 'Hall closet',
+      width: inches(60),
+      casingWidth: inches(2.25),
     });
   });
 

@@ -8,6 +8,7 @@ import { bulkUpdate, type BulkChange, type BulkResult } from '../../doc/bulk';
 import { sizePresetFor, type Orientation } from '../../doc/framing';
 import { defaultItemRect, itemName } from '../../doc/items';
 import { createPiece, libraryPiece, pieceSize } from '../../doc/library';
+import { clampTvUtility, diagonalFromOuter } from '../../doc/tv';
 import type {
   CanvasItem,
   GalleryItem,
@@ -19,10 +20,12 @@ import type {
   Pt,
   Rect,
   Sx,
+  TvItem,
   WallDoc,
 } from '../../doc/types';
 import type { DocStore } from '../docStore';
 import type { UiStore } from '../uiStore';
+import { prunePositionRef } from './position';
 
 /** Appends the item to the front of the z-order. Does nothing if its id is already in use. */
 export function addItem(store: DocStore, item: GalleryItem): void {
@@ -59,12 +62,20 @@ export interface MirrorChange extends SharedChange {
   frameColor?: string;
 }
 
+export interface TvChange extends SharedChange {
+  /** Left out, it follows the size: a TV resized by a handle or a typed width reads its diagonal off its screen. */
+  diagonalInches?: number;
+  bezel?: Sx;
+  mount?: TvItem['mount'];
+  utility?: TvItem['utility'];
+}
+
 /** The patch each item type accepts. */
 export interface ItemChangeByType {
   frame: FrameChange;
   canvas: CanvasChange;
   mirror: MirrorChange;
-  tv: SharedChange;
+  tv: TvChange;
   shelf: SharedChange;
   object: SharedChange;
 }
@@ -73,7 +84,7 @@ export interface ItemChangeByType {
  * A patch for an item whose type the caller may not know. Fields the item's type does not
  * have are ignored (a canvas has no `mat`, a frame has no `floater`).
  */
-export type ItemChange = FrameChange & CanvasChange & MirrorChange;
+export type ItemChange = FrameChange & CanvasChange & MirrorChange & TvChange;
 
 const SHARED = ['label', 'rect', 'depth'] as const;
 
@@ -81,7 +92,7 @@ const FIELDS = {
   frame: [...SHARED, 'frameWidth', 'frameColor', 'mat', 'sizePreset'],
   canvas: [...SHARED, 'floater'],
   mirror: [...SHARED, 'shape', 'frameWidth', 'frameColor'],
-  tv: SHARED,
+  tv: [...SHARED, 'diagonalInches', 'bezel', 'mount', 'utility'],
   shelf: SHARED,
   object: SHARED,
 } as const satisfies { [T in ItemType]: ReadonlyArray<keyof ItemChangeByType[T]> };
@@ -92,10 +103,34 @@ function describeChange(applied: ItemChange, current: GalleryItem): string {
   const keys = Object.keys(applied);
   if (keys.length === 1 && applied.label !== undefined) return 'Rename';
   const { rect } = applied;
-  if (rect !== undefined && keys.every((k) => k === 'rect' || k === 'sizePreset')) {
+  // A preset and a diagonal name the size, and a TV's marker only follows it: still a move or a resize.
+  if (rect !== undefined && keys.every((k) => k === 'rect' || k === 'sizePreset' || k === 'diagonalInches' || k === 'utility')) {
     return rect.w === current.rect.w && rect.h === current.rect.h ? 'Move' : 'Resize';
   }
   return 'Change';
+}
+
+/**
+ * What else changes on a TV when its outline or bezel does. Its diagonal is that of the
+ * screen the bezel leaves, unless the caller set one (a typed diagonal is kept as typed).
+ * What is marked behind it stays behind it: a marker the new outline no longer covers moves
+ * the least that brings it back inside.
+ */
+function tvFollowUp(current: TvItem, applied: ItemChange, change: ItemChange): TvChange {
+  const rect = applied.rect ?? current.rect;
+  const bezel = applied.bezel ?? current.bezel;
+  if (rect.w === current.rect.w && rect.h === current.rect.h && bezel === current.bezel) return {};
+  const more: TvChange = {};
+  if (change.diagonalInches === undefined) {
+    const diagonal = diagonalFromOuter(rect.w, rect.h, bezel);
+    if (diagonal !== current.diagonalInches) more.diagonalInches = diagonal;
+  }
+  const utility = applied.utility !== undefined ? applied.utility : current.utility;
+  if (utility !== null) {
+    const kept = clampTvUtility(utility, rect);
+    if (kept !== utility) more.utility = kept;
+  }
+  return more;
 }
 
 /**
@@ -123,6 +158,7 @@ export function updateItem(store: DocStore, id: ItemId, change: ItemChange): voi
     const preset = sizePresetFor(rect.w, rect.h);
     if (preset !== current.sizePreset) applied.sizePreset = preset;
   }
+  if (current.type === 'tv') Object.assign(applied, tvFollowUp(current, applied, change));
   if (Object.keys(applied).length === 0) return;
 
   store.getState().commit(`${describeChange(applied, current)} ${itemName(current)}`, (draft) => {
@@ -183,7 +219,7 @@ function leaveGroup(draft: Draft<WallDoc>, groupId: GroupId, memberId: ItemId | 
 /**
  * Takes the item out of a draft along with everything that refers to it: its place in the
  * z-order, its group membership (a group left empty is removed too), its place on a shelf,
- * and any hang-guide override. Removing a shelf leaves what was on it on the wall, unparented.
+ * any hang-guide override and its position reference. Removing a shelf leaves what was on it on the wall, unparented.
  */
 export function removeItemFromDraft(draft: Draft<WallDoc>, id: ItemId): void {
   const item = draft.items[id];
@@ -204,6 +240,7 @@ export function removeItemFromDraft(draft: Draft<WallDoc>, id: ItemId): void {
   delete draft.items[id];
   draft.itemOrder = draft.itemOrder.filter((other) => other !== id);
   delete draft.hangGuide.overrides[id];
+  prunePositionRef(draft, id);
 }
 
 /**

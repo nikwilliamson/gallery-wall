@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { formatDocLength, parseDistance, parsePosition, parseSize } from '../../doc/display';
@@ -25,6 +25,7 @@ export function LengthField({
   allowNegative = false,
   validate,
   disabled = false,
+  before,
 }: {
   label: string;
   /** Null: the selected pieces differ, and the field reads "Mixed". */
@@ -39,6 +40,11 @@ export function LengthField({
   validate?: (value: Sx) => string | null;
   /** Shown but not editable: a locked piece's position and size. */
   disabled?: boolean;
+  /**
+   * A control that goes with the input (a position's reference selector). With it the field
+   * is stacked: the label on a line of its own, then this control and the input side by side.
+   */
+  before?: ReactNode;
 }) {
   const id = useId();
   const [draft, setDraft] = useState<string | null>(null);
@@ -62,40 +68,61 @@ export function LengthField({
     if (parsed.value !== value) onCommit(parsed.value);
   };
 
+  const labelEl = (
+    <Label htmlFor={id} className={FIELD_LABEL}>
+      {label}
+    </Label>
+  );
+  const input = (
+    <Input
+      id={id}
+      value={draft ?? (value === null ? '' : formatDocLength(value, unit))}
+      placeholder={value === null ? 'Mixed' : undefined}
+      data-mixed={value === null ? 'true' : undefined}
+      inputMode="text"
+      disabled={disabled}
+      autoComplete="off"
+      spellCheck={false}
+      // An uncommitted draft keeps the browser's own text undo; see PlannerPage.
+      data-draft={draft !== null}
+      aria-invalid={error !== null}
+      aria-describedby={error !== null ? `${id}-error` : undefined}
+      className={`h-7 text-sm tabular-nums md:text-sm ${before === undefined ? '' : 'min-w-0 flex-1 px-2'}`}
+      onChange={(e) => {
+        setDraft(e.target.value);
+        setError(null);
+      }}
+      onBlur={commit}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') commit();
+        if (e.key === 'Escape') discard();
+      }}
+    />
+  );
+  const problem = (className: string) =>
+    error !== null && (
+      <p id={`${id}-error`} role="alert" className={`${className} text-xs text-destructive`}>
+        {error}
+      </p>
+    );
+
+  if (before !== undefined) {
+    return (
+      <div className="flex flex-col gap-1">
+        {labelEl}
+        <div className="flex items-center gap-2">
+          {before}
+          {input}
+        </div>
+        {problem('')}
+      </div>
+    );
+  }
   return (
     <div className={FIELD_ROW}>
-      <Label htmlFor={id} className={FIELD_LABEL}>
-        {label}
-      </Label>
-      <Input
-        id={id}
-        value={draft ?? (value === null ? '' : formatDocLength(value, unit))}
-        placeholder={value === null ? 'Mixed' : undefined}
-        data-mixed={value === null ? 'true' : undefined}
-        inputMode="text"
-        disabled={disabled}
-        autoComplete="off"
-        spellCheck={false}
-        // An uncommitted draft keeps the browser's own text undo; see PlannerPage.
-        data-draft={draft !== null}
-        aria-invalid={error !== null}
-        aria-describedby={error !== null ? `${id}-error` : undefined}
-        className="h-7 text-sm tabular-nums md:text-sm"
-        onChange={(e) => {
-          setDraft(e.target.value);
-          setError(null);
-        }}
-        onBlur={commit}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter') commit();
-          if (e.key === 'Escape') discard();
-        }}
-      />
-      {error !== null && (
-        <p id={`${id}-error`} role="alert" className="col-start-2 text-xs text-destructive">
-          {error}
-        </p>
-      )}
+      {labelEl}
+      {input}
+      {problem('col-start-2')}
     </div>
   );
 }

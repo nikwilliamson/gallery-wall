@@ -7,7 +7,7 @@ import { LeftPanel } from '../panels/LeftPanel';
 import { runCommand } from '../store/commands';
 import { docStore } from '../store/useDocStore';
 import { uiStore } from '../store/useUiStore';
-import { useWizardStore } from '../wizard/useWizardStore';
+import { useWizardStore, wizardStore } from '../wizard/useWizardStore';
 import { WallWizard } from '../wizard/WallWizard';
 import { dismissNotice } from './session';
 import { TopBar } from './TopBar';
@@ -44,7 +44,7 @@ function useKeyboardShortcuts(): void {
     const onKeyDown = (e: KeyboardEvent): void => {
       const command = commandForKey(e, { mac, inTextField: isTextEntry(e.target), hasDraft: hasUncommittedText(e.target) });
       if (command === null) return;
-      if (runCommand(command, { doc: docStore, ui: uiStore })) e.preventDefault();
+      if (runCommand(command, { doc: docStore, ui: uiStore, wizard: wizardStore })) e.preventDefault();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
@@ -69,7 +69,11 @@ function Notice({ message }: { message: string }) {
   );
 }
 
-/** The planner: top bar, then library and layers, the canvas, and the inspector. */
+/**
+ * The planner: top bar, then library and layers, the canvas, and the inspector. It is in
+ * one of two states: planning (the default), or wall setup while the wizard panel has the
+ * inspector's place. Wall features can be added and changed only in wall setup.
+ */
 export function PlannerPage() {
   const phase = useSession((s) => s.phase);
   const notice = useSession((s) => s.notice);

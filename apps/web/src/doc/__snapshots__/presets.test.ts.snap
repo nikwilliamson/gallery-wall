@@ -1,5 +1,24 @@
 // Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
 
+exports[`fixture presets > has the common bifold sizes for the folding door defaults 1`] = `
+{
+  "doubleFolding": {
+    "casingWidth": 36,
+    "height": 1280,
+    "label": "Folding doors",
+    "style": "double-folding",
+    "width": 960,
+  },
+  "folding": {
+    "casingWidth": 36,
+    "height": 1280,
+    "label": "Folding door",
+    "style": "folding",
+    "width": 480,
+  },
+}
+`;
+
 exports[`fixture presets > has the documented real-world sizes and mounting heights 1`] = `
 [
   {

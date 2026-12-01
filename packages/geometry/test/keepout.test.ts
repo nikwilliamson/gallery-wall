@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { fixtureRect, keepOuts } from '../src/keepout';
 import { rect } from '../src/rect';
 import { inches } from '../src/units';
-import { DEFAULT_CONSTRAINTS, wallBounds, type Fixture, type Wall } from '../src/wall';
+import { DEFAULT_CONSTRAINTS, doorStyle, wallBounds, type DoorFixture, type DoorStyle, type Fixture, type Wall } from '../src/wall';
 
 const r = (x: number, y: number, w: number, h: number) => rect(inches(x), inches(y), inches(w), inches(h));
 
@@ -174,5 +174,32 @@ describe('keepOuts', () => {
       'trim:chair-rail',
       'trim:crown',
     ]);
+  });
+});
+
+describe('door styles', () => {
+  const hinged: DoorFixture = {
+    type: 'door',
+    id: 'closet',
+    label: 'Closet',
+    x: inches(8),
+    width: inches(36),
+    height: inches(80),
+    casingWidth: inches(3),
+  };
+  const styles: DoorStyle[] = ['hinged', 'folding', 'double-folding'];
+
+  it('reads a door with no style as hinged', () => {
+    expect(doorStyle(hinged)).toBe('hinged');
+    for (const style of styles) expect(doorStyle({ ...hinged, style })).toBe(style);
+  });
+
+  it('gives a folding door the same opening-plus-casing rect and keep-out as a hinged one', () => {
+    const c = { ...DEFAULT_CONSTRAINTS, fixtureClearance: inches(4) };
+    for (const style of styles) {
+      const styled: DoorFixture = { ...hinged, style };
+      expect(fixtureRect(styled), style).toEqual(r(5, 0, 42, 83));
+      expect(keepOuts(makeWall(), [styled], c), style).toEqual(keepOuts(makeWall(), [hinged], c));
+    }
   });
 });

@@ -160,6 +160,16 @@ export interface HangGuideSettings {
   precision: 8 | 16;
 }
 
+/** Which distance says where an object is across the wall, and up it. See `doc/position.ts`. */
+export type HorizontalRef = 'left' | 'right' | 'center';
+export type VerticalRef = 'floor' | 'ceiling' | 'center';
+
+/** One object's choice of position reference. A missing axis is the default: `left`, `floor`. */
+export interface PositionRef {
+  x?: HorizontalRef;
+  y?: VerticalRef;
+}
+
 export interface WallDoc {
   schemaVersion: 1;
   id: DocId;
@@ -177,4 +187,10 @@ export interface WallDoc {
   groups: Record<GroupId, Group>;
   zone: LayoutZone;
   hangGuide: HangGuideSettings;
+  /**
+   * How each object's position is shown and typed, by item or fixture id. Display only:
+   * it never changes where anything is. Optional and additive, so walls saved before it
+   * existed load as they are; an object with no entry reads by its left and bottom edges.
+   */
+  positionRefs?: Record<string, PositionRef>;
 }

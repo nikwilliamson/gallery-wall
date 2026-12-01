@@ -1,0 +1,247 @@
+/**
+ * Salon on the eight fixture walls (M1.10). The first block is the engine contract for every
+ * seed of the pool. The rest are the acceptance tests proposed in docs/spikes/S1b-salon.md,
+ * section "Acceptance tests for M1.10", numbered as there; they describe what a good layout is
+ * on each wall, and hold for the five best-ranked layouts (seeds 0-4) unless stated.
+ */
+import { describe, expect, it } from 'vitest';
+import {
+  distribute,
+  salonClear,
+  salonDoorLeft,
+  salonDoorMid,
+  salonNarrow,
+  salonSofa,
+  salonSwitch,
+  salonTv,
+  salonWalls,
+  salonWindow,
+  validatePlacements,
+  type LayoutFixture,
+  type LayoutResult,
+} from '../src';
+import { boundsOf, inside, right, separation, top, type Box } from '../src/salon/box';
+import { canonicalKey } from '../src/salon/canonical';
+import { buildPool } from '../src/salon/pool';
+import { scoreLayout, type Score } from '../src/salon/score';
+import { framesOf, GAP, IN, nearestAtGap, planOf, salonOpts, type Frame } from './salon.helpers';
+
+const ALL_SEEDS = Array.from({ length: 16 }, (_, i) => i);
+const TOP_SEEDS = [0, 1, 2, 3, 4];
+
+// Every call rebuilds the whole pool, so each (wall, seed) is run once and shared between the tests.
+const results = new Map<string, LayoutResult>();
+function run(fixture: LayoutFixture, seed: number): LayoutResult {
+  const key = `${fixture.name}#${seed}`;
+  let result = results.get(key);
+  if (result === undefined) {
+    result = distribute(fixture.items, fixture.obstacles, fixture.zone, salonOpts(seed));
+    results.set(key, result);
+  }
+  return result;
+}
+
+function layout(fixture: LayoutFixture, seed: number): { frames: Frame[]; count: number; index: number } {
+  const result = run(fixture, seed);
+  if (!result.ok || result.variants === undefined) throw new Error(`${fixture.name}, seed ${seed}: expected a Salon layout`);
+  return { frames: framesOf(fixture.items, result.placements), ...result.variants };
+}
+
+function score(fixture: LayoutFixture, seed: number): Score {
+  const { env, plan } = planOf(fixture);
+  return scoreLayout(layout(fixture, seed).frames, env, plan);
+}
+
+const walls = salonWalls.map((f) => [f.name, f] as const);
+
+describe.each(walls)('%s: contract, seeds 0-15', (_name, fixture) => {
+  const { items, obstacles, zone } = fixture;
+
+  it('succeeds, passes the validator and sits on the 1/8" grid', () => {
+    for (const seed of ALL_SEEDS) {
+      const result = run(fixture, seed);
+      expect(result.ok).toBe(true);
+      if (!result.ok) continue;
+      expect(result.placements).toHaveLength(items.length);
+      expect(validatePlacements(items, result.placements, obstacles, zone, GAP)).toEqual([]);
+      for (const p of result.placements) expect([p.x % 2, p.y % 2]).toEqual([0, 0]);
+    }
+  });
+
+  it('is deterministic: a second run of every seed is deep-equal to the first', () => {
+    for (const seed of ALL_SEEDS) {
+      expect(distribute(items, obstacles, zone, salonOpts(seed))).toEqual(run(fixture, seed));
+    }
+  });
+
+  it('reports a pool of 1 to 16 layouts, and seeds within it are pairwise distinct', () => {
+    const { count } = layout(fixture, 0);
+    expect(count).toBeGreaterThanOrEqual(1);
+    expect(count).toBeLessThanOrEqual(16);
+    const keys = new Set<string>();
+    for (let seed = 0; seed < count; seed++) {
+      const l = layout(fixture, seed);
+      expect(l).toMatchObject({ index: seed, count });
+      keys.add(canonicalKey(l.frames));
+    }
+    expect(keys.size).toBe(count);
+    // Past the pool, seeds wrap around.
+    for (const seed of ALL_SEEDS) expect(layout(fixture, seed).index).toBe(seed % count);
+    expect(layout(fixture, count).frames).toEqual(layout(fixture, 0).frames);
+  });
+
+  it('S1b-9: seeds 0-9 give at least five distinct layouts, and seed 0 is the best-scored', () => {
+    expect(new Set(ALL_SEEDS.slice(0, 10).map((s) => canonicalKey(layout(fixture, s).frames))).size).toBeGreaterThanOrEqual(5);
+    const { env, plan } = planOf(fixture);
+    const pool = buildPool(env, plan, items).layouts;
+    const best = Math.max(...pool.map((l) => l.score.total));
+    expect(score(fixture, 0).total).toBe(best);
+    // Ranked: each next seed scores no higher than the one before.
+    const totals = pool.map((_, seed) => score(fixture, seed).total);
+    expect(totals).toEqual([...totals].sort((a, b) => b - a));
+  });
+
+  it('S1b-7: every neighbour gap is at least the gap, and 85% of frames have their nearest neighbour at exactly it', () => {
+    for (const seed of ALL_SEEDS) {
+      const { frames } = layout(fixture, seed);
+      for (const a of frames) for (const b of frames) if (a !== b) expect(separation(a, b)).toBeGreaterThanOrEqual(GAP);
+      // The plan's M1.10 criterion is 70%; S1b tightened it to 85% for the top five.
+      expect(nearestAtGap(frames, GAP)).toBeGreaterThanOrEqual(TOP_SEEDS.includes(seed) ? 0.85 : 0.7);
+    }
+  });
+
+  it('no frame is without a neighbour at exactly the gap, unless the centerpiece holds it instead', () => {
+    const { plan } = planOf(fixture);
+    for (const seed of ALL_SEEDS) {
+      const { frames } = layout(fixture, seed);
+      for (const a of frames) {
+        const nearest = Math.min(...frames.filter((b) => b !== a).map((b) => separation(a, b)));
+        // On the TV wall a frame may sit alone beside the TV: then it is at exactly the TV's clearance.
+        const held = plan.center !== null && separation(a, plan.center.box) === plan.center.clearance;
+        expect(nearest === GAP || held).toBe(true);
+      }
+    }
+  });
+
+  it('S1b-8: compact; the fill ratio of each of the top five is at least 0.75', () => {
+    for (const seed of TOP_SEEDS) expect(score(fixture, seed).fill).toBeGreaterThanOrEqual(0.75);
+  });
+});
+
+describe('S1b-8: the best-ranked layout is compact, per wall', () => {
+  // Measured fill of seed 0, less a small margin. A drop below the floor means the packing got looser.
+  const floors: ReadonlyArray<readonly [LayoutFixture, number]> = [
+    [salonClear, 0.88],
+    [salonTv, 0.84],
+    [salonDoorLeft, 0.88],
+    [salonSwitch, 0.8],
+    [salonNarrow, 0.83],
+    [salonWindow, 0.82],
+    [salonDoorMid, 0.9],
+    [salonSofa, 0.89],
+  ];
+  it.each(floors.map(([f, floor]) => [f.name, f, floor] as const))('%s', (_name, fixture, floor) => {
+    expect(score(fixture, 0).fill).toBeGreaterThanOrEqual(floor);
+  });
+});
+
+describe('S1b-3: on region walls the cluster sits in its region, on the axis, at the anchor height', () => {
+  it.each([salonClear, salonDoorLeft, salonNarrow, salonWindow, salonSofa].map((f) => [f.name, f] as const))('%s', (_name, fixture) => {
+    const { plan } = planOf(fixture);
+    for (const seed of TOP_SEEDS) {
+      const bb = boundsOf(layout(fixture, seed).frames)!;
+      expect(inside(bb, plan.region)).toBe(true);
+      expect(Math.abs(bb.x + bb.w / 2 - plan.axisX)).toBeLessThanOrEqual(IN);
+      expect(Math.abs(bb.y + bb.h / 2 - plan.anchorY)).toBeLessThanOrEqual(IN);
+    }
+  });
+
+  it('sofa wall: the cluster is centered over the sofa and wholly above it', () => {
+    const sofa = salonSofa.obstacles[0]!;
+    for (const seed of ALL_SEEDS) {
+      const { frames } = layout(salonSofa, seed);
+      const bb = boundsOf(frames)!;
+      expect(Math.abs(bb.x + bb.w / 2 - (sofa.rect.x + sofa.rect.w / 2))).toBeLessThanOrEqual(IN);
+      for (const f of frames) expect(f.y).toBeGreaterThanOrEqual(sofa.rect.y + sofa.rect.h + sofa.clearance);
+    }
+  });
+
+  it('window wall: every frame is right of the window', () => {
+    const window = salonWindow.obstacles[0]!;
+    for (const seed of ALL_SEEDS) {
+      for (const f of layout(salonWindow, seed).frames) expect(f.x).toBeGreaterThanOrEqual(window.rect.x + window.rect.w + window.clearance);
+    }
+  });
+});
+
+describe('S1b-4: on clear walls the largest frame is near the middle of the cluster', () => {
+  it.each([salonClear, salonDoorLeft, salonWindow].map((f) => [f.name, f] as const))('%s', (_name, fixture) => {
+    for (const seed of TOP_SEEDS) {
+      const { frames } = layout(fixture, seed);
+      const bb = boundsOf(frames)!;
+      const largest = frames.reduce((a, b) => (b.w * b.h > a.w * a.h ? b : a));
+      // Within 15% of the cluster's own half-width and half-height from its center.
+      expect(Math.abs(largest.x + largest.w / 2 - (bb.x + bb.w / 2))).toBeLessThanOrEqual(0.15 * (bb.w / 2));
+      expect(Math.abs(largest.y + largest.h / 2 - (bb.y + bb.h / 2))).toBeLessThanOrEqual(0.15 * (bb.h / 2));
+    }
+  });
+});
+
+describe('S1b-5: centerpiece walls', () => {
+  const count = (frames: readonly Frame[], test: (f: Box) => boolean): number => frames.filter(test).length;
+
+  it('TV wall: frames on both sides of the TV, at least two above it and none below', () => {
+    const tv = salonTv.obstacles[0]!.rect;
+    for (const seed of TOP_SEEDS) {
+      const { frames } = layout(salonTv, seed);
+      expect(count(frames, (f) => right(f) <= tv.x)).toBeGreaterThanOrEqual(1);
+      expect(count(frames, (f) => f.x >= right(tv))).toBeGreaterThanOrEqual(1);
+      expect(count(frames, (f) => f.y >= top(tv))).toBeGreaterThanOrEqual(2);
+      expect(count(frames, (f) => top(f) <= tv.y)).toBe(0);
+    }
+    // Every layout in the pool, not only the top five, uses both sides and the space above.
+    for (const seed of ALL_SEEDS) {
+      const { frames } = layout(salonTv, seed);
+      expect(count(frames, (f) => right(f) <= tv.x)).toBeGreaterThanOrEqual(1);
+      expect(count(frames, (f) => f.x >= right(tv))).toBeGreaterThanOrEqual(1);
+      expect(count(frames, (f) => f.y >= top(tv))).toBeGreaterThanOrEqual(1);
+    }
+  });
+
+  it('door mid-wall: frames on both sides of the door, in every layout of the pool', () => {
+    const door = salonDoorMid.obstacles[0]!.rect;
+    for (const seed of ALL_SEEDS) {
+      const { frames } = layout(salonDoorMid, seed);
+      const leftCount = count(frames, (f) => right(f) <= door.x);
+      const rightCount = count(frames, (f) => f.x >= right(door));
+      expect(leftCount).toBeGreaterThanOrEqual(4);
+      expect(rightCount).toBeGreaterThanOrEqual(4);
+      expect(leftCount + rightCount).toBe(frames.length);
+    }
+  });
+
+  it.each([salonTv, salonDoorMid].map((f) => [f.name, f] as const))('%s: the frames balance about the obstacle', (_name, fixture) => {
+    const o = fixture.obstacles[0]!.rect;
+    for (const seed of TOP_SEEDS) {
+      const { frames } = layout(fixture, seed);
+      const bb = boundsOf(frames)!;
+      const area = frames.reduce((s, f) => s + f.w * f.h, 0);
+      const centroid = frames.reduce((s, f) => s + f.w * f.h * (f.x + f.w / 2), 0) / area;
+      // Area-weighted centroid within 7.5% of the cluster's width of the obstacle's center line.
+      expect(Math.abs(centroid - (o.x + o.w / 2))).toBeLessThanOrEqual(0.075 * bb.w);
+    }
+  });
+});
+
+describe('S1b-6: no stragglers', () => {
+  it.each([salonClear, salonTv, salonDoorLeft, salonWindow, salonDoorMid, salonSofa].map((f) => [f.name, f] as const))(
+    '%s: every frame has a full side covered by neighbours at the gap',
+    (_name, fixture) => {
+      for (const seed of TOP_SEEDS) expect(score(fixture, seed).straggler).toBe(1);
+    },
+  );
+
+  it.each([salonSwitch, salonNarrow].map((f) => [f.name, f] as const))('%s: at least 85%% of a side', (_name, fixture) => {
+    for (const seed of TOP_SEEDS) expect(score(fixture, seed).straggler).toBeGreaterThanOrEqual(0.85);
+  });
+});

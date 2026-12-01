@@ -1,27 +1,43 @@
+import { doorStyle } from '@salon/geometry';
+import { Lock } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { DOOR_STYLE_NAMES } from '../../doc/presets';
 import type { Fixture, FixtureId } from '../../doc/types';
+import { canEditFixtures } from '../../interaction/selection';
 import { removeFixture } from '../../store/actions/fixtures';
 import { docStore } from '../../store/useDocStore';
 import { uiStore } from '../../store/useUiStore';
+import { useWizardStore, wizardStore } from '../../wizard/useWizardStore';
 import { FixtureFields } from './FixtureFields';
 
-const KIND: Record<Fixture['type'], string> = { door: 'Door', window: 'Window', fixture: 'Fixture' };
+/** The header's type tag: "Door", "Folding door", "Folding doors", "Window" or "Fixture". */
+export function kindOf(fixture: Fixture): string {
+  if (fixture.type === 'door') return DOOR_STYLE_NAMES[doorStyle(fixture)].kind;
+  return fixture.type === 'window' ? 'Window' : 'Fixture';
+}
 
+/** Removes a wall feature. Only in wall setup: outside it the feature is part of the wall and this does nothing. */
 export function removeAndDeselect(id: FixtureId): void {
+  if (!canEditFixtures(wizardStore.getState())) return;
   removeFixture(docStore, id);
   const ui = uiStore.getState();
   ui.setSelection(ui.selection.filter((selected) => selected !== id));
 }
 
-/** Shown in the inspector when a door, window or small fixture is selected. */
+/**
+ * Shown in the inspector when a door, window or small fixture is selected. The inspector
+ * is on screen while planning, when wall features are locked: this shows the feature's
+ * details read-only and offers the way to change them, wall setup.
+ */
 export function FixtureInspector({ fixture }: { fixture: Fixture }) {
+  const editable = useWizardStore(canEditFixtures);
   return (
     <section aria-labelledby="fixture-heading" className="flex flex-col gap-2.5 p-3">
       <div className="flex items-baseline justify-between gap-2">
         <h3 id="fixture-heading" className="min-w-0 truncate text-sm font-medium">
           {fixture.label}
         </h3>
-        <span className="shrink-0 text-xs text-muted-foreground">{KIND[fixture.type]}</span>
+        <span data-part="kind" className="shrink-0 text-xs text-muted-foreground">{kindOf(fixture)}</span>
       </div>
       {/* Keyed so a draft typed for one fixture never lands on the next one selected. */}
       <FixtureFields key={fixture.id} fixture={fixture} />
@@ -30,14 +46,22 @@ export function FixtureInspector({ fixture }: { fixture: Fixture }) {
           ? 'Gallery pieces keep clear of this.'
           : 'Gallery pieces keep clear of this, casing included.'}
       </p>
-      <Button
-        variant="outline"
-        size="sm"
-        className="self-start"
-        onClick={() => removeAndDeselect(fixture.id as FixtureId)}
-      >
-        Remove
-      </Button>
+      {editable ? (
+        <Button variant="outline" size="sm" className="self-start" onClick={() => removeAndDeselect(fixture.id as FixtureId)}>
+          Remove
+        </Button>
+      ) : (
+        <div className="flex flex-col items-start gap-2 border-t pt-2.5">
+          <p data-testid="wall-feature-note" className="flex items-center gap-1.5 text-xs text-muted-foreground">
+            <Lock className="size-3.5 shrink-0" aria-hidden />
+            Part of the wall. Edit it in wall setup.
+          </p>
+          {/* Opens at the wall features, with this one still selected. Not an undo step. */}
+          <Button variant="outline" size="sm" onClick={() => wizardStore.getState().start('features')}>
+            Edit in wall setup
+          </Button>
+        </div>
+      )}
     </section>
   );
 }

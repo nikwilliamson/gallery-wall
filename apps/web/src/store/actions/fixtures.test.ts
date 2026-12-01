@@ -180,3 +180,44 @@ describe('addWallFeature', () => {
     expect(first?.type === 'fixture' && second?.type === 'fixture' && second.rect.x >= first.rect.x + first.rect.w + inches(2)).toBe(true);
   });
 });
+
+describe('a door style', () => {
+  it('changes in one undo step, leaving the size, position and name alone', () => {
+    const store = withAll();
+    const steps = labels(store).length;
+    updateFixture(store, id('door'), { style: 'folding' });
+    expect(store.getState().doc.fixtures[id('door')]).toEqual({ ...door, style: 'folding' });
+    expect(labels(store).slice(steps)).toEqual(['Change Door']);
+    expect(wallDocSchema.safeParse(store.getState().doc).success).toBe(true);
+
+    updateFixture(store, id('door'), { style: 'double-folding' });
+    expect(store.getState().doc.fixtures[id('door')]).toEqual({ ...door, style: 'double-folding' });
+
+    store.getState().undo();
+    store.getState().undo();
+    expect(store.getState().doc.fixtures[id('door')]).toEqual(door);
+    expect(store.getState().doc.fixtures[id('door')]).not.toHaveProperty('style');
+  });
+
+  it('is ignored on a window or a small fixture', () => {
+    const store = withAll();
+    updateFixture(store, id('win'), { style: 'folding', x: inches(70) });
+    updateFixture(store, id('plate'), { style: 'folding', label: 'Dimmer' });
+    expect(store.getState().doc.fixtures[id('win')]).toEqual({ ...win, x: inches(70) });
+    expect(store.getState().doc.fixtures[id('plate')]).toEqual({ ...plate, label: 'Dimmer' });
+  });
+
+  it('comes from the library entry: folding doors are added, selected and named', () => {
+    const store = fresh();
+    const ui = createUiStore();
+    const single = addWallFeature(store, ui, 'folding-door');
+    const pair = addWallFeature(store, ui, 'double-folding-door');
+    const { fixtures } = store.getState().doc;
+    expect(fixtures[single]).toMatchObject({ type: 'door', style: 'folding', x: inches(6.25), width: inches(30) });
+    // The single's casing ends at 38 1/2"; 4" on, plus the pair's own 2 1/4" casing.
+    expect(fixtures[pair]).toMatchObject({ type: 'door', style: 'double-folding', x: inches(44.75), width: inches(60) });
+    expect(ui.getState().selection).toEqual([pair]);
+    expect(labels(store)).toEqual(['Add Folding door', 'Add Folding doors']);
+    expect(wallDocSchema.safeParse(store.getState().doc).success).toBe(true);
+  });
+});

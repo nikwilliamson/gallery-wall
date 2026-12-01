@@ -10,6 +10,10 @@ import {
   checkRailThickness,
   checkSpacing,
   checkTrimHeight,
+  checkTvBezel,
+  checkTvDiagonal,
+  checkTvSide,
+  checkTvUtility,
   checkWidthFits,
   parseHexColor,
   type CheckContext,
@@ -95,3 +99,51 @@ describe('item field checks', () => {
   });
 });
 
+
+describe('TV checks', () => {
+  const box = { kind: 'cableBox', offset: rect(100, 40, inches(12), inches(8)) } as const;
+  const outer = { w: inches(40), h: inches(24) };
+
+  it('a diagonal is above zero, at most 150", and covers what is behind the TV', () => {
+    const check = checkTvDiagonal(inches(0.5), 16 / 9, null);
+    expect(check(65)).toBeNull();
+    expect(check(150)).toBeNull();
+    expect(check(0)).toBe('Enter a diagonal greater than zero');
+    expect(check(-3)).toBe('Enter a diagonal greater than zero');
+    expect(check(Number.NaN)).toBe('Enter a diagonal greater than zero');
+    expect(check(150.1)).toBe('A TV can\'t be bigger than 150"');
+    expect(check(0.1)).toBeNull();
+    // A shape so wide that the screen rounds to no height.
+    expect(checkTvDiagonal(inches(0.5), 10, null)(0.1)).toBe('Enter a bigger diagonal');
+    // 13": 12.3" x 7.4" with the bezel, not tall enough for an 8" box. 15": 14.1" x 8.4".
+    expect(checkTvDiagonal(inches(0.5), 16 / 9, box)(13)).toBe("A TV that small doesn't cover the cable box");
+    expect(checkTvDiagonal(inches(0.5), 16 / 9, box)(15)).toBeNull();
+  });
+
+  it('a width or height leaves a screen and covers what is behind the TV', () => {
+    const width = checkTvSide(inches(0.5), null, (w) => ({ w, h: inches(24) }));
+    expect(width(inches(40))).toBeNull();
+    expect(width(inches(1))).toBe('The bezel leaves no screen at that size');
+    expect(width(inches(1.0625))).toBeNull();
+    const marked = checkTvSide(inches(0.5), box, (h) => ({ w: inches(40), h }));
+    expect(marked(inches(8))).toBeNull();
+    expect(marked(inches(7))).toBe("A TV that small doesn't cover the cable box");
+  });
+
+  it('a bezel leaves a screen', () => {
+    const lockedOutline = checkTvBezel(() => outer);
+    expect(lockedOutline(inches(0))).toBeNull();
+    expect(lockedOutline(inches(11.9375))).toBeNull();
+    expect(lockedOutline(inches(12))).toBe('A bezel that wide leaves no screen');
+  });
+
+  it('the marker stays within the outline', () => {
+    const fromLeft = checkTvUtility(box, outer, 'imperial', (x) => ({ ...box.offset, x }));
+    expect(fromLeft(inches(0))).toBeNull();
+    expect(fromLeft(inches(28))).toBeNull();
+    expect(fromLeft(inches(28.0625))).toBe('Cable box (12" × 8") has to stay behind the TV (40" × 24")');
+    const fromBottom = checkTvUtility(box, outer, 'imperial', (y) => ({ ...box.offset, y }));
+    expect(fromBottom(inches(16))).toBeNull();
+    expect(fromBottom(inches(17))).toBe('Cable box (12" × 8") has to stay behind the TV (40" × 24")');
+  });
+});

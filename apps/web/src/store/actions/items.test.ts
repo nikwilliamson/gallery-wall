@@ -1,6 +1,6 @@
 import { inches, rect } from '@salon/geometry';
 import { describe, expect, it } from 'vitest';
-import { createCanvas, createEmptyDoc, createFrame, createMirror } from '../../doc/defaults';
+import { createCanvas, createEmptyDoc, createFrame, createMirror, createTv } from '../../doc/defaults';
 import { newItemId } from '../../doc/ids';
 import { parseDoc } from '../../doc/schema';
 import { createSampleDoc } from '../../doc/testing';
@@ -313,5 +313,90 @@ describe('placeLibraryPiece', () => {
     store.getState().undo();
     expect(docOf(store).itemOrder).toEqual([]);
     expect(store.getState().canUndo).toBe(false);
+  });
+});
+
+describe('TVs', () => {
+  const tvId = id('tv');
+  // A 65" with a 1/2" bezel.
+  const tv = createTv(rect(692, 650, 922, 526), { id: tvId, label: 'TV 1' });
+  const withTv = (over: Partial<typeof tv> = {}): DocStore => {
+    const store = fresh();
+    addItem(store, { ...tv, ...over });
+    return store;
+  };
+  const tvOf = (store: DocStore) => {
+    const item = docOf(store).items[tvId];
+    if (item?.type !== 'tv') throw new Error('no TV');
+    return item;
+  };
+
+  it('a click on a preset adds an unlocked TV on the centerline, numbered like other pieces', () => {
+    const store = fresh();
+    const ui = createUiStore();
+    const first = addLibraryPiece(store, ui, 'tv:65', 'portrait');
+    expect(first).not.toBeNull();
+    const added = Object.values(docOf(store).items)[0];
+    // Centred on the 144" wall (1152) and the 57" centerline (912), corner on the 1/8" grid.
+    expect(added).toMatchObject({ type: 'tv', label: 'TV 1', rect: rect(692, 650, 922, 526), diagonalInches: 65, locked: false });
+    expect(ui.getState().selection).toEqual([first]);
+    expect(labels(store)).toEqual(['Add TV 1']);
+    addLibraryPiece(store, ui, 'tv:43', 'landscape');
+    expect(Object.values(docOf(store).items).map((item) => item.label)).toEqual(['TV 1', 'TV 2']);
+    const dropped = placeLibraryPiece(store, ui, 'tv:55', 'landscape', { x: inches(10), y: inches(20) });
+    expect(dropped === null ? null : docOf(store).items[dropped]).toMatchObject({ label: 'TV 3', rect: rect(160, 320, 783, 447) });
+    valid(store);
+  });
+
+  it('a resize by a handle or a typed width reads the diagonal off the new screen', () => {
+    const store = withTv();
+    updateItem(store, tvId, { rect: rect(692, 650, 783, 447) });
+    expect(tvOf(store)).toMatchObject({ rect: rect(692, 650, 783, 447), diagonalInches: 55 });
+    updateItem(store, tvId, { rect: rect(692, 650, 800, 447) });
+    expect(tvOf(store).diagonalInches).toBe(55.9);
+    expect(labels(store)).toEqual(['Add TV 1', 'Resize TV 1', 'Resize TV 1']);
+    // A move changes no diagonal.
+    updateItem(store, tvId, { rect: rect(100, 100, 800, 447) });
+    expect(tvOf(store).diagonalInches).toBe(55.9);
+    expect(labels(store).at(-1)).toBe('Move TV 1');
+    valid(store);
+  });
+
+  it('keeps a diagonal the caller sets with the size', () => {
+    const store = withTv();
+    updateItem(store, tvId, { rect: rect(696, 652, 915, 522), diagonalInches: 64.5 });
+    expect(tvOf(store)).toMatchObject({ rect: rect(696, 652, 915, 522), diagonalInches: 64.5 });
+    expect(labels(store).at(-1)).toBe('Resize TV 1');
+  });
+
+  it('takes bezel, mount and what is behind it, and ignores a frame’s fields', () => {
+    const store = withTv();
+    const outlet = { kind: 'outlet', offset: rect(440, 96, 44, 72) } as const;
+    updateItem(store, tvId, { mount: 'tilt', utility: outlet, frameColor: 'gold', mat: null });
+    expect(tvOf(store)).toMatchObject({ mount: 'tilt', utility: outlet });
+    expect(tvOf(store)).not.toHaveProperty('frameColor');
+    expect(tvOf(store)).not.toHaveProperty('mat');
+    updateItem(store, tvId, { utility: null });
+    expect(tvOf(store).utility).toBeNull();
+    // A bezel with the outline that goes with it: the screen, and so the diagonal, is the same.
+    updateItem(store, tvId, { bezel: inches(1), rect: rect(684, 642, 938, 542) });
+    expect(tvOf(store)).toMatchObject({ bezel: 16, diagonalInches: 65, rect: rect(684, 642, 938, 542) });
+    expect(labels(store).at(-1)).toBe('Change TV 1');
+    valid(store);
+  });
+
+  it('a marker the new outline no longer covers comes back inside it', () => {
+    const store = withTv({ utility: { kind: 'outlet', offset: rect(860, 440, 44, 72) } });
+    updateItem(store, tvId, { rect: rect(692, 650, 616, 353) });
+    expect(tvOf(store)).toMatchObject({ diagonalInches: 43, utility: { kind: 'outlet', offset: rect(572, 281, 44, 72) } });
+    expect(labels(store).at(-1)).toBe('Resize TV 1');
+    valid(store);
+  });
+
+  it('a locked TV keeps its outline: a bezel alone takes screen, and the diagonal follows', () => {
+    const store = withTv({ locked: true });
+    updateItem(store, tvId, { bezel: inches(1), rect: rect(684, 642, 938, 542), mount: 'tilt' });
+    expect(tvOf(store)).toMatchObject({ rect: tv.rect, bezel: 16, mount: 'tilt', diagonalInches: 63.6 });
+    valid(store);
   });
 });

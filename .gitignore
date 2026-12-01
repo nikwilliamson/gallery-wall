@@ -7,3 +7,4 @@ apps/web/test-results
 apps/web/playwright-report
 .claude/settings.local.json
 .claude/worktrees
+dist-*

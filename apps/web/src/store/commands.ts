@@ -16,12 +16,15 @@ import {
   toggleLockSelection,
 } from './actions/selection';
 import { selectedItems } from '../interaction/selection';
+import type { WizardStore } from '../wizard/wizardStore';
 import type { DocStore } from './docStore';
 import type { UiStore } from './uiStore';
 
 export interface CommandStores {
   readonly doc: DocStore;
   readonly ui: UiStore;
+  /** Wall setup: open or not. Nudge and Delete leave wall features alone while it is closed. */
+  readonly wizard: WizardStore;
 }
 
 /**
@@ -29,15 +32,17 @@ export interface CommandStores {
  * the caller should stop the browser doing its own thing with it (Cmd+D bookmarks, Cmd+A
  * selects the page's text); false leaves the key to the browser.
  */
-export function runCommand(command: Command, { doc, ui }: CommandStores): boolean {
+export function runCommand(command: Command, { doc, ui, wizard }: CommandStores): boolean {
   if (isNudge(command)) {
-    // An arrow key with pieces selected is always ours, even when a locked piece stays put.
-    nudgeSelection(doc, ui, NUDGE_DELTAS[command]);
+    // An arrow key with pieces selected is always ours, even when a locked piece or a wall feature stays put.
+    nudgeSelection(doc, ui, NUDGE_DELTAS[command], wizard.getState());
     return ui.getState().selection.length > 0;
   }
   // Ours whenever a gallery piece is selected, so the browser never acts on the chord then.
   if (isAlign(command)) return alignSelection(doc, ui, ALIGN_COMMAND_EDGES[command]) || selectedItems(doc.getState().doc, ui.getState().selection).length > 0;
   switch (command) {
+    // Undo and redo are history, not editing: they step back through earlier wall-feature
+    // edits in planning too. Entering and leaving wall setup is never a step.
     case 'undo':
       doc.getState().undo();
       return true;
@@ -45,12 +50,17 @@ export function runCommand(command: Command, { doc, ui }: CommandStores): boolea
       doc.getState().redo();
       return true;
     case 'delete':
-      return deleteSelection(doc, ui);
+      return deleteSelection(doc, ui, wizard.getState());
     case 'escape': {
-      // A gesture in flight is cancelled first; otherwise Escape clears the selection.
+      // A gesture in flight is cancelled first; then Escape clears the selection; and with
+      // nothing selected it leaves wall setup. (In a text field the key never gets here.)
       if (cancelGesture()) return true;
-      if (ui.getState().selection.length === 0) return false;
-      ui.getState().setSelection([]);
+      if (ui.getState().selection.length > 0) {
+        ui.getState().setSelection([]);
+        return true;
+      }
+      if (!wizard.getState().open) return false;
+      wizard.getState().close();
       return true;
     }
     case 'selectAll':

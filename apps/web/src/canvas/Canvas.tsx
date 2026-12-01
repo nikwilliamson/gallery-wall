@@ -1,12 +1,16 @@
-import { wallBounds } from '@salon/geometry';
+import { fixtureRect, wallBounds } from '@salon/geometry';
 import { Minus, Plus } from 'lucide-react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { Button } from '@/components/ui/button';
 import { formatDocSize } from '../doc/display';
+import { fixtureList } from '../doc/fixtures';
+import { canEditFixtures } from '../interaction/selection';
 import { useDocStore } from '../store/useDocStore';
 import { useTransientStore } from '../store/useTransientStore';
 import { uiStore, useUiStore } from '../store/useUiStore';
+import { useWizardStore } from '../wizard/useWizardStore';
 import { GestureOverlay } from './layers/GestureOverlay';
+import { LockBadge } from './layers/GuidesLayer';
 import { setCanvasSurface } from './surface';
 import { canvasTheme } from './theme';
 import { useCanvasPointer } from './useCanvasPointer';
@@ -33,6 +37,8 @@ export function Canvas() {
   const viewport = useUiStore((s) => s.viewport);
   const selection = useUiStore((s) => s.selection);
   const keyObjectId = useUiStore((s) => s.keyObjectId);
+  // Planning or wall setup: outside wall setup the wall features are locked.
+  const fixturesEditable = useWizardStore(canEditFixtures);
   // The drag's offset, the guides, the marquee and the library ghost are deliberately not
   // read here: they change on every pointer move, and the moving layer and the overlay
   // follow them without this re-rendering.
@@ -116,6 +122,10 @@ export function Canvas() {
   const ready = view !== null && viewport !== null && fit !== null;
   const percent = ready ? Math.round((viewport.zoom / fit.zoom) * 100) : 100;
   const cursor = panning ? 'cursor-grabbing' : spaceHeld ? 'cursor-grab' : 'cursor-default';
+  // A locked wall feature does not drag, so it does not show the move cursor the fixtures layer gives it.
+  const fixtureCursor = fixturesEditable ? '' : '[&_[data-kind=fixture]]:cursor-default';
+  // The lock badge on each selected wall feature while they are locked.
+  const lockedFixtures = fixturesEditable ? [] : fixtureList(doc).filter((f) => (selection as readonly string[]).includes(f.id));
 
   return (
     <div className="relative h-full min-h-0 overflow-hidden bg-neutral-200">
@@ -125,7 +135,8 @@ export function Canvas() {
         aria-label="Wall canvas"
         tabIndex={0}
         data-testid="canvas"
-        className={`absolute inset-0 touch-none outline-none select-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset ${cursor}`}
+        data-wall-setup={fixturesEditable ? 'true' : undefined}
+        className={`absolute inset-0 touch-none outline-none select-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset ${cursor} ${fixtureCursor}`}
         {...handlers}
       >
         {ready && (
@@ -143,17 +154,37 @@ export function Canvas() {
             resizing={resizing}
             collisions={moveCollisions ?? resizeCollisions}
             hoverLockedId={hoverLockedId}
-            overlay={<GestureOverlay doc={doc} selection={selection} wallHeight={wallH} theme={canvasTheme} pxPerUnit={viewport.zoom} />}
+            overlay={
+              <>
+                {lockedFixtures.map((f) => (
+                  <LockBadge
+                    key={f.id}
+                    id={f.id}
+                    rect={fixtureRect(f)}
+                    title="Part of the wall"
+                    wallHeight={wallH}
+                    theme={canvasTheme}
+                    pxPerUnit={viewport.zoom}
+                  />
+                ))}
+                <GestureOverlay doc={doc} selection={selection} wallHeight={wallH} theme={canvasTheme} pxPerUnit={viewport.zoom} />
+              </>
+            }
           />
         )}
       </div>
 
-      <p
-        data-testid="wall-size"
-        className="pointer-events-none absolute bottom-3 left-3 rounded-md bg-background/90 px-2 py-1 text-xs text-muted-foreground tabular-nums"
-      >
-        {formatDocSize(wallW, wallH, doc.displayUnit)}
-      </p>
+      <div className="pointer-events-none absolute bottom-3 left-3 flex items-center gap-1.5 text-xs">
+        <p data-testid="wall-size" className="rounded-md bg-background/90 px-2 py-1 text-muted-foreground tabular-nums">
+          {formatDocSize(wallW, wallH, doc.displayUnit)}
+        </p>
+        {/* A quiet reminder of the state: wall features can be changed now. */}
+        {fixturesEditable && (
+          <p data-testid="wall-setup-tag" className="rounded-md bg-primary/10 px-2 py-1 font-medium text-primary">
+            Wall setup
+          </p>
+        )}
+      </div>
 
       <div
         role="group"

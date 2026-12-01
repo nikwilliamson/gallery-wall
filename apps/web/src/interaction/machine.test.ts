@@ -662,3 +662,55 @@ describe('interaction machine: resizing', () => {
     expect(reduce(during.state, down('b')).state).toBe(during.state);
   });
 });
+
+describe('interaction machine: wall features outside wall setup', () => {
+  /** The same wall as the planner sees it while planning: `sceneOf` has every fixture locked. */
+  const planning: Scene = { ...scene, pieces: scene.pieces.map((p) => (p.kind === 'fixture' ? { ...p, locked: true } : p)) };
+  const press = (target: string | null, selection: readonly string[] = [], m: Partial<Mods> = {}): InteractionEvent => down(target, selection, m, planning);
+
+  it('a click selects one, on release, and replaces what was selected', () => {
+    const pressed = run([press('switch', ['a'])]);
+    expect(pressed).toMatchObject({ state: { mode: 'pressingEmpty', clicked: 'switch' }, effects: [] });
+    expect(run([up], pressed.state)).toEqual({ state: IDLE, effects: [{ type: 'select', ids: ['switch'] }] });
+    expect(selectionAfter([press('door'), up], [])).toEqual(['door']);
+  });
+
+  it('a click on one that is already selected changes nothing, and it is never the key object', () => {
+    expect(run([press('switch', ['switch']), up])).toEqual({ state: IDLE, effects: [] });
+    expect(run([press('switch', ['a', 'switch']), up])).toEqual({ state: IDLE, effects: [] });
+  });
+
+  it('a Shift- or Cmd-click adds one to a selection of gallery pieces, and takes it out again', () => {
+    expect(run([press('door', ['a', 'b'], { shift: true }), up]).effects).toEqual([{ type: 'select', ids: ['a', 'b', 'door'] }]);
+    expect(run([press('door', ['a', 'door'], { toggle: true }), up]).effects).toEqual([{ type: 'select', ids: ['a'] }]);
+  });
+
+  it('a drag that starts on one never moves it: it draws a marquee, as on empty wall', () => {
+    for (const target of ['switch', 'door']) {
+      const dragged = run([press(target, [target]), moveBy(80, -40)]);
+      expect(dragged.state).toMatchObject({ mode: 'marquee', base: [target], rect: { x: 110, y: 210, w: 20, h: 10 } });
+      const done = run([up], dragged.state);
+      expect(done.state).toEqual(IDLE);
+      expect([...dragged.effects, ...done.effects].every((e) => e.type === 'select')).toBe(true);
+    }
+    // The marquee picks up gallery pieces as usual, and Escape puts the selection back.
+    const over = run([press('switch', ['switch']), moveBy(-40, 40)]);
+    expect(over.effects).toEqual([{ type: 'select', ids: ['a'] }]);
+    expect(run([cancel], over.state)).toEqual({ state: IDLE, effects: [{ type: 'select', ids: ['switch'] }] });
+  });
+
+  it('a drag of gallery pieces leaves a selected one behind, and snaps as a drag of pieces alone does', () => {
+    const moved = run([press('a', ['a', 'c', 'switch', 'door']), moveBy(80, -40)]);
+    expect(moved.state).toMatchObject({ mode: 'moving', ids: ['a', 'c'], floorBound: [], delta: { x: 20, y: 10 } });
+    expect(run([up], moved.state).effects).toEqual([{ type: 'move', ids: ['a', 'c'], delta: { x: 20, y: 10 } }]);
+    // With the door left out the set is one box again, so it snaps (in wall setup a door in the set keeps it to the grid).
+    const snappy: Scene = { ...planning, snap: { fixtures: [], layoutArea: null, centerlineHeight: sx(912), minGap: sx(32) } };
+    expect(run([down('a', ['a', 'door'], {}, snappy), moveBy(80, 0)]).state).toMatchObject({ mode: 'moving', ids: ['a'], snap: expect.anything() });
+    expect(run([down('a', ['a', 'door'], {}, { ...snappy, pieces: scene.pieces }), moveBy(80, 0)]).state).toMatchObject({ mode: 'moving', ids: ['a', 'door'], snap: null });
+  });
+
+  it('an Alt-drag from one copies nothing, and one from a gallery piece never copies it', () => {
+    expect(run([press('switch', ['a', 'switch'], { alt: true }), moveBy(80, 0), up]).effects.some((e) => e.type === 'duplicate')).toBe(false);
+    expect(run([press('a', ['a', 'switch'], { alt: true }), moveBy(80, 0), up]).effects).toEqual([{ type: 'duplicate', ids: ['a'], delta: { x: 20, y: 0 } }]);
+  });
+});

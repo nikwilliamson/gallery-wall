@@ -1,4 +1,4 @@
-import { expect, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 
 /**
  * Waits until the wall has been fitted to the canvas pane as it is now.
@@ -59,4 +59,137 @@ export async function pressAndDrag(page: Page, from: ScreenPoint, to: ScreenPoin
   await page.mouse.down();
   await page.mouse.move((from.x + to.x) / 2, (from.y + to.y) / 2, { steps: 4 });
   await page.mouse.move(to.x, to.y, { steps: 4 });
+}
+
+export interface SeedFrame {
+  /** Inches: the left and bottom edges from the wall's corner, then the size. */
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  locked?: boolean;
+}
+
+/** Where `seedWall` puts the fixtures the wall already has, by kind, in inches. Others stay where they are. */
+export interface SeedFixtures {
+  /** A door's left edge of the opening. */
+  doorX?: number;
+  /** Left and bottom of each small fixture, by its preset id. */
+  presets?: Record<string, { x: number; y: number }>;
+}
+
+/**
+ * Rewrites the one saved wall in IndexedDB: its gallery pieces become `frames` (copies of the
+ * piece it has, so every field the app expects is there; ids `seed-1`, `seed-2`…, back to
+ * front) and its fixtures move to the given positions. The wall must already hold one frame
+ * and be saved. Reload the page afterwards to open the result. This is how a test gets a
+ * dozen pieces without a dozen trips through the library.
+ */
+export async function seedWall(page: Page, frames: readonly SeedFrame[], fixtures: SeedFixtures = {}): Promise<void> {
+  await page.evaluate(
+    ({ frames, fixtures }) =>
+      new Promise<void>((resolve, reject) => {
+        const sx = 16;
+        const open = indexedDB.open('salon');
+        open.onerror = () => reject(open.error ?? new Error('open failed'));
+        open.onsuccess = () => {
+          const tx = open.result.transaction('docs', 'readwrite');
+          const store = tx.objectStore('docs');
+          const all = store.getAll();
+          all.onsuccess = () => {
+            const doc = all.result[0];
+            const template = Object.values(doc.items)[0] as Record<string, unknown> | undefined;
+            if (template === undefined) return reject(new Error('seedWall needs a wall with one frame on it'));
+            doc.items = {};
+            doc.itemOrder = [];
+            frames.forEach((f, i) => {
+              const id = `seed-${i + 1}`;
+              doc.items[id] = {
+                ...template,
+                id,
+                label: `Frame ${i + 1}`,
+                rect: { x: f.x * sx, y: f.y * sx, w: f.w * sx, h: f.h * sx },
+                locked: f.locked === true,
+                // A thin moulding and no mat, so a frame of any size has an opening.
+                frameWidth: sx / 2,
+                mat: null,
+                sizePreset: null,
+              };
+              doc.itemOrder.push(id);
+            });
+            for (const fixture of Object.values(doc.fixtures) as Array<{ type: string; x: number; preset?: string; rect?: { x: number; y: number } }>) {
+              if (fixture.type === 'door' && fixtures.doorX !== undefined) fixture.x = fixtures.doorX * sx;
+              const at = fixture.preset === undefined ? undefined : fixtures.presets?.[fixture.preset];
+              if (fixture.rect !== undefined && at !== undefined) {
+                fixture.rect.x = at.x * sx;
+                fixture.rect.y = at.y * sx;
+              }
+            }
+            store.put(doc, doc.id);
+          };
+          tx.oncomplete = () => {
+            open.result.close();
+            resolve();
+          };
+          tx.onerror = () => reject(tx.error ?? new Error('put failed'));
+        };
+      }),
+    { frames: [...frames], fixtures },
+  );
+}
+
+/** The wall setup panel, which has the inspector's place while the planner is in wall setup. */
+export const wallSetupPanel = (page: Page): Locator => page.getByRole('complementary', { name: 'Wall setup' });
+
+/** The top bar's "Wall setup" button. Exact, so it is never "Edit in wall setup" in the inspector. */
+export const wallSetupButton = (page: Page): Locator => page.getByRole('banner').getByRole('button', { name: 'Wall setup', exact: true });
+
+/**
+ * Puts the planner in wall setup, the only state in which wall features (doors, windows,
+ * switches, vents…) can be added, moved, edited or removed, and returns its panel. It opens
+ * from the top bar if it is not open already, and by default goes on to the wall features
+ * step, where the selected feature's fields are; `step: 'first'` stays where it opened.
+ * The canvas is a little narrower beside the panel: this waits for the wall to be re-fitted.
+ */
+export async function enterWallSetup(page: Page, options: { step?: 'features' | 'first' } = {}): Promise<Locator> {
+  const panel = wallSetupPanel(page);
+  if ((await panel.count()) === 0) await wallSetupButton(page).click();
+  await expect(panel).toBeVisible();
+  if (options.step !== 'first') {
+    const features = panel.locator('[data-step="features"]');
+    // From size or trim; the last step has no Next, only Back.
+    for (let i = 0; i < 2 && (await features.count()) === 0; i++) {
+      if ((await panel.locator('[data-step="done"]').count()) > 0) await panel.getByRole('button', { name: 'Back' }).click();
+      else await panel.getByRole('button', { name: 'Next' }).click();
+    }
+    await expect(features).toBeVisible();
+  }
+  await canvasSettled(page);
+  return panel;
+}
+
+/** Leaves wall setup for planning, by the panel's own button (Skip setup, or Done on the last step). Does nothing if it is not open. */
+export async function leaveWallSetup(page: Page): Promise<void> {
+  const panel = wallSetupPanel(page);
+  if ((await panel.count()) === 0) return;
+  await panel.getByRole('button', { name: /^(Skip setup|Done)$/ }).click();
+  await expect(panel).toHaveCount(0);
+  await expect(page.getByRole('complementary', { name: 'Inspector' })).toBeVisible();
+  await canvasSettled(page);
+}
+
+/**
+ * Adds a wall feature by its library id (`door`, `switch-single`, `vent-return`…): enters
+ * wall setup if the planner is not in it, clicks the entry under "Wall features" in the
+ * library, and leaves again if it was this call that entered. The new feature is selected.
+ * Called while wall setup is already open, it stays open, at the step it was on.
+ */
+export async function addWallFeature(page: Page, feature: string): Promise<void> {
+  const entered = (await wallSetupPanel(page).count()) === 0;
+  if (entered) await enterWallSetup(page);
+  const fixtures = page.locator('svg [data-kind="fixture"]');
+  const before = await fixtures.count();
+  await page.getByRole('region', { name: 'Library' }).locator(`[data-feature="${feature}"]`).click();
+  await expect(fixtures).toHaveCount(before + 1);
+  if (entered) await leaveWallSetup(page);
 }

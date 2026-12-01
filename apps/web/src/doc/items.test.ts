@@ -105,6 +105,8 @@ describe('centre and orientation helpers', () => {
     expect(rotatedItem(turned)).toEqual(frame);
     expect(canRotate(frame)).toBe(true);
     expect(canRotate({ type: 'shelf' })).toBe(false);
+    // A TV stays landscape.
+    expect(canRotate({ type: 'tv' })).toBe(false);
   });
 
   it('resizes about the centre onto the grid', () => {

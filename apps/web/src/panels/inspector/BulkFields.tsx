@@ -2,13 +2,14 @@ import { sx } from '@salon/geometry';
 import { useState } from 'react';
 import { bulkKind, bulkUpdate, sharedOr, sharedValue, type BulkChange } from '../../doc/bulk';
 import { FRAME_COLORS, isUniformMat, MAT_COLORS } from '../../doc/framing';
-import type { CanvasItem, FrameItem, GalleryItem, MirrorItem, Sx, UnitSystem } from '../../doc/types';
+import type { CanvasItem, FrameItem, GalleryItem, MirrorItem, Sx, TvItem, UnitSystem } from '../../doc/types';
 import type { Check } from '../../doc/validate';
 import { bulkEdit } from '../../store/actions/items';
 import { docStore } from '../../store/useDocStore';
 import { CheckField, Section } from './fields';
 import { LengthField } from './LengthField';
 import { PaletteField } from './PaletteField';
+import { MountField } from './TvFields';
 
 interface BulkProps<T extends GalleryItem> {
   items: readonly T[];
@@ -205,6 +206,24 @@ function CanvasesBulk({ items, unit }: BulkProps<CanvasItem>) {
   );
 }
 
+/** Every selected piece is a TV: bezel and mount. */
+function TvsBulk({ items, unit }: BulkProps<TvItem>) {
+  const { set, check } = useBulk(items);
+  return (
+    <Section title="TVs">
+      <LengthField
+        label="Bezel"
+        value={shared(items.map((item) => item.bezel))}
+        unit={unit}
+        allowZero
+        validate={check((value) => ({ field: 'bezel', value }))}
+        onCommit={(value) => set({ field: 'bezel', value })}
+      />
+      <MountField value={shared(items.map((item) => item.mount))} onChange={(value) => set({ field: 'mount', value })} />
+    </Section>
+  );
+}
+
 /** Frames and mirrors together: the one thing they have in common is the frame's colour. */
 function FramedBulk({ items }: { items: ReadonlyArray<FrameItem | MirrorItem> }) {
   const { set } = useBulk(items);
@@ -235,6 +254,8 @@ export function BulkFields({ items, unit }: BulkProps<GalleryItem>) {
       return <MirrorsBulk items={items.filter((item) => item.type === 'mirror')} unit={unit} />;
     case 'canvases':
       return <CanvasesBulk items={items.filter((item) => item.type === 'canvas')} unit={unit} />;
+    case 'tvs':
+      return <TvsBulk items={items.filter((item) => item.type === 'tv')} unit={unit} />;
     case 'framed':
       return <FramedBulk items={items.filter((item) => item.type === 'frame' || item.type === 'mirror')} />;
     case 'none':

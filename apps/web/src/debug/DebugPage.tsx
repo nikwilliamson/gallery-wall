@@ -6,8 +6,8 @@ import { isSuperseded, type LayoutJob, type LayoutOutcome } from '../worker/prot
 import { Controls, type RunnableMode } from './Controls';
 import './debug.css';
 import { parseFixtureJson, serializeFixture } from './fixtureJson';
-import { DEFAULT_PARAMS, parseParams, violatingIds, type ParamText } from './params';
-import { RunStatus, runSummary, type SeedRun } from './RunStatus';
+import { DEFAULT_PARAMS, isRepeat, parseParams, violatingIds, type ParamText } from './params';
+import { RunStatus, runSummary, variantIndexOf, type SeedRun } from './RunStatus';
 import { WallView } from './WallView';
 
 const CUSTOM = 'custom';
@@ -92,6 +92,8 @@ export function DebugPage() {
   const main = runs?.[0];
   const mainPlacements = main?.response.ok === true && main.response.result.ok ? main.response.result.placements : [];
   const anchorY = params.ok ? params.value.anchorY : undefined;
+  // Salon's seeds wrap around at its pool size; a wrapped cell repeats an earlier one and is dimmed.
+  const variantIndexes = (runs ?? []).map(variantIndexOf);
 
   return (
     <main className="debug">
@@ -168,9 +170,14 @@ export function DebugPage() {
             <section aria-label="Contact sheet">
               <h2>Contact sheet</h2>
               <ul className="sheet" data-testid="contact-sheet">
-                {runs.map((run) => (
-                  <li key={run.seed}>
-                    <figure data-testid="sheet-cell">
+                {runs.map((run, position) => (
+                  <li key={run.seed} style={isRepeat(variantIndexes, position) ? { opacity: 0.45 } : undefined}>
+                    <figure
+                      data-testid="sheet-cell"
+                      data-seed={run.seed}
+                      data-variant={variantIndexes[position]}
+                      data-repeat={isRepeat(variantIndexes, position) ? 'true' : undefined}
+                    >
                       <WallView
                         fixture={fixture}
                         placements={
@@ -183,6 +190,7 @@ export function DebugPage() {
                       />
                       <figcaption>
                         seed {run.seed} · {runSummary(run)}
+                        {isRepeat(variantIndexes, position) && ' · repeat'}
                       </figcaption>
                     </figure>
                   </li>

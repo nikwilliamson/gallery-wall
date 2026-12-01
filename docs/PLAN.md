@@ -15,6 +15,15 @@
 - `doc.zone` stays in the schema, unused, to avoid a migration. `defaultZone` stays in `packages/geometry`, unused by the app.
 - Open consequence for Salon: a door-height obstacle splits the area, so packing must treat "beside the door" and "above the door" as usable space. The S1 spike assumed a zone that excluded the door.
 
+**Scope changes, 2026-12-01 (3):** requested during the build.
+
+- **Wall features are locked outside wall setup.** Doors, windows and fixtures can only be added, moved, edited or removed while the Wall setup panel is open; in planning they are read-only and the library shows gallery pieces only. This overrides FIX-4 and SEL-1 for fixtures.
+- **Position references.** Every piece and wall feature is positioned by an edge by default (left edge from the left wall, bottom edge from the floor) and can be switched per object to the opposite edge or the center. The choice is saved in the optional `WallDoc.positionRefs`; no schema version bump.
+- **Folding doors.** Doors have an optional `style`: hinged, folding, or double-folding. Additive; no schema version bump.
+- **TV pulled forward** from M1.12. M1.12 now covers shelves and sculpture/object pieces only.
+
+**Status, 2026-12-01:** M1.0–M1.4 and M1.6–M1.10 are built (M1.5 and M1.14 moved to v1.1). Remaining in v1: M1.11 groups, M1.12 shelves and objects, M1.13 Symmetric, M1.15 finish and gate. Salon (M1.10) meets its engine contract and time budget, but by a strict count fewer than 3 of the top 5 layouts are hangable on five of the eight test walls; see `docs/spikes/M1.10-salon.md`.
+
 ---
 
 ## 1. Spec audit

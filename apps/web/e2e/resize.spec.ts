@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { fileURLToPath } from 'node:url';
-import { canvasSettled, clearSavedWalls, pressAndDrag, type ScreenPoint } from './helpers';
+import { canvasSettled, clearSavedWalls, pressAndDrag, type ScreenPoint, addWallFeature } from './helpers';
 
 test.beforeEach(async ({ page }) => {
   await clearSavedWalls(page);
@@ -26,8 +26,8 @@ const sizeTag = (page: Page): Locator => page.locator('svg [data-part="size-tag"
 const sizeReadout = (page: Page): Locator => page.locator('svg [data-part="resize-readout-text"]');
 const undo = (page: Page): Locator => page.getByRole('button', { name: 'Undo' });
 const field = (scope: Locator, name: string): Locator => scope.getByRole('textbox', { name, exact: true });
-const fromLeft = (page: Page): Locator => field(inspector(page), 'From left (left edge)');
-const fromFloor = (page: Page): Locator => field(inspector(page), 'From floor (bottom edge)');
+const fromLeft = (page: Page): Locator => field(inspector(page), 'Left edge, from left wall');
+const fromFloor = (page: Page): Locator => field(inspector(page), 'Bottom edge, from floor');
 const width = (page: Page): Locator => field(inspector(page), 'Width');
 const height = (page: Page): Locator => field(inspector(page), 'Height');
 const standardSize = (page: Page): Locator => inspector(page).getByRole('combobox', { name: 'Standard size' });
@@ -226,7 +226,7 @@ test('a locked piece and a multi-selection show no handles', async ({ page }) =>
   await expect(handles(page)).toHaveCount(8);
 
   // A fixture never has them.
-  await library(page).locator('[data-feature="switch-single"]').click();
+  await addWallFeature(page, 'switch-single');
   await expect(page.locator('svg [data-kind="fixture"]')).toHaveCount(1);
   await expect(page.locator('svg [data-selection-for]')).toHaveCount(1);
   await expect(handles(page)).toHaveCount(0);

@@ -1,5 +1,6 @@
 import { layoutGrid } from './grid';
 import { layoutRow } from './row';
+import { layoutSalon } from './salon/layout';
 import type { LayoutFn } from './types';
 
 /**
@@ -15,6 +16,7 @@ export const distribute: LayoutFn = (items, obstacles, zone, opts) => {
     case 'grid':
       return layoutGrid(items, obstacles, zone, opts);
     case 'salon':
+      return layoutSalon(items, obstacles, zone, opts);
     case 'symmetric':
       throw new Error(`Layout mode "${opts.mode}" arrives in v1`);
   }

@@ -1,7 +1,7 @@
 import type { LayoutMode } from '@salon/layout';
 import { MAX_SEEDS, type ParamText, type RowAlign } from './params';
 
-export type RunnableMode = Extract<LayoutMode, 'grid' | 'row'>;
+export type RunnableMode = Extract<LayoutMode, 'grid' | 'row' | 'salon'>;
 
 interface ControlsProps {
   readonly mode: RunnableMode | null;
@@ -26,8 +26,13 @@ export function Controls({ mode, params, onRun, onChange }: ControlsProps) {
         <button type="button" aria-pressed={mode === 'row'} onClick={() => onRun('row')}>
           Row
         </button>
-        <button type="button" disabled title="Arrives in v1">
-          Salon (v1)
+        <button
+          type="button"
+          aria-pressed={mode === 'salon'}
+          title="Seed 0 is the best layout; each next seed is the next best distinct one"
+          onClick={() => onRun('salon')}
+        >
+          Salon
         </button>
         <button type="button" disabled title="Arrives in v1">
           Symmetric (v1)

@@ -1,7 +1,9 @@
 /**
  * Edits to whatever is selected: move, nudge, lock, duplicate, reorder, delete. Each is
  * one `commit`, so one undo step, however many pieces it touches. Every one of them leaves
- * a locked item where it is (LOCK-1).
+ * a locked item where it is (LOCK-1), and the three that could touch a fixture (move, nudge,
+ * delete) take the wall setup state and leave fixtures alone outside wall setup
+ * (`canEditFixtures` in `interaction/selection.ts`).
  */
 import { castDraft } from 'immer';
 import { duplicateItems, type Offset } from '../../doc/duplicate';
@@ -12,7 +14,7 @@ import { bringToFront, moveToLayerRow, sendToBack } from '../../doc/order';
 import type { FixtureId, ItemId, WallDoc } from '../../doc/types';
 import { boundsOf, limitDelta, moveLimits } from '../../interaction/move';
 import { sceneOf } from '../../interaction/scene';
-import { liveSelection, movableIds, selectAllIds, selectedFixtureIds, selectedItems } from '../../interaction/selection';
+import { liveSelection, movableIds, removableIds, selectAllIds, selectedItems, type WallSetupState } from '../../interaction/selection';
 import type { CommitOptions, DocStore } from '../docStore';
 import type { UiStore } from '../uiStore';
 import { removeFixtureFromDraft } from './fixtures';
@@ -28,18 +30,20 @@ function describePieces(doc: WallDoc, ids: readonly string[]): string {
 
 /**
  * Moves every piece named by `ids` by `delta` (wall units, +y up), as one undo step.
- * Locked items and unknown ids are left out; a door keeps to the floor. Nothing on the
- * wall blocks a move (A-7). Returns the ids that moved.
+ * Locked items and unknown ids are left out, and so is every fixture unless `setup` says
+ * wall setup is open; a door keeps to the floor. Nothing on the wall blocks a move (A-7).
+ * Returns the ids that moved.
  */
 export function movePieces(
   store: DocStore,
   ids: readonly string[],
   delta: Offset,
+  setup: WallSetupState,
   options: CommitOptions & { verb?: string } = {},
 ): Array<ItemId | FixtureId> {
   const { doc } = store.getState();
   if (delta.x === 0 && delta.y === 0) return [];
-  const moving = movableIds(doc, ids).filter((id) => {
+  const moving = movableIds(doc, ids, setup).filter((id) => {
     const fixture = doc.fixtures[id as FixtureId];
     if (fixture === undefined) return true;
     // A door asked to move straight up or down goes nowhere.
@@ -71,16 +75,17 @@ export function movePieces(
 /**
  * Nudges the movable part of the selection by `delta` (SNAP-5). The selection keeps at
  * least 1" of itself on the wall, as a drag does. Presses that follow each other within
- * the store's coalescing window are one undo step. False when nothing moved.
+ * the store's coalescing window are one undo step. Outside wall setup a selected fixture
+ * stays where it is. False when nothing moved.
  */
-export function nudgeSelection(store: DocStore, ui: UiStore, delta: Offset): boolean {
+export function nudgeSelection(store: DocStore, ui: UiStore, delta: Offset, setup: WallSetupState): boolean {
   const { doc } = store.getState();
-  const ids = movableIds(doc, ui.getState().selection);
+  const ids = movableIds(doc, ui.getState().selection, setup);
   if (ids.length === 0) return false;
-  const scene = sceneOf(doc);
+  const scene = sceneOf(doc, setup);
   const movers = scene.pieces.filter((p) => ids.includes(p.id as ItemId | FixtureId));
   const limited = limitDelta(moveLimits(movers, scene.wall), delta);
-  const moved = movePieces(store, ids, limited, { verb: 'Nudge', coalesceKey: `nudge:${ids.join(',')}` });
+  const moved = movePieces(store, ids, limited, setup, { verb: 'Nudge', coalesceKey: `nudge:${ids.join(',')}` });
   return moved.length > 0;
 }
 
@@ -190,6 +195,8 @@ export function duplicatePieces(
     for (const id of copies) {
       const copy = next.items[id];
       if (copy !== undefined) draft.items[id] = castDraft(copy);
+      const ref = next.positionRefs?.[id];
+      if (ref !== undefined) draft.positionRefs = { ...draft.positionRefs, [id]: { ...ref } };
     }
     draft.itemOrder = [...next.itemOrder];
   });
@@ -222,23 +229,22 @@ export function duplicateSelection(store: DocStore, ui: UiStore, idGen?: IdGener
 }
 
 /**
- * Delete/Backspace: removes every unlocked selected item and every selected fixture, as
- * one undo step. A locked item is not deleted by a keystroke: it stays, and stays
- * selected. (The inspector's Remove button is the way to remove one without unlocking it.)
- * False when nothing was removed.
+ * Delete/Backspace: removes every unlocked selected item and, in wall setup only, every
+ * selected fixture, as one undo step. A locked item is not deleted by a keystroke, and
+ * outside wall setup neither is a fixture: they stay, and stay selected. (The inspector's
+ * Remove button is the way to remove a locked item without unlocking it.) False when
+ * nothing was removed.
  */
-export function deleteSelection(store: DocStore, ui: UiStore): boolean {
+export function deleteSelection(store: DocStore, ui: UiStore, setup: WallSetupState): boolean {
   const { doc } = store.getState();
   const selection = ui.getState().selection;
-  const items = selectedItems(doc, selection)
-    .filter((item) => !item.locked)
-    .map((item) => item.id);
-  const fixtures = selectedFixtureIds(doc, selection);
-  const removing: readonly string[] = [...items, ...fixtures];
+  const removing = removableIds(doc, selection, setup);
   if (removing.length === 0) return false;
   store.getState().commit(`Remove ${describePieces(doc, removing)}`, (draft) => {
-    for (const id of items) removeItemFromDraft(draft, id);
-    for (const id of fixtures) removeFixtureFromDraft(draft, id);
+    for (const id of removing) {
+      if (draft.items[id as ItemId] !== undefined) removeItemFromDraft(draft, id as ItemId);
+      else removeFixtureFromDraft(draft, id as FixtureId);
+    }
   });
   ui.getState().setSelection(liveSelection(store.getState().doc, selection));
   return true;

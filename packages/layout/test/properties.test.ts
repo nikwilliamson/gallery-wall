@@ -39,8 +39,12 @@ const scenarioArb = fc.record({
   anchorY: fc.option(fc.integer({ min: -200, max: 2400 }).map(sx), { nil: undefined }),
 });
 
-describe.each(['grid', 'row'] as const)('%s: valid layout or a failure, never an invalid layout', (mode) => {
-  it('holds for random walls', () => {
+// Salon builds a pool of layouts per call and is some hundred times slower than Grid or Row, so it
+// gets fewer runs here; salon.property.test.ts covers it in depth (seeds, zero sizes, suggestions).
+const RUNS = { grid: 500, row: 500, salon: 120 } as const;
+
+describe.each(['grid', 'row', 'salon'] as const)('%s: valid layout or a failure, never an invalid layout', (mode) => {
+  it('holds for random walls', { timeout: 120_000 }, () => {
     fc.assert(
       fc.property(scenarioArb, (s) => {
         const obstacles: Obstacle[] = s.obstacles.map((o, i) => ({
@@ -68,7 +72,7 @@ describe.each(['grid', 'row'] as const)('%s: valid layout or a failure, never an
         }
         expect(distribute(s.items, obstacles, s.zone, opts)).toEqual(result);
       }),
-      { numRuns: 500, seed: 20261201 },
+      { numRuns: RUNS[mode], seed: 20261201 },
     );
   });
 });

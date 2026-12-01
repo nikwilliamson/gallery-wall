@@ -41,6 +41,16 @@ describe('duplicateItems', () => {
     expect(parseDoc(next)).toMatchObject({ ok: true });
   });
 
+  it('measures a copy the way its original is measured', () => {
+    const doc: WallDoc = { ...twoFrames(), positionRefs: { a: { x: 'right', y: 'center' } } };
+    const { doc: next } = duplicateItems(doc, ['a', 'b'], { x: 32, y: 0 }, sequentialIds('copy'));
+    expect(next.positionRefs).toEqual({ a: { x: 'right', y: 'center' }, copy1: { x: 'right', y: 'center' } });
+    expect(doc.positionRefs).toEqual({ a: { x: 'right', y: 'center' } });
+    expect(parseDoc(next)).toMatchObject({ ok: true });
+    // Nothing to copy: no table appears.
+    expect(Object.hasOwn(duplicateItems(twoFrames(), ['a'], { x: 32, y: 0 }).doc, 'positionRefs')).toBe(false);
+  });
+
   it('puts each copy directly above its original in the z-order', () => {
     const { doc: next, copies } = duplicateItems(twoFrames(), ['b', 'a'], { x: 32, y: 0 }, sequentialIds('copy'));
     // Copies are made back to front, whatever order the ids came in.

@@ -2,7 +2,7 @@
  * Reading and placing fixtures. Pure functions over the doc; the store actions and the
  * canvas both build on these.
  */
-import { fixtureRect, inches, rect, separation, sx, wallBounds } from '@salon/geometry';
+import { doorStyle, fixtureRect, inches, rect, separation, sx, wallBounds, type DoorStyle } from '@salon/geometry';
 import {
   createCustomFixture,
   createDoor,
@@ -11,13 +11,13 @@ import {
   CUSTOM_FIXTURE_NAMES,
   CUSTOM_FIXTURE_SIZE,
   cornerForCenter,
-  DOOR_DEFAULTS,
+  DOOR_STYLE_DEFAULTS,
   fixturePreset,
   WINDOW_DEFAULTS,
   type FixturePresetId,
   type WallFeatureId,
 } from './presets';
-import type { Fixture, Pt, Rect, SmallFixture, Sx, WallDoc } from './types';
+import type { DoorFixture, Fixture, Pt, Rect, SmallFixture, Sx, WallDoc } from './types';
 
 /** Positions typed, dragged or defaulted land on this grid: 1/8". */
 export const POSITION_QUANTUM = 2;
@@ -68,6 +68,71 @@ export function withOrigin(f: Fixture, to: Pt): Fixture {
 export function fixtureMovedBy(f: Fixture, delta: { readonly x: number; readonly y: number }): Fixture {
   const from = fixtureOrigin(f);
   return withOrigin(f, { x: sx(from.x + delta.x), y: sx(from.y + delta.y) });
+}
+
+// ── Door panels ───────────────────────────────────────────────────
+
+/** A pull sits this far above the floor where the door is tall enough, like a knob. */
+const PULL_HEIGHT: Sx = inches(36);
+/** A hinged door's knob is this far in from its edge, where the door is wide enough... */
+const KNOB_INSET: Sx = inches(3);
+/** ...and a folding panel's pull this far from its fold: on the stile, clear of the recessed panel. */
+const PULL_INSET: Sx = inches(2);
+
+export interface DoorPanels {
+  /** The door's leaves, left to right. Together they tile the opening exactly. */
+  readonly panels: readonly Rect[];
+  /** x of each hinge line between two panels that fold together. */
+  readonly folds: readonly Sx[];
+  /** x of the line where the two pairs of a double folding door meet; null otherwise. */
+  readonly meeting: Sx | null;
+  /** Where each knob or pull goes, in wall coordinates. */
+  readonly pulls: readonly Pt[];
+}
+
+const PANEL_COUNT: Record<DoorStyle, number> = { hinged: 1, folding: 2, 'double-folding': 4 };
+
+/**
+ * How a door's opening divides into panels, as seen in elevation with the door shut.
+ *  - hinged: one leaf, with its knob near the right edge;
+ *  - folding: two equal panels folding to the left, with the pull on the leading (right)
+ *    panel beside the fold;
+ *  - double-folding: four equal panels, two folding to each side, with a pull on each
+ *    inner panel beside the line where they meet.
+ * Panel widths are whole sixteenths; a remainder the opening does not divide by goes to
+ * the last panel, so the widths always add up to the opening.
+ */
+export function doorPanels(opening: Rect, style: DoorStyle): DoorPanels {
+  const count = PANEL_COUNT[style];
+  const each = Math.floor(opening.w / count);
+  const panels: Rect[] = [];
+  for (let i = 0; i < count; i++) {
+    const w = i === count - 1 ? opening.w - each * (count - 1) : each;
+    panels.push(rect(opening.x + each * i, opening.y, w, opening.h));
+  }
+  const edge = (i: number): Sx => sx(opening.x + each * i);
+  const inset = Math.min(style === 'hinged' ? KNOB_INSET : PULL_INSET, Math.floor(each / 4));
+  const y = sx(opening.y + Math.min(PULL_HEIGHT, Math.floor(opening.h / 2)));
+  const pull = (x: number): Pt => ({ x: sx(x), y });
+
+  switch (style) {
+    case 'hinged':
+      return { panels, folds: [], meeting: null, pulls: [pull(opening.x + opening.w - inset)] };
+    case 'folding':
+      return { panels, folds: [edge(1)], meeting: null, pulls: [pull(edge(1) + inset)] };
+    case 'double-folding':
+      return {
+        panels,
+        folds: [edge(1), edge(3)],
+        meeting: edge(2),
+        pulls: [pull(edge(2) - inset), pull(edge(2) + inset)],
+      };
+  }
+}
+
+/** `doorPanels` for a door fixture. */
+export function panelsOfDoor(door: DoorFixture): DoorPanels {
+  return doorPanels(fixtureBody(door), doorStyle(door));
 }
 
 /** A small fixture's center, on the whole sixteenth `cornerForCenter` inverts (A-1). */
@@ -183,13 +248,25 @@ export function uniqueFixtureLabel(doc: WallDoc, base: string): string {
   return `${base} ${n}`;
 }
 
+/** A new door of `style` at its default size, in the first clear spot along the wall. */
+function createStyledDoor(doc: WallDoc, style: DoorStyle): DoorFixture {
+  const defaults = DOOR_STYLE_DEFAULTS[style];
+  return createDoor(defaultOpeningX(doc, defaults.width, defaults.casingWidth), {
+    label: uniqueFixtureLabel(doc, defaults.label),
+    // A hinged door stays as it has always been saved: with no `style` at all.
+    ...(style === 'hinged' ? {} : { style }),
+  });
+}
+
 /** A new fixture for a library entry, at its default position on this wall. */
 export function createWallFeature(doc: WallDoc, feature: WallFeatureId): Fixture {
   switch (feature) {
     case 'door':
-      return createDoor(defaultOpeningX(doc, DOOR_DEFAULTS.width, DOOR_DEFAULTS.casingWidth), {
-        label: uniqueFixtureLabel(doc, DOOR_DEFAULTS.label),
-      });
+      return createStyledDoor(doc, 'hinged');
+    case 'folding-door':
+      return createStyledDoor(doc, 'folding');
+    case 'double-folding-door':
+      return createStyledDoor(doc, 'double-folding');
     case 'window':
       return createWindow(defaultOpeningX(doc, WINDOW_DEFAULTS.width, WINDOW_DEFAULTS.casingWidth), {
         label: uniqueFixtureLabel(doc, WINDOW_DEFAULTS.label),

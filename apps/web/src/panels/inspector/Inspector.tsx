@@ -2,13 +2,15 @@ import type { FixtureId, ItemId } from '../../doc/types';
 import { useDocStore } from '../../store/useDocStore';
 import { useUiStore } from '../../store/useUiStore';
 import { PanelHeading } from '../PanelHeading';
+import { AutoArrangeSection } from './AutoArrangeSection';
 import { FixtureInspector } from './FixtureInspector';
 import { ItemInspector } from './ItemInspector';
 import { SelectionSummary } from './SelectionSummary';
 import { WallSettings } from './WallSettings';
 
 /**
- * The right pane. With one gallery piece or fixture selected it shows that; with several, a
+ * The right pane. "Arrange automatically" comes first, whatever is selected (folded to its
+ * heading while one thing is). Then: with one gallery piece or fixture selected it shows that; with several, a
  * summary of the selection; with nothing selected (or a selection that no longer exists,
  * after an undo) it shows the wall's own settings.
  */
@@ -24,6 +26,8 @@ export function Inspector() {
   return (
     <aside aria-label="Inspector" className="flex min-h-0 flex-col overflow-y-auto border-l bg-background">
       <PanelHeading>Inspector</PanelHeading>
+      {/* Always first, and outside the keyed panels below, so its settings and last result outlive a change of selection. */}
+      <AutoArrangeSection collapsible={live.length === 1} />
       {live.length > 1 ? (
         <SelectionSummary ids={live} />
       ) : item !== undefined ? (

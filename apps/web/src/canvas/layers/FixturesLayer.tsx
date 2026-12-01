@@ -1,6 +1,6 @@
 import { memo } from 'react';
-import { fixtureRect } from '@salon/geometry';
-import { clearanceHalo, fixtureBody } from '../../doc/fixtures';
+import { doorStyle, fixtureRect } from '@salon/geometry';
+import { clearanceHalo, fixtureBody, panelsOfDoor } from '../../doc/fixtures';
 import type { DoorFixture, Fixture, Rect, SmallFixture, Sx, WindowFixture } from '../../doc/types';
 import type { CanvasTheme } from '../theme';
 import { flipY, rectToSvg } from '../viewport';
@@ -36,7 +36,16 @@ function Label({ text, x, y, baseline, theme, pxPerUnit }: Omit<Shared, 'wallHei
   );
 }
 
-function Door({ door, wallHeight, theme, pxPerUnit }: Shared & { door: DoorFixture }) {
+/** Where along its height a door or window carries its name, as a fraction up from its bottom edge. */
+const OPENING_LABEL_AT = 0.62;
+
+/** Whether the fixture is big enough on screen, and named, to be labelled. */
+function isLabelled(fixture: Fixture, theme: CanvasTheme, pxPerUnit: number): boolean {
+  const body = fixtureBody(fixture);
+  return fixture.label !== '' && Math.max(body.w, body.h) * pxPerUnit >= theme.labelMinSizePx;
+}
+
+function HingedDoor({ door, wallHeight, theme, pxPerUnit }: Shared & { door: DoorFixture }) {
   const stroke = { stroke: theme.fixtureStroke, strokeWidth: theme.fixtureStrokePx / pxPerUnit };
   const opening = rectToSvg(fixtureBody(door), wallHeight);
   // A knob, so the opening reads as a door: 36" up where it fits, 3" in from the right edge.
@@ -55,6 +64,95 @@ function Door({ door, wallHeight, theme, pxPerUnit }: Shared & { door: DoorFixtu
       />
     </>
   );
+}
+
+/**
+ * A folding door shut, in elevation: the opening divided into its panels by hinge lines,
+ * a heavier line where two pairs meet, and a pull on each leading panel. The lines break
+ * around the door's name, which sits on the middle of the opening.
+ */
+function FoldingDoor({ door, wallHeight, theme, pxPerUnit }: Shared & { door: DoorFixture }) {
+  const stroke = { stroke: theme.fixtureStroke, strokeWidth: theme.fixtureStrokePx / pxPerUnit };
+  const body = fixtureBody(door);
+  const opening = rectToSvg(body, wallHeight);
+  const { panels, folds, meeting, pulls } = panelsOfDoor(door);
+
+  // svg y runs down: a line goes from the top of the opening to its bottom, less the label's band.
+  const top = opening.y;
+  const bottom = opening.y + opening.height;
+  const labelY = flipY(body.y + body.h * OPENING_LABEL_AT, wallHeight);
+  const gap = isLabelled(door, theme, pxPerUnit) ? (theme.labelFontPx * 0.9) / pxPerUnit : 0;
+  const spans: Array<[number, number]> =
+    gap > 0 && labelY - gap > top && labelY + gap < bottom ? [[top, labelY - gap], [labelY + gap, bottom]] : [[top, bottom]];
+  const line = (part: 'fold' | 'meeting', x: number, widthPx: number) =>
+    spans.map(([y1, y2]) => (
+      <line
+        key={`${part}:${x}:${y1}`}
+        data-part={part}
+        x1={x}
+        x2={x}
+        y1={y1}
+        y2={y2}
+        stroke={theme.fixtureStroke}
+        strokeWidth={widthPx / pxPerUnit}
+      />
+    ));
+
+  // Each leaf is a two-panel door: an upper and a lower recess either side of a rail, which
+  // sits at the height of the door's name so the name is never written across an outline.
+  const inset = theme.doorPanelInset;
+  const rail = Math.max(inset / 2, gap);
+  const recesses: Array<[number, number]> = [[top + inset, labelY - rail], [labelY + rail, bottom - inset]];
+  const pullRadius = Math.min(16, (panels[0]?.w ?? 0) / 8);
+  return (
+    <>
+      <rect data-part="casing" {...rectToSvg(fixtureRect(door), wallHeight)} fill={theme.casingFill} {...stroke} />
+      <rect data-part="opening" {...opening} fill={theme.doorFill} {...stroke} />
+      {panels.map((panel, i) => {
+        const p = rectToSvg(panel, wallHeight);
+        // A recessed-panel hint, once the leaf is wide enough on screen to hold one.
+        const recessed = panel.w * pxPerUnit >= theme.doorPanelInsetMinPx && panel.w > 2 * inset;
+        return (
+          <g key={panel.x} data-part="panel" data-panel={i}>
+            {recessed &&
+              recesses.map(
+                ([y1, y2]) =>
+                  y2 > y1 && (
+                    <rect
+                      key={y1}
+                      data-part="panel-inset"
+                      x={p.x + inset}
+                      y={y1}
+                      width={p.width - 2 * inset}
+                      height={y2 - y1}
+                      fill="none"
+                      stroke={theme.fixtureStroke}
+                      strokeOpacity={theme.doorPanelInsetOpacity}
+                      strokeWidth={theme.doorPanelInsetStrokePx / pxPerUnit}
+                    />
+                  ),
+              )}
+          </g>
+        );
+      })}
+      {folds.map((x) => line('fold', x, theme.doorFoldStrokePx))}
+      {meeting !== null && line('meeting', meeting, theme.doorMeetingStrokePx)}
+      {pulls.map((pull) => (
+        <circle
+          key={pull.x}
+          data-part="pull"
+          cx={pull.x}
+          cy={flipY(pull.y, wallHeight)}
+          r={pullRadius}
+          fill={theme.fixtureStroke}
+        />
+      ))}
+    </>
+  );
+}
+
+function Door(props: Shared & { door: DoorFixture }) {
+  return doorStyle(props.door) === 'hinged' ? <HingedDoor {...props} /> : <FoldingDoor {...props} />;
 }
 
 function Window({ window: win, wallHeight, theme, pxPerUnit }: Shared & { window: WindowFixture }) {
@@ -105,13 +203,13 @@ function FixtureLabel({
   floor: number;
 }) {
   const body = fixtureBody(fixture);
-  if (fixture.label === '' || Math.max(body.w, body.h) * pxPerUnit < theme.labelMinSizePx) return null;
+  if (!isLabelled(fixture, theme, pxPerUnit)) return null;
   const centerX = body.x + body.w / 2;
   const shared = { text: fixture.label, x: centerX, theme, pxPerUnit };
 
   // Doors and windows are big enough to carry their name inside the opening.
   if (fixture.type !== 'fixture') {
-    return <Label {...shared} y={flipY(body.y + body.h * 0.62, wallHeight)} baseline="central" />;
+    return <Label {...shared} y={flipY(body.y + body.h * OPENING_LABEL_AT, wallHeight)} baseline="central" />;
   }
   // A small fixture's name goes just outside its clearance halo: under it, or over it when
   // that would run into the baseboard or the floor.
@@ -189,6 +287,7 @@ export const FixturesLayer = memo(function FixturesLayer({
           data-kind="fixture"
           data-type={f.type}
           data-shape={f.type === 'fixture' ? f.shape : 'rect'}
+          data-door-style={f.type === 'door' ? doorStyle(f) : undefined}
           opacity={theme.fixtureOpacity}
           cursor={interactive ? 'move' : undefined}
         >

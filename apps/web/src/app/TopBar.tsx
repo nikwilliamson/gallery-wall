@@ -1,10 +1,12 @@
-import { Redo2, Undo2 } from 'lucide-react';
+import { LayoutDashboard, Redo2, Undo2 } from 'lucide-react';
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import type { UnitSystem } from '../doc/types';
+import { AUTO_ARRANGE_ID } from '../panels/inspector/AutoArrangeSection';
 import { docStore, useDocStore } from '../store/useDocStore';
+import { uiStore } from '../store/useUiStore';
 import { useWizardStore, wizardStore } from '../wizard/useWizardStore';
 import { useSession } from './useSession';
 
@@ -135,12 +137,50 @@ function SaveStatus() {
   );
 }
 
+/**
+ * Enters wall setup at its first step, the one place the wall's size, trim and features
+ * (doors, windows, switches…) are changed. While it is open the button shows pressed, and
+ * pressing it again leaves, like Done. Neither is an undo step.
+ */
 function WallSetup() {
   const open = useWizardStore((s) => s.open);
   return (
-    <Button variant="outline" size="sm" aria-pressed={open} onClick={() => wizardStore.getState().start()}>
+    <Button
+      variant="outline"
+      size="sm"
+      aria-pressed={open}
+      title={open ? 'Leave wall setup' : 'Size, trim, doors, windows and fixtures'}
+      className={open ? 'border-primary/40 bg-primary/10 text-primary hover:bg-primary/15 hover:text-primary' : undefined}
+      onClick={() => (open ? wizardStore.getState().close() : wizardStore.getState().start())}
+    >
       Wall setup
     </Button>
+  );
+}
+
+/**
+ * Takes the user to "Arrange automatically" in the inspector: unfolds it if a selected piece
+ * has it folded, scrolls it into view and puts focus on its first control. While the wall
+ * wizard has the inspector's place there is nowhere to go, so it waits.
+ */
+function ArrangeButton() {
+  const wizardOpen = useWizardStore((s) => s.open);
+  const reveal = (): void => {
+    uiStore.getState().setLayoutPanelOpen(true);
+    // After the panel has unfolded.
+    requestAnimationFrame(() => {
+      const panel = document.getElementById(AUTO_ARRANGE_ID);
+      panel?.scrollIntoView({ block: 'nearest' });
+      panel?.querySelector<HTMLElement>('[role="radio"]:not([disabled]), button:not([disabled])')?.focus();
+    });
+  };
+  return (
+    <span title={wizardOpen ? 'Finish wall setup first' : 'Grid, Row or Salon: arrange the pieces in one go'}>
+      <Button variant="outline" size="sm" disabled={wizardOpen} onClick={reveal}>
+        <LayoutDashboard data-icon="inline-start" />
+        Arrange automatically
+      </Button>
+    </span>
   );
 }
 
@@ -150,6 +190,7 @@ export function TopBar() {
       <span className="text-sm font-semibold tracking-tight">Salon</span>
       <WallName />
       <WallSetup />
+      <ArrangeButton />
       <div className="ml-auto flex items-center gap-3">
         <History />
         <UnitToggle />

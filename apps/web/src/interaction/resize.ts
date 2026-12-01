@@ -14,10 +14,14 @@
  *   middle. The second side is the first times the starting ratio, rounded to the grid, so
  *   the ratio holds to within 1/8"; a square stays exactly square.
  * - The dragged size snaps to a standard frame size, then the dragged edges to smart guides.
+ * - A TV is its screen plus a bezel that does not scale. Its proportions are the screen's, so
+ *   all of the above is worked out on the screen and the bezel put back round the result. It
+ *   snaps to the TV presets in place of the frame sizes.
  */
 import { guidesAt, rect, snapEdges, sx, type DraggedEdges, type Rect, type SnapGuide, type Sx } from '@salon/geometry';
 import type { Box, Point } from '../canvas/viewport';
 import { FLOATER_GAP, frameSize, frameSizeName, nearestFrameSize, openingFor, sizePresetFor } from '../doc/framing';
+import { tvPresetSizes, tvScreenOf } from '../doc/tv';
 import type { GalleryItem, ItemType } from '../doc/types';
 import type { SnapContext } from './snap';
 
@@ -201,6 +205,19 @@ export interface ResizePiece {
   readonly min: { readonly w: number; readonly h: number };
   /** Snaps to the standard frame sizes, and names the one it is on. */
   readonly standardSizes: boolean;
+  /**
+   * A band all round the piece that keeps its width while the piece is resized (a TV's
+   * bezel): the proportions held are those of what is inside it. Left out: none.
+   */
+  readonly inset?: number;
+  /** Sizes of its own the piece snaps to and is named by (the TV presets), as outer sizes. */
+  readonly presets?: readonly NamedSize[];
+}
+
+export interface NamedSize {
+  readonly name: string;
+  readonly w: number;
+  readonly h: number;
 }
 
 /** As far as a search for a least valid size goes: more than any moulding and mat add up to. */
@@ -217,7 +234,7 @@ function leastValid(valid: (n: number) => boolean, from: number, quantum: number
  * The smallest size the piece may be resized to: 1", or the least at which the checks the
  * inspector's fields make still pass. A frame keeps a positive opening inside its moulding
  * and mat (which do not scale with the frame), a mirror some glass inside its frame, and a
- * canvas some face inside its floater. A piece that is already smaller than that (typed
+ * canvas some face inside its floater, a TV a screen inside its bezel. A piece that is already smaller than that (typed
  * so, or imported) is not forced to grow: its own size is then the floor.
  */
 export function minResizeSize(item: GalleryItem, quantum: number, minSize: number = MIN_RESIZE): { w: number; h: number } {
@@ -232,6 +249,11 @@ export function minResizeSize(item: GalleryItem, quantum: number, minSize: numbe
     const band = item.type === 'mirror' ? item.frameWidth : (item.floater?.width ?? 0) + FLOATER_GAP;
     w = h = leastValid((n) => 2 * band < n, minSize, quantum);
   }
+  if (item.type === 'tv') {
+    // A screen of at least `minSize` inside the bezel, and still covering what is marked behind it.
+    w = ceilTo(Math.max(minSize + 2 * item.bezel, item.utility?.offset.w ?? 0), quantum);
+    h = ceilTo(Math.max(minSize + 2 * item.bezel, item.utility?.offset.h ?? 0), quantum);
+  }
   if (item.type === 'mirror' && item.shape === 'round') w = h = Math.max(w, h);
   return { w: Math.min(w, item.rect.w), h: Math.min(h, item.rect.h) };
 }
@@ -243,7 +265,14 @@ export function resizePieceOf(item: GalleryItem, quantum: number): ResizePiece {
     uniform: item.type === 'mirror' && item.shape === 'round',
     min: minResizeSize(item, quantum),
     standardSizes: item.type === 'frame' || item.type === 'canvas',
+    ...(item.type === 'tv' ? tvResize(item) : {}),
   };
+}
+
+/** A TV scales its screen inside a fixed bezel (when it has a screen at all) and snaps to the TV presets. */
+function tvResize(item: Extract<GalleryItem, { type: 'tv' }>): Pick<ResizePiece, 'inset' | 'presets'> {
+  const hasScreen = item.bezel > 0 && tvScreenOf(item.rect.w, item.rect.h, item.bezel) !== null;
+  return { ...(hasScreen ? { inset: item.bezel } : {}), presets: tvPresetSizes(item.bezel) };
 }
 
 /**
@@ -281,6 +310,34 @@ export interface Resized {
   readonly sizeName: string | null;
 }
 
+/**
+ * The one of `sizes` nearest `w` x `h` and within `threshold` of it on every side that is
+ * `free` to change; a side that is not free has to match exactly.
+ */
+export function nearestNamedSize(
+  sizes: readonly NamedSize[],
+  w: number,
+  h: number,
+  threshold: number,
+  free: { readonly w: boolean; readonly h: boolean },
+): NamedSize | null {
+  let best: NamedSize | null = null;
+  let bestOff = Infinity;
+  for (const size of sizes) {
+    const dw = Math.abs(size.w - w);
+    const dh = Math.abs(size.h - h);
+    if (dw > (free.w ? threshold : 0) || dh > (free.h ? threshold : 0)) continue;
+    if (Math.max(dw, dh) < bestOff) {
+      best = size;
+      bestOff = Math.max(dw, dh);
+    }
+  }
+  return best;
+}
+
+/** `r` with a band `by` wide added all round (taken off, when negative). */
+const outset = (r: Rect | Box, by: number): Rect => rect(r.x - by, r.y - by, r.w + 2 * by, r.h + 2 * by);
+
 const NO_GUIDES: readonly SnapGuide[] = [];
 
 /** The name of the standard size a `w` × `h` piece is, the way it hangs. */
@@ -301,9 +358,11 @@ function snapToGuides(
   base: Rect,
   context: SnapContext,
   threshold: number,
+  inset: number,
 ): Rect | null {
   const d = DIRECTIONS[handle];
-  const { dx, dy } = snapEdges(base, draggedEdges(handle), context.index, sx(threshold), opts.quantum);
+  // The edges that meet the guides are the piece's own, outside any inset.
+  const { dx, dy } = snapEdges(outset(base, inset), draggedEdges(handle), context.index, sx(threshold), opts.quantum);
   if (dx === 0 && dy === 0) return null;
   // An edge moving by `by` changes its side by that much, or twice that about the centre.
   const grown = (length: number, direction: number, by: number): number => length + direction * by * (opts.fromCenter ? 2 : 1);
@@ -322,35 +381,45 @@ function snapToGuides(
  * guides its dragged edges are on, and the standard size it is at, if any.
  *
  * Snapping, when it is on: a standard frame size within the threshold on every side being
- * dragged wins (frames and canvases only); failing that, the dragged edges go to the smart
+ * dragged wins (frames and canvases only; a TV takes the TV presets instead); failing that, the dragged edges go to the smart
  * guides in range. A standard size is taken exactly, so an A-series size, which is not a
  * whole number of eighths, can leave the dragged corner 1/16" off the grid: the anchored
  * corner is what stays put.
  */
-export function resizeDrag(piece: ResizePiece, handle: Handle, travel: Point, mods: ResizeMods, snap: ResizeSnap, quantum: number): Resized {
+export function resizeDrag(held: ResizePiece, handle: Handle, travel: Point, mods: ResizeMods, snap: ResizeSnap, quantum: number): Resized {
+  // With an inset, everything below works on what is inside it; `outer` puts the band back.
+  const inset = held.inset ?? 0;
+  const piece: ResizePiece =
+    inset === 0 ? held : { ...held, rect: outset(held.rect, -inset), min: { w: held.min.w - 2 * inset, h: held.min.h - 2 * inset } };
+  const outer = (r: Rect): Rect => (inset === 0 ? r : outset(r, inset));
+
   const lockAspect = lockAspectFor(piece, handle, mods.shift);
   const opts: ResizeOptions = { lockAspect, minSize: sx(MIN_RESIZE), quantum: sx(quantum), fromCenter: mods.alt, min: piece.min };
   const base = resizeRect(piece.rect, handle, travel, opts);
-  const done = (r: Rect, guides: readonly SnapGuide[]): Resized => ({
-    rect: r,
-    guides,
-    sizeName: piece.standardSizes ? standardSizeName(r.w, r.h) : null,
-  });
+  const nameOf = (r: Rect): string | null => {
+    if (piece.standardSizes) return standardSizeName(r.w, r.h);
+    return piece.presets?.find((p) => p.w === r.w && p.h === r.h)?.name ?? null;
+  };
+  /** `r` is the rect inside the inset. */
+  const done = (r: Rect, guides: readonly SnapGuide[]): Resized => ({ rect: outer(r), guides, sizeName: nameOf(outer(r)) });
   const { context, threshold } = snap;
   if (threshold === null) return done(base, NO_GUIDES);
-  const guidesOn = (r: Rect): readonly SnapGuide[] => (context === null ? NO_GUIDES : guidesAt(r, context.index, draggedEdges(handle)));
+  const guidesOn = (r: Rect): readonly SnapGuide[] => (context === null ? NO_GUIDES : guidesAt(outer(r), context.index, draggedEdges(handle)));
 
-  if (piece.standardSizes && !piece.uniform) {
+  if (!piece.uniform && (piece.standardSizes || piece.presets !== undefined)) {
     const d = DIRECTIONS[handle];
     // A locked drag changes both sides whichever handle it is.
     const free = { w: d.x !== 0 || lockAspect, h: d.y !== 0 || lockAspect };
-    const standard = nearestFrameSize(base.w, base.h, threshold, free);
-    if (standard !== null && standard.w >= piece.min.w && standard.h >= piece.min.h) {
-      const snapped = placeResized(piece.rect, handle, mods.alt, standard.w, standard.h, quantum);
+    const dragged = outer(base);
+    const standard = piece.standardSizes
+      ? nearestFrameSize(dragged.w, dragged.h, threshold, free)
+      : nearestNamedSize(piece.presets ?? [], dragged.w, dragged.h, threshold, free);
+    if (standard !== null && standard.w >= held.min.w && standard.h >= held.min.h) {
+      const snapped = placeResized(piece.rect, handle, mods.alt, standard.w - 2 * inset, standard.h - 2 * inset, quantum);
       return done(snapped, guidesOn(snapped));
     }
   }
-  const guided = context === null ? null : snapToGuides(piece, handle, opts, base, context, threshold);
+  const guided = context === null ? null : snapToGuides(piece, handle, opts, base, context, threshold, inset);
   const result = guided ?? base;
   return done(result, guidesOn(result));
 }

@@ -85,9 +85,9 @@ export function rotatedRect(r: Rect, to: 0 | 90): Rect {
   return rect(corner(r.x, r.w, r.h), corner(r.y, r.h, r.w), r.h, r.w);
 }
 
-/** An item can be rotated unless it is a shelf, which only hangs one way. */
+/** An item can be rotated unless it is a shelf, which only hangs one way, or a TV, which stays landscape. */
 export function canRotate(item: Pick<GalleryItem, 'type'>): boolean {
-  return item.type !== 'shelf';
+  return item.type !== 'shelf' && item.type !== 'tv';
 }
 
 /**

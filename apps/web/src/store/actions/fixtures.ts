@@ -2,12 +2,14 @@
  * Edits to doors, windows and small fixtures. Each function is one `commit`, so one undo
  * step. They do not validate; the fields that call them do.
  */
+import type { DoorStyle } from '@salon/geometry';
 import type { Draft } from 'immer';
 import { createWallFeature, fixtureOrigin, withOrigin } from '../../doc/fixtures';
 import type { WallFeatureId } from '../../doc/presets';
 import type { Fixture, FixtureId, Pt, Rect, Sx, WallDoc } from '../../doc/types';
 import type { DocStore } from '../docStore';
 import type { UiStore } from '../uiStore';
+import { prunePositionRef } from './position';
 
 /** The record key is the branded id; geometry's `Fixture.id` is the same string unbranded. */
 const keyOf = (fixture: Fixture): FixtureId => fixture.id as FixtureId;
@@ -30,6 +32,8 @@ export interface FixtureChange {
   width?: Sx;
   height?: Sx;
   casingWidth?: Sx;
+  /** Door only: hinged, folding or double folding. Its size and position stay as they are. */
+  style?: DoorStyle;
   /** Window only. */
   sillHeight?: Sx;
   /** Small fixture only. */
@@ -37,7 +41,7 @@ export interface FixtureChange {
 }
 
 const FIELDS = {
-  door: ['label', 'x', 'width', 'height', 'casingWidth'],
+  door: ['label', 'x', 'width', 'height', 'casingWidth', 'style'],
   window: ['label', 'x', 'sillHeight', 'width', 'height', 'casingWidth'],
   fixture: ['label', 'rect'],
 } as const satisfies Record<Fixture['type'], ReadonlyArray<keyof FixtureChange>>;
@@ -57,9 +61,10 @@ export function updateFixture(store: DocStore, id: FixtureId, change: FixtureCha
   });
 }
 
-/** Takes the fixture out of a draft, and any hang-guide reference to its casing along with it. */
+/** Takes the fixture out of a draft, along with its position reference and any hang-guide reference to its casing. */
 export function removeFixtureFromDraft(draft: Draft<WallDoc>, id: FixtureId): void {
   delete draft.fixtures[id];
+  prunePositionRef(draft, id);
   const edges: string[] = [`${id}:casing-left`, `${id}:casing-right`];
   if (edges.includes(draft.hangGuide.reference)) draft.hangGuide.reference = 'auto';
   for (const [itemId, edge] of Object.entries(draft.hangGuide.overrides)) {

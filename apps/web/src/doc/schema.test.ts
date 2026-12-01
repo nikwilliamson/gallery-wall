@@ -219,3 +219,79 @@ describe('parseDoc rejects, with the path in the message', () => {
     expect(errorsOf(doc)).toHaveLength(3);
   });
 });
+
+describe('door style', () => {
+  // The sample doc's door is fixture1, saved the old way: with no `style`.
+  it('accepts a door saved without a style, and leaves it without one', () => {
+    const doc = raw();
+    expect(Reflect.get(Reflect.get(doc['fixtures'] as object, 'fixture1') as object, 'style')).toBeUndefined();
+    const result = parseDoc(doc);
+    expect(result.ok).toBe(true);
+    if (result.ok) expect(result.doc.fixtures).toHaveProperty('fixture1', expect.not.objectContaining({ style: expect.anything() }));
+  });
+
+  it.each(['hinged', 'folding', 'double-folding'])('accepts a %s door', (style) => {
+    const doc = raw();
+    put(doc, 'fixtures.fixture1.style', style);
+    const result = parseDoc(doc);
+    expect(result.ok).toBe(true);
+    if (result.ok) expect(result.doc.fixtures).toHaveProperty('fixture1.style', style);
+  });
+
+  it('rejects any other style, naming the door and the choices', () => {
+    for (const bad of ['sliding', '', 7, null]) {
+      const doc = raw();
+      put(doc, 'fixtures.fixture1.style', bad);
+      expect(errorsOf(doc)).toEqual(['fixtures.fixture1.style: expected one of hinged, folding, double-folding']);
+    }
+  });
+
+  it('does not accept a style on a window', () => {
+    const doc = raw();
+    put(doc, 'fixtures.fixture2.style', 'folding');
+    expect(errorsOf(doc).join()).toMatch(/^fixtures\.fixture2: /);
+  });
+});
+
+describe('positionRefs', () => {
+  it('is optional: a doc saved before it existed loads unchanged', () => {
+    const doc = raw();
+    expect(Object.hasOwn(doc, 'positionRefs')).toBe(false);
+    const result = parseDoc(doc);
+    expect(result).toMatchObject({ ok: true });
+    if (result.ok) expect(Object.hasOwn(result.doc, 'positionRefs')).toBe(false);
+  });
+
+  it('accepts any of the three references on either axis, for items and fixtures', () => {
+    const doc = raw();
+    doc.positionRefs = {
+      item1: { x: 'right', y: 'ceiling' },
+      item2: { x: 'center' },
+      item3: { y: 'center' },
+      fixture1: { x: 'left', y: 'floor' },
+      item4: {},
+    };
+    const result = parseDoc(doc);
+    expect(result).toMatchObject({ ok: true });
+    if (result.ok) expect(result.doc.positionRefs).toEqual(doc.positionRefs);
+    expect(parseDoc({ ...raw(), positionRefs: {} })).toMatchObject({ ok: true });
+  });
+
+  it('tolerates an entry for an id nothing has any more', () => {
+    expect(parseDoc({ ...raw(), positionRefs: { gone: { x: 'right' } } })).toMatchObject({ ok: true });
+  });
+
+  it('rejects a bad value, saying where it is', () => {
+    const errorsFor = (positionRefs: unknown): string[] => {
+      const result = parseDoc({ ...raw(), positionRefs });
+      return result.ok ? [] : result.errors;
+    };
+    expect(errorsFor({ item1: { x: 'middle' } })).toEqual(['positionRefs.item1.x: expected "left", "right" or "center"']);
+    expect(errorsFor({ item1: { y: 'left' } })).toEqual(['positionRefs.item1.y: expected "floor", "ceiling" or "center"']);
+    expect(errorsFor({ item1: { x: 'ceiling' } })).toEqual(['positionRefs.item1.x: expected "left", "right" or "center"']);
+    expect(errorsFor({ item1: { x: 'left', z: 'front' } })[0]).toMatch(/^positionRefs\.item1: .*"z"/);
+    expect(errorsFor({ item1: 'right' })[0]).toMatch(/^positionRefs\.item1: /);
+    expect(errorsFor(['right'])[0]).toMatch(/^positionRefs: /);
+    expect(errorsFor(null)[0]).toMatch(/^positionRefs: /);
+  });
+});

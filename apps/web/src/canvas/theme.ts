@@ -38,6 +38,15 @@ export interface CanvasTheme {
   readonly casingFill: string;
   readonly doorFill: string;
   readonly windowFill: string;
+  /** Folding doors: the hinge line between two panels, and the heavier line where two pairs meet. */
+  readonly doorFoldStrokePx: number;
+  readonly doorMeetingStrokePx: number;
+  /** Faint recessed-panel outlines inside each folding panel, this far (wall units) in from its edges... */
+  readonly doorPanelInset: number;
+  readonly doorPanelInsetOpacity: number;
+  readonly doorPanelInsetStrokePx: number;
+  /** ...drawn only once the panel is at least this wide on screen, so they never turn to noise. */
+  readonly doorPanelInsetMinPx: number;
   /** The clearance halo around each fixture. */
   readonly haloStroke: string;
   readonly haloOpacity: number;
@@ -91,6 +100,18 @@ export interface CanvasTheme {
   readonly glintStroke: string;
   readonly glintOpacity: number;
   readonly itemLabelFill: string;
+  /** A TV: a near-black screen in a slightly lighter bezel, with one faint diagonal sheen line. */
+  readonly tvScreenFill: string;
+  readonly tvBezelFill: string;
+  readonly tvSheenStroke: string;
+  readonly tvSheenOpacity: number;
+  /** The label on the screen, and the outline and caption of what is marked behind the TV. */
+  readonly tvLabelFill: string;
+  readonly tvMarkerStroke: string;
+  readonly tvMarkerOpacity: number;
+  readonly tvMarkerStrokePx: number;
+  readonly tvMarkerDashPx: readonly [number, number];
+  readonly tvCaptionFontPx: number;
 
   /** Collision outlines (A-8): red for an overlap, amber for too close. */
   readonly collisionRed: string;
@@ -153,6 +174,12 @@ export const canvasTheme: CanvasTheme = {
   casingFill: '#fbfaf8',
   doorFill: '#e6e2d9',
   windowFill: '#dfe5e8',
+  doorFoldStrokePx: 1,
+  doorMeetingStrokePx: 2,
+  doorPanelInset: 56,
+  doorPanelInsetOpacity: 0.55,
+  doorPanelInsetStrokePx: 1,
+  doorPanelInsetMinPx: 24,
   haloStroke: '#3d4148',
   haloOpacity: 0.3,
   haloStrokePx: 1,
@@ -192,6 +219,16 @@ export const canvasTheme: CanvasTheme = {
   glintStroke: '#ffffff',
   glintOpacity: 0.7,
   itemLabelFill: '#3d4148',
+  tvScreenFill: '#17181b',
+  tvBezelFill: '#3d4047',
+  tvSheenStroke: '#ffffff',
+  tvSheenOpacity: 0.07,
+  tvLabelFill: '#c9ccd2',
+  tvMarkerStroke: '#c9ccd2',
+  tvMarkerOpacity: 0.75,
+  tvMarkerStrokePx: 1,
+  tvMarkerDashPx: [3, 2],
+  tvCaptionFontPx: 9,
 
   collisionRed: '#dc2626',
   collisionAmber: '#d97706',

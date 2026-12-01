@@ -5,6 +5,7 @@ import type { GalleryItem, Rect, Sx, UnitSystem } from '../../doc/types';
 import type { Check } from '../../doc/validate';
 import type { ItemChange } from '../../store/actions/items';
 import { FIELD_LABEL, FIELD_ROW, LengthField } from './LengthField';
+import { PositionFields } from './PositionFields';
 
 /** What the per-type field groups are given. */
 export interface ItemFieldsProps<T extends GalleryItem> {
@@ -23,9 +24,10 @@ export function LockedNote() {
 }
 
 /**
- * Where the piece is and how big. Position is measured to its left and bottom edges, and
- * the labels say so: a tape measure finds an edge, not a centre. Typing a new size keeps
- * those two edges where they are. All of it is disabled while the piece is locked.
+ * Where the piece is and how big. Position is measured the way the piece's own reference
+ * says (`PositionFields`): to its left and bottom edges unless that was changed. Typing a
+ * new size keeps the left and bottom edges where they are. The inputs are disabled while
+ * the piece is locked.
  */
 export function PlacementFields({
   item,
@@ -45,22 +47,7 @@ export function PlacementFields({
   const resize = (width: Sx, height: Sx): Rect => rect(x, y, width, height);
   return (
     <>
-      <LengthField
-        label="From left (left edge)"
-        value={x}
-        unit={unit}
-        allowNegative
-        disabled={disabled}
-        onCommit={(to) => change({ rect: rect(to, y, w, h) })}
-      />
-      <LengthField
-        label="From floor (bottom edge)"
-        value={y}
-        unit={unit}
-        allowNegative
-        disabled={disabled}
-        onCommit={(to) => change({ rect: rect(x, to, w, h) })}
-      />
+      <PositionFields id={item.id} rect={item.rect} allowNegative disabled={disabled} onMove={(to) => change({ rect: to })} />
       {diameter ? (
         <LengthField label="Diameter" value={w} unit={unit} validate={checkWidth} disabled={disabled} onCommit={(d) => change({ rect: resize(d, d) })} />
       ) : (

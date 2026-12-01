@@ -1,0 +1,64 @@
+/**
+ * Salon mode: mixed sizes packed into one cluster with a uniform gap, the
+ * largest frame near the middle and an even outer edge. Unlike Grid and Row
+ * there is no formula for this; Salon is a search.
+ *
+ * All positions are whole sixteenths on the quantum grid (multiples of
+ * `opts.quantum`, default 2). Nothing here reads a clock or `Math.random`:
+ * the result depends only on the arguments.
+ *
+ *  1. Plan (plan.ts). Decide where the cluster goes: around a large obstacle
+ *     that sits on the wall's natural center (a TV, a door in mid-wall), or in
+ *     the largest clear rectangle near `anchorY`, centered over a sofa if one
+ *     is underneath.
+ *  2. Variants (variants.ts). Make K different recipes: a piece order, a way of
+ *     blocking small frames together (blocks.ts) and a target box to fill
+ *     (targets.ts). K depends only on the number of frames.
+ *  3. Pack each variant (pack.ts): a greedy pass that puts each piece at its
+ *     cheapest valid candidate position (place.ts, candidates.ts, cost.ts,
+ *     board.ts), then three clean-up passes (cleanup.ts).
+ *  4. Pool (pool.ts). Score every finished layout (score.ts), drop repeats and
+ *     look-alikes (canonical.ts) and keep the best 16, ranked.
+ *  5. `opts.seed` picks from the pool: seed 0 is the best layout, seed 1 the
+ *     next best that looks different, and so on, wrapping around at the pool's
+ *     size. `variants` in the result says which one this is and how many there
+ *     are, so Shuffle can count through them.
+ *  6. If no variant places every frame, fall back to the whole zone as the
+ *     target and then to plain bottom-left packing. If that fails too, return
+ *     a failure with a reason and suggestions (fit.ts).
+ *
+ * A success always satisfies `validatePlacements`: every position any step
+ * accepts has passed the same separation tests the validator uses.
+ *
+ * `pairKey`, `gapX`, `gapY` and `rowAlign` are not used by Salon.
+ */
+import { sx } from '@salon/geometry';
+import type { LayoutFn, Placement } from '../types';
+import { explainFailure } from './fit';
+import { choosePlan, makeEnv } from './plan';
+import { buildPool } from './pool';
+
+/** Maps any seed onto 0..count-1. Whole seeds count up through the pool; anything else is treated as 0. */
+export function variantIndex(seed: number, count: number): number {
+  if (!Number.isFinite(seed)) return 0;
+  const n = Math.floor(seed) % count;
+  // `+ 0` turns the -0 that a negative multiple of `count` leaves into 0.
+  return n < 0 ? n + count : n + 0;
+}
+
+export const layoutSalon: LayoutFn = (items, obstacles, zone, opts) => {
+  if (items.length === 0) return { ok: true, placements: [], warnings: [], variants: { index: 0, count: 1 } };
+  const env = makeEnv(obstacles, zone, opts);
+  const plan = choosePlan(env, items);
+  const pool = buildPool(env, plan, items);
+  const count = pool.layouts.length;
+  if (count === 0) return explainFailure(items, obstacles, zone, opts, env, pool.unplaced, pool.exhausted);
+
+  const index = variantIndex(opts.seed, count);
+  const at = new Map(pool.layouts[index]!.frames.map((f) => [f.item, f]));
+  const placements: Placement[] = items.map((item) => {
+    const f = at.get(item)!;
+    return { id: item.id, x: sx(f.x), y: sx(f.y) };
+  });
+  return { ok: true, placements, warnings: [], variants: { index, count } };
+};

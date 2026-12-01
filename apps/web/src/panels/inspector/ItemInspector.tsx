@@ -13,6 +13,7 @@ import { CheckField, TextField } from './fields';
 import { FramePlacement, FrameStyle } from './FrameFields';
 import { LockedNote, PlacementFields } from './itemFields';
 import { MirrorPlacement, MirrorStyle } from './MirrorFields';
+import { TvPlacement, TvStyle } from './TvFields';
 
 export function removeItemAndDeselect(id: ItemId): void {
   removeItem(docStore, id);
@@ -56,7 +57,15 @@ export function ItemInspector({ item }: { item: GalleryItem }) {
           <h3 id="item-heading" className="min-w-0 truncate text-sm font-medium">
             {itemName(item)}
           </h3>
-          <span className="shrink-0 text-xs text-muted-foreground">{ITEM_TYPE_NAMES[item.type]}</span>
+          <span className="shrink-0 text-xs text-muted-foreground">
+            {ITEM_TYPE_NAMES[item.type]}
+            {/* A tilt mount looks the same from the front: this tag is the only place it shows. */}
+            {item.type === 'tv' && item.mount === 'tilt' && (
+              <span data-testid="tv-mount-tag" className="ml-1.5 rounded-sm border px-1 py-px text-[0.6875rem] leading-none">
+                tilt
+              </span>
+            )}
+          </span>
         </div>
         <Warnings id={item.id} />
         <TextField label="Label" value={item.label} onCommit={(label) => change({ label })} />
@@ -77,14 +86,15 @@ export function ItemInspector({ item }: { item: GalleryItem }) {
         {item.type === 'frame' && <FramePlacement item={item} {...fields} />}
         {item.type === 'canvas' && <CanvasPlacement item={item} {...fields} />}
         {item.type === 'mirror' && <MirrorPlacement item={item} {...fields} />}
-        {(item.type === 'tv' || item.type === 'shelf' || item.type === 'object') && <PlacementFields item={item} {...fields} />}
-        {canRotate(item) && (
+        {item.type === 'tv' && <TvPlacement item={item} {...fields} />}
+        {(item.type === 'shelf' || item.type === 'object') && <PlacementFields item={item} {...fields} />}
+        {(canRotate(item) || item.type === 'tv') && (
           <Button
             variant="outline"
             size="sm"
             className="self-start"
-            title="Turn the piece a quarter turn about its centre (R)"
-            disabled={item.locked}
+            title={item.type === 'tv' ? 'TVs stay landscape' : 'Turn the piece a quarter turn about its centre (R)'}
+            disabled={item.locked || !canRotate(item)}
             onClick={() => rotatePieces(docStore, [item.id])}
           >
             <RotateCw data-icon="inline-start" />
@@ -97,6 +107,7 @@ export function ItemInspector({ item }: { item: GalleryItem }) {
       {item.type === 'frame' && <FrameStyle item={item} {...fields} />}
       {item.type === 'canvas' && <CanvasStyle item={item} {...fields} />}
       {item.type === 'mirror' && <MirrorStyle item={item} {...fields} />}
+      {item.type === 'tv' && <TvStyle item={item} {...fields} />}
       <div className="border-t p-3">
         {/* Works on a locked piece too: a lock guards against the Delete key, not this button. */}
         <Button variant="outline" size="sm" onClick={() => removeItemAndDeselect(item.id)}>

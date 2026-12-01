@@ -1,4 +1,4 @@
-import { DEFAULT_CONSTRAINTS, findCollisions, inches, rect, wallBounds } from '@salon/geometry';
+import { DEFAULT_CONSTRAINTS, findCollisions, fixtureRect, inches, rect, wallBounds } from '@salon/geometry';
 import { describe, expect, it } from 'vitest';
 import { createEmptyDoc } from './defaults';
 import {
@@ -7,10 +7,12 @@ import {
   defaultCustomRect,
   defaultOpeningX,
   defaultPresetCenter,
+  doorPanels,
   fixtureBody,
   fixtureCenter,
   fixtureList,
   fixtureOrigin,
+  panelsOfDoor,
   resizedAboutCenter,
   snapToQuantum,
   uniqueFixtureLabel,
@@ -179,6 +181,119 @@ describe('default placement', () => {
     expect(createWallFeature(doc, 'thermostat')).toMatchObject({ type: 'fixture', preset: 'thermostat', label: 'Thermostat' });
     expect(createWallFeature(doc, 'custom-rect')).toMatchObject({ preset: 'custom', shape: 'rect', label: 'Custom rectangle' });
     expect(createWallFeature(doc, 'custom-circle')).toMatchObject({ preset: 'custom', shape: 'circle', label: 'Custom circle' });
+  });
+});
+
+describe('folding doors', () => {
+  const widths = (opening: ReturnType<typeof r>, style: Parameters<typeof doorPanels>[1]): number[] =>
+    doorPanels(opening, style).panels.map((p) => p.w);
+
+  it('leaves a hinged door as one leaf with its knob 3" in from the right, 36" up', () => {
+    const opening = r(8, 0, 36, 80);
+    expect(doorPanels(opening, 'hinged')).toEqual({
+      panels: [opening],
+      folds: [],
+      meeting: null,
+      pulls: [{ x: inches(41), y: inches(36) }],
+    });
+  });
+
+  it('splits a folding door into two equal panels with one fold and a pull on the leading panel', () => {
+    const { panels, folds, meeting, pulls } = doorPanels(r(10, 0, 30, 80), 'folding');
+    expect(panels).toEqual([r(10, 0, 15, 80), r(25, 0, 15, 80)]);
+    expect(folds).toEqual([inches(25)]);
+    expect(meeting).toBeNull();
+    // On the right-hand panel, 2" past the fold.
+    expect(pulls).toEqual([{ x: inches(27), y: inches(36) }]);
+  });
+
+  it('splits double folding doors into four panels: folds at 1/4 and 3/4, meeting in the middle', () => {
+    const { panels, folds, meeting, pulls } = doorPanels(r(10, 0, 60, 80), 'double-folding');
+    expect(panels).toEqual([r(10, 0, 15, 80), r(25, 0, 15, 80), r(40, 0, 15, 80), r(55, 0, 15, 80)]);
+    expect(folds).toEqual([inches(25), inches(55)]);
+    expect(meeting).toBe(inches(40));
+    // One on each inner panel, 2" either side of the meeting line.
+    expect(pulls).toEqual([
+      { x: inches(38), y: inches(36) },
+      { x: inches(42), y: inches(36) },
+    ]);
+  });
+
+  it('keeps panel widths whole, giving any odd sixteenths to the last panel', () => {
+    // 483 sixteenths over 4 panels: 120 each, and the last takes the 3 left over.
+    const odd = rect(100, 0, 483, 1280);
+    expect(widths(odd, 'double-folding')).toEqual([120, 120, 120, 123]);
+    expect(widths(odd, 'folding')).toEqual([241, 242]);
+    for (const style of ['hinged', 'folding', 'double-folding'] as const) {
+      for (let w = 1; w <= 200; w++) {
+        const { panels, folds, meeting } = doorPanels(rect(7, 0, w, 1280), style);
+        expect(panels.every((p) => Number.isInteger(p.w) && Number.isInteger(p.x))).toBe(true);
+        expect(panels.reduce((sum, p) => sum + p.w, 0)).toBe(w);
+        // Each panel starts where the one before ends, and every line is on a panel edge.
+        panels.forEach((p, i) => expect(p.x).toBe(i === 0 ? 7 : (panels[i - 1]?.x ?? 0) + (panels[i - 1]?.w ?? 0)));
+        const edges = panels.slice(1).map((p) => p.x);
+        for (const x of [...folds, ...(meeting === null ? [] : [meeting])]) expect(edges).toContain(x);
+      }
+    }
+  });
+
+  it('keeps the pull inside a short or narrow door', () => {
+    const { pulls } = doorPanels(rect(0, 0, 64, 320), 'folding');
+    // Half way up a 20" door; a quarter of a 2" panel in from the fold.
+    expect(pulls).toEqual([{ x: 40, y: 160 }]);
+  });
+
+  it('reads the panels of a door fixture from its opening and style', () => {
+    expect(panelsOfDoor(door).panels).toEqual([r(8, 0, 36, 80)]);
+    expect(panelsOfDoor(createDoor(inches(8), { style: 'folding' })).panels).toHaveLength(2);
+    expect(panelsOfDoor(createDoor(inches(8), { style: 'double-folding' })).panels).toHaveLength(4);
+  });
+
+  it('places a folding door 4" past the casing of a door already on the wall', () => {
+    // Door at 7 1/2": casing 4"..47". The next casing starts at 51", and a folding door's is 2 1/4" wide.
+    const doc = wallWith(createDoor(inches(7.5), { id: 'a' }));
+    const folding = createWallFeature(doc, 'folding-door');
+    expect(folding).toMatchObject({
+      type: 'door',
+      style: 'folding',
+      label: 'Folding door',
+      x: inches(53.25),
+      width: inches(30),
+      height: inches(80),
+      casingWidth: inches(2.25),
+    });
+    expect(fixtureRect(folding)).toEqual(r(51, 0, 34.5, 82.25));
+
+    // Then double doors past that: casing from 89 1/2" to 154", which a 12' wall has no room for,
+    // so they go hard against the right corner instead.
+    doc.fixtures[folding.id as FixtureId] = folding;
+    const pair = createWallFeature(doc, 'double-folding-door');
+    expect(pair).toMatchObject({ style: 'double-folding', label: 'Folding doors', width: inches(60) });
+    expect(fixtureRect(pair).x + fixtureRect(pair).w).toBe(inches(144));
+  });
+
+  it('puts the first folding door 4" from the corner, numbers repeats, and keeps a hinged door style-free', () => {
+    const first = createWallFeature(wallWith(), 'double-folding-door');
+    expect(first).toMatchObject({ x: inches(6.25), label: 'Folding doors' });
+    expect(createWallFeature(wallWith(first), 'double-folding-door').label).toBe('Folding doors 2');
+    const single = createWallFeature(wallWith(), 'folding-door');
+    expect(createWallFeature(wallWith(single), 'folding-door').label).toBe('Folding door 2');
+    expect(createWallFeature(wallWith(), 'door')).not.toHaveProperty('style');
+  });
+
+  it('keeps gallery pieces off a folding door exactly as off a hinged one', () => {
+    const hinged = createDoor(inches(8), { id: 'd' });
+    const hits = (f: Fixture, item: ReturnType<typeof r>) => {
+      const doc = wallWith(f);
+      return findCollisions([{ id: 'item', rect: item }], selectKeepOuts(doc), DEFAULT_CONSTRAINTS, wallBounds(doc.wall)).map(
+        ({ severity, kind }) => ({ severity, kind }),
+      );
+    };
+    for (const item of [r(49.5, 40, 7, 5), r(44, 40, 7, 5), r(60, 40, 7, 5)]) {
+      expect(hits({ ...hinged, style: 'folding' }, item)).toEqual(hits(hinged, item));
+      expect(hits({ ...hinged, style: 'double-folding' }, item)).toEqual(hits(hinged, item));
+    }
+    expect(hits({ ...hinged, style: 'folding' }, r(44, 40, 7, 5))).toEqual([{ severity: 'red', kind: 'fixture-overlap' }]);
   });
 });
 

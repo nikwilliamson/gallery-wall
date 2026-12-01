@@ -40,7 +40,7 @@ function copyOf(doc: WallDoc, item: GalleryItem, offset: Offset, id: ItemId): Ga
 
 /**
  * Duplicates the items named by `ids`, each copy `offset` away from its original and
- * directly above it in the z-order. Ids that are not items (fixtures, stale ids) and
+ * directly above it in the z-order, and measured the way its original is (`positionRefs`). Ids that are not items (fixtures, stale ids) and
  * repeats are skipped. Copies are made back to front, so their labels number that way.
  */
 export function duplicateItems(doc: WallDoc, ids: readonly string[], offset: Offset, idGen?: IdGenerator): Duplication {
@@ -62,6 +62,9 @@ export function duplicateItems(doc: WallDoc, ids: readonly string[], offset: Off
     const order = [...next.itemOrder];
     order.splice(at === -1 ? order.length : at + 1, 0, copy.id);
     next = { ...next, items: { ...next.items, [copy.id]: copy }, itemOrder: order };
+    // The copy is measured the way its original is.
+    const ref = next.positionRefs !== undefined && Object.hasOwn(next.positionRefs, originalId) ? next.positionRefs[originalId] : undefined;
+    if (ref !== undefined) next = { ...next, positionRefs: { ...next.positionRefs, [copy.id]: { ...ref } } };
     copies.push(copy.id);
   }
   return { doc: next, copies };

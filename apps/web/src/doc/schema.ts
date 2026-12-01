@@ -72,6 +72,7 @@ const constraintsSchema = z.strictObject({
 const fixtureOwnIdSchema = z.string().min(1, { error: 'expected a non-empty id string' });
 
 const FIXTURE_TYPES = ['door', 'window', 'fixture'] as const;
+const DOOR_STYLES = ['hinged', 'folding', 'double-folding'] as const;
 
 const fixtureSchema = z.discriminatedUnion(
   'type',
@@ -84,6 +85,8 @@ const fixtureSchema = z.discriminatedUnion(
       width: sizeSchema,
       height: sizeSchema,
       casingWidth: sizeSchema,
+      // Additive and optional: a door saved before folding doors existed has no `style`.
+      style: z.enum(DOOR_STYLES, { error: `expected one of ${DOOR_STYLES.join(', ')}` }).optional(),
     }),
     z.strictObject({
       type: z.literal('window'),
@@ -246,6 +249,15 @@ const hangGuideSchema = z.strictObject({
   precision: z.union([z.literal(8), z.literal(16)], { error: 'expected 8 or 16' }),
 });
 
+/** Per-object position references, keyed by item or fixture id. An id nothing has is tolerated. */
+const positionRefsSchema = z.record(
+  idSchema<string>(),
+  z.strictObject({
+    x: z.optional(z.enum(['left', 'right', 'center'], { error: 'expected "left", "right" or "center"' })),
+    y: z.optional(z.enum(['floor', 'ceiling', 'center'], { error: 'expected "floor", "ceiling" or "center"' })),
+  }),
+);
+
 // ── Document ──────────────────────────────────────────────────────
 
 const docShape = z.strictObject({
@@ -263,6 +275,7 @@ const docShape = z.strictObject({
   groups: z.record(groupIdSchema, groupSchema),
   zone: zoneSchema,
   hangGuide: hangGuideSchema,
+  positionRefs: z.optional(positionRefsSchema),
 });
 
 export const wallDocSchema = docShape.superRefine((doc, ctx) => {

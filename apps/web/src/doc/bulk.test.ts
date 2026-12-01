@@ -1,7 +1,7 @@
 import { inches, rect } from '@salon/geometry';
 import { describe, expect, it } from 'vitest';
 import { bulkKind, bulkUpdate, MIXED, sharedOr, sharedValue, type BulkChange } from './bulk';
-import { createCanvas, createFrame, createMirror, createObject } from './defaults';
+import { createCanvas, createFrame, createMirror, createObject, createTv } from './defaults';
 import { frameOpening } from './framing';
 import { newItemId } from './ids';
 import type { CanvasItem, FrameItem, GalleryItem, ItemId, MirrorItem } from './types';
@@ -213,5 +213,52 @@ describe('bulkUpdate: mirrors, canvases and mixed selections', () => {
     const object = createObject(rect(0, 0, 160, 160), { id: id('o') });
     expect(bulkUpdate([object, ...frames()], { field: 'frameColor', value: 'gold' })).toMatchObject({ ok: true, label: 'Set frame colour on 3 pieces' });
     expect(bulkUpdate([object], { field: 'depth', value: inches(1) })).toMatchObject({ ok: true, updates: [] });
+  });
+});
+
+describe('TVs in bulk', () => {
+  /** A 65" and a locked 43". */
+  const tvs = () => [
+    createTv(rect(692, 650, 922, 526), { id: id('big-tv') }),
+    createTv(rect(100, 100, 616, 353), { id: id('small-tv'), locked: true, mount: 'tilt' }),
+  ];
+
+  it('several TVs share bezel and mount; a TV with anything else shares nothing', () => {
+    expect(bulkKind(tvs())).toBe('tvs');
+    expect(bulkKind(tvs().slice(0, 1))).toBe('none');
+    expect(bulkKind([...tvs(), ...frames()])).toBe('none');
+    expect(bulkKind([...tvs(), ...mirrors()])).toBe('none');
+    expect(sharedValue(tvs().map((tv) => tv.bezel))).toEqual({ kind: 'same', value: 8 });
+    expect(sharedValue(tvs().map((tv) => tv.mount))).toBe(MIXED);
+  });
+
+  it('sets the mount on every TV', () => {
+    const result = bulkUpdate(tvs(), { field: 'mount', value: 'tilt' });
+    expect(result).toEqual({ ok: true, label: 'Set mount on 2 pieces', updates: [{ id: 'big-tv', patch: { mount: 'tilt' } }] });
+  });
+
+  it('a bezel grows an unlocked TV about its centre, and eats into the screen of a locked one', () => {
+    const result = bulkUpdate(tvs(), { field: 'bezel', value: inches(1) });
+    expect(result).toEqual({
+      ok: true,
+      label: 'Set bezel on 2 pieces',
+      updates: [
+        { id: 'big-tv', patch: { bezel: 16, rect: rect(684, 642, 938, 542) } },
+        // 616 x 353 with 1" all round leaves 584 x 321: 41.65".
+        { id: 'small-tv', patch: { bezel: 16, diagonalInches: 41.7 } },
+      ],
+    });
+  });
+
+  it('refuses a bezel that leaves a locked TV no screen, for all of them', () => {
+    expect(bulkUpdate(tvs(), { field: 'bezel', value: inches(12) })).toEqual({
+      ok: false,
+      broken: 1,
+      message: 'Not applied: 1 of the 2 TVs would be left with no screen',
+    });
+  });
+
+  it('leaves frames alone', () => {
+    expect(bulkUpdate([...tvs(), ...frames()], { field: 'bezel', value: inches(1) })).toMatchObject({ ok: true, label: 'Set bezel on 2 pieces' });
   });
 });

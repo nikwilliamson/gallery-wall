@@ -2,7 +2,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import { fileURLToPath } from 'node:url';
 import { formatShapeSize } from '../src/doc/display';
 import { DOOR_DEFAULTS, FIXTURE_PRESETS, WALL_FEATURES, WINDOW_DEFAULTS } from '../src/doc/presets';
-import { canvasSettled } from './helpers';
+import { addWallFeature, canvasSettled, enterWallSetup, leaveWallSetup, wallSetupButton } from './helpers';
 
 /** Each test starts with no saved walls. The debug route never opens IndexedDB, so nothing blocks the delete. */
 test.beforeEach(async ({ page }) => {
@@ -73,8 +73,13 @@ async function openPlanner(page: Page): Promise<string[]> {
   return errors;
 }
 
+/** Adds a wall feature from the library. The list is only there in wall setup: enter it first. */
 const addFromLibrary = (page: Page, feature: string): Promise<void> =>
   library(page).locator(`[data-feature="${feature}"]`).click();
+
+/** One feature's row in the wall features step; selected, it holds that feature's fields. */
+const row = (page: Page, name: string): Locator => wizard(page).getByRole('group', { name });
+const selectRow = (page: Page, name: string): Promise<void> => row(page, name).getByRole('button', { name, exact: true }).click();
 
 test('a new wall opens the wizard, and completing it leaves the wall with its fixtures', async ({ page }) => {
   const errors = await openNewWall(page);
@@ -102,15 +107,30 @@ test('a new wall opens the wizard, and completing it leaves the wall with its fi
   await expect(w.getByRole('heading', { name: 'Add the doors, windows and switches on this wall' })).toBeVisible();
   await expect(w.getByText('an empty wall with no fixtures is how bad plans get made')).toBeVisible();
   await expect(fixtures(page)).toHaveCount(0);
-  for (const feature of ['door', 'switch-single', 'vent-supply']) await w.locator(`[data-feature="${feature}"]`).click();
+  // They are added from the library, which has them while wall setup is open; the step lists what was added.
+  await expect(w.locator('[data-feature]')).toHaveCount(0);
+  for (const feature of ['door', 'switch-single', 'vent-supply']) await addFromLibrary(page, feature);
   await expect(fixtures(page)).toHaveCount(3);
+  await expect(w.getByRole('list', { name: 'Added to this wall' }).getByRole('group')).toHaveCount(3);
 
+  // The selected one shows its fields: select each in turn and set where it is.
   const door = { x: 8, width: 36, casing: 3.5 };
-  await type(field(w.getByRole('group', { name: 'Door' }), 'From left'), String(door.x));
-  await type(field(w.getByRole('group', { name: 'Single switch' }), 'From left'), '56');
-  await type(field(w.getByRole('group', { name: 'Single switch' }), 'Center height'), '48');
-  await type(field(w.getByRole('group', { name: 'Supply vent' }), 'From left'), '110');
-  await expect(field(w.getByRole('group', { name: 'Supply vent' }), 'From left')).toHaveValue('110"');
+  await selectRow(page, 'Door');
+  await type(field(row(page, 'Door'), 'Left edge, from left wall'), String(door.x));
+  // Its size is here too, not left for later.
+  await expect(field(row(page, 'Door'), 'Width')).toHaveValue('36"');
+  await expect(field(row(page, 'Door'), 'Casing')).toHaveValue('3 1/2"');
+  // The switch by its edges: a 2 3/4" × 4 1/2" plate centered 56" along and 48" up.
+  await selectRow(page, 'Single switch');
+  await expect(row(page, 'Door').getByRole('textbox')).toHaveCount(0);
+  await type(field(row(page, 'Single switch'), 'Left edge, from left wall'), '54.625');
+  await type(field(row(page, 'Single switch'), 'Bottom edge, from floor'), '45.75');
+  // The vent by its center, which is one click away.
+  await selectRow(page, 'Supply vent');
+  const vent = row(page, 'Supply vent');
+  await vent.getByRole('radio', { name: 'Center, from left wall' }).click();
+  await type(field(vent, 'Center, from left wall'), '110');
+  await expect(field(vent, 'Center, from left wall')).toHaveValue('110"');
   await screenshot(page, 'm1.2-wizard.png');
   await w.getByRole('button', { name: 'Next' }).click();
 
@@ -156,7 +176,7 @@ test('a new wall opens the wizard, and completing it leaves the wall with its fi
   await undo(page).click();
   await expect(fixtures(page)).toHaveCount(3);
   await layers(page).getByRole('button', { name: 'Supply vent' }).click();
-  await expect(field(inspector(page), 'From left')).not.toHaveValue('110"');
+  await expect(field(inspector(page), 'Center, from left wall')).not.toHaveValue('110"');
 
   // Saved, and not offered again after a reload.
   await expect(page.getByTestId('save-status')).toHaveText('Saved');
@@ -173,7 +193,7 @@ test('the wizard can be skipped, reopened from the top bar and stepped back thro
   await expect(inspector(page).getByRole('heading', { name: 'Wall settings' })).toBeVisible();
   await expect(undo(page)).toBeDisabled();
 
-  await page.getByRole('button', { name: 'Wall setup' }).click();
+  await wallSetupButton(page).click();
   const w = wizard(page);
   await expect(w.getByText('Step 1 of 4')).toBeVisible();
   await expect(w.getByRole('button', { name: 'Back' })).toHaveCount(0);
@@ -196,11 +216,14 @@ test('the wizard can be skipped, reopened from the top bar and stepped back thro
   await expect(undo(page)).toBeDisabled();
 });
 
-test('the library lists every wall feature at the size in the preset table', async ({ page }) => {
+test('in wall setup the library lists every wall feature at the size in the preset table', async ({ page }) => {
   await openPlanner(page);
   const rows = library(page).locator('[data-feature]');
+  // Planning has none of them; wall setup has them all.
+  await expect(rows).toHaveCount(0);
+  const panel = await enterWallSetup(page);
 
-  expect(WALL_FEATURES).toHaveLength(FIXTURE_PRESETS.length + 4);
+  expect(WALL_FEATURES).toHaveLength(FIXTURE_PRESETS.length + 6);
   await expect(rows).toHaveCount(WALL_FEATURES.length);
   for (const feature of WALL_FEATURES) {
     const row = library(page).locator(`[data-feature="${feature.id}"]`);
@@ -228,13 +251,14 @@ test('the library lists every wall feature at the size in the preset table', asy
   }
   await expect(fixtures(page)).toHaveCount(FIXTURE_PRESETS.length);
 
+  // Adding selects the feature, and the step shows the selected feature's fields.
   await addFromLibrary(page, 'door');
-  await expect(field(inspector(page), 'Width')).toHaveValue(`${DOOR_DEFAULTS.width / SX_PER_INCH}"`);
-  await expect(field(inspector(page), 'Height')).toHaveValue(`${DOOR_DEFAULTS.height / SX_PER_INCH}"`);
-  await expect(field(inspector(page), 'Casing')).toHaveValue('3 1/2"');
+  await expect(field(panel, 'Width')).toHaveValue(`${DOOR_DEFAULTS.width / SX_PER_INCH}"`);
+  await expect(field(panel, 'Height')).toHaveValue(`${DOOR_DEFAULTS.height / SX_PER_INCH}"`);
+  await expect(field(panel, 'Casing')).toHaveValue('3 1/2"');
   await addFromLibrary(page, 'window');
-  await expect(field(inspector(page), 'Sill height')).toHaveValue(`${WINDOW_DEFAULTS.sillHeight / SX_PER_INCH}"`);
-  await expect(field(inspector(page), 'Height')).toHaveValue(`${WINDOW_DEFAULTS.height / SX_PER_INCH}"`);
+  await expect(field(panel, 'Bottom edge, from floor')).toHaveValue(`${WINDOW_DEFAULTS.sillHeight / SX_PER_INCH}"`);
+  await expect(field(panel, 'Height')).toHaveValue(`${WINDOW_DEFAULTS.height / SX_PER_INCH}"`);
 
   // Metric reformats the list.
   await page.getByRole('radio', { name: 'Metric' }).click();
@@ -243,6 +267,8 @@ test('the library lists every wall feature at the size in the preset table', asy
 
 test('a custom circle fixture is added, renders as a circle and is edited by diameter', async ({ page }) => {
   await openPlanner(page);
+  // Wall features are added and edited in wall setup.
+  const panel = await enterWallSetup(page);
   await addFromLibrary(page, 'custom-circle');
 
   const circle = page.locator('svg [data-kind="fixture"][data-shape="circle"]');
@@ -252,18 +278,23 @@ test('a custom circle fixture is added, renders as a circle and is edited by dia
   const shape = await box(circle.locator('circle'));
   expect(shape.width).toBeCloseTo(shape.height, 1);
 
-  // Adding selects it: the inspector shows a name and a diameter, not a width and height.
-  const panel = inspector(page);
+  // Adding selects it: the step shows a name and a diameter, not a width and height.
   await expect(field(panel, 'Name')).toHaveValue('Custom circle');
   await expect(field(panel, 'Diameter')).toHaveValue('6"');
   await expect(field(panel, 'Width')).toHaveCount(0);
-  await expect(field(panel, 'From left')).toHaveValue('72"');
-  await expect(field(panel, 'Center height')).toHaveValue('57"');
+  // Centered at 72" × 57": by its edges, 3" less each way.
+  await expect(field(panel, 'Left edge, from left wall')).toHaveValue('69"');
+  await expect(field(panel, 'Bottom edge, from floor')).toHaveValue('54"');
+  await panel.getByRole('radio', { name: 'Center, from left wall' }).click();
+  await panel.getByRole('radio', { name: 'Center, from floor' }).click();
+  await expect(field(panel, 'Center, from left wall')).toHaveValue('72"');
+  await expect(field(panel, 'Center, from floor')).toHaveValue('57"');
 
   await type(field(panel, 'Diameter'), '10');
   await expect(circle.locator('circle')).toHaveAttribute('r', String(5 * SX_PER_INCH));
   // Resizing keeps the center where it was.
-  await expect(field(panel, 'From left')).toHaveValue('72"');
+  await expect(field(panel, 'Center, from left wall')).toHaveValue('72"');
+  await expect(field(panel, 'Center, from floor')).toHaveValue('57"');
   await type(field(panel, 'Name'), 'Porthole');
   await expect(layers(page).getByRole('button', { name: 'Porthole' })).toBeVisible();
 
@@ -274,23 +305,25 @@ test('a custom circle fixture is added, renders as a circle and is edited by dia
 
 test('dragging a switch moves it in one undo step, and fixtures survive a reload', async ({ page }) => {
   const errors = await openPlanner(page);
+  // Fixtures move by dragging in wall setup (in planning they are locked: see wall-setup.spec.ts).
+  const panel = await enterWallSetup(page);
   await addFromLibrary(page, 'switch-single');
-  const plate = fixtures(page).locator('[data-part="body"]');
-  const panel = inspector(page);
-  await expect(field(panel, 'From left')).toHaveValue('72"');
-  await expect(field(panel, 'Center height')).toHaveValue('48"');
+  const plate = page.locator('svg [data-kind="fixture"][data-type="fixture"] [data-part="body"]');
+  await expect(field(panel, 'Left edge, from left wall')).toHaveValue('70 5/8"');
+  await expect(field(panel, 'Bottom edge, from floor')).toHaveValue('45 3/4"');
 
   // Clicking empty wall clears the selection; clicking the switch selects it again.
   const wall = await box(wallRect(page));
   await page.mouse.click(wall.x + 20, wall.y + 20);
-  await expect(panel.getByRole('heading', { name: 'Wall settings' })).toBeVisible();
+  await expect(row(page, 'Single switch')).not.toHaveAttribute('data-selected');
+  await expect(panel.getByRole('textbox')).toHaveCount(0);
   await expect(page.locator('svg [data-selection-for]')).toHaveCount(0);
   await plate.click();
-  await expect(panel.getByRole('heading', { name: 'Single switch' })).toBeVisible();
+  await expect(row(page, 'Single switch')).toHaveAttribute('data-selected', 'true');
   await expect(page.locator('svg [data-selection-for]')).toHaveCount(1);
   // A click is not a move.
   await expect(page.getByRole('button', { name: 'Undo' })).toBeEnabled();
-  await expect(field(panel, 'From left')).toHaveValue('72"');
+  await expect(field(panel, 'Left edge, from left wall')).toHaveValue('70 5/8"');
 
   const before = await box(plate);
   const pxPerInch = wall.width / 144;
@@ -300,7 +333,7 @@ test('dragging a switch moves it in one undo step, and fixtures survive a reload
   await page.mouse.move(before.x + before.width / 2 + drag.x / 2, before.y + before.height / 2 + drag.y / 2, { steps: 4 });
   // Mid-drag the switch follows the pointer, but the doc has not changed yet.
   expect((await box(plate)).x).toBeGreaterThan(before.x + drag.x / 4);
-  await expect(field(panel, 'From left')).toHaveValue('72"');
+  await expect(field(panel, 'Left edge, from left wall')).toHaveValue('70 5/8"');
   await page.mouse.move(before.x + before.width / 2 + drag.x, before.y + before.height / 2 + drag.y, { steps: 4 });
   await page.mouse.up();
 
@@ -308,18 +341,18 @@ test('dragging a switch moves it in one undo step, and fixtures survive a reload
   const after = await box(plate);
   expect(after.x - before.x).toBeCloseTo(drag.x, 0);
   expect(after.y - before.y).toBeCloseTo(drag.y, 0);
-  await expect(field(panel, 'From left')).toHaveValue(/^9[12]( \d\/[248])?"$/);
-  await expect(field(panel, 'Center height')).toHaveValue(/^5[78]( \d\/[248])?"$/);
-  const movedTo = [await field(panel, 'From left').inputValue(), await field(panel, 'Center height').inputValue()];
+  await expect(field(panel, 'Left edge, from left wall')).toHaveValue(/^9[01]( \d\/[248])?"$/);
+  await expect(field(panel, 'Bottom edge, from floor')).toHaveValue(/^5[56]( \d\/[248])?"$/);
+  const movedTo = [await field(panel, 'Left edge, from left wall').inputValue(), await field(panel, 'Bottom edge, from floor').inputValue()];
 
   // One undo puts it back; a second would remove the switch, so the drag was exactly one step.
   await undo(page).click();
-  await expect(field(panel, 'From left')).toHaveValue('72"');
-  await expect(field(panel, 'Center height')).toHaveValue('48"');
+  await expect(field(panel, 'Left edge, from left wall')).toHaveValue('70 5/8"');
+  await expect(field(panel, 'Bottom edge, from floor')).toHaveValue('45 3/4"');
   await expect(fixtures(page)).toHaveCount(1);
   expect((await box(plate)).x).toBeCloseTo(before.x, 0);
   await page.getByRole('button', { name: 'Redo' }).click();
-  await expect(field(panel, 'From left')).toHaveValue(movedTo[0] ?? '');
+  await expect(field(panel, 'Left edge, from left wall')).toHaveValue(movedTo[0] ?? '');
 
   // A door only slides along the floor.
   await addFromLibrary(page, 'door');
@@ -345,7 +378,8 @@ test('dragging a switch moves it in one undo step, and fixtures survive a reload
   await undo(page).click();
   expect((await box(plate)).x).toBeCloseTo(plateNow.x, 0);
 
-  // Reload: both fixtures come back where they were left.
+  // Reload: both fixtures come back where they were left. (Measured in planning, which is what a reload opens.)
+  await leaveWallSetup(page);
   await expect(page.getByTestId('save-status')).toHaveText('Saved');
   const saved = { plate: await box(plate), door: await box(opening) };
   await page.reload();
@@ -355,8 +389,8 @@ test('dragging a switch moves it in one undo step, and fixtures survive a reload
   expect((await box(plate)).y).toBeCloseTo(saved.plate.y, 0);
   expect((await box(opening)).x).toBeCloseTo(saved.door.x, 0);
   await plate.click();
-  await expect(field(inspector(page), 'From left')).toHaveValue(movedTo[0] ?? '');
-  await expect(field(inspector(page), 'Center height')).toHaveValue(movedTo[1] ?? '');
+  await expect(field(inspector(page), 'Left edge, from left wall')).toHaveValue(movedTo[0] ?? '');
+  await expect(field(inspector(page), 'Bottom edge, from floor')).toHaveValue(movedTo[1] ?? '');
   expect(errors).toEqual([]);
 });
 
@@ -364,9 +398,9 @@ test('no layout zone is drawn, and a frame hangs beside and above a door without
   await openPlanner(page);
   await expect(zone(page)).toHaveCount(0);
 
-  await addFromLibrary(page, 'door');
+  await addWallFeature(page, 'door');
   // Default spot: casing 4" from the corner, so the opening is at 7 1/2" and the casing ends at 47".
-  await expect(field(inspector(page), 'From left')).toHaveValue('7 1/2"');
+  await expect(field(inspector(page), 'Left edge, from left wall')).toHaveValue('7 1/2"');
   await expect(zone(page)).toHaveCount(0);
   await expect(inspector(page).getByText('Gallery pieces keep clear of this, casing included.')).toBeVisible();
   await expect(page.getByText(/layout zone/i)).toHaveCount(0);
@@ -377,29 +411,32 @@ test('no layout zone is drawn, and a frame hangs beside and above a door without
   await library(page).getByRole('radio', { name: 'Landscape' }).click();
   await library(page).locator('[data-piece="frame:5x7"]').click();
   await expect(items(page)).toHaveCount(1);
-  await type(field(panel, 'From left (left edge)'), '51');
-  await type(field(panel, 'From floor (bottom edge)'), '40');
+  await type(field(panel, 'Left edge, from left wall'), '51');
+  await type(field(panel, 'Bottom edge, from floor'), '40');
   await expect(frame).not.toHaveAttribute('data-collision');
   await expect(panel.getByRole('list', { name: 'Collisions' })).toHaveCount(0);
 
   // 2" from the casing is too close (amber); on the casing is an overlap (red).
-  await type(field(panel, 'From left (left edge)'), '49');
+  await type(field(panel, 'Left edge, from left wall'), '49');
   await expect(frame).toHaveAttribute('data-collision', 'amber');
   await expect(panel.getByRole('list', { name: 'Collisions' })).toHaveText('Closer than 3" to Door');
-  await type(field(panel, 'From left (left edge)'), '44');
+  await type(field(panel, 'Left edge, from left wall'), '44');
   await expect(frame).toHaveAttribute('data-collision', 'red');
   await expect(panel.getByRole('list', { name: 'Collisions' })).toHaveText('Overlaps Door');
 
   // Above the door: the casing tops out at 83 1/2", so 87" up is clear of it, and 92" is clear of the ceiling margin.
-  await type(field(panel, 'From left (left edge)'), '20');
-  await type(field(panel, 'From floor (bottom edge)'), '87');
+  await type(field(panel, 'Left edge, from left wall'), '20');
+  await type(field(panel, 'Bottom edge, from floor'), '87');
   await expect(frame).not.toHaveAttribute('data-collision');
   await expect(page.locator('svg [data-collision-for]')).toHaveCount(0);
 
-  // Removing the door and putting it back leaves the frame alone.
+  // Removing the door (in wall setup, the only place it can be) and putting it back leaves the frame alone.
   await layers(page).getByRole('button', { name: 'Door' }).click();
-  await inspector(page).getByRole('button', { name: 'Remove' }).click();
+  await expect(inspector(page).getByRole('button', { name: 'Remove' })).toHaveCount(0);
+  await inspector(page).getByRole('button', { name: 'Edit in wall setup' }).click();
+  await row(page, 'Door').getByRole('button', { name: 'Remove' }).click();
   await expect(fixtures(page)).toHaveCount(0);
+  await leaveWallSetup(page);
   await expect(inspector(page).getByRole('heading', { name: 'Wall settings' })).toBeVisible();
   await expect(layers(page).getByRole('button')).toHaveText(['Frame 1']);
   await undo(page).click();
@@ -465,20 +502,23 @@ test('invalid trim and door sizes show an error and commit nothing', async ({ pa
   await expect(alert).toHaveText('The centerline has to be below the ceiling (96")');
   await field(panel, 'Centerline height').press('Escape');
 
+  // A door's size is typed in wall setup, with the same checks.
+  const setup = await enterWallSetup(page);
+  const setupAlert = setup.getByRole('alert');
   await addFromLibrary(page, 'door');
   const opening = page.locator('svg [data-type="door"] [data-part="opening"]');
-  await type(field(panel, 'Width'), '200');
-  await expect(alert).toHaveText('A door can\'t be wider than the wall (144")');
+  await type(field(setup, 'Width'), '200');
+  await expect(setupAlert).toHaveText('A door can\'t be wider than the wall (144")');
   await expect(opening).toHaveAttribute('width', String(36 * SX_PER_INCH));
-  await field(panel, 'Width').press('Escape');
-  await type(field(panel, 'Height'), '97');
-  await expect(alert).toHaveText('A door can\'t be taller than the wall (96")');
+  await field(setup, 'Width').press('Escape');
+  await type(field(setup, 'Height'), '97');
+  await expect(setupAlert).toHaveText('A door can\'t be taller than the wall (96")');
   await expect(opening).toHaveAttribute('height', String(80 * SX_PER_INCH));
-  await field(panel, 'Height').press('Escape');
-  await type(field(panel, 'From left'), '-4');
-  await expect(alert).toHaveText('Enter a value that is not negative');
-  await field(panel, 'From left').press('Escape');
-  await expect(alert).toHaveCount(0);
+  await field(setup, 'Height').press('Escape');
+  await type(field(setup, 'Left edge, from left wall'), '-4');
+  await expect(setupAlert).toHaveText('Enter a value that is not negative');
+  await field(setup, 'Left edge, from left wall').press('Escape');
+  await expect(setupAlert).toHaveCount(0);
 
   // Only the two real edits are on the undo stack: adding the door, and switching the baseboard on.
   await undo(page).click();

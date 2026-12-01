@@ -53,6 +53,12 @@ export const DEFAULT_CONSTRAINTS: Constraints = {
   centerlineHeight: inches(57),
 };
 
+/**
+ * How a door's leaves open. It only changes how the door is drawn and named: every style
+ * is the same opening-plus-casing rectangle on the floor.
+ */
+export type DoorStyle = 'hinged' | 'folding' | 'double-folding';
+
 export interface DoorFixture {
   readonly type: 'door';
   readonly id: string;
@@ -62,6 +68,13 @@ export interface DoorFixture {
   readonly width: Sx;
   readonly height: Sx;
   readonly casingWidth: Sx;
+  /** Absent means 'hinged', so walls saved before folding doors existed still load. */
+  readonly style?: DoorStyle;
+}
+
+/** The door's effective style: a door saved without one is hinged. */
+export function doorStyle(f: DoorFixture): DoorStyle {
+  return f.style ?? 'hinged';
 }
 
 export interface WindowFixture {

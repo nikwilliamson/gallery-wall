@@ -242,7 +242,8 @@ describe('minResizeSize', () => {
     expect(minResizeSize(createObject(at), 2)).toEqual({ w: 16, h: 16 });
     expect(minResizeSize(createCanvas(at), 2)).toEqual({ w: 16, h: 16 });
     expect(minResizeSize(createShelf(at), 2)).toEqual({ w: 16, h: 16 });
-    expect(minResizeSize(createTv(at), 2)).toEqual({ w: 16, h: 16 });
+    // A TV keeps a 1" screen inside its 1/2" bezel.
+    expect(minResizeSize(createTv(at), 2)).toEqual({ w: 32, h: 32 });
   });
 
   it('is the smallest frame whose moulding and mat still leave an opening', () => {
@@ -419,5 +420,86 @@ describe('resizeDrag', () => {
     expect(resizePieceOf(frame, 2)).toEqual({ rect: start, lockByDefault: true, uniform: false, min: { w: 34, h: 34 }, standardSizes: true });
     expect(resizePieceOf(createMirror(rect(0, 0, 384, 384), { shape: 'round' }), 2)).toMatchObject({ uniform: true, standardSizes: false });
     expect(resizePieceOf(createCanvas(start), 2)).toMatchObject({ lockByDefault: false, standardSizes: true });
+  });
+});
+
+describe('resizing a TV', () => {
+  // A 65": a 906 x 510 screen in a 1/2" bezel.
+  const tv = createTv(rect(692, 650, 922, 526), { label: 'TV 1' });
+  const held = resizePieceOf(tv, 2);
+  const noKeys = { shift: false, alt: false };
+  const off = { context: null, threshold: null };
+  const snapAt = (threshold: number) => ({ context: null, threshold });
+
+  it('locks its proportions by default, scales the screen inside a fixed bezel and snaps to the TV presets', () => {
+    expect(aspectLockedByDefault('tv')).toBe(true);
+    expect(held).toMatchObject({ lockByDefault: true, uniform: false, standardSizes: false, inset: 8, min: { w: 32, h: 32 } });
+    expect(held.presets?.map((p) => [p.name, p.w, p.h])).toEqual([
+      ['43"', 616, 353],
+      ['50"', 713, 408],
+      ['55"', 783, 447],
+      ['65"', 922, 526],
+      ['75"', 1062, 604],
+      ['85"', 1201, 683],
+    ]);
+  });
+
+  it('needs a 1" screen, and room for what is behind it', () => {
+    expect(minResizeSize(tv, 2)).toEqual({ w: 32, h: 32 });
+    expect(minResizeSize({ ...tv, bezel: sx(5) }, 2)).toEqual({ w: 26, h: 26 });
+    const marked = { ...tv, utility: { kind: 'cableBox', offset: rect(0, 0, 192, 128) } as const };
+    expect(minResizeSize(marked, 2)).toEqual({ w: 192, h: 128 });
+  });
+
+  it('a corner keeps the screen 16:9 with the bezel unchanged, and names no size in between', () => {
+    // Half the screen's width: 453 wide, which the grid makes 454; 454 x 510/906 is 255.6, so 256.
+    const r = resizeDrag(held, 'ne', { x: -453, y: -255 }, noKeys, off, 2);
+    expect(r.rect).toEqual(rect(692, 650, 470, 272));
+    expect(r.sizeName).toBeNull();
+    // The screen is 454 x 256: 16:9 to within a sixteenth.
+    expect(Math.abs((r.rect.w - 16) - ((r.rect.h - 16) * 16) / 9)).toBeLessThanOrEqual(2);
+    // Scaling the outline instead would have given 470 x 268, a 454 x 252 screen.
+  });
+
+  it('snaps to a preset within the threshold and names it', () => {
+    // Dragged in by 140: a 766-wide screen, 782 outside. The 55" is 783 x 447.
+    const near = resizeDrag(held, 'ne', { x: -140, y: -79 }, noKeys, snapAt(6), 2);
+    expect(near.rect).toEqual(rect(692, 650, 783, 447));
+    expect(near.sizeName).toBe('55"');
+    // With snapping off the same drag stays on the grid, at no preset.
+    const loose = resizeDrag(held, 'ne', { x: -140, y: -79 }, noKeys, off, 2);
+    expect(loose.rect).toEqual(rect(692, 650, 782, 448));
+    expect(loose.sizeName).toBeNull();
+    // Out of reach of every preset.
+    expect(resizeDrag(held, 'ne', { x: -100, y: -56 }, noKeys, snapAt(6), 2).sizeName).toBeNull();
+    // The far corner is what stays put when another handle is dragged.
+    expect(resizeDrag(held, 'sw', { x: 140, y: 79 }, noKeys, snapAt(6), 2).rect).toEqual(rect(692 + 922 - 783, 650 + 526 - 447, 783, 447));
+  });
+
+  it('never snaps to a frame size', () => {
+    // 384 x 480 is a 24 x 30 frame; a TV dragged to it with Shift is just a TV that size.
+    const r = resizeDrag(held, 'ne', { x: 384 - 922, y: 480 - 526 }, { shift: true, alt: false }, snapAt(6), 2);
+    expect(r.rect).toEqual(rect(692, 650, 384, 480));
+    expect(r.sizeName).toBeNull();
+  });
+
+  it('Shift releases the proportions, and an edge handle changes one side', () => {
+    expect(resizeDrag(held, 'ne', { x: 64, y: 0 }, { shift: true, alt: false }, off, 2).rect).toEqual(rect(692, 650, 986, 526));
+    expect(resizeDrag(held, 'e', { x: 64, y: 0 }, noKeys, off, 2).rect).toEqual(rect(692, 650, 986, 526));
+  });
+
+  it('is at its preset as the drag starts', () => {
+    expect(resizeDrag(held, 'ne', { x: 0, y: 0 }, noKeys, off, 2)).toMatchObject({ rect: tv.rect, sizeName: '65"' });
+  });
+
+  it('stops at a 1" screen', () => {
+    const r = resizeDrag(held, 'ne', { x: -5000, y: -5000 }, noKeys, off, 2);
+    expect(r.rect.h).toBe(32);
+    expect(r.rect.w).toBeGreaterThanOrEqual(32);
+  });
+
+  it('a TV with no bezel, or no screen, resizes as its outline', () => {
+    expect(resizePieceOf({ ...tv, bezel: sx(0) }, 2).inset).toBeUndefined();
+    expect(resizePieceOf({ ...tv, rect: rect(0, 0, 16, 16) }, 2).inset).toBeUndefined();
   });
 });

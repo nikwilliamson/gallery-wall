@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { fileURLToPath } from 'node:url';
-import { canvasSettled, clearSavedWalls, pressAndDrag, type ScreenPoint } from './helpers';
+import { canvasSettled, clearSavedWalls, pressAndDrag, type ScreenPoint, addWallFeature, enterWallSetup, leaveWallSetup } from './helpers';
 
 test.beforeEach(async ({ page }) => {
   await clearSavedWalls(page);
@@ -31,8 +31,8 @@ const moveBounds = (page: Page): Locator => page.locator('svg [data-part="move-b
 const lockBadges = (page: Page): Locator => page.locator('svg [data-lock-for]');
 const undo = (page: Page): Locator => page.getByRole('button', { name: 'Undo' });
 const field = (scope: Locator, name: string): Locator => scope.getByRole('textbox', { name, exact: true });
-const fromLeft = (page: Page): Locator => field(inspector(page), 'From left (left edge)');
-const fromFloor = (page: Page): Locator => field(inspector(page), 'From floor (bottom edge)');
+const fromLeft = (page: Page): Locator => field(inspector(page), 'Left edge, from left wall');
+const fromFloor = (page: Page): Locator => field(inspector(page), 'Bottom edge, from floor');
 const summary = (page: Page): Locator => inspector(page).getByTestId('selection-summary');
 
 async function type(target: Locator, text: string): Promise<void> {
@@ -171,7 +171,7 @@ test('shift-click builds a selection, dragging one piece moves both by the same 
 test('a marquee over two frames and a switch selects the two frames only, and Shift adds to the selection', async ({ page }) => {
   const errors = await openPlanner(page);
   // The switch plate is 2 3/4" × 4 1/2", centred 72" along and 48" up: between the two frames.
-  await library(page).locator('[data-feature="switch-single"]').click();
+  await addWallFeature(page, 'switch-single');
   await expect(fixtures(page)).toHaveCount(1);
   await addFrame(page, 58, 44);
   await addFrame(page, 78, 44);
@@ -229,7 +229,7 @@ test('a marquee over two frames and a switch selects the two frames only, and Sh
 
 test('Cmd/Ctrl+A selects the unlocked pieces only, and never a fixture', async ({ page }) => {
   const errors = await openPlanner(page);
-  await library(page).locator('[data-feature="outlet"]').click();
+  await addWallFeature(page, 'outlet');
   await addFrame(page, 20, 44);
   await addFrame(page, 40, 44);
   await addFrame(page, 60, 44);
@@ -281,7 +281,7 @@ test('a locked frame can be selected but not dragged or retyped, and its colour 
   await expect(panel.getByTestId('locked-note')).toHaveCount(0);
   await panel.getByRole('checkbox', { name: 'Locked' }).check();
   await expect(panel.getByTestId('locked-note')).toBeVisible();
-  for (const name of ['From left (left edge)', 'From floor (bottom edge)', 'Width', 'Height']) {
+  for (const name of ['Left edge, from left wall', 'Bottom edge, from floor', 'Width', 'Height']) {
     await expect(field(panel, name)).toBeDisabled();
   }
   await expect(panel.getByRole('combobox', { name: 'Standard size' })).toBeDisabled();
@@ -444,7 +444,7 @@ test('an arrow nudges 1/8", Shift+arrow 1", and five quick presses undo in one s
 test('dragging a selection onto the switch turns the overlapping piece red while still dragging', async ({ page }) => {
   const errors = await openPlanner(page);
   // The switch plate is centred 72" along and 48" up.
-  await library(page).locator('[data-feature="switch-single"]').click();
+  await addWallFeature(page, 'switch-single');
   await addFrame(page, 20, 44);
   await addFrame(page, 36, 44);
   await clickAt(page, await frameCentre(page, 20, 44));
@@ -483,9 +483,9 @@ test('dragging a selection onto the switch turns the overlapping piece red while
   expect(errors).toEqual([]);
 });
 
-test('Delete removes the selection but leaves a locked piece, in one undo step', async ({ page }) => {
+test('Delete removes the selection but leaves a locked piece and, while planning, a wall feature, in one undo step', async ({ page }) => {
   const errors = await openPlanner(page);
-  await library(page).locator('[data-feature="outlet"]').click();
+  await addWallFeature(page, 'outlet');
   await addFrame(page, 20, 44);
   await addFrame(page, 40, 44);
   await addFrame(page, 60, 44);
@@ -500,19 +500,38 @@ test('Delete removes the selection but leaves a locked piece, in one undo step',
 
   await page.keyboard.press('Delete');
   await expect(items(page)).toHaveCount(1);
-  await expect(fixtures(page)).toHaveCount(0);
-  // What is left is the locked frame, still selected and still locked.
-  await expect(inspector(page).getByRole('heading', { name: 'Frame 2' })).toBeVisible();
-  await expect(inspector(page).getByRole('checkbox', { name: 'Locked' })).toBeChecked();
+  // The outlet is part of the wall: while planning, Delete leaves it.
+  await expect(fixtures(page)).toHaveCount(1);
+  // What is left is the locked frame and the outlet, both still selected, the frame still locked.
+  await expect(outlines(page)).toHaveCount(2);
+  await expect(summary(page).getByRole('heading')).toHaveText('2 pieces selected');
+  await expect(summary(page).getByTestId('wall-feature-note')).toHaveText('1 wall feature is part of the wall and stays put.');
+  await expect(layers(page).getByRole('switch', { name: 'Lock Frame 2' })).toHaveAttribute('aria-checked', 'true');
   await page.keyboard.press('Delete');
   await page.keyboard.press('Backspace');
   await expect(items(page)).toHaveCount(1);
+  await expect(fixtures(page)).toHaveCount(1);
 
-  // One undo brings all three back.
+  // One undo brings both frames back.
   await undo(page).click();
   await expect(items(page)).toHaveCount(3);
   await expect(fixtures(page)).toHaveCount(1);
   expect(await xs(page)).toEqual([20, 40, 60]);
+
+  // In wall setup the same Delete takes the outlet with the frames, still as one step.
+  await enterWallSetup(page);
+  await pressAndDrag(page, await wallPoint(page, 15, 60), await wallPoint(page, 70, 40));
+  await page.mouse.up();
+  await plate(page).click({ modifiers: ['Shift'] });
+  await expect(outlines(page)).toHaveCount(4);
+  await page.keyboard.press('Delete');
+  await expect(items(page)).toHaveCount(1);
+  await expect(fixtures(page)).toHaveCount(0);
+  await undo(page).click();
+  await expect(items(page)).toHaveCount(3);
+  await expect(fixtures(page)).toHaveCount(1);
+  expect(await xs(page)).toEqual([20, 40, 60]);
+  await leaveWallSetup(page);
 
   // The inspector's Remove button does remove a locked piece.
   await clickAt(page, await frameCentre(page, 40, 44));
@@ -676,46 +695,62 @@ test('a one-finger drag moves a piece, and on empty wall draws the marquee', asy
   await context.close();
 });
 
-test('at a 720 px high window both library headings show, each group folds away, and layers keep their share', async ({ page }) => {
+test('at a 720 px high window the library has gallery pieces while planning and both groups in wall setup, each folds away, and layers keep their share', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 720 });
   await openPlanner(page);
   const lib = library(page);
   const pieces = lib.getByRole('button', { name: 'Gallery pieces' });
   const features = lib.getByRole('button', { name: 'Wall features' });
+  const pane = page.getByRole('complementary', { name: 'Library and layers' });
+  /** Layers get at least a third of the pane. */
+  const layersShare = async (): Promise<number> => ((await layers(page).boundingBox())?.height ?? 0) / ((await pane.boundingBox())?.height ?? 1);
+
+  // Planning: gallery pieces only.
   await expect(pieces).toBeInViewport({ ratio: 1 });
-  await expect(features).toBeInViewport({ ratio: 1 });
-  // Some of each group's contents show, not only its heading.
+  await expect(features).toHaveCount(0);
   await expect(lib.locator('[data-piece="frame:5x7"]')).toBeInViewport({ ratio: 1 });
-  await expect(lib.locator('[data-feature="door"]')).toBeInViewport({ ratio: 1 });
+  expect(await layersShare()).toBeGreaterThanOrEqual(0.33);
 
-  // Layers get at least a third of the pane.
-  const pane = await page.getByRole('complementary', { name: 'Library and layers' }).boundingBox();
-  const layerBox = await layers(page).boundingBox();
-  expect((layerBox?.height ?? 0) / (pane?.height ?? 1)).toBeGreaterThanOrEqual(0.33);
-
-  // Folding one group away gives its room to the other; both headings stay.
-  const featureList = lib.locator('[data-library-group="Wall features"]');
-  const shared = (await featureList.boundingBox())?.height ?? 0;
-  await expect(pieces).toHaveAttribute('aria-expanded', 'true');
-  await pieces.click();
+  // Wall setup: the wall features come first and have the room; the gallery pieces are folded under them.
+  await enterWallSetup(page);
+  await expect(features).toBeInViewport({ ratio: 1 });
+  await expect(pieces).toBeInViewport({ ratio: 1 });
   await expect(pieces).toHaveAttribute('aria-expanded', 'false');
   await expect(lib.locator('[data-piece="frame:5x7"]')).toHaveCount(0);
   await expect(lib.getByRole('radio', { name: 'Landscape' })).toHaveCount(0);
-  await expect(features).toBeInViewport({ ratio: 1 });
+  await expect(lib.locator('[data-feature="door"]')).toBeInViewport({ ratio: 1 });
   await expect(lib.locator('[data-feature="outlet"]')).toBeInViewport({ ratio: 1 });
-  expect((await featureList.boundingBox())?.height ?? 0).toBeGreaterThan(shared + 60);
-  await features.click();
-  await expect(lib.locator('[data-feature="door"]')).toHaveCount(0);
+  expect(await layersShare()).toBeGreaterThanOrEqual(0.33);
+  const featureList = lib.locator('[data-library-group="Wall features"]');
+  const alone = (await featureList.boundingBox())?.height ?? 0;
+
+  // Unfolded, the two share the room: some of each group's contents show, and both headings stay.
   await pieces.click();
-  await features.click();
+  await expect(pieces).toHaveAttribute('aria-expanded', 'true');
+  await expect(features).toBeInViewport({ ratio: 1 });
+  await expect(pieces).toBeInViewport({ ratio: 1 });
   await expect(lib.locator('[data-piece="frame:5x7"]')).toBeInViewport({ ratio: 1 });
   await expect(lib.locator('[data-feature="door"]')).toBeInViewport({ ratio: 1 });
+  expect((await featureList.boundingBox())?.height ?? 0).toBeLessThan(alone - 60);
+  expect(await layersShare()).toBeGreaterThanOrEqual(0.33);
+
+  // Either folds away and comes back.
+  await features.click();
+  await expect(lib.locator('[data-feature="door"]')).toHaveCount(0);
+  await features.click();
+  await expect(lib.locator('[data-feature="door"]')).toBeInViewport({ ratio: 1 });
+
+  // Back in planning the wall features are gone and the gallery pieces are unfolded again.
+  await leaveWallSetup(page);
+  await expect(features).toHaveCount(0);
+  await expect(pieces).toHaveAttribute('aria-expanded', 'true');
+  await expect(lib.locator('[data-piece="frame:5x7"]')).toBeInViewport({ ratio: 1 });
 });
 
 test('screenshot: a three-piece selection mid-drag beside a locked piece', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 720 });
   const errors = await openPlanner(page);
-  await library(page).locator('[data-feature="switch-single"]').click();
+  await addWallFeature(page, 'switch-single');
   await addFrame(page, 22, 52);
   await addFrame(page, 34, 52);
   await addFrame(page, 28, 38);

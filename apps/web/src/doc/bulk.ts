@@ -4,7 +4,8 @@
  * `sharedValue`s, and the store applies a `bulkUpdate` as one commit.
  */
 import { contentSize, DEFAULT_FLOATER, defaultMat, floaterFits, frameOpening } from './framing';
-import type { CanvasItem, FrameItem, GalleryItem, ItemId, MatSpec, MirrorItem, Sx } from './types';
+import { tvWithBezel } from './tv';
+import type { CanvasItem, FrameItem, GalleryItem, ItemId, MatSpec, MirrorItem, Sx, TvItem } from './types';
 
 /** What a field shows for a selection: the one value every piece has, or "Mixed". */
 export type SharedValue<T> = { readonly kind: 'same'; readonly value: T } | { readonly kind: 'mixed' };
@@ -34,6 +35,8 @@ export type BulkKind =
   | 'mirrors'
   /** Every piece is a canvas: depth and the floater frame. */
   | 'canvases'
+  /** Every piece is a TV: bezel and mount. */
+  | 'tvs'
   /** Frames and mirrors together: the one field they share, frame colour. */
   | 'framed'
   /** Anything else: no fields in common beyond lock and position. */
@@ -44,7 +47,7 @@ export function bulkKind(items: readonly Pick<GalleryItem, 'type'>[]): BulkKind 
   const types = new Set(items.map((item) => item.type));
   if (types.size === 1) {
     const only = items[0]?.type;
-    return only === 'frame' ? 'frames' : only === 'mirror' ? 'mirrors' : only === 'canvas' ? 'canvases' : 'none';
+    return only === 'frame' ? 'frames' : only === 'mirror' ? 'mirrors' : only === 'canvas' ? 'canvases' : only === 'tv' ? 'tvs' : 'none';
   }
   return [...types].every((t) => t === 'frame' || t === 'mirror') ? 'framed' : 'none';
 }
@@ -64,7 +67,10 @@ export type BulkChange =
   /** Floater on: every canvas without one gets the default. Off: every floater goes. */
   | { readonly field: 'floater'; readonly on: boolean }
   | { readonly field: 'floaterWidth'; readonly value: Sx }
-  | { readonly field: 'floaterColor'; readonly value: string };
+  | { readonly field: 'floaterColor'; readonly value: string }
+  /** A TV's bezel: the screen stays and the outline changes, except on a locked TV, where it is the other way round. */
+  | { readonly field: 'bezel'; readonly value: Sx }
+  | { readonly field: 'mount'; readonly value: TvItem['mount'] };
 
 export type BulkField = BulkChange['field'];
 
@@ -82,12 +88,15 @@ export const BULK_FIELD_NAMES: Record<BulkField, string> = {
   floater: 'floater frame',
   floaterWidth: 'floater width',
   floaterColor: 'floater colour',
+  bezel: 'bezel',
+  mount: 'mount',
 };
 
 /** The fields of a piece a bulk edit may write. */
 export type BulkPatch = Partial<Pick<FrameItem, 'frameWidth' | 'frameColor' | 'mat'>> &
   Partial<Pick<MirrorItem, 'frameWidth' | 'frameColor'>> &
-  Partial<Pick<CanvasItem, 'floater' | 'depth'>>;
+  Partial<Pick<CanvasItem, 'floater' | 'depth'>> &
+  Partial<Pick<TvItem, 'bezel' | 'mount' | 'rect' | 'diagonalInches' | 'utility'>>;
 
 export type BulkResult =
   | {
@@ -114,6 +123,7 @@ const BROKEN = {
   canvas: () => 'would have no room left inside the floater frame',
   noMat: (one: boolean) => `${one ? 'is' : 'are'} too small to take a mat`,
   noFloater: (one: boolean) => `${one ? 'is' : 'are'} too small to take a floater frame`,
+  screen: () => 'would be left with no screen',
 } as const;
 
 const sameMat = (a: MatSpec | null, b: MatSpec | null): boolean =>
@@ -186,7 +196,22 @@ function canvasOutcome(item: CanvasItem, change: BulkChange): Outcome {
   }
 }
 
+function tvOutcome(item: TvItem, change: BulkChange): Outcome {
+  switch (change.field) {
+    case 'bezel': {
+      if (change.value === item.bezel) return null;
+      const patch = tvWithBezel(item, change.value);
+      return patch === null ? { broken: BROKEN.screen } : { patch };
+    }
+    case 'mount':
+      return change.value === item.mount ? null : { patch: { mount: change.value } };
+    default:
+      return null;
+  }
+}
+
 function outcome(item: GalleryItem, change: BulkChange): Outcome {
+  if (item.type === 'tv') return tvOutcome(item, change);
   if (item.type === 'frame') return frameOutcome(item, change);
   if (item.type === 'mirror') return mirrorOutcome(item, change);
   if (item.type === 'canvas') return canvasOutcome(item, change);
@@ -213,10 +238,13 @@ function applies(item: GalleryItem, field: BulkField): boolean {
     case 'floaterWidth':
     case 'floaterColor':
       return item.type === 'canvas' && item.floater !== null;
+    case 'bezel':
+    case 'mount':
+      return item.type === 'tv';
   }
 }
 
-const TYPE_PLURALS = { frame: 'frames', mirror: 'mirrors', canvas: 'canvases' } as const;
+const TYPE_PLURALS = { frame: 'frames', mirror: 'mirrors', canvas: 'canvases', tv: 'TVs' } as const;
 
 /**
  * The change to each of `items` when `change` is applied to the whole selection.
@@ -243,7 +271,7 @@ export function bulkUpdate(items: readonly GalleryItem[], change: BulkChange): B
   const first = broken[0];
   if (first !== undefined) {
     const type = first.item.type;
-    const plural = type === 'frame' || type === 'mirror' || type === 'canvas' ? TYPE_PLURALS[type] : 'pieces';
+    const plural = type === 'frame' || type === 'mirror' || type === 'canvas' || type === 'tv' ? TYPE_PLURALS[type] : 'pieces';
     const kinds = new Set(targets.map((item) => item.type)).size === 1 ? plural : 'pieces';
     // Pieces of different kinds can fail for different reasons: then no one reason is given.
     const why = broken.every((b) => b.why === first.why) ? first.why(broken.length === 1) : 'cannot take that value';

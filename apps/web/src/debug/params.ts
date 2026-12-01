@@ -21,7 +21,8 @@ export interface Params {
   readonly seeds: number;
 }
 
-export const DEFAULT_PARAMS: ParamText = { gap: '2', anchorY: '57', rowAlign: 'center', seed: '1', seeds: '1' };
+/** Seed 0 is Salon's best-ranked layout; Grid and Row ignore the seed. */
+export const DEFAULT_PARAMS: ParamText = { gap: '2', anchorY: '57', rowAlign: 'center', seed: '0', seeds: '1' };
 export const MAX_SEEDS = 64;
 
 export type ParamsResult =
@@ -92,4 +93,21 @@ export function violatingIds(violations: readonly Violation[]): Set<string> {
 export function badgeText(violationCount: number): string {
   if (violationCount === 0) return '0 overlaps';
   return violationCount === 1 ? '1 violation' : `${violationCount} violations`;
+}
+
+/** Which of Salon's ranked layouts a result is, e.g. `layout 3 of 16`. Empty for modes that have only one. */
+export function variantLabel(variants: { readonly index: number; readonly count: number } | undefined): string {
+  return variants === undefined ? '' : `layout ${variants.index + 1} of ${variants.count}`;
+}
+
+/**
+ * True when an earlier run in the list already shows the same ranked layout: Salon's seeds wrap
+ * around at the pool size, so a contact sheet longer than the pool repeats itself.
+ */
+export function isRepeat(
+  variantIndexes: ReadonlyArray<number | undefined>,
+  position: number,
+): boolean {
+  const mine = variantIndexes[position];
+  return mine !== undefined && variantIndexes.indexOf(mine) < position;
 }

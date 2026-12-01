@@ -3,7 +3,7 @@
  * factories that turn them into fixtures. Every size is a whole number of sixteenths.
  * A preset is only a starting point: each fixture is editable once added.
  */
-import { inches, rect, sx } from '@salon/geometry';
+import { inches, rect, sx, type DoorStyle } from '@salon/geometry';
 import { newFixtureId } from './ids';
 import type { DoorFixture, FixtureId, Pt, Rect, SmallFixture, Sx, WindowFixture } from './types';
 
@@ -75,6 +75,47 @@ export const DOOR_DEFAULTS = {
   casingWidth: inches(3.5),
 } as const;
 
+/**
+ * A single bifold: two panels hinged together that fold to one side. US bifolds are sold by
+ * the opening they fill: 24", 30", 32" and 36" wide, 80" tall. 30" is the usual reach-in
+ * closet; pick another width in the inspector. Closet openings are trimmed with a narrower
+ * 2 1/4" casing more often than the 3 1/2" of a passage door.
+ */
+export const FOLDING_DOOR_DEFAULTS = {
+  label: 'Folding door',
+  width: inches(30),
+  height: inches(80),
+  casingWidth: inches(2.25),
+  style: 'folding',
+} as const;
+
+/**
+ * A four-panel bifold pair: two panels fold to each side and the two pairs meet in the
+ * middle. Sold for 48", 60" and 72" openings, 80" tall; 60" (a pair of 30" bifolds) is
+ * the common wide closet.
+ */
+export const DOUBLE_FOLDING_DOOR_DEFAULTS = {
+  label: 'Folding doors',
+  width: inches(60),
+  height: inches(80),
+  casingWidth: inches(2.25),
+  style: 'double-folding',
+} as const;
+
+/** The size and name a new door of each style starts with. */
+export const DOOR_STYLE_DEFAULTS = {
+  hinged: DOOR_DEFAULTS,
+  folding: FOLDING_DOOR_DEFAULTS,
+  'double-folding': DOUBLE_FOLDING_DOOR_DEFAULTS,
+} as const satisfies Record<DoorStyle, Pick<DoorFixture, 'label' | 'width' | 'height' | 'casingWidth' | 'style'>>;
+
+/** What a door of each style is called, in the inspector's Type control and its header. */
+export const DOOR_STYLE_NAMES: Record<DoorStyle, { readonly option: string; readonly kind: string }> = {
+  hinged: { option: 'Hinged', kind: DOOR_DEFAULTS.label },
+  folding: { option: 'Folding', kind: FOLDING_DOOR_DEFAULTS.label },
+  'double-folding': { option: 'Double folding', kind: DOUBLE_FOLDING_DOOR_DEFAULTS.label },
+};
+
 /** A common double-hung window, with 3 1/2" casing and the sill 36" up. */
 export const WINDOW_DEFAULTS = {
   label: 'Window',
@@ -90,7 +131,14 @@ export const CUSTOM_FIXTURE_SIZE: Sx = inches(6);
 export const CUSTOM_FIXTURE_NAMES = { rect: 'Custom rectangle', circle: 'Custom circle' } as const;
 
 /** Everything the library and the wall wizard offer to add, in display order. */
-export type WallFeatureId = 'door' | 'window' | FixturePresetId | 'custom-rect' | 'custom-circle';
+export type WallFeatureId =
+  | 'door'
+  | 'folding-door'
+  | 'double-folding-door'
+  | 'window'
+  | FixturePresetId
+  | 'custom-rect'
+  | 'custom-circle';
 
 export interface WallFeature {
   readonly id: WallFeatureId;
@@ -102,6 +150,8 @@ export interface WallFeature {
 
 export const WALL_FEATURES: readonly WallFeature[] = [
   { id: 'door', name: DOOR_DEFAULTS.label, shape: 'rect', width: DOOR_DEFAULTS.width, height: DOOR_DEFAULTS.height },
+  { id: 'folding-door', name: 'Single folding door', shape: 'rect', width: FOLDING_DOOR_DEFAULTS.width, height: FOLDING_DOOR_DEFAULTS.height },
+  { id: 'double-folding-door', name: 'Double folding doors', shape: 'rect', width: DOUBLE_FOLDING_DOOR_DEFAULTS.width, height: DOUBLE_FOLDING_DOOR_DEFAULTS.height },
   { id: 'window', name: WINDOW_DEFAULTS.label, shape: 'rect', width: WINDOW_DEFAULTS.width, height: WINDOW_DEFAULTS.height },
   ...FIXTURE_PRESETS.map(({ id, name, shape, width, height }) => ({ id, name, shape, width, height })),
   { id: 'custom-rect', name: CUSTOM_FIXTURE_NAMES.rect, shape: 'rect', width: CUSTOM_FIXTURE_SIZE, height: CUSTOM_FIXTURE_SIZE },
@@ -114,9 +164,12 @@ export function isFixturePresetId(id: string): id is FixturePresetId {
 
 // ── Factories ─────────────────────────────────────────────────────
 
-/** A door whose own left edge (not its casing's) is at `x`. */
+/**
+ * A door whose own left edge (not its casing's) is at `x`. `overrides.style` picks which
+ * style's default size and name it starts from; with none it is a hinged door.
+ */
 export function createDoor(x: Sx, overrides: Partial<Omit<DoorFixture, 'type'>> = {}): DoorFixture {
-  return { type: 'door', id: newFixtureId(), ...DOOR_DEFAULTS, x, ...overrides };
+  return { type: 'door', id: newFixtureId(), ...DOOR_STYLE_DEFAULTS[overrides.style ?? 'hinged'], x, ...overrides };
 }
 
 /** A window whose own left edge (not its casing's) is at `x`. */

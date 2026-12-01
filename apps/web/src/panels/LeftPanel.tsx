@@ -1,5 +1,7 @@
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { useId, useState, type ReactNode } from 'react';
+import { canEditFixtures } from '../interaction/selection';
+import { useWizardStore } from '../wizard/useWizardStore';
 import { FixtureLayers, useHasFixtures } from './layers/FixtureLayers';
 import { ItemLayers, useHasItems } from './layers/ItemLayers';
 import { GalleryPieces, OrientationToggle } from './library/GalleryPieces';
@@ -19,8 +21,19 @@ function GroupHeading({ children }: { children: ReactNode }) {
  * scrolled out of view: only the body under it scrolls. When the library is short of room
  * the open groups shrink together, each keeping a few rows, so one can't crowd out the other.
  */
-function LibraryGroup({ title, actions, children }: { title: string; actions?: ReactNode; children: ReactNode }) {
-  const [open, setOpen] = useState(true);
+function LibraryGroup({
+  title,
+  actions,
+  defaultOpen = true,
+  children,
+}: {
+  title: string;
+  actions?: ReactNode;
+  /** Whether the group starts unfolded. */
+  defaultOpen?: boolean;
+  children: ReactNode;
+}) {
+  const [open, setOpen] = useState(defaultOpen);
   const bodyId = useId();
   const Chevron = open ? ChevronDown : ChevronRight;
   return (
@@ -50,22 +63,30 @@ function LibraryGroup({ title, actions, children }: { title: string; actions?: R
 }
 
 /**
- * The left pane: the library on top, layers below. Each lists gallery pieces (frames,
- * canvases, mirrors) first, then wall features (doors, windows, fixtures). The library
- * takes what it needs up to three fifths of the height, and layers get the rest.
+ * The left pane: the library on top, layers below. While planning the library has gallery
+ * pieces (frames, canvases, mirrors) and nothing else. In wall setup it also has the wall
+ * features (doors, windows, fixtures), first, since they are what that state is for: it is
+ * the one place they are added from. The gallery pieces start folded then, to give that list
+ * the room; one click unfolds them. Layers always lists both, so a wall feature can be found
+ * and selected at any time. The library takes what it needs up to three fifths of
+ * the height, and layers get the rest.
  */
 export function LeftPanel() {
+  const wallSetup = useWizardStore(canEditFixtures);
   const hasFixtures = useHasFixtures();
   const hasItems = useHasItems();
   return (
     <aside aria-label="Library and layers" className="flex min-h-0 flex-col border-r bg-background">
       <section aria-label="Library" className="flex max-h-[60%] min-h-0 shrink-0 flex-col">
         <PanelHeading>Library</PanelHeading>
-        <LibraryGroup title="Gallery pieces" actions={<OrientationToggle />}>
+        {wallSetup && (
+          <LibraryGroup title="Wall features">
+            <WallFeatures />
+          </LibraryGroup>
+        )}
+        {/* Keyed on the state, so the group goes back to its default fold on the way in and on the way out. */}
+        <LibraryGroup key={wallSetup ? 'wall-setup' : 'planning'} title="Gallery pieces" defaultOpen={!wallSetup} actions={<OrientationToggle />}>
           <GalleryPieces />
-        </LibraryGroup>
-        <LibraryGroup title="Wall features">
-          <WallFeatures />
         </LibraryGroup>
       </section>
       <section aria-label="Layers" className="min-h-0 flex-1 overflow-y-auto border-t">

@@ -11,6 +11,7 @@ import {
   MIRROR_PIECES,
   pieceName,
   pieceSize,
+  TV_PIECES,
   type LibraryPiece,
 } from './library';
 import { parseDoc } from './schema';
@@ -98,5 +99,48 @@ describe('createPiece', () => {
       expect(parseDoc(doc)).toMatchObject({ ok: true });
       expect(new Set(Object.values(doc.items).map((i) => i.label)).size).toBe(LIBRARY_PIECES.length);
     }
+  });
+});
+
+describe('TV pieces', () => {
+  it('offers one TV per preset, at its outer size with a 1/2" bezel', () => {
+    expect(TV_PIECES.map((p) => [p.id, p.name, p.w, p.h])).toEqual([
+      ['tv:43', '43"', 616, 353],
+      ['tv:50', '50"', 713, 408],
+      ['tv:55', '55"', 783, 447],
+      ['tv:65', '65"', 922, 526],
+      ['tv:75', '75"', 1062, 604],
+      ['tv:85', '85"', 1201, 683],
+    ]);
+    expect(LIBRARY_PIECES).toEqual(expect.arrayContaining([...TV_PIECES]));
+  });
+
+  it('is landscape whichever way the library is turned', () => {
+    const tv = piece('tv:65');
+    expect(pieceSize(tv, 'portrait')).toEqual({ w: 922, h: 526 });
+    expect(pieceSize(tv, 'landscape')).toEqual({ w: 922, h: 526 });
+    expect(pieceName(tv, 'landscape')).toBe('65"');
+  });
+
+  it('makes an unlocked, flat-mounted TV numbered like any other piece', () => {
+    const doc = createEmptyDoc();
+    const first = createPiece(doc, piece('tv:65'), 'portrait', at);
+    expect(first).toMatchObject({
+      type: 'tv',
+      label: 'TV 1',
+      rect: rect(at.x, at.y, 922, 526),
+      rotation: 0,
+      diagonalInches: 65,
+      bezel: 8,
+      mount: 'flat',
+      utility: null,
+      locked: false,
+      mountFixed: false,
+      hangPoints: [],
+    });
+    doc.items[first.id] = first;
+    doc.itemOrder.push(first.id);
+    expect(createPiece(doc, piece('tv:43'), 'landscape', at)).toMatchObject({ label: 'TV 2', diagonalInches: 43 });
+    expect(parseDoc(doc)).toMatchObject({ ok: true });
   });
 });

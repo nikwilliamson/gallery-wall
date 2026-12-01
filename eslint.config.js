@@ -11,7 +11,7 @@ const noUi = {
 };
 
 export default tseslint.config(
-  { ignores: ['.claude/**', '**/dist/**', '**/coverage/**', '**/node_modules/**', '**/playwright-report/**', '**/test-results/**'] },
+  { ignores: ['.claude/**', '**/dist/**', '**/dist-*/**', '**/coverage/**', '**/node_modules/**', '**/playwright-report/**', '**/test-results/**'] },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {

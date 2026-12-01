@@ -1,39 +1,23 @@
 import { formatShapeSize } from '../../doc/display';
 import { WALL_FEATURES, type WallFeatureId } from '../../doc/presets';
+import { canEditFixtures } from '../../interaction/selection';
 import { addWallFeature } from '../../store/actions/fixtures';
 import { docStore, useDocStore } from '../../store/useDocStore';
 import { uiStore } from '../../store/useUiStore';
+import { wizardStore } from '../../wizard/useWizardStore';
 
+/** Adds only in wall setup. The list is not drawn outside it; this is the same rule asked again. */
 const add = (feature: WallFeatureId): void => {
-  addWallFeature(docStore, uiStore, feature);
+  if (canEditFixtures(wizardStore.getState())) addWallFeature(docStore, uiStore, feature);
 };
 
 /**
  * Doors, windows, the fixture presets and the two custom shapes. Clicking one adds it to
- * the wall at a sensible default position and selects it. `compact` drops the sizes and
- * wraps the entries as chips, for the wall wizard.
+ * the wall at a sensible default position and selects it. The library shows this list only
+ * in wall setup, and it is the one place wall features are added from.
  */
-export function WallFeatures({ compact = false }: { compact?: boolean }) {
+export function WallFeatures() {
   const unit = useDocStore((s) => s.doc.displayUnit);
-
-  if (compact) {
-    return (
-      <ul aria-label="Add a wall feature" className="flex flex-wrap gap-1.5">
-        {WALL_FEATURES.map((f) => (
-          <li key={f.id}>
-            <button
-              type="button"
-              data-feature={f.id}
-              onClick={() => add(f.id)}
-              className="rounded-md border bg-background px-2 py-1 text-xs outline-none hover:bg-muted focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
-            >
-              {f.name}
-            </button>
-          </li>
-        ))}
-      </ul>
-    );
-  }
 
   return (
     <ul aria-label="Wall features" className="py-1">

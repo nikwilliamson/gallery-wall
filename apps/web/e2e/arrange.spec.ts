@@ -23,8 +23,8 @@ const outlines = (page: Page): Locator => page.locator('svg [data-selection-for]
 const keyOutline = (page: Page): Locator => page.locator('svg [data-key-object="true"]');
 const undo = (page: Page): Locator => page.getByRole('button', { name: 'Undo' });
 const field = (scope: Locator, name: string): Locator => scope.getByRole('textbox', { name, exact: true });
-const fromLeft = (page: Page): Locator => field(inspector(page), 'From left (left edge)');
-const fromFloor = (page: Page): Locator => field(inspector(page), 'From floor (bottom edge)');
+const fromLeft = (page: Page): Locator => field(inspector(page), 'Left edge, from left wall');
+const fromFloor = (page: Page): Locator => field(inspector(page), 'Bottom edge, from floor');
 const action = (page: Page, name: string): Locator => inspector(page).getByRole('button', { name, exact: true });
 const choice = (page: Page, group: string, name: string): Locator =>
   inspector(page).getByRole('radiogroup', { name: group, exact: true }).getByRole('radio', { name, exact: true });
@@ -141,7 +141,7 @@ test('Align top brings three frames to the highest top edge, in one undo step, a
   await addFrame(page, 60, 36);
   await selectAll(page);
   await expect(outlines(page)).toHaveCount(3);
-  await expect(inspector(page).getByRole('heading', { name: 'Arrange' })).toBeVisible();
+  await expect(inspector(page).getByRole('heading', { name: 'Arrange', exact: true })).toBeVisible();
   await expect(inspector(page).getByTestId('align-reference')).toContainText('the edges of the selection');
 
   await action(page, 'Align top edges').click();

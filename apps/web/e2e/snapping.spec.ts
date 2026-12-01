@@ -25,8 +25,8 @@ const guides = (page: Page, kind?: string): Locator =>
   page.locator(`svg [data-layer="guides"] ${kind === undefined ? '[data-guide]' : `[data-guide="${kind}"]`}`);
 const readout = (page: Page, side: 'left' | 'right' | 'top' | 'bottom'): Locator => page.locator(`svg [data-readout="${side}"]`);
 const field = (scope: Locator, name: string): Locator => scope.getByRole('textbox', { name, exact: true });
-const fromLeft = (page: Page): Locator => field(inspector(page), 'From left (left edge)');
-const fromFloor = (page: Page): Locator => field(inspector(page), 'From floor (bottom edge)');
+const fromLeft = (page: Page): Locator => field(inspector(page), 'Left edge, from left wall');
+const fromFloor = (page: Page): Locator => field(inspector(page), 'Bottom edge, from floor');
 const height = (page: Page): Locator => field(inspector(page), 'Height');
 
 async function type(target: Locator, text: string): Promise<void> {

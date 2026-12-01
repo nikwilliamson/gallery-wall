@@ -1,5 +1,6 @@
 import { DEFAULT_CONSTRAINTS, inches, inchesRounded, SX_PER_INCH, sx } from '@salon/geometry';
 import { newDocId, newItemId } from './ids';
+import { DEFAULT_TV_BEZEL, diagonalFromOuter } from './tv';
 import type {
   CanvasItem,
   DocId,
@@ -124,21 +125,13 @@ export function createMirror(rect: Rect, overrides: ItemOverrides<MirrorItem> = 
   };
 }
 
-const DEFAULT_TV_BEZEL: Sx = inches(0.5);
-
-/** The screen diagonal implied by a TV's outer rect and bezel, in inches to one decimal. */
-function tvDiagonalInches(rect: Rect, bezel: Sx): number {
-  const w = Math.max(0, rect.w - 2 * bezel);
-  const h = Math.max(0, rect.h - 2 * bezel);
-  return Math.round((Math.hypot(w, h) / SX_PER_INCH) * 10) / 10;
-}
-
+/** A TV with this outline; its diagonal is read off the screen the bezel leaves, unless given. */
 export function createTv(rect: Rect, overrides: ItemOverrides<TvItem> = {}): TvItem {
   const bezel = overrides.bezel ?? DEFAULT_TV_BEZEL;
   return {
     ...itemBase(rect, inches(2)),
     type: 'tv',
-    diagonalInches: tvDiagonalInches(rect, bezel),
+    diagonalInches: diagonalFromOuter(rect.w, rect.h, bezel),
     bezel,
     mount: 'flat',
     utility: null,

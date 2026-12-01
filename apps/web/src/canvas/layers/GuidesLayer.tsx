@@ -49,9 +49,9 @@ export function SelectionOutlines({ outlines, wallHeight, theme, pxPerUnit }: Sh
 /**
  * The lock badge (LOCK-2): a padlock on a small disc, pinned inside the piece's top-right
  * corner at a fixed size on screen. Drawn in a 16-unit box and scaled, with presentation
- * attributes only.
+ * attributes only. The canvas also puts it on a selected wall feature outside wall setup.
  */
-function LockBadge({ id, rect, wallHeight, theme, pxPerUnit }: Shared & SelectionOutline) {
+export function LockBadge({ id, rect, title = 'Locked', wallHeight, theme, pxPerUnit }: Shared & SelectionOutline & { title?: string }) {
   const box = rectToSvg(rect, wallHeight);
   const size = theme.lockBadgePx / pxPerUnit;
   const inset = 3 / pxPerUnit;
@@ -61,7 +61,7 @@ function LockBadge({ id, rect, wallHeight, theme, pxPerUnit }: Shared & Selectio
   const y = fits ? box.y + inset : box.y - size / 2;
   return (
     <g data-lock-for={id} transform={`translate(${x} ${y}) scale(${size / 16})`}>
-      <title>Locked</title>
+      <title>{title}</title>
       <circle cx={8} cy={8} r={7.5} fill={theme.lockBadgeFill} stroke={theme.lockBadgeStroke} strokeWidth={0.75} />
       <path d="M5.75 7.5 V6 a2.25 2.25 0 0 1 4.5 0 V7.5" fill="none" stroke={theme.lockGlyphFill} strokeWidth={1.25} strokeLinecap="round" />
       <rect x={4.5} y={7.25} width={7} height={5} rx={1} fill={theme.lockGlyphFill} />

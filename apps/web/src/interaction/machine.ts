@@ -10,6 +10,8 @@
  * - drag a piece to move it and, if it is selected, everything movable selected with it;
  *   with Alt held when the press starts, the drag moves copies and leaves the originals;
  * - click empty wall to clear the selection, or drag from it to draw a marquee;
+ * - a wall feature outside wall setup is part of the wall (the scene has it locked): a click
+ *   selects it, and a drag that starts on it draws a marquee as on empty wall;
  * - drag a piece out of the library onto the wall (`placingFromLibrary`);
  * - drag one of the eight handles of the one selected, unlocked gallery item to resize it
  *   (`resizing`): Shift flips the aspect lock, Alt resizes about the centre, and the size
@@ -128,9 +130,14 @@ export type InteractionState =
       /** The guides the set is on at `delta`. */
       readonly guides: readonly SnapGuide[];
     }
-  /** Pointer is down on empty wall and has not moved past the threshold. */
+  /**
+   * Pointer is down on empty wall, or on a locked fixture (`clicked`), and has not moved
+   * past the threshold.
+   */
   | {
       readonly mode: 'pressingEmpty';
+      /** The locked fixture under the press, which a release without a drag selects. */
+      readonly clicked?: string;
       readonly base: readonly string[];
       readonly additive: boolean;
       readonly scene: Scene;
@@ -246,8 +253,10 @@ function dragTo(drag: Pick<Moving, 'limits' | 'anchor' | 'scene' | 'snap' | 'box
 /**
  * The drag a press turns into, or null if the pressed piece does not drag. A plain drag
  * moves every unlocked piece in the selection, and starts only from an unlocked one: a
- * locked piece selects but never moves (SEL-1). An Alt-drag copies every gallery item in
- * the selection, locked or not (the originals stay put either way), and never a fixture.
+ * locked piece selects but never moves (SEL-1), and outside wall setup the scene has every
+ * fixture locked, so one selected along with gallery pieces stays behind. An Alt-drag
+ * copies every gallery item in the selection, locked or not (the originals stay put either
+ * way), and never a fixture.
  */
 function startMoving(press: Pressing, wall: Point, threshold: number | null | undefined): InteractionState | null {
   const { scene, selection, copy, startWall } = press;
@@ -350,6 +359,19 @@ export function reduce(state: InteractionState, event: InteractionEvent): Reduct
           guides: NO_GUIDES,
         });
       }
+      // A fixture the scene has locked (wall setup is closed) is part of the wall: nothing
+      // changes yet. A release selects it as a click would; a drag draws a marquee.
+      if (scene.pieces.some((p) => p.id === target.id && p.kind === 'fixture' && p.locked)) {
+        return stay({
+          mode: 'pressingEmpty',
+          clicked: target.id,
+          base: selection,
+          additive,
+          scene,
+          startScreen: event.screen,
+          startWall: event.wall,
+        });
+      }
       // An unselected piece is selected on the press, so a drag that follows moves it.
       // A selected one keeps the selection as it is until the release shows this was a click.
       const wasSelected = selection.includes(target.id);
@@ -433,9 +455,18 @@ export function reduce(state: InteractionState, event: InteractionEvent): Reduct
           if (ids.length === 0 || (delta.x === 0 && delta.y === 0)) return stay(IDLE);
           return { state: IDLE, effects: [{ type: copy ? 'duplicate' : 'move', ids, delta }] };
         }
-        case 'pressingEmpty':
+        case 'pressingEmpty': {
+          const { clicked, base, additive } = state;
+          if (clicked !== undefined) {
+            // A click on a locked fixture: it is selected alone, or with Shift toggled in or
+            // out. One that is already selected stays as it is (a fixture is never the key object).
+            const selected = base.includes(clicked);
+            if (additive) return { state: IDLE, effects: [{ type: 'select', ids: selected ? base.filter((id) => id !== clicked) : [...base, clicked] }] };
+            return { state: IDLE, effects: selected ? [] : [{ type: 'select', ids: [clicked] }] };
+          }
           // A click on empty wall clears the selection; with Shift held it is left alone.
-          return { state: IDLE, effects: state.additive || state.base.length === 0 ? [] : [{ type: 'select', ids: [] }] };
+          return { state: IDLE, effects: additive || base.length === 0 ? [] : [{ type: 'select', ids: [] }] };
+        }
         case 'marquee':
         case 'idle':
           return stay(IDLE);

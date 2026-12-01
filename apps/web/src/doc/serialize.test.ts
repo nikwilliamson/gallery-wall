@@ -1,8 +1,10 @@
+import type { DoorStyle } from '@salon/geometry';
 import { describe, expect, it } from 'vitest';
 import { createEmptyDoc } from './defaults';
 import { createMigrator, CURRENT_SCHEMA_VERSION, migrate, MigrationError, type MigrationStep } from './migrations';
 import { exportDoc, importDoc } from './serialize';
 import { createSampleDoc } from './testing';
+import type { FixtureId, WallDoc } from './types';
 
 /** A made-up version 0 that called the wall's name `title`. */
 const v0ToV1: MigrationStep = {
@@ -125,6 +127,63 @@ describe('exportDoc / importDoc', () => {
     expect(importDoc('{"schemaVersion": 0}', { migrate: boom })).toEqual({
       ok: false,
       errors: ['step exploded'],
+    });
+  });
+});
+
+describe('door style', () => {
+  const withDoorStyle = (style: DoorStyle | undefined) => {
+    const doc = createSampleDoc();
+    for (const [key, f] of Object.entries(doc.fixtures)) {
+      if (f.type !== 'door') continue;
+      const { type, id, label, x, width, height, casingWidth } = f;
+      const bare = { type, id, label, x, width, height, casingWidth };
+      doc.fixtures[key as FixtureId] = style === undefined ? bare : { ...bare, style };
+    }
+    return doc;
+  };
+
+  it.each(['hinged', 'folding', 'double-folding'] as const)('round-trips a %s door through export and import', (style) => {
+    const doc = withDoorStyle(style);
+    const text = exportDoc(doc);
+    expect(text).toContain(`"style": "${style}"`);
+    expect(importDoc(text)).toEqual({ ok: true, doc });
+  });
+
+  it('round-trips a door saved without a style, at the same schema version, adding nothing', () => {
+    const doc = withDoorStyle(undefined);
+    const text = exportDoc(doc);
+    expect(text).not.toContain('"style"');
+    expect(doc.schemaVersion).toBe(CURRENT_SCHEMA_VERSION);
+    const result = importDoc(text);
+    expect(result).toEqual({ ok: true, doc });
+    if (result.ok) expect(exportDoc(result.doc)).toBe(text);
+  });
+});
+
+describe('position references', () => {
+  it('a doc without them exports without the field and imports as it was', () => {
+    const doc = createSampleDoc();
+    const text = exportDoc(doc);
+    expect(text).not.toContain('positionRefs');
+    expect(importDoc(text)).toEqual({ ok: true, doc });
+  });
+
+  it('round-trip through export and import, at the same schema version', () => {
+    const doc = { ...createSampleDoc(), positionRefs: { item1: { x: 'right', y: 'ceiling' }, fixture1: { y: 'center' } } } satisfies WallDoc;
+    const text = exportDoc(doc);
+    expect(text).toContain('"positionRefs"');
+    const result = importDoc(text);
+    expect(result).toEqual({ ok: true, doc });
+    if (result.ok) expect(result.doc.schemaVersion).toBe(1);
+    expect(exportDoc(result.ok ? result.doc : doc)).toBe(text);
+  });
+
+  it('reports a bad reference with its path', () => {
+    const text = exportDoc({ ...createSampleDoc(), positionRefs: { item1: { x: 'right' } } });
+    expect(importDoc(text.replace('"x": "right"', '"x": "far"'))).toEqual({
+      ok: false,
+      errors: ['positionRefs.item1.x: expected "left", "right" or "center"'],
     });
   });
 });

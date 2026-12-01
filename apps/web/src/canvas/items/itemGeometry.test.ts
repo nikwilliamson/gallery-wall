@@ -1,6 +1,6 @@
 import { inches, rect } from '@salon/geometry';
 import { describe, expect, it } from 'vitest';
-import { canvasGeometry, fitLabel, FLOATER_GAP, frameGeometry, insetBox, mirrorGeometry } from './itemGeometry';
+import { canvasGeometry, fitLabel, FLOATER_GAP, frameGeometry, insetBox, mirrorGeometry, tvGeometry } from './itemGeometry';
 
 const box = (x: number, y: number, w: number, h: number) => ({ x, y, w, h });
 
@@ -155,5 +155,39 @@ describe('mirrorGeometry: a rotated oval', () => {
     const wide = mirrorGeometry({ rect: rect(0, 0, inches(30), inches(20)), shape: 'oval', frameWidth: inches(1) });
     if (tall.shape === 'rect' || wide.shape === 'rect') throw new Error('not an oval');
     expect([wide.outer.rx, wide.outer.ry]).toEqual([tall.outer.ry, tall.outer.rx]);
+  });
+});
+
+describe('tvGeometry', () => {
+  const outer = rect(1000, 600, 922, 526);
+
+  it('is a screen inside a bezel of the bezel width, with the label on the screen', () => {
+    const g = tvGeometry({ rect: outer, bezel: inches(0.5), utility: null });
+    expect(g).toEqual({ outer, screen: box(1008, 608, 906, 510), utility: null, labelBox: box(1008, 608, 906, 510), captionBox: null });
+    expect(tvGeometry({ rect: outer, bezel: inches(0), utility: null }).screen).toEqual(box(1000, 600, 922, 526));
+  });
+
+  it('never draws a negative screen', () => {
+    expect(tvGeometry({ rect: rect(0, 0, 100, 40), bezel: inches(4), utility: null }).screen).toEqual(box(20, 20, 60, 0));
+  });
+
+  it('puts the marker at its offset from the left and bottom edges, the label on the taller side of it', () => {
+    const low = tvGeometry({ rect: outer, bezel: inches(0.5), utility: { kind: 'outlet', offset: rect(440, 96, 44, 72) } });
+    expect(low.utility).toEqual(box(1440, 696, 44, 72));
+    // Above the marker: from its top (768) to the screen's top (1118). The caption gets the strip under it.
+    expect(low.labelBox).toEqual(box(1008, 768, 906, 350));
+    expect(low.captionBox).toEqual(box(1008, 608, 906, 88));
+
+    const high = tvGeometry({ rect: outer, bezel: inches(0.5), utility: { kind: 'cableBox', offset: rect(100, 380, 192, 128) } });
+    expect(high.utility).toEqual(box(1100, 980, 192, 128));
+    expect(high.labelBox).toEqual(box(1008, 608, 906, 372));
+    expect(high.captionBox).toEqual(box(1008, 1108, 906, 10));
+  });
+
+  it('cuts a marker that pokes out to the outline, and gives no caption strip where there is no room', () => {
+    const g = tvGeometry({ rect: outer, bezel: inches(0.5), utility: { kind: 'cableBox', offset: rect(800, 0, 192, 128) } });
+    expect(g.utility).toEqual(box(1800, 600, 122, 128));
+    expect(g.captionBox).toBeNull();
+    expect(g.labelBox).toEqual(box(1008, 728, 906, 390));
   });
 });

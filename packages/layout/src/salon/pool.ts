@@ -1,0 +1,124 @@
+/**
+ * The pool: every variant packed, scored, de-duplicated and ranked.
+ *
+ * 1. Pack each variant (pack.ts). A variant that leaves a frame out is
+ *    dropped; the smallest left-out set is remembered for the failure report.
+ * 2. Drop exact repeats: layouts with the same canonical key (canonical.ts).
+ * 3. Score the rest (score.ts) and sort, best first. The sort is stable, so
+ *    equal scores keep the order the variants ran in.
+ * 4. Walk down the list and keep a layout only if it does not look like one
+ *    already kept (70% of its frame area in the same place), until 16 are kept.
+ *
+ * The caller's seed then picks `pool[seed mod size]`: seed 0 is the best
+ * layout and each next seed is the next best one that looks different.
+ *
+ * `firstFit` is the cheap question the failure report asks many times: does
+ * any of the first few variants, or a fallback, place every frame?
+ *
+ * Both draw on budgets of candidate evaluations (tuning.ts). Variants run in
+ * order until the budget is spent, so a call's cost is bounded for any input
+ * and never depends on how fast the machine is.
+ */
+import type { LayoutItem } from '../types';
+import type { PlacedItem } from './blocks';
+import { canonicalKey, similarity } from './canonical';
+import { pack, type Packed } from './pack';
+import type { Env, Plan } from './plan';
+import { scoreLayout, type Score } from './score';
+import {
+  CALL_EVALUATIONS,
+  FALLBACK_EVALUATIONS,
+  FIT_VARIANTS,
+  POOL_SIZE,
+  SAME_LOOK,
+  SAME_LOOK_GAPS,
+} from './tuning';
+import { fallbackVariants, makeVariants, variantCount, type Variant } from './variants';
+
+export interface Ranked {
+  readonly frames: readonly PlacedItem[];
+  readonly score: Score;
+  readonly key: string;
+}
+
+export interface Pool {
+  /** Distinct layouts, best first. Empty when no variant placed every frame. */
+  readonly layouts: Ranked[];
+  /** The frames left out by the variant that came closest; empty when a layout was found. */
+  readonly unplaced: readonly LayoutItem[];
+  /**
+   * True when no layout was found and a budget ran out first: the frames may well fit, there were
+   * just too many of them to find out.
+   */
+  readonly exhausted: boolean;
+}
+
+/** Best first, skipping any layout that looks like one already kept. `layouts` must be sorted. */
+export function distinct(layouts: readonly Ranked[], tolerance: number): Ranked[] {
+  const kept: Ranked[] = [];
+  for (const cand of layouts) {
+    if (kept.length >= POOL_SIZE) break;
+    if (kept.every((k) => similarity(cand.frames, k.frames, tolerance) < SAME_LOOK)) kept.push(cand);
+  }
+  return kept;
+}
+
+/** Packs the variants in order until the budget is spent or `each` returns true. Returns whether it did. */
+function packEach(
+  env: Env,
+  plan: Plan,
+  variants: readonly Variant[],
+  budget: { left: number },
+  each: (packed: Packed) => boolean,
+): boolean {
+  for (const variant of variants) {
+    if (budget.left <= 0) return false;
+    const packed = pack(env, plan, variant, budget.left);
+    budget.left -= packed.evaluations;
+    if (each(packed)) return true;
+  }
+  return false;
+}
+
+/** `items` must not be empty. */
+export function buildPool(env: Env, plan: Plan, items: readonly LayoutItem[]): Pool {
+  const layouts: Ranked[] = [];
+  const seen = new Set<string>();
+  let unplaced: readonly LayoutItem[] = items;
+  const collect = (packed: Packed): boolean => {
+    if (packed.unplaced.length > 0) {
+      if (packed.unplaced.length < unplaced.length) unplaced = packed.unplaced;
+      return false;
+    }
+    const key = canonicalKey(packed.frames);
+    if (!seen.has(key)) {
+      seen.add(key);
+      layouts.push({ frames: packed.frames, score: scoreLayout(packed.frames, env, plan), key });
+    }
+    return false;
+  };
+  const budget = { left: CALL_EVALUATIONS };
+  packEach(env, plan, makeVariants(env, plan, items, variantCount(items.length)), budget, collect);
+  if (layouts.length === 0) {
+    const reserve = { left: FALLBACK_EVALUATIONS };
+    packEach(env, plan, fallbackVariants(env, items), reserve, collect);
+    if (layouts.length === 0) return { layouts, unplaced, exhausted: budget.left <= 0 || reserve.left <= 0 };
+  }
+  layouts.sort((a, b) => b.score.total - a.score.total);
+  return { layouts: distinct(layouts, SAME_LOOK_GAPS * env.gap + env.q), unplaced: [], exhausted: false };
+}
+
+/**
+ * True when one of the first `FIT_VARIANTS` variants or a fallback places every
+ * frame within the budget. `buildPool` runs the same variants with at least as
+ * much budget, so true here means a real call finds a layout. A variant cut
+ * short by the budget counts as not fitting: this errs on the side of
+ * promising nothing.
+ */
+export function firstFit(env: Env, plan: Plan, items: readonly LayoutItem[], budget: { left: number }): boolean {
+  const placedAll = (packed: Packed): boolean => packed.unplaced.length === 0;
+  const first = makeVariants(env, plan, items, Math.min(FIT_VARIANTS, variantCount(items.length)));
+  return (
+    packEach(env, plan, first, budget, placedAll) || packEach(env, plan, fallbackVariants(env, items), budget, placedAll)
+  );
+}

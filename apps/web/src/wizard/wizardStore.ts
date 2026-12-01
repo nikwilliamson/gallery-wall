@@ -2,6 +2,10 @@
  * The wall wizard's own state: whether it is showing and which step it is on. It is not
  * part of the document and never an undo step; everything the wizard changes about the
  * wall goes through the same store actions as the inspector.
+ *
+ * `open` is also the planner's state: open is wall setup, closed is planning. Wall
+ * features (every fixture) can be added and changed only while it is open; the rule is
+ * `canEditFixtures` in `interaction/selection.ts`, which reads this state.
  * No React here; see `useWizardStore.ts` for the hook.
  */
 import { createStore, type StoreApi } from 'zustand/vanilla';
@@ -13,8 +17,8 @@ export type WizardStep = (typeof WIZARD_STEPS)[number];
 export interface WizardState {
   readonly open: boolean;
   readonly step: WizardStep;
-  /** Opens the wizard at its first step. */
-  start(): void;
+  /** Opens the wizard at its first step, or at `step` ("Edit in wall setup" opens at the wall features). */
+  start(step?: WizardStep): void;
   /** Forward one step; on the last step it stays put (finishing is `close`). */
   next(): void;
   /** Back one step; on the first step it stays put. */
@@ -35,8 +39,8 @@ export function createWizardStore(): WizardStore {
   return createStore<WizardState>()((set, get) => ({
     open: false,
     step: 'size',
-    start() {
-      set({ open: true, step: 'size' });
+    start(step = 'size') {
+      set({ open: true, step });
     },
     next() {
       set({ step: stepFrom(get().step, 1) });

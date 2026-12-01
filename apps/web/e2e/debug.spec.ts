@@ -30,6 +30,19 @@ test('Row lays out the 12 small frames with no overlaps', async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
+test('Salon lays out the clear wall with no overlaps', async ({ page }) => {
+  const errors = await openDebug(page);
+  await page.getByLabel('Fixture', { exact: true }).selectOption({ label: 'Salon: clear wall' });
+  await page.getByRole('button', { name: 'Salon', exact: true }).click();
+
+  await expect(page.getByTestId('item')).toHaveCount(12);
+  await expect(page.getByTestId('overlap-badge')).toHaveText('0 overlaps');
+  // Seed 0 is the best of the ranked pool.
+  await expect(page.getByTestId('variant-label')).toContainText('layout 1 of');
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
 test('invalid fixture JSON shows a readable error and does not crash', async ({ page }) => {
   const errors = await openDebug(page);
   const textarea = page.getByLabel('Fixture JSON');

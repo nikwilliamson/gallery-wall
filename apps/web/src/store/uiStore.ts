@@ -6,12 +6,28 @@
 import { createStore, type StoreApi } from 'zustand/vanilla';
 import type { Point, Viewport } from '../canvas/viewport';
 import type { Orientation } from '../doc/framing';
-import type { FixtureId, GroupId, ItemId } from '../doc/types';
+import type { LayoutFitFailure, LayoutSummary } from '../doc/layoutMessages';
+import type { RowAlign } from '../doc/toLayoutRequest';
+import type { FixtureId, GroupId, ItemId, LayoutMode, Sx } from '../doc/types';
 import type { AlignTarget, DistributeBy } from '../interaction/arrange';
 
 export type SelectableId = ItemId | FixtureId | GroupId;
 
 export type { AlignTarget, DistributeBy } from '../interaction/arrange';
+
+/**
+ * Where auto-distribute stands. `revision` is the doc store's revision the outcome belongs
+ * to: once the doc has changed again, the message is about a wall that no longer exists
+ * and the panel stops showing it.
+ */
+export type LayoutRunState =
+  | { readonly status: 'idle' }
+  | { readonly status: 'running'; readonly mode: LayoutMode; readonly since: number }
+  | { readonly status: 'done'; readonly summary: LayoutSummary; readonly revision: number }
+  | { readonly status: 'failed'; readonly failure: LayoutFitFailure; readonly revision: number }
+  | { readonly status: 'error'; readonly mode: LayoutMode | null; readonly message: string; readonly revision: number };
+
+export const LAYOUT_IDLE: LayoutRunState = { status: 'idle' };
 
 export interface UiState {
   /** Null until the canvas has been measured and the wall fitted to it. */
@@ -38,7 +54,22 @@ export interface UiState {
    * the first duplicate on this wall.
    */
   readonly lastDuplicateOffset: Point | null;
+  /** The auto-distribute run in flight, or how the last one ended. */
+  readonly layout: LayoutRunState;
+  /** The gap auto-distribute uses, when it is not the wall's minimum gap. It never changes the wall's own rule. */
+  readonly layoutGap: Sx | null;
+  /** Grid: a different gap across and up, or null for one gap. */
+  readonly layoutGridGaps: { readonly x: Sx; readonly y: Sx } | null;
+  /** Row: which edges line up. A preference, so `reset` keeps it. */
+  readonly layoutRowAlign: RowAlign;
+  /** Whether "Arrange automatically" is unfolded while a single piece is selected. A preference, so `reset` keeps it. */
+  readonly layoutPanelOpen: boolean;
 
+  setLayout(state: LayoutRunState): void;
+  setLayoutGap(gap: Sx | null): void;
+  setLayoutGridGaps(gaps: { readonly x: Sx; readonly y: Sx } | null): void;
+  setLayoutRowAlign(align: RowAlign): void;
+  setLayoutPanelOpen(open: boolean): void;
   setViewport(viewport: Viewport): void;
   /** Applies `change` to the current viewport. Does nothing before the first fit. */
   updateViewport(change: (viewport: Viewport) => Viewport): void;
@@ -73,7 +104,27 @@ export function createUiStore(): UiStore {
     enteredGroupId: null,
     libraryOrientation: 'portrait',
     lastDuplicateOffset: null,
+    layout: LAYOUT_IDLE,
+    layoutGap: null,
+    layoutGridGaps: null,
+    layoutRowAlign: 'center',
+    layoutPanelOpen: false,
 
+    setLayout(state) {
+      set({ layout: state });
+    },
+    setLayoutGap(gap) {
+      if (gap !== get().layoutGap) set({ layoutGap: gap });
+    },
+    setLayoutGridGaps(gaps) {
+      set({ layoutGridGaps: gaps === null ? null : { x: gaps.x, y: gaps.y } });
+    },
+    setLayoutRowAlign(align) {
+      if (align !== get().layoutRowAlign) set({ layoutRowAlign: align });
+    },
+    setLayoutPanelOpen(open) {
+      if (open !== get().layoutPanelOpen) set({ layoutPanelOpen: open });
+    },
     setViewport(viewport) {
       if (!sameViewport(get().viewport, viewport)) set({ viewport });
     },
@@ -109,7 +160,16 @@ export function createUiStore(): UiStore {
       set({ lastDuplicateOffset: offset === null ? null : { x: offset.x, y: offset.y } });
     },
     reset() {
-      set({ viewport: null, selection: [], keyObjectId: null, enteredGroupId: null, lastDuplicateOffset: null });
+      set({
+        viewport: null,
+        selection: [],
+        keyObjectId: null,
+        enteredGroupId: null,
+        lastDuplicateOffset: null,
+        layout: LAYOUT_IDLE,
+        layoutGap: null,
+        layoutGridGaps: null,
+      });
     },
   }));
 }

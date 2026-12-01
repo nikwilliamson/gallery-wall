@@ -6,6 +6,7 @@ import { CanvasView } from '../items/CanvasView';
 import { FrameView } from '../items/FrameView';
 import { MirrorView } from '../items/MirrorView';
 import type { ItemViewProps } from '../items/shared';
+import { TvView } from '../items/TvView';
 import type { CanvasTheme } from '../theme';
 import { rectToSvg } from '../viewport';
 
@@ -17,8 +18,10 @@ function ItemView({ item, ...view }: ItemViewProps & { item: GalleryItem }) {
       return <CanvasView item={item} {...view} />;
     case 'mirror':
       return <MirrorView item={item} {...view} />;
+    case 'tv':
+      return <TvView item={item} {...view} />;
     default:
-      // TVs, shelves and objects get their own renderers in M1.12; until then, their outline.
+      // Shelves and objects get their own renderers in M1.12; until then, their outline.
       return (
         <rect
           data-part="placeholder"

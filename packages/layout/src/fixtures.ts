@@ -63,4 +63,132 @@ export const gateWallSmall: LayoutFixture = {
   items: sized('s', Array.from({ length: 12 }, () => [5, 7] as const)),
 };
 
-export const fixtures: LayoutFixture[] = [gateWallEqual, gateWallMixed, gateWallMixedMedium, gateWallSmall];
+/**
+ * The eight Salon walls (docs/spikes/S1b-salon.md). The zone is the whole usable
+ * wall: the wall inset 3" at the sides and top and above a 5" baseboard. Doors,
+ * the window, the TV and the sofa are obstacles inside it.
+ */
+const usable = (w: number, h: number): Rect => rect(3 * IN, 5 * IN, (w - 6) * IN, (h - 8) * IN);
+const CLEARANCE = sx(3 * IN);
+const salonZone = usable(144, 96);
+
+const twelveMixed: ReadonlyArray<readonly [number, number]> = [
+  [16, 20], [11, 14], [11, 14], [8, 10], [8, 10], [8, 10],
+  [5, 7], [5, 7], [12, 12], [10, 8], [14, 11], [7, 5],
+];
+const nineMixed: ReadonlyArray<readonly [number, number]> = [
+  [16, 20], [11, 14], [14, 11], [8, 10], [8, 10], [12, 12], [10, 8], [5, 7], [7, 5],
+];
+const twentyFiveMixed: ReadonlyArray<readonly [number, number]> = [
+  [16, 20], [16, 20], [20, 16], [11, 14], [11, 14], [11, 14], [14, 11], [14, 11],
+  [8, 10], [8, 10], [8, 10], [8, 10], [8, 10], [10, 8], [10, 8], [10, 8],
+  [12, 12], [12, 12], [5, 7], [5, 7], [5, 7], [7, 5], [7, 5], [8, 8], [6, 6],
+];
+
+export const salonClear: LayoutFixture = {
+  name: 'Salon: clear wall',
+  wall,
+  zone: salonZone,
+  obstacles: [],
+  items: sized('a', twelveMixed),
+};
+
+export const salonTv: LayoutFixture = {
+  name: 'Salon: TV at center',
+  wall,
+  zone: salonZone,
+  // 65" TV, 56.7" x 31.9" rounded to 908 x 510 sixteenths, centered on (72", 57"). Its clearance is the gap.
+  obstacles: [{ id: 'tv', rect: rect(72 * IN - 454, 57 * IN - 255, 908, 510), clearance: sx(2 * IN) }],
+  items: sized('b', [
+    [16, 20], [11, 14], [11, 14], [14, 11], [8, 10], [8, 10], [12, 12], [10, 8], [5, 7], [7, 5],
+  ]),
+};
+
+export const salonDoorLeft: LayoutFixture = {
+  name: 'Salon: door at left',
+  wall,
+  zone: salonZone,
+  obstacles: [
+    // 36" x 80" door at x = 8" with 3.5" casing on three sides.
+    { id: 'door', rect: rect(4.5 * IN, 0, 43 * IN, 83.5 * IN), clearance: CLEARANCE },
+    { id: 'switch', rect: rect(52 * IN, 46 * IN, 44, 72), clearance: CLEARANCE }, // 2 3/4" x 4 1/2" plate
+    { id: 'vent', rect: rect(100 * IN, 84 * IN, 12 * IN, 6 * IN), clearance: CLEARANCE },
+  ],
+  items: sized('m', twelveMixed),
+};
+
+export const salonSwitch: LayoutFixture = {
+  name: 'Salon: switch mid-wall',
+  wall,
+  zone: salonZone,
+  obstacles: [{ id: 'switch', rect: rect(72 * IN - 22, 48 * IN - 36, 44, 72), clearance: CLEARANCE }],
+  items: sized('d', nineMixed),
+};
+
+export const salonNarrow: LayoutFixture = {
+  name: 'Salon: narrow wall',
+  wall: rect(0, 0, 36 * IN, 96 * IN),
+  zone: rect(3 * IN, 8 * IN, 30 * IN, 80 * IN),
+  obstacles: [],
+  items: sized('e', [[16, 20], [11, 14], [11, 14], [8, 10], [8, 10], [12, 12], [5, 7], [7, 5]]),
+};
+
+export const salonWindow: LayoutFixture = {
+  name: 'Salon: window, 25 frames',
+  wall: rect(0, 0, 192 * IN, 108 * IN),
+  zone: usable(192, 108),
+  // 48" x 48" window at x = 30", sill at 36", 3.5" casing all round.
+  obstacles: [{ id: 'window', rect: rect(26.5 * IN, 32.5 * IN, 55 * IN, 55 * IN), clearance: CLEARANCE }],
+  items: sized('g', twentyFiveMixed),
+};
+
+export const salonDoorMid: LayoutFixture = {
+  name: 'Salon: door mid-wall',
+  wall: rect(0, 0, 168 * IN, 96 * IN),
+  zone: usable(168, 96),
+  // 36" x 80" door centered on a 14' wall, 3.5" casing.
+  obstacles: [{ id: 'door', rect: rect(62.5 * IN, 0, 43 * IN, 83.5 * IN), clearance: CLEARANCE }],
+  items: sized('h', [
+    [16, 20], [16, 20], [11, 14], [11, 14], [14, 11], [14, 11], [8, 10],
+    [8, 10], [8, 10], [10, 8], [12, 12], [12, 12], [5, 7], [7, 5],
+  ]),
+};
+
+export const salonSofa: LayoutFixture = {
+  name: 'Salon: sofa',
+  wall,
+  zone: salonZone,
+  // 84" x 34" sofa-height keep-out along the floor, centered.
+  obstacles: [{ id: 'sofa', rect: rect(30 * IN, 0, 84 * IN, 34 * IN), clearance: CLEARANCE }],
+  items: sized('s', nineMixed),
+};
+
+/** The eight Salon walls, in the order the spike notes number them. */
+export const salonWalls: LayoutFixture[] = [
+  salonClear,
+  salonTv,
+  salonDoorLeft,
+  salonSwitch,
+  salonNarrow,
+  salonWindow,
+  salonDoorMid,
+  salonSofa,
+];
+
+/** Timing only: the window wall with 30 frames, the size the 100 ms budget is set for. */
+export const salonThirty: LayoutFixture = {
+  name: 'Salon: timing, 30 frames',
+  wall: salonWindow.wall,
+  zone: salonWindow.zone,
+  obstacles: salonWindow.obstacles,
+  items: sized('t', [...twentyFiveMixed, [8, 10], [10, 8], [11, 14], [5, 7], [12, 12]]),
+};
+
+export const fixtures: LayoutFixture[] = [
+  gateWallEqual,
+  gateWallMixed,
+  gateWallMixedMedium,
+  gateWallSmall,
+  ...salonWalls,
+  salonThirty,
+];

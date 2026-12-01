@@ -13,6 +13,7 @@ import { duplicatePieces, movePieces } from '../store/actions/selection';
 import { docStore } from '../store/useDocStore';
 import { transientStore } from '../store/useTransientStore';
 import { uiStore } from '../store/useUiStore';
+import { wizardStore } from '../wizard/useWizardStore';
 import { heldKeys, watchHeldKeys, type HeldKeys } from './snapModifier';
 import { screenToWall, type Point, type Size } from './viewport';
 
@@ -97,7 +98,8 @@ export function useCanvasPointer(view: Size | null, enabled: boolean): CanvasPoi
     for (const effect of effects) {
       if (effect.type === 'select') uiStore.getState().setSelection(effect.ids as Array<ItemId | FixtureId>);
       else if (effect.type === 'key') uiStore.getState().toggleKeyObject(effect.id as ItemId);
-      else if (effect.type === 'move') movePieces(docStore, effect.ids, effect.delta);
+      // The scene already left wall features out unless wall setup is open; the action checks again.
+      else if (effect.type === 'move') movePieces(docStore, effect.ids, effect.delta, wizardStore.getState());
       else if (effect.type === 'duplicate') duplicatePieces(docStore, uiStore, effect.ids, effect.delta);
       // One commit, labelled "Resize Frame 3"; a frame's size preset follows the new size.
       else if (effect.type === 'resize') updateItem(docStore, effect.id as ItemId, { rect: effect.rect });
@@ -188,7 +190,8 @@ export function useCanvasPointer(view: Size | null, enabled: boolean): CanvasPoi
         target: targetAt(e),
         mods: { shift: e.shiftKey, toggle: e.metaKey || e.ctrlKey, alt: e.altKey },
         selection: uiStore.getState().selection,
-        scene: sceneOf(docStore.getState().doc),
+        // Outside wall setup the scene has every wall feature locked: it selects but does not drag.
+        scene: sceneOf(docStore.getState().doc, wizardStore.getState()),
       });
       if (state.current.mode === 'idle') return;
       pointer.current = e.pointerId;

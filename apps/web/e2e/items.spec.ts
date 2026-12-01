@@ -2,7 +2,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import { fileURLToPath } from 'node:url';
 import { FRAME_SIZES } from '../src/doc/framing';
 import { CANVAS_PIECES, MIRROR_PIECES } from '../src/doc/library';
-import { canvasSettled } from './helpers';
+import { addWallFeature, canvasSettled, enterWallSetup, leaveWallSetup } from './helpers';
 
 /** Each test starts with no saved walls. The debug route never opens IndexedDB, so nothing blocks the delete. */
 test.beforeEach(async ({ page }) => {
@@ -44,8 +44,8 @@ const field = (scope: Locator, name: string): Locator => scope.getByRole('textbo
 const piece = (page: Page, id: string): Locator => library(page).locator(`[data-piece="${id}"]`);
 const opening = (page: Page): Locator => inspector(page).getByTestId('frame-opening');
 const warnings = (page: Page): Locator => inspector(page).getByRole('list', { name: 'Collisions' });
-const fromLeft = (page: Page): Locator => field(inspector(page), 'From left (left edge)');
-const fromFloor = (page: Page): Locator => field(inspector(page), 'From floor (bottom edge)');
+const fromLeft = (page: Page): Locator => field(inspector(page), 'Left edge, from left wall');
+const fromFloor = (page: Page): Locator => field(inspector(page), 'Bottom edge, from floor');
 
 async function type(target: Locator, text: string): Promise<void> {
   await target.fill(text);
@@ -200,8 +200,8 @@ test('the library lists every standard and A-series frame size, the canvases and
   await expect(piece(page, 'mirror:rect').locator('[data-part="size"]')).toHaveText('24" × 36"');
   await expect(piece(page, 'mirror:round').locator('[data-part="size"]')).toHaveText('24" dia.');
   await expect(piece(page, 'mirror:oval').locator('[data-part="size"]')).toHaveText('20" × 30"');
-  // Gallery pieces come before wall features.
-  await expect(library(page).getByRole('heading', { level: 3 })).toHaveText(['Gallery pieces', 'Wall features']);
+  // Gallery pieces are all the library has while planning: wall features are only there in wall setup.
+  await expect(library(page).getByRole('heading', { level: 3 })).toHaveText(['Gallery pieces']);
 
   // Landscape turns the whole section, and what it hands out.
   await library(page).getByRole('radio', { name: 'Landscape' }).click();
@@ -340,7 +340,7 @@ test('a round mirror renders a circle, an oval an ellipse, and a canvas takes a 
 test('a frame dragged onto a switch is marked red, within its clearance amber, and clear of it not at all', async ({ page }) => {
   const errors = await openPlanner(page);
   // The switch plate is 2 3/4" × 4 1/2", centred 72" along and 48" up.
-  await library(page).locator('[data-feature="switch-single"]').click();
+  await addWallFeature(page, 'switch-single');
   await piece(page, 'frame:8x10').click();
   const frame = items(page);
   const outline = page.locator('svg [data-collision-for]');
@@ -406,7 +406,7 @@ test('a frame dragged onto a switch is marked red, within its clearance amber, a
   expect(errors).toEqual([]);
 });
 
-test('Delete removes the selected piece or fixture and undo restores it, but not while typing in a field', async ({ page }) => {
+test('Delete removes the selected piece, and a fixture only in wall setup; undo restores it; not while typing in a field', async ({ page }) => {
   await openPlanner(page);
   await piece(page, 'canvas:16x20').click();
   await expect(items(page)).toHaveCount(1);
@@ -429,16 +429,24 @@ test('Delete removes the selected piece or fixture and undo restores it, but not
   await expect(items(page)).toHaveCount(1);
   await expect(items(page).locator('[data-part="label"]')).toHaveText('Seascap');
 
-  // Backspace does the same, and works on a fixture too.
+  // Backspace does the same.
   await items(page).click();
   await page.keyboard.press('Backspace');
   await expect(items(page)).toHaveCount(0);
-  await library(page).locator('[data-feature="outlet"]').click();
+  // A fixture is part of the wall: while planning, Delete leaves a selected one where it is.
+  await addWallFeature(page, 'outlet');
   await expect(page.locator('svg [data-kind="fixture"]')).toHaveCount(1);
+  await expect(page.locator('svg [data-selection-for]')).toHaveCount(1);
+  await page.keyboard.press('Delete');
+  await page.keyboard.press('Backspace');
+  await expect(page.locator('svg [data-kind="fixture"]')).toHaveCount(1);
+  // In wall setup it works on a fixture too.
+  await enterWallSetup(page);
   await page.keyboard.press('Delete');
   await expect(page.locator('svg [data-kind="fixture"]')).toHaveCount(0);
   await undo(page).click();
   await expect(page.locator('svg [data-kind="fixture"]')).toHaveCount(1);
+  await leaveWallSetup(page);
 
   // With nothing selected it does nothing.
   const empty = await wallPoint(page, 10, 85);
@@ -464,9 +472,13 @@ test('a wall with a matted frame, a floated canvas, a round mirror and a collisi
   };
 
   await inspector(page).getByRole('checkbox', { name: 'Baseboard', exact: true }).check();
+  // The door and the switch go on in wall setup, where the selected one's position is typed.
+  const setup = await enterWallSetup(page);
   await library(page).locator('[data-feature="door"]').click();
   await library(page).locator('[data-feature="switch-single"]').click();
-  await type(field(panel, 'From left'), '56');
+  // The switch's center at 56": its left edge at 54 5/8".
+  await type(field(setup, 'Left edge, from left wall'), '54.625');
+  await leaveWallSetup(page);
 
   // A matted 16 × 20 in walnut beside the door, with a small landscape frame above the door.
   await piece(page, 'frame:16x20').click();

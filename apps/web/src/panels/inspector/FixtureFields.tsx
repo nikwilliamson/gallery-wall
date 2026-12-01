@@ -1,168 +1,203 @@
-import { rect, wallBounds } from '@salon/geometry';
-import { cornerForCenter } from '../../doc/presets';
-import { fixtureCenter, resizedAboutCenter } from '../../doc/fixtures';
+import { doorStyle, wallBounds, type DoorStyle } from '@salon/geometry';
+import { DOOR_STYLE_NAMES } from '../../doc/presets';
+import { fixtureBody, resizedAboutCenter } from '../../doc/fixtures';
 import type { DoorFixture, Fixture, FixtureId, SmallFixture, WindowFixture } from '../../doc/types';
 import { checkCasing, checkDiameterFits, checkHeightFits, checkWidthFits, type CheckContext } from '../../doc/validate';
 import { updateFixture, type FixtureChange } from '../../store/actions/fixtures';
+import { canEditFixtures } from '../../interaction/selection';
 import { docStore, useDocStore } from '../../store/useDocStore';
+import { useWizardStore, wizardStore } from '../../wizard/useWizardStore';
+import { Input } from '@/components/ui/input';
 import { TextField } from './fields';
+import { FieldRow, SELECT_CLASS } from './itemFields';
 import { LengthField } from './LengthField';
+import { PositionFields } from './PositionFields';
 
 interface FieldsProps<F extends Fixture> {
   fixture: F;
   ctx: CheckContext;
-  /** Only where it is on the wall; sizes and the name are left to the inspector. */
-  positionOnly: boolean;
+  /** Shown, not editable: the fixture is locked because wall setup is closed. The reference selectors still work. */
+  readOnly: boolean;
   change: (change: FixtureChange) => void;
 }
 
-function DoorFields({ fixture: door, ctx, positionOnly, change }: FieldsProps<DoorFixture>) {
-  const { unit } = ctx;
-  return (
-    <>
-      <LengthField label="From left" value={door.x} unit={unit} allowZero onCommit={(x) => change({ x })} />
-      {!positionOnly && (
-        <>
-          <LengthField
-            label="Width"
-            value={door.width}
-            unit={unit}
-            validate={checkWidthFits('A door', ctx)}
-            onCommit={(width) => change({ width })}
-          />
-          <LengthField
-            label="Height"
-            value={door.height}
-            unit={unit}
-            validate={checkHeightFits('A door', ctx)}
-            onCommit={(height) => change({ height })}
-          />
-          <LengthField
-            label="Casing"
-            value={door.casingWidth}
-            unit={unit}
-            allowZero
-            validate={checkCasing(door.width, unit)}
-            onCommit={(casingWidth) => change({ casingWidth })}
-          />
-        </>
-      )}
-    </>
-  );
-}
+/** A door's or window's edges are those of the hole in the wall. */
+const OPENING_HINT = 'Measured to the opening, not the casing.';
 
-function WindowFields({ fixture: win, ctx, positionOnly, change }: FieldsProps<WindowFixture>) {
+const DOOR_STYLES = Object.keys(DOOR_STYLE_NAMES) as DoorStyle[];
+
+function DoorFields({ fixture: door, ctx, readOnly, change }: FieldsProps<DoorFixture>) {
   const { unit } = ctx;
   return (
     <>
-      <LengthField label="From left" value={win.x} unit={unit} allowZero onCommit={(x) => change({ x })} />
+      <FieldRow label="Type">
+        {(labelId) => (
+          <select
+            aria-labelledby={labelId}
+            value={doorStyle(door)}
+            disabled={readOnly}
+            // Only how the door is drawn and named changes: its size and position stay put.
+            onChange={(e) => {
+              const style = DOOR_STYLES.find((s) => s === e.target.value);
+              if (style !== undefined && style !== doorStyle(door)) change({ style });
+            }}
+            className={SELECT_CLASS}
+          >
+            {DOOR_STYLES.map((s) => (
+              <option key={s} value={s}>
+                {DOOR_STYLE_NAMES[s].option}
+              </option>
+            ))}
+          </select>
+        )}
+      </FieldRow>
+      <PositionFields
+        id={door.id}
+        rect={fixtureBody(door)}
+        vertical={false}
+        hint={OPENING_HINT}
+        disabled={readOnly}
+        onMove={(to) => change({ x: to.x })}
+      />
       <LengthField
-        label="Sill height"
-        value={win.sillHeight}
+        label="Width"
+        value={door.width}
+        unit={unit}
+        disabled={readOnly}
+        validate={checkWidthFits('A door', ctx)}
+        onCommit={(width) => change({ width })}
+      />
+      <LengthField
+        label="Height"
+        value={door.height}
+        unit={unit}
+        disabled={readOnly}
+        validate={checkHeightFits('A door', ctx)}
+        onCommit={(height) => change({ height })}
+      />
+      <LengthField
+        label="Casing"
+        value={door.casingWidth}
         unit={unit}
         allowZero
-        onCommit={(sillHeight) => change({ sillHeight })}
+        disabled={readOnly}
+        validate={checkCasing(door.width, unit)}
+        onCommit={(casingWidth) => change({ casingWidth })}
       />
-      {!positionOnly && (
-        <>
-          <LengthField
-            label="Width"
-            value={win.width}
-            unit={unit}
-            validate={checkWidthFits('A window', ctx)}
-            onCommit={(width) => change({ width })}
-          />
-          <LengthField
-            label="Height"
-            value={win.height}
-            unit={unit}
-            validate={checkHeightFits('A window', ctx)}
-            onCommit={(height) => change({ height })}
-          />
-          <LengthField
-            label="Casing"
-            value={win.casingWidth}
-            unit={unit}
-            allowZero
-            validate={checkCasing(win.width, unit)}
-            onCommit={(casingWidth) => change({ casingWidth })}
-          />
-        </>
-      )}
     </>
   );
 }
 
-function SmallFields({ fixture, ctx, positionOnly, change }: FieldsProps<SmallFixture>) {
+function WindowFields({ fixture: win, ctx, readOnly, change }: FieldsProps<WindowFixture>) {
   const { unit } = ctx;
-  const center = fixtureCenter(fixture);
+  return (
+    <>
+      <PositionFields
+        id={win.id}
+        rect={fixtureBody(win)}
+        hint={OPENING_HINT}
+        disabled={readOnly}
+        onMove={(to) => change({ x: to.x, sillHeight: to.y })}
+      />
+      <LengthField
+        label="Width"
+        value={win.width}
+        unit={unit}
+        disabled={readOnly}
+        validate={checkWidthFits('A window', ctx)}
+        onCommit={(width) => change({ width })}
+      />
+      <LengthField
+        label="Height"
+        value={win.height}
+        unit={unit}
+        disabled={readOnly}
+        validate={checkHeightFits('A window', ctx)}
+        onCommit={(height) => change({ height })}
+      />
+      <LengthField
+        label="Casing"
+        value={win.casingWidth}
+        unit={unit}
+        allowZero
+        disabled={readOnly}
+        validate={checkCasing(win.width, unit)}
+        onCommit={(casingWidth) => change({ casingWidth })}
+      />
+    </>
+  );
+}
+
+function SmallFields({ fixture, ctx, readOnly, change }: FieldsProps<SmallFixture>) {
+  const { unit } = ctx;
   const { w, h } = fixture.rect;
-  // Position is given to the center, as a tape measure finds a switch or a thermostat.
-  const moveCenter = (to: typeof center): void => {
-    const corner = cornerForCenter(to, w, h);
-    change({ rect: rect(corner.x, corner.y, w, h) });
-  };
   return (
     <>
-      <LengthField
-        label="From left"
-        value={center.x}
-        unit={unit}
-        allowZero
-        onCommit={(x) => moveCenter({ x, y: center.y })}
-      />
-      <LengthField
-        label="Center height"
-        value={center.y}
-        unit={unit}
-        allowZero
-        onCommit={(y) => moveCenter({ x: center.x, y })}
-      />
-      {!positionOnly &&
-        (fixture.shape === 'circle' ? (
+      <PositionFields id={fixture.id} rect={fixture.rect} disabled={readOnly} onMove={(to) => change({ rect: to })} />
+      {fixture.shape === 'circle' ? (
+        <LengthField
+          label="Diameter"
+          value={w}
+          unit={unit}
+          disabled={readOnly}
+          validate={checkDiameterFits('A fixture', ctx)}
+          onCommit={(d) => change({ rect: resizedAboutCenter(fixture, d, d) })}
+        />
+      ) : (
+        <>
           <LengthField
-            label="Diameter"
+            label="Width"
             value={w}
             unit={unit}
-            validate={checkDiameterFits('A fixture', ctx)}
-            onCommit={(d) => change({ rect: resizedAboutCenter(fixture, d, d) })}
+            disabled={readOnly}
+            validate={checkWidthFits('A fixture', ctx)}
+            onCommit={(width) => change({ rect: resizedAboutCenter(fixture, width, h) })}
           />
-        ) : (
-          <>
-            <LengthField
-              label="Width"
-              value={w}
-              unit={unit}
-              validate={checkWidthFits('A fixture', ctx)}
-              onCommit={(width) => change({ rect: resizedAboutCenter(fixture, width, h) })}
-            />
-            <LengthField
-              label="Height"
-              value={h}
-              unit={unit}
-              validate={checkHeightFits('A fixture', ctx)}
-              onCommit={(height) => change({ rect: resizedAboutCenter(fixture, w, height) })}
-            />
-          </>
-        ))}
+          <LengthField
+            label="Height"
+            value={h}
+            unit={unit}
+            disabled={readOnly}
+            validate={checkHeightFits('A fixture', ctx)}
+            onCommit={(height) => change({ rect: resizedAboutCenter(fixture, w, height) })}
+          />
+        </>
+      )}
     </>
+  );
+}
+
+/** The name of a locked fixture: the same row as the editable field, with the box disabled. */
+function ReadOnlyName({ value }: { value: string }) {
+  return (
+    <FieldRow label="Name">
+      {(labelId) => <Input aria-labelledby={labelId} value={value} disabled readOnly className="h-7 text-sm md:text-sm" />}
+    </FieldRow>
   );
 }
 
 /**
- * The editable fields of one fixture. `positionOnly` is the short form the wall wizard
- * lists under each fixture; the inspector shows everything.
+ * Every field of one fixture: name, type (a door), position and size. They are editable
+ * only while wall setup is open (`canEditFixtures`): the wall wizard shows them for the
+ * selected feature, and the inspector, which is only on screen while planning, shows them
+ * read-only. Read-only, every box is disabled and nothing is committed; the position's
+ * reference selectors still work, since choosing what to measure to moves nothing.
  */
-export function FixtureFields({ fixture, positionOnly = false }: { fixture: Fixture; positionOnly?: boolean }) {
+export function FixtureFields({ fixture }: { fixture: Fixture }) {
   const wall = useDocStore((s) => s.doc.wall);
   const unit = useDocStore((s) => s.doc.displayUnit);
+  const readOnly = !useWizardStore(canEditFixtures);
   const ctx: CheckContext = { wall: wallBounds(wall), unit };
-  const change = (c: FixtureChange): void => updateFixture(docStore, fixture.id as FixtureId, c);
-  const shared = { ctx, positionOnly, change };
+  // Checked again when a change arrives, not only when the fields are drawn: a box that had
+  // focus when wall setup closed commits on blur, after the lock is back on.
+  const change = (c: FixtureChange): void => {
+    if (canEditFixtures(wizardStore.getState())) updateFixture(docStore, fixture.id as FixtureId, c);
+  };
+  const shared = { ctx, readOnly, change };
 
   return (
     <>
-      {!positionOnly && <TextField label="Name" value={fixture.label} onCommit={(label) => change({ label })} />}
+      {readOnly ? <ReadOnlyName value={fixture.label} /> : <TextField label="Name" value={fixture.label} onCommit={(label) => change({ label })} />}
       {fixture.type === 'door' && <DoorFields fixture={fixture} {...shared} />}
       {fixture.type === 'window' && <WindowFields fixture={fixture} {...shared} />}
       {fixture.type === 'fixture' && <SmallFields fixture={fixture} {...shared} />}

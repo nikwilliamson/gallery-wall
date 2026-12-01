@@ -5,7 +5,7 @@
  * the frame) still draws something sensible and never a negative size.
  */
 import { FLOATER_GAP, matInsets } from '../../doc/framing';
-import type { CanvasItem, FrameItem, MirrorItem } from '../../doc/types';
+import type { CanvasItem, FrameItem, MirrorItem, TvItem } from '../../doc/types';
 import type { Box } from '../viewport';
 
 /** `box` shrunk by the given amount on each side, held at zero size about where it collapses. */
@@ -91,6 +91,46 @@ export function mirrorGeometry(item: Pick<MirrorItem, 'rect' | 'shape' | 'frameW
   const r = maxBand(box);
   const [rx, ry] = item.shape === 'round' ? [r, r] : [box.w / 2, box.h / 2];
   return { shape: item.shape, outer: { cx, cy, rx, ry }, glass: { cx, cy, rx: rx - band, ry: ry - band } };
+}
+
+export interface TvGeometry {
+  /** The whole TV: the outside of the bezel. */
+  readonly outer: Box;
+  /** Inside the bezel. */
+  readonly screen: Box;
+  /** What is marked behind the TV, in wall coordinates and cut to the TV's outline; null when nothing is. */
+  readonly utility: Box | null;
+  /** Where the label goes: the screen, or the taller part of it above or below the marker. */
+  readonly labelBox: Box;
+  /** Where the marker's caption goes when it does not fit inside the marker: the strip of screen under it, or over it. */
+  readonly captionBox: Box | null;
+}
+
+/** The part of `a` inside `b`; a zero-size box at `a`'s clamped corner when they do not meet. */
+function clipBox(a: Box, b: Box): Box {
+  const x = Math.max(b.x, Math.min(a.x, b.x + b.w));
+  const y = Math.max(b.y, Math.min(a.y, b.y + b.h));
+  return { x, y, w: Math.max(0, Math.min(a.x + a.w, b.x + b.w) - x), h: Math.max(0, Math.min(a.y + a.h, b.y + b.h) - y) };
+}
+
+/**
+ * A TV's bezel and screen, and the marker for the outlet or cable box behind it, whose
+ * offset is measured from the TV's left and bottom edges. The label keeps clear of the
+ * marker: it takes the screen above it or below it, whichever is taller.
+ */
+export function tvGeometry(item: Pick<TvItem, 'rect' | 'bezel' | 'utility'>): TvGeometry {
+  const outer: Box = item.rect;
+  const screen = inset(outer, Math.min(item.bezel, maxBand(outer)));
+  if (item.utility === null) return { outer, screen, utility: null, labelBox: screen, captionBox: null };
+  const { offset } = item.utility;
+  const utility = clipBox({ x: outer.x + offset.x, y: outer.y + offset.y, w: offset.w, h: offset.h }, outer);
+  const top = screen.y + screen.h;
+  const above: Box = { x: screen.x, y: utility.y + utility.h, w: screen.w, h: Math.max(0, top - (utility.y + utility.h)) };
+  const below: Box = { x: screen.x, y: screen.y, w: screen.w, h: Math.max(0, utility.y - screen.y) };
+  const labelAbove = above.h >= below.h;
+  // The caption goes on the other side of the marker from the label, in a strip as wide as the screen.
+  const captionBox = labelAbove ? below : above;
+  return { outer, screen, utility, labelBox: labelAbove ? above : below, captionBox: captionBox.h > 0 ? captionBox : null };
 }
 
 /** Rough width of one character of label text, as a fraction of the font size. */

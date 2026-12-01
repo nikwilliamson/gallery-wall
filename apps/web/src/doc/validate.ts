@@ -5,6 +5,7 @@
  */
 import { formatDocLength } from './display';
 import { normalizeHex, openingFor, type Rotation, type Size } from './framing';
+import { MAX_TV_DIAGONAL, TV_UTILITY_NAMES, tvOuterSize, tvScreenOf, tvUtilityFits, type TvUtility } from './tv';
 import type { MatSpec, Rect, Sx, UnitSystem } from './types';
 
 export type Check = (value: Sx) => string | null;
@@ -99,4 +100,56 @@ export function checkBandFits(message: string, apply: (value: Sx) => { size: Siz
 export function parseHexColor(input: string): { ok: true; value: string } | { ok: false; error: string } {
   const value = normalizeHex(input);
   return value === null ? { ok: false, error: 'Enter a hex colour like #8a6f4d' } : { ok: true, value };
+}
+
+// ── TVs ───────────────────────────────────────────────────────────
+
+/** What is behind the TV, for a message: "the outlet", "the cable box". */
+const behind = (utility: TvUtility): string => `the ${TV_UTILITY_NAMES[utility.kind].toLowerCase()}`;
+
+/**
+ * A typed TV diagonal, in inches: above zero, at most 150", and big enough that what is
+ * marked behind the TV still fits inside its outline. `aspect` is the screen's shape.
+ */
+export function checkTvDiagonal(bezel: Sx, aspect: number, utility: TvUtility | null): (diagonalInches: number) => string | null {
+  return (diagonal) => {
+    if (!Number.isFinite(diagonal) || diagonal <= 0) return 'Enter a diagonal greater than zero';
+    if (diagonal > MAX_TV_DIAGONAL) return `A TV can't be bigger than ${MAX_TV_DIAGONAL}"`;
+    const outer = tvOuterSize(diagonal, bezel, aspect);
+    if (tvScreenOf(outer.w, outer.h, bezel) === null) return 'Enter a bigger diagonal';
+    if (utility !== null && (utility.offset.w > outer.w || utility.offset.h > outer.h)) return `A TV that small doesn't cover ${behind(utility)}`;
+    return null;
+  };
+}
+
+/** A TV's width or height has to leave a screen inside the bezel, and still cover what is marked behind it. */
+export function checkTvSide(bezel: Sx, utility: TvUtility | null, apply: (value: Sx) => Size): Check {
+  return (value) => {
+    const outer = apply(value);
+    if (tvScreenOf(outer.w, outer.h, bezel) === null) return 'The bezel leaves no screen at that size';
+    if (utility !== null && (utility.offset.w > outer.w || utility.offset.h > outer.h)) return `A TV that small doesn't cover ${behind(utility)}`;
+    return null;
+  };
+}
+
+/** A bezel has to leave a screen. `apply` gives the TV's outline with the typed bezel. */
+export function checkTvBezel(apply: (bezel: Sx) => Size | null): Check {
+  return (value) => {
+    const outer = apply(value);
+    return outer === null || tvScreenOf(outer.w, outer.h, value) === null ? 'A bezel that wide leaves no screen' : null;
+  };
+}
+
+/**
+ * What is behind the TV has to be behind it: the marker must lie within the TV's outline.
+ * `apply` gives the marker's rect (from the TV's left and bottom edges) for the typed value.
+ */
+export function checkTvUtility(utility: TvUtility, outer: Size, unit: UnitSystem, apply: (value: Sx) => Rect): Check {
+  return (value) => {
+    if (tvUtilityFits(apply(value), outer)) return null;
+    const name = TV_UTILITY_NAMES[utility.kind];
+    const { w, h } = utility.offset;
+    const room = `${formatDocLength(outer.w, unit)} × ${formatDocLength(outer.h, unit)}`;
+    return `${name} (${formatDocLength(w, unit)} × ${formatDocLength(h, unit)}) has to stay behind the TV (${room})`;
+  };
 }
