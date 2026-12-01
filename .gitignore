@@ -1,0 +1,8 @@
+node_modules
+dist
+coverage
+.DS_Store
+*.tsbuildinfo
+apps/web/test-results
+apps/web/playwright-report
+.claude/settings.local.json

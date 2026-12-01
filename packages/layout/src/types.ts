@@ -1,0 +1,77 @@
+import type { Rect, Sx } from '@salon/geometry';
+
+export type LayoutMode = 'grid' | 'row' | 'salon' | 'symmetric';
+
+/** A movable piece. Size is the as-hung bounding box. */
+export interface LayoutItem {
+  readonly id: string;
+  readonly w: Sx;
+  readonly h: Sx;
+  /** Items sharing a pairKey are mirror partners in Symmetric mode. */
+  readonly pairKey?: string;
+}
+
+/** Something the engine must stay `clearance` away from: a fixture, trim, or a locked item. */
+export interface Obstacle {
+  readonly id: string;
+  readonly rect: Rect;
+  readonly clearance: Sx;
+}
+
+export interface LayoutOptions {
+  readonly mode: LayoutMode;
+  /** Minimum separation between any two placed items. */
+  readonly gap: Sx;
+  /** Grid only: per-axis overrides of `gap`. */
+  readonly gapX?: Sx;
+  readonly gapY?: Sx;
+  /** Row only. Defaults to 'center'. */
+  readonly rowAlign?: 'center' | 'top' | 'bottom';
+  /** Preferred vertical center of the arrangement (centerlineHeight). Defaults to the zone's center. */
+  readonly anchorY?: Sx;
+  readonly seed: number;
+  /** Placements are multiples of this. Default 2 (1/8"). */
+  readonly quantum?: Sx;
+}
+
+/** Left/bottom corner for one item. */
+export interface Placement {
+  readonly id: string;
+  readonly x: Sx;
+  readonly y: Sx;
+}
+
+export interface LayoutWarning {
+  readonly code: 'symmetric-fallback' | 'cells-skipped' | 'off-centerline';
+  readonly detail: string;
+}
+
+export interface LayoutSuccess {
+  readonly ok: true;
+  readonly placements: Placement[];
+  readonly warnings: LayoutWarning[];
+}
+
+export interface LayoutFailure {
+  readonly ok: false;
+  readonly reason: 'overflow';
+  /** How much wider/taller than the zone the arrangement would need to be. Zero when that axis fits. */
+  readonly overflowW: Sx;
+  readonly overflowH: Sx;
+  readonly unplaced: string[];
+  readonly suggestion: {
+    /** Largest gap at which everything fits, or null if no gap >= 0 works. */
+    readonly gapThatFits: Sx | null;
+    /** Extra zone size that would make it fit at the requested gap, or null if unknown. */
+    readonly zoneGrowth: { readonly w: Sx; readonly h: Sx } | null;
+  };
+}
+
+export type LayoutResult = LayoutSuccess | LayoutFailure;
+
+export type LayoutFn = (
+  items: readonly LayoutItem[],
+  obstacles: readonly Obstacle[],
+  zone: Rect,
+  opts: LayoutOptions,
+) => LayoutResult;
