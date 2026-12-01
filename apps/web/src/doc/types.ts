@@ -1,0 +1,180 @@
+/**
+ * The Salon document model (docs/PLAN.md section 2.2).
+ *
+ * Every length is an integer number of sixteenths of an inch (`Sx`). Rects are the
+ * left/bottom corner plus size, with +y pointing up (A-1).
+ */
+import type { Constraints, Fixture, Rect, Sx, UnitSystem, Wall } from '@salon/geometry';
+
+export type { Constraints, Fixture, Pt, Rect, Sx, UnitSystem, Wall } from '@salon/geometry';
+export type {
+  BaseboardTrim,
+  ChairRailTrim,
+  CrownTrim,
+  DoorFixture,
+  SmallFixture,
+  WindowFixture,
+} from '@salon/geometry';
+export { DEFAULT_CONSTRAINTS } from '@salon/geometry';
+
+/** A string id tagged with the kind of thing it names, so ids can't be mixed up. */
+export type Id<K extends string> = string & { readonly __id: K };
+export type DocId = Id<'doc'>;
+export type ItemId = Id<'item'>;
+export type FixtureId = Id<'fixture'>;
+export type GroupId = Id<'group'>;
+
+export type LayoutMode = 'grid' | 'row' | 'salon' | 'symmetric';
+
+/**
+ * Where an item bears on its wall hardware (A-3). Carried by the v1 schema so v1 walls
+ * open unchanged in v1.1; in v1 every item's `hangPoints` is `[]`.
+ */
+export type HangPoint =
+  | {
+      kind: 'wire' | 'sawtooth' | 'dring' | 'keyhole' | 'bracket';
+      /** From the item's left edge. */
+      x: Sx;
+      /** From the item's top edge down to the bearing point. */
+      drop: Sx;
+      /** Nail hole above the bearing point (0 for a bare nail or screw). */
+      nailRise: Sx;
+    }
+  | {
+      kind: 'cleat';
+      /** Cleat center, from the item's left edge. */
+      x: Sx;
+      /** From the item's top edge down to the wall cleat's top edge. */
+      drop: Sx;
+      length: Sx;
+    }
+  | {
+      kind: 'mount';
+      x: Sx;
+      /** From the item's top edge down to the plate's top edge. */
+      drop: Sx;
+      plateW: Sx;
+      plateH: Sx;
+    };
+
+export interface ItemBase {
+  id: ItemId;
+  /** As-hung bounding box. Rotation never changes how this is read (A-2). */
+  rect: Rect;
+  rotation: 0 | 90;
+  locked: boolean;
+  /** "Already on the wall" (A-25). Turning it on also sets `locked`. */
+  mountFixed: boolean;
+  groupId: GroupId | null;
+  /** The shelf this item sits on (A-12). */
+  parentId: ItemId | null;
+  label: string;
+  depth: Sx | null;
+  /** Always `[]` in v1. */
+  hangPoints: HangPoint[];
+}
+
+export interface MatSpec {
+  color: string;
+  top: Sx;
+  side: Sx;
+  bottom: Sx;
+}
+
+export interface FrameItem extends ItemBase {
+  type: 'frame';
+  frameWidth: Sx;
+  frameColor: string;
+  mat: MatSpec | null;
+  sizePreset: string | null;
+}
+
+export interface CanvasItem extends ItemBase {
+  type: 'canvas';
+  floater: { width: Sx; color: string } | null;
+}
+
+export interface MirrorItem extends ItemBase {
+  type: 'mirror';
+  shape: 'rect' | 'round' | 'oval';
+  frameWidth: Sx;
+  frameColor: string;
+}
+
+export interface TvItem extends ItemBase {
+  type: 'tv';
+  diagonalInches: number;
+  bezel: Sx;
+  mount: 'flat' | 'tilt';
+  utility: { kind: 'outlet' | 'cableBox'; offset: Rect } | null;
+}
+
+export interface ShelfItem extends ItemBase {
+  type: 'shelf';
+  /** Items sitting on the shelf, in order along it. Each one's `parentId` is this shelf. */
+  childIds: ItemId[];
+  childGap: Sx;
+}
+
+export interface ObjectItem extends ItemBase {
+  type: 'object';
+  shape: 'rect' | 'circle' | 'ellipse' | 'roundedRect' | 'polygon';
+  cornerRadius: Sx | null;
+  /** Polygon vertices as fractions (0..1) of the bounding box. */
+  points: ReadonlyArray<readonly [number, number]> | null;
+}
+
+export type GalleryItem = FrameItem | CanvasItem | MirrorItem | TvItem | ShelfItem | ObjectItem;
+export type ItemType = GalleryItem['type'];
+
+export interface Group {
+  id: GroupId;
+  name: string;
+  memberIds: Array<ItemId | GroupId>;
+  /** One level of nesting (A-13): a group that has a parent may not contain groups. */
+  parentGroupId: GroupId | null;
+  locked: boolean;
+  layoutMode: LayoutMode | null;
+  layoutSeed: number;
+}
+
+export interface LayoutZone {
+  source: 'auto' | 'manual';
+  /** Null while the zone is automatic. */
+  rect: Rect | null;
+  lastMode: LayoutMode | null;
+  seed: number;
+  gridGap: { x: Sx; y: Sx } | null;
+}
+
+export type ReferenceEdge =
+  | 'wall:left'
+  | 'wall:right'
+  | `${FixtureId}:casing-left`
+  | `${FixtureId}:casing-right`;
+
+export interface HangGuideSettings {
+  reference: 'auto' | ReferenceEdge;
+  overrides: Record<ItemId, ReferenceEdge>;
+  /** Denominator shown in the guide. */
+  precision: 8 | 16;
+}
+
+export interface WallDoc {
+  schemaVersion: 1;
+  id: DocId;
+  name: string;
+  /** ISO 8601 UTC timestamps. */
+  createdAt: string;
+  updatedAt: string;
+  displayUnit: UnitSystem;
+  wall: Wall;
+  constraints: Constraints;
+  fixtures: Record<FixtureId, Fixture>;
+  items: Record<ItemId, GalleryItem>;
+  /** Back to front; the index is the z-order (A-26). */
+  itemOrder: ItemId[];
+  groups: Record<GroupId, Group>;
+  zone: LayoutZone;
+  hangGuide: HangGuideSettings;
+}

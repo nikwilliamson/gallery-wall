@@ -1,0 +1,246 @@
+import { rect, sx } from '@salon/geometry';
+import { describe, expect, it } from 'vitest';
+import { createFrame } from '../doc/defaults';
+import { newItemId, sequentialIds } from '../doc/ids';
+import { parseDoc } from '../doc/schema';
+import { createSampleDoc, SAMPLE_TIME } from '../doc/testing';
+import type { WallDoc } from '../doc/types';
+import { createDocStore, UNDO_LIMIT, type DocStore } from './docStore';
+
+/** A clock that advances one second per reading. */
+function tickingClock(): () => string {
+  let t = Date.parse(SAMPLE_TIME);
+  return () => new Date((t += 1000)).toISOString();
+}
+
+/** mulberry32: a small seeded PRNG, so the "random" edits are the same on every run. */
+function prng(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+const snapshot = (doc: WallDoc): WallDoc => structuredClone(doc);
+
+/** Makes one random edit that is guaranteed to change the doc: move, add, remove or rename. */
+function randomCommit(store: DocStore, random: () => number, ids: () => string, n: number): void {
+  const pick = <T>(list: readonly T[]): T | undefined => list[Math.floor(random() * list.length)];
+  const int = (min: number, max: number): number => min + Math.floor(random() * (max - min + 1));
+
+  // Only loose items are moved or removed, so groups and shelves stay consistent.
+  const loose = Object.values(store.getState().doc.items).filter(
+    (item) => item.groupId === null && item.parentId === null && item.type !== 'shelf',
+  );
+  const target = pick(loose);
+  const roll = random();
+
+  if (target === undefined || roll < 0.3) {
+    const item = createFrame(rect(int(0, 2000), int(0, 1200), int(64, 400), int(64, 400)), {
+      id: newItemId(ids),
+      label: `Added ${n}`,
+    });
+    store.getState().commit('Add frame', (draft) => {
+      draft.items[item.id] = item;
+      draft.itemOrder.push(item.id);
+    });
+  } else if (roll < 0.65) {
+    const dx = int(1, 80) * (random() < 0.5 ? -1 : 1);
+    const dy = int(-80, 80);
+    store.getState().commit('Move', (draft) => {
+      const item = draft.items[target.id];
+      if (item === undefined) throw new Error('target vanished');
+      item.rect.x = sx(item.rect.x + dx);
+      item.rect.y = sx(item.rect.y + dy);
+    });
+  } else if (roll < 0.85) {
+    store.getState().commit('Rename', (draft) => {
+      const item = draft.items[target.id];
+      if (item === undefined) throw new Error('target vanished');
+      item.label = `Renamed ${n}`;
+    });
+  } else {
+    store.getState().commit('Remove', (draft) => {
+      delete draft.items[target.id];
+      draft.itemOrder.splice(draft.itemOrder.indexOf(target.id), 1);
+    });
+  }
+}
+
+describe('docStore undo/redo', () => {
+  it('100 random commits, 100 undos and 100 redos land exactly on the start and end docs', () => {
+    const store = createDocStore(createSampleDoc(), { now: tickingClock() });
+    const initial = snapshot(store.getState().doc);
+    const random = prng(20261201);
+    const ids = sequentialIds('new');
+
+    const labels = new Set<string>();
+    for (let n = 0; n < 100; n++) {
+      randomCommit(store, random, ids, n);
+      const last = store.getState().undoStack.at(-1);
+      if (last !== undefined) labels.add(last.label);
+      // Every random doc along the way is still a valid doc.
+      expect(parseDoc(store.getState().doc).ok).toBe(true);
+    }
+    expect(store.getState().undoStack).toHaveLength(100);
+    expect(store.getState().revision).toBe(100);
+    expect(labels).toEqual(new Set(['Add frame', 'Move', 'Rename', 'Remove']));
+    const final = snapshot(store.getState().doc);
+    expect(final).not.toEqual(initial);
+
+    for (let n = 0; n < 100; n++) store.getState().undo();
+    expect(store.getState().doc).toEqual(initial);
+    expect(store.getState().canUndo).toBe(false);
+    expect(store.getState().redoStack).toHaveLength(100);
+
+    for (let n = 0; n < 100; n++) store.getState().redo();
+    expect(store.getState().doc).toEqual(final);
+    expect(store.getState().canRedo).toBe(false);
+    expect(store.getState().undoStack).toHaveLength(100);
+    expect(store.getState().revision).toBe(300);
+  });
+
+  it('stamps updatedAt in the same step, so undo restores it', () => {
+    const store = createDocStore(createSampleDoc(), { now: () => '2027-01-01T00:00:00.000Z' });
+    store.getState().commit('Rename wall', (draft) => {
+      draft.name = 'Hallway';
+    });
+    expect(store.getState().doc.updatedAt).toBe('2027-01-01T00:00:00.000Z');
+    expect(store.getState().undoStack).toHaveLength(1);
+    expect(store.getState().undoStack[0]?.label).toBe('Rename wall');
+
+    store.getState().undo();
+    expect(store.getState().doc.updatedAt).toBe(SAMPLE_TIME);
+    expect(store.getState().doc.name).toBe('Sample wall');
+
+    store.getState().redo();
+    expect(store.getState().doc.updatedAt).toBe('2027-01-01T00:00:00.000Z');
+    expect(store.getState().doc.name).toBe('Hallway');
+  });
+
+  it('a commit after an undo clears redo', () => {
+    const store = createDocStore(createSampleDoc(), { now: tickingClock() });
+    const rename = (name: string): void => {
+      store.getState().commit('Rename wall', (draft) => {
+        draft.name = name;
+      });
+    };
+    rename('A');
+    rename('B');
+    store.getState().undo();
+    expect(store.getState().canRedo).toBe(true);
+
+    rename('C');
+    expect(store.getState().redoStack).toHaveLength(0);
+    expect(store.getState().canRedo).toBe(false);
+    store.getState().redo();
+    expect(store.getState().doc.name).toBe('C');
+
+    store.getState().undo();
+    expect(store.getState().doc.name).toBe('A');
+  });
+
+  it('a recipe that changes nothing adds no undo entry', () => {
+    const store = createDocStore(createSampleDoc(), { now: tickingClock() });
+    const before = store.getState();
+
+    store.getState().commit('Nothing', () => {});
+    store.getState().commit('Same value', (draft) => {
+      draft.name = before.doc.name;
+    });
+
+    const after = store.getState();
+    expect(after.doc).toBe(before.doc);
+    expect(after.undoStack).toHaveLength(0);
+    expect(after.revision).toBe(0);
+    expect(after.canUndo).toBe(false);
+  });
+
+  it('a no-op commit leaves redo alone', () => {
+    const store = createDocStore(createSampleDoc(), { now: tickingClock() });
+    store.getState().commit('Rename wall', (draft) => {
+      draft.name = 'A';
+    });
+    store.getState().undo();
+    store.getState().commit('Nothing', () => {});
+    expect(store.getState().canRedo).toBe(true);
+  });
+
+  it('a recipe that throws leaves the store untouched', () => {
+    const store = createDocStore(createSampleDoc(), { now: tickingClock() });
+    const before = store.getState();
+    expect(() =>
+      store.getState().commit('Broken', (draft) => {
+        draft.name = 'half done';
+        throw new Error('recipe failed');
+      }),
+    ).toThrow('recipe failed');
+    expect(store.getState()).toBe(before);
+  });
+
+  it(`keeps at most ${UNDO_LIMIT} undo entries, dropping the oldest`, () => {
+    const store = createDocStore(createSampleDoc(), { now: tickingClock() });
+    for (let n = 1; n <= UNDO_LIMIT + 50; n++) {
+      store.getState().commit(`Rename ${n}`, (draft) => {
+        draft.name = `Wall ${n}`;
+      });
+    }
+    const { undoStack } = store.getState();
+    expect(undoStack).toHaveLength(UNDO_LIMIT);
+    expect(undoStack[0]?.label).toBe('Rename 51');
+    expect(undoStack.at(-1)?.label).toBe(`Rename ${UNDO_LIMIT + 50}`);
+
+    for (let n = 0; n < UNDO_LIMIT + 50; n++) store.getState().undo();
+    // The 50 oldest steps are gone, so undo bottoms out at the state after step 50.
+    expect(store.getState().doc.name).toBe('Wall 50');
+    expect(store.getState().canUndo).toBe(false);
+    expect(store.getState().redoStack).toHaveLength(UNDO_LIMIT);
+  });
+
+  it('undo and redo with nothing to do are no-ops', () => {
+    const store = createDocStore(createSampleDoc());
+    const before = store.getState();
+    store.getState().undo();
+    store.getState().redo();
+    expect(store.getState()).toBe(before);
+  });
+
+  it('replaceDoc swaps the doc and resets both stacks', () => {
+    const store = createDocStore(createSampleDoc(), { now: tickingClock() });
+    store.getState().commit('Rename wall', (draft) => {
+      draft.name = 'A';
+    });
+    store.getState().commit('Rename wall', (draft) => {
+      draft.name = 'B';
+    });
+    store.getState().undo();
+
+    const other = { ...createSampleDoc(), name: 'Imported' };
+    store.getState().replaceDoc(other);
+
+    const state = store.getState();
+    expect(state.doc).toBe(other);
+    expect(state.undoStack).toHaveLength(0);
+    expect(state.redoStack).toHaveLength(0);
+    expect(state.canUndo).toBe(false);
+    expect(state.canRedo).toBe(false);
+    expect(state.revision).toBe(4);
+  });
+
+  it('notifies subscribers once per change', () => {
+    const store = createDocStore(createSampleDoc(), { now: tickingClock() });
+    let calls = 0;
+    store.subscribe(() => calls++);
+    store.getState().commit('Lock', (draft) => {
+      const item = draft.items[newItemId(() => 'item7')];
+      if (item !== undefined) item.locked = true;
+    });
+    store.getState().commit('Nothing', () => {});
+    store.getState().undo();
+    expect(calls).toBe(2);
+  });
+});
