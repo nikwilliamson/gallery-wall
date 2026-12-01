@@ -2,7 +2,8 @@ import { useSyncExternalStore } from 'react';
 
 /**
  * Hash routing, so the app works from any static path with no server rewrites.
- * Route grammar: `#/` planner (v1), `#/debug` engine debug UI, `#/s/<payload>` reserved for share links.
+ * Route grammar: `#/` planner, `#/debug` engine debug UI, `#/s/<payload>` reserved for share links.
+ * Anything else is the planner.
  */
 export type Route = { name: 'home' } | { name: 'debug' } | { name: 'share'; payload: string };
 

@@ -1,0 +1,141 @@
+import { wallBounds } from '@salon/geometry';
+import { Minus, Plus } from 'lucide-react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Button } from '@/components/ui/button';
+import { formatDocSize } from '../doc/display';
+import { useDocStore } from '../store/useDocStore';
+import { uiStore, useUiStore } from '../store/useUiStore';
+import { usePanZoom } from './usePanZoom';
+import { fitToView, visibleSvgBox, zoomAt, type Size, type ZoomLimits } from './viewport';
+import { WallSvg } from './WallSvg';
+
+/** Clear space around the wall at fit-to-view, in screen pixels. */
+const FIT_PADDING_PX = 56;
+/** Zoom range, as multiples of the fit-to-view zoom (25% to 3200%). */
+const MIN_ZOOM_OF_FIT = 0.25;
+const MAX_ZOOM_OF_FIT = 32;
+/** One press of the zoom buttons. */
+const BUTTON_ZOOM_STEP = 1.25;
+
+/**
+ * The centre pane: the wall SVG plus zoom and pan. Owns the viewport (kept in the UI store)
+ * and re-fits the wall whenever the pane is resized or the wall changes size.
+ * The zoom readout is relative to fit-to-view: 100% means the whole wall just fits.
+ */
+export function Canvas() {
+  const doc = useDocStore((s) => s.doc);
+  const viewport = useUiStore((s) => s.viewport);
+  const surface = useRef<HTMLDivElement>(null);
+  const [view, setView] = useState<Size | null>(null);
+
+  const { w: wallW, h: wallH } = wallBounds(doc.wall);
+
+  useLayoutEffect(() => {
+    const el = surface.current;
+    if (el === null) return;
+    const measure = (): void => {
+      const next = { width: el.clientWidth, height: el.clientHeight };
+      setView((prev) => (prev?.width === next.width && prev.height === next.height ? prev : next));
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  const fit = useMemo(
+    () => (view === null ? null : fitToView({ x: 0, y: 0, w: wallW, h: wallH }, view, FIT_PADDING_PX)),
+    [view, wallW, wallH],
+  );
+  const limits = useMemo<ZoomLimits>(() => {
+    const zoom = fit?.zoom ?? 1;
+    return { min: zoom * MIN_ZOOM_OF_FIT, max: zoom * MAX_ZOOM_OF_FIT };
+  }, [fit]);
+
+  // First load, pane resize and wall resize all land here.
+  useLayoutEffect(() => {
+    if (fit !== null) uiStore.getState().setViewport(fit);
+  }, [fit]);
+
+  const { spaceHeld, panning, handlers } = usePanZoom(surface, limits);
+
+  const zoomBy = (factor: number): void => {
+    if (view === null) return;
+    const centre = { x: view.width / 2, y: view.height / 2 };
+    uiStore.getState().updateViewport((vp) => zoomAt(vp, view, centre, factor, limits));
+  };
+  const fitNow = (): void => {
+    if (fit !== null) uiStore.getState().setViewport(fit);
+  };
+
+  const ready = view !== null && viewport !== null && fit !== null;
+  const percent = ready ? Math.round((viewport.zoom / fit.zoom) * 100) : 100;
+  const cursor = panning ? 'cursor-grabbing' : spaceHeld ? 'cursor-grab' : 'cursor-default';
+
+  return (
+    <div className="relative h-full min-h-0 overflow-hidden bg-neutral-200">
+      <div
+        ref={surface}
+        role="group"
+        aria-label="Wall canvas"
+        tabIndex={0}
+        data-testid="canvas"
+        className={`absolute inset-0 touch-none outline-none select-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset ${cursor}`}
+        {...handlers}
+      >
+        {ready && (
+          <WallSvg
+            doc={doc}
+            mode="edit"
+            viewBox={visibleSvgBox(viewport, view, wallH)}
+            width={view.width}
+            height={view.height}
+          />
+        )}
+      </div>
+
+      <p
+        data-testid="wall-size"
+        className="pointer-events-none absolute bottom-3 left-3 rounded-md bg-background/90 px-2 py-1 text-xs text-muted-foreground tabular-nums"
+      >
+        {formatDocSize(wallW, wallH, doc.displayUnit)}
+      </p>
+
+      <div
+        role="group"
+        aria-label="Zoom"
+        className="absolute right-3 bottom-3 flex items-center gap-0.5 rounded-lg border bg-background p-0.5 shadow-xs"
+      >
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label="Zoom out"
+          disabled={!ready || viewport.zoom <= limits.min}
+          onClick={() => zoomBy(1 / BUTTON_ZOOM_STEP)}
+        >
+          <Minus />
+        </Button>
+        <output
+          aria-label="Zoom level"
+          title="100% fits the whole wall in view"
+          data-testid="zoom-level"
+          className="w-12 text-center text-xs tabular-nums"
+        >
+          {percent}%
+        </output>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label="Zoom in"
+          disabled={!ready || viewport.zoom >= limits.max}
+          onClick={() => zoomBy(BUTTON_ZOOM_STEP)}
+        >
+          <Plus />
+        </Button>
+        <Button variant="ghost" size="sm" aria-label="Fit wall to view" onClick={fitNow}>
+          Fit
+        </Button>
+      </div>
+    </div>
+  );
+}

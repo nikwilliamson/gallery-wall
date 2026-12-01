@@ -1,10 +1,37 @@
 /* Developer test bench. Plain on purpose; the wall SVG itself is styled by theme.ts, not here. */
 .debug {
+  box-sizing: content-box;
   max-width: 1400px;
   margin: 0 auto;
-  padding: 16px;
+  /* 16px plus the 8px body margin that the planner's Tailwind reset removes. */
+  padding: 24px;
   font: 14px/1.45 system-ui, sans-serif;
   color: #1f2328;
+}
+
+/*
+ * The planner's stylesheet (Tailwind preflight) is loaded on every route and resets browser
+ * defaults this page was written against. Put back the ones it relies on.
+ */
+.debug h1,
+.debug h2 {
+  font-weight: 700;
+}
+
+.debug p {
+  margin: 1em 0;
+}
+
+.debug ul {
+  list-style: disc;
+  padding-left: 40px;
+}
+
+.debug input,
+.debug select,
+.debug textarea,
+.debug button {
+  box-sizing: content-box;
 }
 
 .debug h1 {

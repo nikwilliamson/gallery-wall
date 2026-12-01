@@ -6,6 +6,19 @@ describe('parseRoute', () => {
     expect(parseRoute('')).toEqual({ name: 'home' });
     expect(parseRoute('#/')).toEqual({ name: 'home' });
     expect(parseRoute('#/debug')).toEqual({ name: 'debug' });
+    expect(parseRoute('#debug')).toEqual({ name: 'debug' });
     expect(parseRoute('#/s/abc123')).toEqual({ name: 'share', payload: 'abc123' });
+  });
+
+  it('sends unknown routes to the planner', () => {
+    expect(parseRoute('#/nope')).toEqual({ name: 'home' });
+    expect(parseRoute('#/debug/extra')).toEqual({ name: 'home' });
+    expect(parseRoute('#/s')).toEqual({ name: 'home' });
+    expect(parseRoute('#anchor')).toEqual({ name: 'home' });
+  });
+
+  it('keeps everything after #/s/ as the share payload', () => {
+    expect(parseRoute('#/s/a/b?c')).toEqual({ name: 'share', payload: 'a/b?c' });
+    expect(parseRoute('#/s/')).toEqual({ name: 'share', payload: '' });
   });
 });

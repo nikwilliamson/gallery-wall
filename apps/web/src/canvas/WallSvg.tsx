@@ -1,0 +1,66 @@
+import { formatLength, wallBounds } from '@salon/geometry';
+import { memo } from 'react';
+import type { WallDoc } from '../doc/types';
+import { FixturesLayer } from './layers/FixturesLayer';
+import { GuidesLayer } from './layers/GuidesLayer';
+import { ItemsLayer } from './layers/ItemsLayer';
+import { TrimLayer } from './layers/TrimLayer';
+import { WallLayer } from './layers/WallLayer';
+import { ZoneLayer } from './layers/ZoneLayer';
+import { canvasTheme, type CanvasTheme } from './theme';
+import type { Box } from './viewport';
+
+/** `edit` is the planner canvas. `guide` and `print` arrive with the hang guide (v1.1). */
+export type WallSvgMode = 'edit' | 'guide' | 'print';
+
+export interface WallSvgProps {
+  doc: WallDoc;
+  mode: WallSvgMode;
+  /**
+   * The part of svg space to show (sixteenths, origin at the wall's top-left corner, +y down).
+   * Defaults to the whole wall plus a small margin.
+   */
+  viewBox?: Box;
+  /** Size of the `<svg>` element. Defaults to filling its container. */
+  width?: number | string;
+  height?: number | string;
+  theme?: CanvasTheme;
+}
+
+/**
+ * The wall drawn to scale: one viewBox unit is one sixteenth of an inch. Layers are in PRD
+ * order, back to front: wall, trim, fixtures, layout zone, gallery items, guides.
+ * Everything is styled with presentation attributes from the theme, never CSS classes (A-29).
+ */
+export const WallSvg = memo(function WallSvg({
+  doc,
+  mode,
+  viewBox,
+  width = '100%',
+  height = '100%',
+  theme = canvasTheme,
+}: WallSvgProps) {
+  const bounds = wallBounds(doc.wall);
+  const m = theme.defaultMargin;
+  const box = viewBox ?? { x: -m, y: -m, w: bounds.w + 2 * m, h: bounds.h + 2 * m };
+  const size = { system: doc.displayUnit, denominator: 16 } as const;
+
+  return (
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      role="img"
+      aria-label={`${doc.name}: wall ${formatLength(bounds.w, size)} wide by ${formatLength(bounds.h, size)} high`}
+      data-mode={mode}
+      viewBox={`${box.x} ${box.y} ${box.w} ${box.h}`}
+      width={width}
+      height={height}
+    >
+      <WallLayer bounds={bounds} color={doc.wall.color} theme={theme} />
+      <TrimLayer wall={doc.wall} wallHeight={bounds.h} theme={theme} />
+      <FixturesLayer />
+      <ZoneLayer bounds={bounds} centerlineHeight={doc.constraints.centerlineHeight} theme={theme} />
+      <ItemsLayer />
+      <GuidesLayer />
+    </svg>
+  );
+});
