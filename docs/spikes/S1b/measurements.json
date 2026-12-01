@@ -1,0 +1,457 @@
+{
+  "rows": [
+    {
+      "wall": "S1b-1 Clear wall, 12 mixed",
+      "mode": "region",
+      "success": 16,
+      "distinct": 16,
+      "medianMs": 21.309249999999906,
+      "maxMs": 55.368583,
+      "best": {
+        "fill": 0.9115087040618955,
+        "edge": 0.7075396825396827,
+        "attached": 0.9318948412698412,
+        "straggler": 1,
+        "balance": 0.8622913068508928,
+        "height": 1,
+        "alignment": 0.6666666666666666,
+        "gaps": 0.9090909090909091,
+        "center": 1,
+        "anchor": 0.9333333333333333,
+        "aspect": 1,
+        "total": 0.9155436209904518
+      },
+      "bestSeed": 16,
+      "top5": [
+        {
+          "seed": 16,
+          "total": 0.9155436209904518
+        },
+        {
+          "seed": 1,
+          "total": 0.9056296089775895
+        },
+        {
+          "seed": 2,
+          "total": 0.9016230124394267
+        },
+        {
+          "seed": 3,
+          "total": 0.8965632962586181
+        },
+        {
+          "seed": 4,
+          "total": 0.8918336883516932
+        }
+      ],
+      "nearestAtGap": 1,
+      "top5Min": {
+        "fill": 0.8912529550827423,
+        "edge": 0.5805555555555556,
+        "straggler": 1,
+        "balance": 0.8249198124845798,
+        "height": 1,
+        "center": 1,
+        "anchor": 0.9333333333333333
+      },
+      "top5MinNearest": 1
+    },
+    {
+      "wall": "S1b-2 TV at center, 10 mixed",
+      "mode": "centerpiece",
+      "success": 16,
+      "distinct": 16,
+      "medianMs": 15.926915999999892,
+      "maxMs": 19.510291000000052,
+      "best": {
+        "fill": 0.8741681636690255,
+        "edge": 0.5856544555454637,
+        "attached": 0.9630681818181819,
+        "straggler": 1,
+        "balance": 0.9816612729234088,
+        "height": 0.6789772727272727,
+        "alignment": 0.4,
+        "gaps": 1,
+        "center": 0.9430199430199431,
+        "anchor": 1,
+        "aspect": 1,
+        "total": 0.8555612193032719
+      },
+      "bestSeed": 16,
+      "top5": [
+        {
+          "seed": 16,
+          "total": 0.8555612193032719
+        },
+        {
+          "seed": 1,
+          "total": 0.8529764864089889
+        },
+        {
+          "seed": 2,
+          "total": 0.8518067751468674
+        },
+        {
+          "seed": 3,
+          "total": 0.8209976474982642
+        },
+        {
+          "seed": 4,
+          "total": 0.812873079132815
+        }
+      ],
+      "nearestAtGap": 1,
+      "top5Min": {
+        "fill": 0.7968568719876423,
+        "edge": 0.45862053120117635,
+        "straggler": 1,
+        "balance": 0.9325274988705411,
+        "height": 0.6335227272727273,
+        "center": 0.9205955334987593,
+        "anchor": 1
+      },
+      "top5MinNearest": 0.9
+    },
+    {
+      "wall": "S1b-3 Door at left, 12 mixed",
+      "mode": "region",
+      "success": 16,
+      "distinct": 16,
+      "medianMs": 27.71816600000011,
+      "maxMs": 30.178875000000062,
+      "best": {
+        "fill": 0.9115087040618955,
+        "edge": 0.7075396825396827,
+        "attached": 0.9318948412698412,
+        "straggler": 1,
+        "balance": 0.8622913068508928,
+        "height": 1,
+        "alignment": 0.6666666666666666,
+        "gaps": 0.9090909090909091,
+        "center": 1,
+        "anchor": 0.9333333333333333,
+        "aspect": 1,
+        "total": 0.9155436209904518
+      },
+      "bestSeed": 16,
+      "top5": [
+        {
+          "seed": 16,
+          "total": 0.9155436209904518
+        },
+        {
+          "seed": 1,
+          "total": 0.9056296089775895
+        },
+        {
+          "seed": 2,
+          "total": 0.9016230124394267
+        },
+        {
+          "seed": 3,
+          "total": 0.8965632962586181
+        },
+        {
+          "seed": 4,
+          "total": 0.8918336883516932
+        }
+      ],
+      "nearestAtGap": 1,
+      "top5Min": {
+        "fill": 0.8912529550827423,
+        "edge": 0.5805555555555556,
+        "straggler": 1,
+        "balance": 0.8249198124845798,
+        "height": 1,
+        "center": 1,
+        "anchor": 0.9333333333333333
+      },
+      "top5MinNearest": 1
+    },
+    {
+      "wall": "S1b-4 Switch mid-wall, 9 mixed",
+      "mode": "region",
+      "success": 16,
+      "distinct": 16,
+      "medianMs": 20.310915999999906,
+      "maxMs": 22.889458999999988,
+      "best": {
+        "fill": 0.8259765625,
+        "edge": 0.556350114416476,
+        "attached": 0.8785714285714286,
+        "straggler": 1,
+        "balance": 0.9289560395403038,
+        "height": 1,
+        "alignment": 0.5555555555555556,
+        "gaps": 0.9047619047619048,
+        "center": 1,
+        "anchor": 0.5263157894736843,
+        "aspect": 1,
+        "total": 0.8336621805349985
+      },
+      "bestSeed": 16,
+      "top5": [
+        {
+          "seed": 16,
+          "total": 0.8336621805349985
+        },
+        {
+          "seed": 1,
+          "total": 0.8225617244058272
+        },
+        {
+          "seed": 2,
+          "total": 0.8200924554598147
+        },
+        {
+          "seed": 3,
+          "total": 0.8099140238422909
+        },
+        {
+          "seed": 4,
+          "total": 0.8066521479703822
+        }
+      ],
+      "nearestAtGap": 1,
+      "top5Min": {
+        "fill": 0.772843567251462,
+        "edge": 0.4390988372093024,
+        "straggler": 0.8571428571428571,
+        "balance": 0.8668084957974397,
+        "height": 0.9829545454545454,
+        "center": 0.9347826086956522,
+        "anchor": 0.5263157894736843
+      },
+      "top5MinNearest": 1
+    },
+    {
+      "wall": "S1b-5 Narrow wall, 8 mixed",
+      "mode": "region",
+      "success": 16,
+      "distinct": 15,
+      "medianMs": 8.925458000000162,
+      "maxMs": 10.376874999999927,
+      "best": {
+        "fill": 0.85875,
+        "edge": 0.575,
+        "attached": 0.8473214285714286,
+        "straggler": 1,
+        "balance": 0.8697272122421822,
+        "height": 1,
+        "alignment": 0.40625,
+        "gaps": 0.9,
+        "center": 1,
+        "anchor": 0.5333333333333333,
+        "aspect": 1,
+        "total": 0.8364216482709184
+      },
+      "bestSeed": 15,
+      "top5": [
+        {
+          "seed": 15,
+          "total": 0.8364216482709184
+        },
+        {
+          "seed": 1,
+          "total": 0.8354862214882299
+        },
+        {
+          "seed": 16,
+          "total": 0.8354862214882299
+        },
+        {
+          "seed": 2,
+          "total": 0.8351160360780963
+        },
+        {
+          "seed": 3,
+          "total": 0.8258177104372605
+        }
+      ],
+      "nearestAtGap": 1,
+      "top5Min": {
+        "fill": 0.8362751065124772,
+        "edge": 0.5314401622718052,
+        "straggler": 0.9142857142857144,
+        "balance": 0.846573519627412,
+        "height": 1,
+        "center": 1,
+        "anchor": 0.41666666666666663
+      },
+      "top5MinNearest": 1
+    },
+    {
+      "wall": "S1b-6 16x9 wall with window, 25 mixed",
+      "mode": "region",
+      "success": 16,
+      "distinct": 16,
+      "medianMs": 53.864708000000064,
+      "maxMs": 54.866291000000274,
+      "best": {
+        "fill": 0.853448275862069,
+        "edge": 0.5183035714285714,
+        "attached": 0.8893939393939394,
+        "straggler": 1,
+        "balance": 0.9736532560518242,
+        "height": 1,
+        "alignment": 0.64,
+        "gaps": 0.8133333333333334,
+        "center": 1,
+        "anchor": 0.9285714285714286,
+        "aspect": 1,
+        "total": 0.8714340974781409
+      },
+      "bestSeed": 16,
+      "top5": [
+        {
+          "seed": 16,
+          "total": 0.8714340974781409
+        },
+        {
+          "seed": 1,
+          "total": 0.8696063443579188
+        },
+        {
+          "seed": 2,
+          "total": 0.8621865986668231
+        },
+        {
+          "seed": 3,
+          "total": 0.8529836901642084
+        },
+        {
+          "seed": 4,
+          "total": 0.8503811755140666
+        }
+      ],
+      "nearestAtGap": 1,
+      "top5Min": {
+        "fill": 0.8183467741935484,
+        "edge": 0.2708198139736102,
+        "straggler": 1,
+        "balance": 0.8554730869766664,
+        "height": 1,
+        "center": 1,
+        "anchor": 0.9285714285714286
+      },
+      "top5MinNearest": 1
+    },
+    {
+      "wall": "S1b-7 Door mid-wall, 14 mixed",
+      "mode": "centerpiece",
+      "success": 16,
+      "distinct": 16,
+      "medianMs": 32.47620799999913,
+      "maxMs": 33.699375000000146,
+      "best": {
+        "fill": 0.9252443933294997,
+        "edge": 0.700407747196738,
+        "attached": 0.9565437538651825,
+        "straggler": 1,
+        "balance": 0.9117672172518809,
+        "height": 0.9659090909090909,
+        "alignment": 0.5178571428571429,
+        "gaps": 0.9090909090909091,
+        "center": 1,
+        "anchor": 1,
+        "aspect": 1,
+        "total": 0.92039190710375
+      },
+      "bestSeed": 16,
+      "top5": [
+        {
+          "seed": 16,
+          "total": 0.92039190710375
+        },
+        {
+          "seed": 1,
+          "total": 0.9182338501466711
+        },
+        {
+          "seed": 2,
+          "total": 0.9073119150602368
+        },
+        {
+          "seed": 3,
+          "total": 0.9048815409066435
+        },
+        {
+          "seed": 4,
+          "total": 0.9048354664323672
+        }
+      ],
+      "nearestAtGap": 1,
+      "top5Min": {
+        "fill": 0.887299063769652,
+        "edge": 0.6396274105972664,
+        "straggler": 1,
+        "balance": 0.7195603048757135,
+        "height": 0.9488636363636364,
+        "center": 0.9619047619047619,
+        "anchor": 1
+      },
+      "top5MinNearest": 1
+    },
+    {
+      "wall": "S1b-8 Sofa wall, 9 mixed",
+      "mode": "region",
+      "success": 16,
+      "distinct": 16,
+      "medianMs": 15.251041000000441,
+      "maxMs": 15.533540999999786,
+      "best": {
+        "fill": 0.9154411764705882,
+        "edge": 0.7914402173913043,
+        "attached": 0.855489417989418,
+        "straggler": 1,
+        "balance": 0.9938921481957723,
+        "height": 1,
+        "alignment": 0.5277777777777778,
+        "gaps": 0.7916666666666666,
+        "center": 1,
+        "anchor": 0.625,
+        "aspect": 1,
+        "total": 0.8891710108869084
+      },
+      "bestSeed": 16,
+      "top5": [
+        {
+          "seed": 16,
+          "total": 0.8891710108869084
+        },
+        {
+          "seed": 1,
+          "total": 0.8509958664524797
+        },
+        {
+          "seed": 2,
+          "total": 0.849908307640444
+        },
+        {
+          "seed": 3,
+          "total": 0.8412884296333476
+        },
+        {
+          "seed": 4,
+          "total": 0.8347355602155474
+        }
+      ],
+      "nearestAtGap": 1,
+      "top5Min": {
+        "fill": 0.8365061590145577,
+        "edge": 0.5597222222222221,
+        "straggler": 1,
+        "balance": 0.8415509607531275,
+        "height": 1,
+        "center": 1,
+        "anchor": 0.37209302325581395
+      },
+      "top5MinNearest": 1
+    }
+  ],
+  "timing30": {
+    "medianMs": 59.200832999999875,
+    "maxMs": 61.69474999999966
+  },
+  "propertyOk": 282
+}
