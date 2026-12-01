@@ -2,9 +2,13 @@ import { useEffect } from 'react';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { Canvas } from '../canvas/Canvas';
 import { commandForKey } from '../interaction/keymap';
+import type { FixtureId, ItemId } from '../doc/types';
+import { removeAndDeselect } from '../panels/inspector/FixtureInspector';
 import { Inspector } from '../panels/inspector/Inspector';
+import { removeItemAndDeselect } from '../panels/inspector/ItemInspector';
 import { LeftPanel } from '../panels/LeftPanel';
 import { docStore } from '../store/useDocStore';
+import { uiStore } from '../store/useUiStore';
 import { useWizardStore } from '../wizard/useWizardStore';
 import { WallWizard } from '../wizard/WallWizard';
 import { dismissNotice } from './session';
@@ -16,12 +20,41 @@ function hasUncommittedText(target: EventTarget | null): boolean {
   return target instanceof HTMLElement && target.dataset.draft === 'true';
 }
 
-function useHistoryShortcuts(): void {
+/** True when the keystroke belongs to a field: Backspace there edits text, it does not delete a piece. */
+function isTextEntry(target: EventTarget | null): boolean {
+  return (
+    target instanceof HTMLInputElement ||
+    target instanceof HTMLTextAreaElement ||
+    target instanceof HTMLSelectElement ||
+    (target instanceof HTMLElement && target.isContentEditable)
+  );
+}
+
+/** Removes whatever is selected, gallery piece or fixture. Returns false when nothing was. */
+function deleteSelection(): boolean {
+  const { doc } = docStore.getState();
+  const selected = uiStore.getState().selection;
+  let removed = false;
+  for (const id of selected) {
+    if (doc.items[id as ItemId] !== undefined) removeItemAndDeselect(id as ItemId);
+    else if (doc.fixtures[id as FixtureId] !== undefined) removeAndDeselect(id as FixtureId);
+    else continue;
+    removed = true;
+  }
+  return removed;
+}
+
+function useKeyboardShortcuts(): void {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent): void => {
       const command = commandForKey(e);
+      if (command === null) return;
+      if (command === 'delete') {
+        if (!isTextEntry(e.target) && deleteSelection()) e.preventDefault();
+        return;
+      }
       // Mid-edit, undo belongs to the text box. Otherwise it is the doc's, even from a field.
-      if (command === null || hasUncommittedText(e.target)) return;
+      if (hasUncommittedText(e.target)) return;
       e.preventDefault();
       if (command === 'undo') docStore.getState().undo();
       else docStore.getState().redo();
@@ -54,7 +87,7 @@ export function PlannerPage() {
   const phase = useSession((s) => s.phase);
   const notice = useSession((s) => s.notice);
   const wizardOpen = useWizardStore((s) => s.open);
-  useHistoryShortcuts();
+  useKeyboardShortcuts();
 
   // Until the saved wall is loaded there is nothing to edit: edits to the placeholder would be lost.
   if (phase === 'loading') {

@@ -49,15 +49,37 @@ export interface CanvasTheme {
   /** A fixture gets its label once its longer side is at least this big on screen. */
   readonly labelMinSizePx: number;
 
-  readonly zoneStroke: string;
-  readonly zoneOpacity: number;
-  readonly zoneStrokePx: number;
-  readonly zoneDashPx: readonly [number, number];
-
   readonly selectionStroke: string;
   readonly selectionStrokePx: number;
   /** Gap between a selected object and its outline. */
   readonly selectionOffsetPx: number;
+
+  /** Hairlines between an item's parts (moulding, mat, opening) and around its outside. */
+  readonly itemStroke: string;
+  readonly itemStrokeOpacity: number;
+  readonly itemStrokePx: number;
+  /** A frame's opening: a neutral stand-in for the artwork (PRD: no photos in v1). */
+  readonly openingFill: string;
+  /** A canvas's face, and the shadow gap inside a floater frame. */
+  readonly canvasFill: string;
+  readonly floaterGapFill: string;
+  /** Mirror glass, with a faint diagonal glint so it does not read as a blank frame. */
+  readonly glassFill: string;
+  readonly glintStroke: string;
+  readonly glintOpacity: number;
+  readonly itemLabelFill: string;
+
+  /** Collision outlines (A-8): red for an overlap, amber for too close. */
+  readonly collisionRed: string;
+  readonly collisionAmber: string;
+  readonly collisionStrokePx: number;
+
+  /** The outline of a library piece being dragged onto the wall. */
+  readonly ghostStroke: string;
+  readonly ghostFill: string;
+  readonly ghostFillOpacity: number;
+  readonly ghostStrokePx: number;
+  readonly ghostDashPx: readonly [number, number];
 }
 
 export const canvasTheme: CanvasTheme = {
@@ -96,12 +118,28 @@ export const canvasTheme: CanvasTheme = {
   labelFontFamily: "ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif",
   labelMinSizePx: 14,
 
-  zoneStroke: '#3d4148',
-  zoneOpacity: 0.7,
-  zoneStrokePx: 1.25,
-  zoneDashPx: [7, 5],
-
   selectionStroke: '#2563eb',
   selectionStrokePx: 1.5,
   selectionOffsetPx: 3,
+
+  itemStroke: '#1f2126',
+  itemStrokeOpacity: 0.45,
+  itemStrokePx: 0.75,
+  openingFill: '#d9d6cf',
+  canvasFill: '#e4e0d7',
+  floaterGapFill: '#2a2a2a',
+  glassFill: '#dfe6ea',
+  glintStroke: '#ffffff',
+  glintOpacity: 0.7,
+  itemLabelFill: '#3d4148',
+
+  collisionRed: '#dc2626',
+  collisionAmber: '#d97706',
+  collisionStrokePx: 2,
+
+  ghostStroke: '#2563eb',
+  ghostFill: '#2563eb',
+  ghostFillOpacity: 0.08,
+  ghostStrokePx: 1.5,
+  ghostDashPx: [5, 4],
 };

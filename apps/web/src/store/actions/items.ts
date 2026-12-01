@@ -1,0 +1,223 @@
+/**
+ * Edits to gallery items. Each function is one `commit`, so one undo step. They do not
+ * validate sizes or colours (the fields that call them do), but they do keep the doc's
+ * cross-references intact and honour `locked`.
+ */
+import { castDraft, type Draft } from 'immer';
+import { sizePresetFor, type Orientation } from '../../doc/framing';
+import { defaultItemRect, itemName } from '../../doc/items';
+import { createPiece, libraryPiece, pieceSize } from '../../doc/library';
+import type {
+  CanvasItem,
+  GalleryItem,
+  GroupId,
+  ItemId,
+  ItemType,
+  MatSpec,
+  MirrorItem,
+  Pt,
+  Rect,
+  Sx,
+  WallDoc,
+} from '../../doc/types';
+import type { DocStore } from '../docStore';
+import type { UiStore } from '../uiStore';
+
+/** Appends the item to the front of the z-order. Does nothing if its id is already in use. */
+export function addItem(store: DocStore, item: GalleryItem): void {
+  if (store.getState().doc.items[item.id] !== undefined) return;
+  store.getState().commit(`Add ${itemName(item)}`, (draft) => {
+    draft.items[item.id] = castDraft(item);
+    draft.itemOrder.push(item.id);
+  });
+}
+
+/** What every item type can have changed. */
+interface SharedChange {
+  label?: string;
+  /** Position and size. Refused while the item is locked. */
+  rect?: Rect;
+  depth?: Sx | null;
+}
+
+export interface FrameChange extends SharedChange {
+  frameWidth?: Sx;
+  frameColor?: string;
+  mat?: MatSpec | null;
+  /** Left out, it follows the size: set when a resize lands on a standard size, cleared when it leaves one. */
+  sizePreset?: string | null;
+}
+
+export interface CanvasChange extends SharedChange {
+  floater?: CanvasItem['floater'];
+}
+
+export interface MirrorChange extends SharedChange {
+  shape?: MirrorItem['shape'];
+  frameWidth?: Sx;
+  frameColor?: string;
+}
+
+/** The patch each item type accepts. */
+export interface ItemChangeByType {
+  frame: FrameChange;
+  canvas: CanvasChange;
+  mirror: MirrorChange;
+  tv: SharedChange;
+  shelf: SharedChange;
+  object: SharedChange;
+}
+
+/**
+ * A patch for an item whose type the caller may not know. Fields the item's type does not
+ * have are ignored (a canvas has no `mat`, a frame has no `floater`).
+ */
+export type ItemChange = FrameChange & CanvasChange & MirrorChange;
+
+const SHARED = ['label', 'rect', 'depth'] as const;
+
+const FIELDS = {
+  frame: [...SHARED, 'frameWidth', 'frameColor', 'mat', 'sizePreset'],
+  canvas: [...SHARED, 'floater'],
+  mirror: [...SHARED, 'shape', 'frameWidth', 'frameColor'],
+  tv: SHARED,
+  shelf: SHARED,
+  object: SHARED,
+} as const satisfies { [T in ItemType]: ReadonlyArray<keyof ItemChangeByType[T]> };
+
+const same = (a: unknown, b: unknown): boolean => a === b || JSON.stringify(a) === JSON.stringify(b);
+
+function describeChange(applied: ItemChange, current: GalleryItem): string {
+  const keys = Object.keys(applied);
+  if (keys.length === 1 && applied.label !== undefined) return 'Rename';
+  const { rect } = applied;
+  if (rect !== undefined && keys.every((k) => k === 'rect' || k === 'sizePreset')) {
+    return rect.w === current.rect.w && rect.h === current.rect.h ? 'Move' : 'Resize';
+  }
+  return 'Change';
+}
+
+/**
+ * Changes one item. Only the fields its type has are applied, and only those that differ.
+ * A locked item keeps its position and size (LOCK-1): `rect` is dropped, and the rest of
+ * the change (colours, mat, label) still goes through.
+ */
+export function updateItem(store: DocStore, id: ItemId, change: ItemChange): void {
+  const current = store.getState().doc.items[id];
+  if (current === undefined) return;
+
+  const fields: ReadonlyArray<keyof ItemChange> = FIELDS[current.type];
+  const applied: ItemChange = {};
+  for (const field of fields) {
+    const value = change[field];
+    if (value === undefined) continue;
+    if (field === 'rect' && current.locked) continue;
+    if (same(value, Reflect.get(current, field))) continue;
+    Object.assign(applied, { [field]: value });
+  }
+
+  // A frame's preset names its size, so it follows a resize unless the caller set it.
+  const { rect } = applied;
+  if (current.type === 'frame' && rect !== undefined && change.sizePreset === undefined) {
+    const preset = sizePresetFor(rect.w, rect.h);
+    if (preset !== current.sizePreset) applied.sizePreset = preset;
+  }
+  if (Object.keys(applied).length === 0) return;
+
+  store.getState().commit(`${describeChange(applied, current)} ${itemName(current)}`, (draft) => {
+    const item = draft.items[id];
+    if (item !== undefined) Object.assign(item, applied);
+  });
+}
+
+/**
+ * Moves the item so its left/bottom corner is at `to`. Nothing on the wall blocks it (A-7).
+ * A locked item does not move, and a move that changes nothing is not an undo step.
+ */
+export function moveItem(store: DocStore, id: ItemId, to: Pt): void {
+  const current = store.getState().doc.items[id];
+  if (current === undefined || current.locked) return;
+  if (current.rect.x === to.x && current.rect.y === to.y) return;
+  store.getState().commit(`Move ${itemName(current)}`, (draft) => {
+    const item = draft.items[id];
+    if (item !== undefined) item.rect = { ...item.rect, x: to.x, y: to.y };
+  });
+}
+
+/** Takes `memberId` out of the group that lists it. A group left empty goes too, and so on up. */
+function leaveGroup(draft: Draft<WallDoc>, groupId: GroupId, memberId: ItemId | GroupId): void {
+  const group = draft.groups[groupId];
+  if (group === undefined) return;
+  group.memberIds = group.memberIds.filter((m) => m !== memberId);
+  if (group.memberIds.length > 0) return;
+  const parent = group.parentGroupId;
+  delete draft.groups[groupId];
+  if (parent !== null) leaveGroup(draft, parent, groupId);
+}
+
+/**
+ * Removes the item and everything that refers to it, in one step: its place in the z-order,
+ * its group membership (a group left empty is removed too), its place on a shelf, and any
+ * hang-guide override. Removing a shelf leaves what was on it on the wall, unparented.
+ */
+export function removeItem(store: DocStore, id: ItemId): void {
+  const current = store.getState().doc.items[id];
+  if (current === undefined) return;
+  store.getState().commit(`Remove ${itemName(current)}`, (draft) => {
+    const item = draft.items[id];
+    if (item === undefined) return;
+
+    if (item.groupId !== null) leaveGroup(draft, item.groupId, id);
+    // Defensive: a group that lists the item without the item pointing back at it.
+    for (const group of Object.values(draft.groups)) {
+      if (group.memberIds.includes(id)) leaveGroup(draft, group.id, id);
+    }
+    for (const other of Object.values(draft.items)) {
+      if (other.type === 'shelf' && other.childIds.includes(id)) {
+        other.childIds = other.childIds.filter((child) => child !== id);
+      }
+      if (other.parentId === id) other.parentId = null;
+    }
+
+    delete draft.items[id];
+    draft.itemOrder = draft.itemOrder.filter((other) => other !== id);
+    delete draft.hangGuide.overrides[id];
+  });
+}
+
+/** Adds a ready-made item and selects it. */
+function addAndSelect(store: DocStore, ui: UiStore, item: GalleryItem): ItemId {
+  addItem(store, item);
+  ui.getState().setSelection([item.id]);
+  return item.id;
+}
+
+/**
+ * Adds a library piece at its default position (on the centerline, clear of fixtures and
+ * of a piece already there) and selects it. Returns the new item's id, or null for an
+ * unknown piece.
+ */
+export function addLibraryPiece(store: DocStore, ui: UiStore, pieceId: string, orientation: Orientation): ItemId | null {
+  const piece = libraryPiece(pieceId);
+  if (piece === null) return null;
+  const { doc } = store.getState();
+  const size = pieceSize(piece, orientation);
+  const at = defaultItemRect(doc, size.w, size.h);
+  return addAndSelect(store, ui, createPiece(doc, piece, orientation, { x: at.x, y: at.y }));
+}
+
+/**
+ * Adds a library piece with its left/bottom corner at `corner` (where a drag from the
+ * library dropped it) and selects it: one undo step. Null for an unknown piece.
+ */
+export function placeLibraryPiece(
+  store: DocStore,
+  ui: UiStore,
+  pieceId: string,
+  orientation: Orientation,
+  corner: Pt,
+): ItemId | null {
+  const piece = libraryPiece(pieceId);
+  if (piece === null) return null;
+  return addAndSelect(store, ui, createPiece(store.getState().doc, piece, orientation, corner));
+}

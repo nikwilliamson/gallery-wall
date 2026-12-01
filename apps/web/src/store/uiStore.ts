@@ -5,6 +5,7 @@
  */
 import { createStore, type StoreApi } from 'zustand/vanilla';
 import type { Viewport } from '../canvas/viewport';
+import type { Orientation } from '../doc/framing';
 import type { FixtureId, GroupId, ItemId } from '../doc/types';
 
 export type SelectableId = ItemId | FixtureId | GroupId;
@@ -15,12 +16,15 @@ export interface UiState {
   readonly selection: readonly SelectableId[];
   /** The group whose members are directly selectable (GROUP-2), or null at wall level. */
   readonly enteredGroupId: GroupId | null;
+  /** Which way up the library hands out its pieces. A preference, so `reset` keeps it. */
+  readonly libraryOrientation: Orientation;
 
   setViewport(viewport: Viewport): void;
   /** Applies `change` to the current viewport. Does nothing before the first fit. */
   updateViewport(change: (viewport: Viewport) => Viewport): void;
   setSelection(ids: readonly SelectableId[]): void;
   setEnteredGroup(id: GroupId | null): void;
+  setLibraryOrientation(orientation: Orientation): void;
   /** Back to the initial state, for when another doc is opened. */
   reset(): void;
 }
@@ -35,6 +39,7 @@ export function createUiStore(): UiStore {
     viewport: null,
     selection: [],
     enteredGroupId: null,
+    libraryOrientation: 'portrait',
 
     setViewport(viewport) {
       if (!sameViewport(get().viewport, viewport)) set({ viewport });
@@ -48,6 +53,9 @@ export function createUiStore(): UiStore {
     },
     setEnteredGroup(id) {
       set({ enteredGroupId: id });
+    },
+    setLibraryOrientation(orientation) {
+      if (orientation !== get().libraryOrientation) set({ libraryOrientation: orientation });
     },
     reset() {
       set({ viewport: null, selection: [], enteredGroupId: null });

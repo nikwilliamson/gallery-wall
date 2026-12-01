@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { canvasSettled } from './helpers';
 
 /** Each test starts with no saved walls. The debug route never opens IndexedDB, so nothing blocks the delete. */
 test.beforeEach(async ({ page }) => {
@@ -28,6 +29,9 @@ async function openPlanner(page: Page): Promise<string[]> {
   await expect(wallRect(page)).toBeVisible();
   // A brand-new wall opens the wall wizard (see wizard.spec.ts). These tests are about the planner behind it.
   await page.getByRole('button', { name: 'Skip setup' }).click();
+  // The pane widens when the wizard goes; wait for the wall to be re-fitted before measuring it.
+  await expect(page.getByRole('complementary', { name: 'Inspector' })).toBeVisible();
+  await canvasSettled(page);
   return errors;
 }
 
@@ -70,7 +74,7 @@ test('shows three panes and the wall drawn to scale', async ({ page }) => {
 
   // Layers are in PRD order, back to front, and the wall takes its colour as an attribute.
   const layers = await page.locator('svg [data-layer]').evaluateAll((els) => els.map((el) => el.getAttribute('data-layer')));
-  expect(layers).toEqual(['wall', 'trim', 'fixtures', 'zone', 'items', 'guides']);
+  expect(layers).toEqual(['wall', 'trim', 'fixtures', 'centerline', 'items', 'guides']);
   await expect(wallRect(page)).toHaveAttribute('fill', '#f4f1ea');
   await expect(page.locator('svg [data-guide="centerline"]')).toHaveCount(1);
 

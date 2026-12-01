@@ -32,4 +32,12 @@ describe('commandForKey', () => {
     expect(commandForKey(chord('a', { metaKey: true }))).toBeNull();
     expect(commandForKey(chord('z', { metaKey: true, altKey: true }))).toBeNull();
   });
+
+  it('maps a bare Delete or Backspace to delete, and leaves chords with them alone', () => {
+    expect(commandForKey(chord('Delete'))).toBe('delete');
+    expect(commandForKey(chord('Backspace'))).toBe('delete');
+    expect(commandForKey(chord('Backspace', { metaKey: true }))).toBeNull();
+    expect(commandForKey(chord('Delete', { shiftKey: true }))).toBeNull();
+    expect(commandForKey(chord('Backspace', { altKey: true }))).toBeNull();
+  });
 });

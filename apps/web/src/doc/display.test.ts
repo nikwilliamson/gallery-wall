@@ -1,6 +1,6 @@
 import { inches, sx } from '@salon/geometry';
 import { describe, expect, it } from 'vitest';
-import { formatDocLength, formatDocSize, formatShapeSize, parseDistance, parseSize } from './display';
+import { formatDocLength, formatDocSize, formatShapeSize, parseDistance, parsePosition, parseSize } from './display';
 
 describe('formatDocLength', () => {
   it('shows imperial lengths to the sixteenth, so nothing stored is hidden', () => {
@@ -67,5 +67,13 @@ describe('formatShapeSize', () => {
     expect(formatShapeSize('rect', sx(44), sx(72), 'imperial')).toBe('2 3/4" × 4 1/2"');
     expect(formatShapeSize('circle', sx(88), sx(88), 'imperial')).toBe('5 1/2" dia.');
     expect(formatShapeSize('circle', sx(88), sx(88), 'metric')).toBe('140 mm dia.');
+  });
+});
+
+describe('parsePosition', () => {
+  it('takes any length, negative included', () => {
+    expect(parsePosition('-3 1/2', 'imperial')).toEqual({ ok: true, value: inches(-3.5) });
+    expect(parsePosition('0', 'imperial')).toEqual({ ok: true, value: 0 });
+    expect(parsePosition('left', 'imperial').ok).toBe(false);
   });
 });

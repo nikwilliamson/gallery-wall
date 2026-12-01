@@ -1,15 +1,16 @@
 import { fixtureRect, formatLength, sx, wallBounds } from '@salon/geometry';
 import { memo } from 'react';
+import { collisionsWith, selectCollisions, severityByItem } from '../doc/collisions';
 import { fixtureList, withOrigin } from '../doc/fixtures';
-import { selectZone } from '../doc/selectors';
+import { itemList } from '../doc/items';
 import type { WallDoc } from '../doc/types';
-import type { FixtureMovePreview } from '../store/transientStore';
+import type { MovePreview, PlacingPreview } from '../store/transientStore';
+import { CenterlineLayer } from './layers/CenterlineLayer';
 import { FixturesLayer } from './layers/FixturesLayer';
 import { GuidesLayer } from './layers/GuidesLayer';
 import { ItemsLayer } from './layers/ItemsLayer';
 import { TrimLayer } from './layers/TrimLayer';
 import { WallLayer } from './layers/WallLayer';
-import { ZoneLayer } from './layers/ZoneLayer';
 import { canvasTheme, type CanvasTheme } from './theme';
 import type { Box } from './viewport';
 
@@ -35,13 +36,17 @@ export interface WallSvgProps {
   /** Ids of the selected objects; each gets an outline. */
   selection?: readonly string[];
   /** A fixture drag in progress: that fixture is drawn where it would land. */
-  fixtureMove?: FixtureMovePreview | null;
+  fixtureMove?: MovePreview | null;
+  /** An item drag in progress: that item is drawn, and its collisions worked out, where it would land. */
+  itemMove?: MovePreview | null;
+  /** A library piece held over the canvas: its outline is drawn where it would land. */
+  placing?: PlacingPreview | null;
   theme?: CanvasTheme;
 }
 
 /**
  * The wall drawn to scale: one viewBox unit is one sixteenth of an inch. Layers are in PRD
- * order, back to front: wall, trim, fixtures, layout zone, gallery items, guides.
+ * order, back to front: wall, trim, fixtures, the centerline, gallery items, guides.
  * Everything is styled with presentation attributes from the theme, never CSS classes (A-29).
  */
 export const WallSvg = memo(function WallSvg({
@@ -53,6 +58,8 @@ export const WallSvg = memo(function WallSvg({
   pxPerUnit,
   selection,
   fixtureMove = null,
+  itemMove = null,
+  placing = null,
   theme = canvasTheme,
 }: WallSvgProps) {
   const bounds = wallBounds(doc.wall);
@@ -67,9 +74,20 @@ export const WallSvg = memo(function WallSvg({
       ? withOrigin(f, { x: sx(fixtureMove.to.x), y: sx(fixtureMove.to.y) })
       : f,
   );
-  const outlines = fixtures
-    .filter((f) => selection?.includes(f.id) === true)
-    .map((f) => ({ id: f.id, rect: fixtureRect(f) }));
+  const items = itemList(doc).map((item) =>
+    itemMove !== null && itemMove.id === item.id
+      ? { ...item, rect: { ...item.rect, x: sx(itemMove.to.x), y: sx(itemMove.to.y) } }
+      : item,
+  );
+  // At rest the collisions are the doc's own (memoized); mid-drag they follow the preview.
+  const dragging = fixtureMove !== null || itemMove !== null;
+  const collisions = severityByItem(dragging ? collisionsWith(doc, { items, fixtures }) : selectCollisions(doc));
+
+  const isSelected = (id: string): boolean => selection?.includes(id) === true;
+  const outlines = [
+    ...fixtures.filter((f) => isSelected(f.id)).map((f) => ({ id: f.id, rect: fixtureRect(f) })),
+    ...items.filter((item) => isSelected(item.id)).map((item) => ({ id: item.id, rect: item.rect })),
+  ];
 
   return (
     <svg
@@ -93,15 +111,16 @@ export const WallSvg = memo(function WallSvg({
         theme={theme}
         pxPerUnit={scale}
       />
-      <ZoneLayer
-        bounds={bounds}
-        zone={selectZone(doc)}
-        centerlineHeight={doc.constraints.centerlineHeight}
+      <CenterlineLayer bounds={bounds} centerlineHeight={doc.constraints.centerlineHeight} theme={theme} />
+      <ItemsLayer
+        items={items}
+        collisions={collisions}
+        wallHeight={bounds.h}
+        interactive={mode === 'edit'}
         theme={theme}
         pxPerUnit={scale}
       />
-      <ItemsLayer />
-      <GuidesLayer outlines={outlines} wallHeight={bounds.h} theme={theme} pxPerUnit={scale} />
+      <GuidesLayer outlines={outlines} placing={placing} wallHeight={bounds.h} theme={theme} pxPerUnit={scale} />
     </svg>
   );
 });

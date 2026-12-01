@@ -1,7 +1,7 @@
 import { useId, useState } from 'react';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { formatDocLength, parseDistance, parseSize } from '../../doc/display';
+import { formatDocLength, parseDistance, parsePosition, parseSize } from '../../doc/display';
 import type { Sx, UnitSystem } from '../../doc/types';
 
 /** Label column and gap shared by every row of a settings form. */
@@ -19,6 +19,7 @@ export function LengthField({
   unit,
   onCommit,
   allowZero = false,
+  allowNegative = false,
   validate,
 }: {
   label: string;
@@ -27,6 +28,8 @@ export function LengthField({
   onCommit: (value: Sx) => void;
   /** A distance or position, where zero is fine. Sizes (the default) must be above zero. */
   allowZero?: boolean;
+  /** A coordinate, which may be on either side of the wall's corner. */
+  allowNegative?: boolean;
   /** A further check on the parsed value: a sentence for the user, or null if it is fine. */
   validate?: (value: Sx) => string | null;
 }) {
@@ -40,7 +43,7 @@ export function LengthField({
   };
   const commit = (): void => {
     if (draft === null) return;
-    const parsed = (allowZero ? parseDistance : parseSize)(draft, unit);
+    const parsed = (allowNegative ? parsePosition : allowZero ? parseDistance : parseSize)(draft, unit);
     const problem = parsed.ok ? (validate?.(parsed.value) ?? null) : parsed.error;
     if (!parsed.ok || problem !== null) {
       setError(problem);

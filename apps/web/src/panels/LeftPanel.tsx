@@ -1,5 +1,7 @@
 import type { ReactNode } from 'react';
 import { FixtureLayers, useHasFixtures } from './layers/FixtureLayers';
+import { ItemLayers, useHasItems } from './layers/ItemLayers';
+import { GalleryPieces } from './library/GalleryPieces';
 import { WallFeatures } from './library/WallFeatures';
 import { PanelHeading } from './PanelHeading';
 
@@ -12,28 +14,36 @@ function GroupHeading({ children }: { children: ReactNode }) {
 }
 
 /**
- * The left pane: the library on top, layers below. For now both hold only wall features
- * (doors, windows, fixtures); frames and other pieces arrive with M1.3.
+ * The left pane: the library on top, layers below. Each lists gallery pieces (frames,
+ * canvases, mirrors) first, then wall features (doors, windows, fixtures).
  */
 export function LeftPanel() {
   const hasFixtures = useHasFixtures();
+  const hasItems = useHasItems();
   return (
     <aside aria-label="Library and layers" className="flex min-h-0 flex-col border-r bg-background">
-      <section aria-label="Library" className="max-h-[70%] shrink-0 overflow-y-auto">
+      <section aria-label="Library" className="max-h-[68%] shrink-0 overflow-y-auto">
         <PanelHeading>Library</PanelHeading>
+        <GalleryPieces />
+        <div className="border-t" />
         <GroupHeading>Wall features</GroupHeading>
         <WallFeatures />
       </section>
       <section aria-label="Layers" className="min-h-0 flex-1 overflow-y-auto border-t">
         <PanelHeading>Layers</PanelHeading>
-        {hasFixtures ? (
+        {hasItems && (
+          <>
+            <GroupHeading>Gallery pieces</GroupHeading>
+            <ItemLayers />
+          </>
+        )}
+        {hasFixtures && (
           <>
             <GroupHeading>Wall features</GroupHeading>
             <FixtureLayers />
           </>
-        ) : (
-          <EmptyState>Nothing is on this wall yet.</EmptyState>
         )}
+        {!hasItems && !hasFixtures && <EmptyState>Nothing is on this wall yet.</EmptyState>}
       </section>
     </aside>
   );

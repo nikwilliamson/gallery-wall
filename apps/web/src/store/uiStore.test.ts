@@ -49,4 +49,16 @@ describe('uiStore', () => {
     expect(store.getState().selection).toEqual([]);
     expect(store.getState().enteredGroupId).toBeNull();
   });
+
+  it('remembers which way up the library is turned, across a reset', () => {
+    const store = createUiStore();
+    expect(store.getState().libraryOrientation).toBe('portrait');
+    let calls = 0;
+    store.subscribe(() => calls++);
+    store.getState().setLibraryOrientation('portrait');
+    expect(calls).toBe(0);
+    store.getState().setLibraryOrientation('landscape');
+    store.getState().reset();
+    expect(store.getState().libraryOrientation).toBe('landscape');
+  });
 });

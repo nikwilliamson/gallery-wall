@@ -1,10 +1,11 @@
 /**
- * Checks on values typed into the wall, trim and fixture fields. Each returns a sentence
+ * Checks on values typed into the wall, trim, fixture and item fields. Each returns a sentence
  * for the user, or null when the value is fine. Sign checks happen earlier, when the text
  * is parsed (`parseSize`, `parseDistance`); these are the checks that need the wall.
  */
 import { formatDocLength } from './display';
-import type { Rect, Sx, UnitSystem } from './types';
+import { normalizeHex, openingFor, type Size } from './framing';
+import type { MatSpec, Rect, Sx, UnitSystem } from './types';
 
 export type Check = (value: Sx) => string | null;
 
@@ -60,4 +61,40 @@ export function checkCenterline(ctx: CheckContext): Check {
 export function checkSpacing(ctx: CheckContext): Check {
   const limit = Math.min(ctx.wall.w, ctx.wall.h);
   return (value) => (value > limit ? `That is bigger than the wall (${wide(ctx)} × ${high(ctx)})` : null);
+}
+
+/** A frame as it would be with the typed value applied. */
+export interface FrameTrial {
+  readonly outer: Size;
+  readonly frameWidth: Sx;
+  readonly mat: MatSpec | null;
+}
+
+/**
+ * Moulding and mat have to leave something to look at (ITEM-2). `apply` builds the frame the
+ * typed value would give; `what` names the field for the message: "that width", "a mat that wide".
+ */
+export function checkLeavesOpening(what: string, apply: (value: Sx) => FrameTrial): Check {
+  return (value) => {
+    const { outer, frameWidth, mat } = apply(value);
+    if (openingFor(outer, frameWidth, mat) !== null) return null;
+    return mat === null ? `The moulding leaves no opening at ${what}` : `The moulding and mat leave no opening at ${what}`;
+  };
+}
+
+/**
+ * A band all the way round (a mirror's frame, a floater frame plus its gap) has to leave a
+ * middle. `apply` gives the piece's size and the band's full width for the typed value.
+ */
+export function checkBandFits(message: string, apply: (value: Sx) => { size: Size; band: number }): Check {
+  return (value) => {
+    const { size, band } = apply(value);
+    return 2 * band >= Math.min(size.w, size.h) ? message : null;
+  };
+}
+
+/** A typed custom colour: the `#rrggbb` to store, or a sentence saying what is wrong with it. */
+export function parseHexColor(input: string): { ok: true; value: string } | { ok: false; error: string } {
+  const value = normalizeHex(input);
+  return value === null ? { ok: false, error: 'Enter a hex colour like #8a6f4d' } : { ok: true, value };
 }

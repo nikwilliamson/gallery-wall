@@ -121,8 +121,8 @@ function DoneStep() {
         <dd>{features.length === 0 ? 'Nothing yet' : features.map((f) => f.label).join(', ')}</dd>
       </dl>
       <Lead>
-        The dashed rectangle is the layout zone: the clear area the arrangement will fill. Everything here can be
-        changed later, from the inspector or from Wall setup in the top bar.
+        Gallery pieces go around what is on the wall, and are flagged when they get too close. Everything here can
+        be changed later, from the inspector or from Wall setup in the top bar.
       </Lead>
     </>
   );

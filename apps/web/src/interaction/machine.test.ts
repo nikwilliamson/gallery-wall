@@ -3,6 +3,7 @@ import {
   dragPosition,
   DRAG_THRESHOLD_PX,
   IDLE,
+  placePosition,
   reduce,
   type DragSpec,
   type InteractionEffect,
@@ -89,7 +90,7 @@ describe('interaction machine: dragging', () => {
 
     const { state, effects } = run([{ type: 'up' }], during.state);
     expect(state).toEqual(IDLE);
-    expect(effects).toEqual([{ type: 'move', id: 'switch', to: { x: 120, y: 210 } }]);
+    expect(effects).toEqual([{ type: 'move', kind: 'fixture', id: 'switch', to: { x: 120, y: 210 } }]);
   });
 
   it('keeps moving once started, even back inside the threshold', () => {
@@ -110,7 +111,7 @@ describe('interaction machine: dragging', () => {
 
   it('moves a door along the floor only', () => {
     const { effects } = run([down(floorOnly, 'door'), moveBy(40, -200), { type: 'up' }]);
-    expect(effects.at(-1)).toEqual({ type: 'move', id: 'door', to: { x: 110, y: 0 } });
+    expect(effects.at(-1)).toEqual({ type: 'move', kind: 'fixture', id: 'door', to: { x: 110, y: 0 } });
   });
 
   it('stops at the limits', () => {
@@ -139,5 +140,120 @@ describe('dragPosition', () => {
   it('lets the lower limit win when the object is bigger than its range', () => {
     const tight: DragSpec = { ...free, max: { x: -50, y: -50 } };
     expect(dragPosition(tight, { x: 0, y: 0 }, { x: 30, y: 30 })).toEqual({ x: 0, y: 0 });
+  });
+});
+
+describe('interaction machine: items', () => {
+  const item = (drag: DragSpec | null): InteractionEvent => ({
+    type: 'down',
+    screen: { x: 50, y: 50 },
+    wall: { x: 110, y: 210 },
+    target: { kind: 'item', id: 'frame', drag },
+  });
+
+  it('selects an item on press and moves it as an item', () => {
+    const { state, effects } = run([item(free), moveBy(80, -40), { type: 'up' }]);
+    expect(state).toEqual(IDLE);
+    expect(effects).toEqual([
+      { type: 'select', ids: ['frame'] },
+      { type: 'move', kind: 'item', id: 'frame', to: { x: 120, y: 210 } },
+    ]);
+  });
+
+  it('carries the kind through pressing and moving', () => {
+    expect(run([item(free)]).state).toMatchObject({ mode: 'pressing', kind: 'item', id: 'frame' });
+    expect(run([item(free), moveBy(40, 0)]).state).toMatchObject({ mode: 'moving', kind: 'item', position: { x: 110, y: 200 } });
+    expect(run([down(), moveBy(40, 0)]).state).toMatchObject({ mode: 'moving', kind: 'fixture' });
+  });
+
+  it('selects a locked item but never drags it', () => {
+    const { state, effects } = run([item(null), moveBy(80, -40), { type: 'up' }]);
+    expect(state).toEqual(IDLE);
+    expect(effects).toEqual([{ type: 'select', ids: ['frame'] }]);
+  });
+});
+
+describe('interaction machine: placing from the library', () => {
+  const size = { w: 256, h: 320 }; // 16" x 20"
+  const press: InteractionEvent = {
+    type: 'down',
+    screen: { x: 30, y: 400 },
+    wall: { x: 0, y: 0 },
+    target: { kind: 'library', pieceId: 'frame:16x20', size, quantum: 2 },
+  };
+  const over = (x: number, y: number, wall: { x: number; y: number }): InteractionEvent => ({
+    type: 'move',
+    screen: { x, y },
+    wall,
+    onCanvas: true,
+  });
+  const outside = (x: number, y: number): InteractionEvent => ({ type: 'move', screen: { x, y }, wall: { x: 0, y: 0 }, onCanvas: false });
+
+  it('holds the piece on press without touching the selection', () => {
+    const { state, effects } = run([press]);
+    expect(state).toMatchObject({ mode: 'placingFromLibrary', pieceId: 'frame:16x20', dragging: false, position: null });
+    expect(effects).toEqual([]);
+  });
+
+  it('a press and release without moving places nothing: that is a click', () => {
+    expect(run([press, { type: 'up' }])).toEqual({ state: IDLE, effects: [] });
+    expect(run([press, outside(31, 401), { type: 'up' }])).toEqual({ state: IDLE, effects: [] });
+    expect(run([press, outside(31, 401)]).state).toMatchObject({ dragging: false });
+  });
+
+  it('has no position while the pointer is off the canvas', () => {
+    expect(run([press, outside(60, 400)]).state).toMatchObject({ mode: 'placingFromLibrary', dragging: true, position: null });
+  });
+
+  it('follows the pointer over the canvas, centred on it and snapped to the grid', () => {
+    const { state } = run([press, outside(60, 400), over(500, 300, { x: 1000.7, y: 800.2 })]);
+    // Centre (1000.7, 800.2) less half of 256 x 320 is (872.7, 640.2): 872 and 640 on the 1/8" grid.
+    expect(state).toMatchObject({ dragging: true, position: { x: 872, y: 640 } });
+  });
+
+  it('places the piece once, where it was released', () => {
+    const { state, effects } = run([press, over(500, 300, { x: 1000, y: 800 }), over(520, 300, { x: 1081, y: 800 }), { type: 'up' }]);
+    expect(state).toEqual(IDLE);
+    expect(effects).toEqual([{ type: 'place', pieceId: 'frame:16x20', to: { x: 954, y: 640 } }]);
+  });
+
+  it('places nothing when released back off the canvas', () => {
+    const { state, effects } = run([press, over(500, 300, { x: 1000, y: 800 }), outside(40, 300), { type: 'up' }]);
+    expect(state).toEqual(IDLE);
+    expect(effects).toEqual([]);
+  });
+
+  it('cancel (Escape) drops the ghost and places nothing, whatever follows', () => {
+    const { state, effects } = run([
+      press,
+      over(500, 300, { x: 1000, y: 800 }),
+      { type: 'cancel' },
+      over(510, 300, { x: 1040, y: 800 }),
+      { type: 'up' },
+    ]);
+    expect(state).toEqual(IDLE);
+    expect(effects).toEqual([]);
+  });
+
+  it('stays a drag once started, even back at the press point', () => {
+    const { state } = run([press, outside(60, 400), outside(30, 400)]);
+    expect(state).toMatchObject({ dragging: true, position: null });
+  });
+
+  it('ignores a second press while a piece is held', () => {
+    const during = run([press, over(500, 300, { x: 1000, y: 800 })]);
+    expect(reduce(during.state, down())).toEqual({ state: during.state, effects: [] });
+  });
+
+  it('may be dropped anywhere, even off the wall', () => {
+    expect(run([press, over(500, 300, { x: -500, y: 20 })]).state).toMatchObject({ position: { x: -628, y: -140 } });
+  });
+});
+
+describe('placePosition', () => {
+  it('centres an odd size as near as the grid allows and never returns -0', () => {
+    expect(placePosition({ w: 93, h: 132 }, 2, { x: 100, y: 100 })).toEqual({ x: 54, y: 34 });
+    const origin = placePosition({ w: 1, h: 1 }, 2, { x: 0, y: 0 });
+    expect(Object.is(origin.x, 0) && Object.is(origin.y, 0)).toBe(true);
   });
 });

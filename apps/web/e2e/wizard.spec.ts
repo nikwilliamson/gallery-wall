@@ -2,6 +2,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import { fileURLToPath } from 'node:url';
 import { formatShapeSize } from '../src/doc/display';
 import { DOOR_DEFAULTS, FIXTURE_PRESETS, WALL_FEATURES, WINDOW_DEFAULTS } from '../src/doc/presets';
+import { canvasSettled } from './helpers';
 
 /** Each test starts with no saved walls. The debug route never opens IndexedDB, so nothing blocks the delete. */
 test.beforeEach(async ({ page }) => {
@@ -30,18 +31,15 @@ async function screenshot(page: Page, name: string): Promise<void> {
 }
 
 const SX_PER_INCH = 16;
-/** A rect in inches as the `x,y,w,h` sixteenths the zone carries in `data-zone`. */
-const zoneAttr = (x: number, y: number, w: number, h: number): string =>
-  [x, y, w, h].map((inches) => inches * SX_PER_INCH).join(',');
-/** The default zone on a bare 144" x 96" wall: 3" margins, 36" either side of the 57" centerline. */
-const BARE_ZONE = zoneAttr(3, 21, 138, 72);
 
 const wizard = (page: Page): Locator => page.getByRole('complementary', { name: 'Wall setup' });
 const inspector = (page: Page): Locator => page.getByRole('complementary', { name: 'Inspector' });
 const library = (page: Page): Locator => page.getByRole('region', { name: 'Library' });
 const layers = (page: Page): Locator => page.getByRole('region', { name: 'Layers' });
 const fixtures = (page: Page): Locator => page.locator('svg [data-kind="fixture"]');
-const zone = (page: Page): Locator => page.locator('svg [data-zone]');
+/** Anything left of the layout zone that used to be drawn: there should be none. */
+const zone = (page: Page): Locator => page.locator('svg [data-zone], svg [data-part="zone"], svg [data-part="zone-label"]');
+const items = (page: Page): Locator => page.locator('svg [data-kind="item"]');
 const wallRect = (page: Page): Locator => page.locator('svg [data-layer="wall"] [data-part="surface"]');
 const undo = (page: Page): Locator => page.getByRole('button', { name: 'Undo' });
 const field = (scope: Locator, name: string): Locator => scope.getByRole('textbox', { name, exact: true });
@@ -71,13 +69,14 @@ async function openPlanner(page: Page): Promise<string[]> {
   const errors = await openNewWall(page);
   await page.getByRole('button', { name: 'Skip setup' }).click();
   await expect(inspector(page)).toBeVisible();
+  await canvasSettled(page);
   return errors;
 }
 
 const addFromLibrary = (page: Page, feature: string): Promise<void> =>
   library(page).locator(`[data-feature="${feature}"]`).click();
 
-test('a new wall opens the wizard, and completing it leaves the wall with its fixtures and a layout zone', async ({ page }) => {
+test('a new wall opens the wizard, and completing it leaves the wall with its fixtures', async ({ page }) => {
   const errors = await openNewWall(page);
   const w = wizard(page);
   // The wizard sits beside the canvas in place of the inspector; the wall stays visible.
@@ -140,18 +139,10 @@ test('a new wall opens the wizard, and completing it leaves the wall with its fi
   await expect(page.locator('svg [data-type="door"] [data-part="casing"]')).toHaveCount(1);
   await expect(page.locator('svg [data-type="door"] [data-part="opening"]')).toHaveAttribute('width', String(door.width * SX_PER_INCH));
 
-  // The dashed zone is the default zone for this wall: right of the door's casing plus the 3"
-  // clearance, 3" in from the right end, and symmetric about the 57" centerline between the
-  // baseboard (plus the 3" margin) and the ceiling margin. The switch and vent stay inside it.
-  const wall = { w: 144, h: 96, baseboard: 5 };
-  const rules = { clearance: 3, margin: 3, centerline: 57 };
-  const left = door.x + door.width + door.casing + rules.clearance;
-  const right = wall.w - rules.margin;
-  const half = Math.min(rules.centerline - (wall.baseboard + rules.margin), wall.h - rules.margin - rules.centerline);
-  await expect(zone(page)).toHaveCount(1);
-  await expect(zone(page)).toHaveAttribute('data-zone', zoneAttr(left, rules.centerline - half, right - left, 2 * half));
-  await expect(zone(page)).toHaveAttribute('stroke-dasharray', /\d/);
-  await expect(page.locator('svg [data-part="zone-label"]')).toHaveText('Layout zone');
+  // No layout zone is drawn: pieces go around the door. The centerline is still there.
+  await expect(zone(page)).toHaveCount(0);
+  await expect(page.getByText(/layout zone/i)).toHaveCount(0);
+  await expect(page.locator('svg [data-guide="centerline"]')).toHaveCount(1);
 
   // The layers panel lists them by name, and a row selects its fixture.
   await expect(layers(page).getByRole('button')).toHaveText(['Door', 'Single switch', 'Supply vent']);
@@ -369,33 +360,54 @@ test('dragging a switch moves it in one undo step, and fixtures survive a reload
   expect(errors).toEqual([]);
 });
 
-test('removing the door changes the layout zone', async ({ page }) => {
+test('no layout zone is drawn, and a frame hangs beside and above a door without a warning', async ({ page }) => {
   await openPlanner(page);
-  await expect(zone(page)).toHaveAttribute('data-zone', BARE_ZONE);
+  await expect(zone(page)).toHaveCount(0);
 
   await addFromLibrary(page, 'door');
-  // Default spot: casing 4" from the corner, so the opening is at 7 1/2" and the zone starts
-  // past the casing (47") plus 3" clearance.
+  // Default spot: casing 4" from the corner, so the opening is at 7 1/2" and the casing ends at 47".
   await expect(field(inspector(page), 'From left')).toHaveValue('7 1/2"');
-  await expect(zone(page)).toHaveAttribute('data-zone', zoneAttr(50, 21, 91, 72));
+  await expect(zone(page)).toHaveCount(0);
+  await expect(inspector(page).getByText('Gallery pieces keep clear of this, casing included.')).toBeVisible();
+  await expect(page.getByText(/layout zone/i)).toHaveCount(0);
 
-  // A small fixture does not change the zone: it stays inside as an obstacle.
-  await addFromLibrary(page, 'switch-single');
-  await expect(zone(page)).toHaveAttribute('data-zone', zoneAttr(50, 21, 91, 72));
+  // A 7" x 5" frame beside the door: 4" from the casing is clear of the 3" clearance.
+  const panel = inspector(page);
+  const frame = items(page).first();
+  await library(page).getByRole('radio', { name: 'Landscape' }).click();
+  await library(page).locator('[data-piece="frame:5x7"]').click();
+  await expect(items(page)).toHaveCount(1);
+  await type(field(panel, 'From left (left edge)'), '51');
+  await type(field(panel, 'From floor (bottom edge)'), '40');
+  await expect(frame).not.toHaveAttribute('data-collision');
+  await expect(panel.getByRole('list', { name: 'Collisions' })).toHaveCount(0);
 
+  // 2" from the casing is too close (amber); on the casing is an overlap (red).
+  await type(field(panel, 'From left (left edge)'), '49');
+  await expect(frame).toHaveAttribute('data-collision', 'amber');
+  await expect(panel.getByRole('list', { name: 'Collisions' })).toHaveText('Closer than 3" to Door');
+  await type(field(panel, 'From left (left edge)'), '44');
+  await expect(frame).toHaveAttribute('data-collision', 'red');
+  await expect(panel.getByRole('list', { name: 'Collisions' })).toHaveText('Overlaps Door');
+
+  // Above the door: the casing tops out at 83 1/2", so 87" up is clear of it, and 92" is clear of the ceiling margin.
+  await type(field(panel, 'From left (left edge)'), '20');
+  await type(field(panel, 'From floor (bottom edge)'), '87');
+  await expect(frame).not.toHaveAttribute('data-collision');
+  await expect(page.locator('svg [data-collision-for]')).toHaveCount(0);
+
+  // Removing the door and putting it back leaves the frame alone.
   await layers(page).getByRole('button', { name: 'Door' }).click();
   await inspector(page).getByRole('button', { name: 'Remove' }).click();
-  await expect(fixtures(page)).toHaveCount(1);
-  await expect(zone(page)).toHaveAttribute('data-zone', BARE_ZONE);
+  await expect(fixtures(page)).toHaveCount(0);
   await expect(inspector(page).getByRole('heading', { name: 'Wall settings' })).toBeVisible();
-  await expect(layers(page).getByRole('button')).toHaveText(['Single switch']);
-
+  await expect(layers(page).getByRole('button')).toHaveText(['Frame 1']);
   await undo(page).click();
-  await expect(fixtures(page)).toHaveCount(2);
-  await expect(zone(page)).toHaveAttribute('data-zone', zoneAttr(50, 21, 91, 72));
+  await expect(fixtures(page)).toHaveCount(1);
+  await expect(items(page)).toHaveCount(1);
 });
 
-test('trim and spacing settings redraw the wall and move the zone', async ({ page }) => {
+test('trim and spacing settings redraw the wall', async ({ page }) => {
   await openPlanner(page);
   const panel = inspector(page);
 
@@ -404,18 +416,18 @@ test('trim and spacing settings redraw the wall and move the zone', async ({ pag
   await panel.getByRole('radio', { name: 'Wainscot' }).click();
   await expect(page.locator('svg [data-trim="wainscot"]')).toHaveCount(1);
   await expect(field(panel, 'Rail thickness')).toHaveCount(0);
-  // Wainscot to 36" keeps the zone above 39".
-  await expect(zone(page)).toHaveAttribute('data-zone', zoneAttr(3, 39, 138, 36));
 
-  // Trim that is not a keep-out loses its hatch and stops shaping the zone.
+  // Trim that is not a keep-out loses its hatch.
   await panel.getByRole('group', { name: 'Chair rail' }).getByRole('checkbox', { name: 'Counts as keep-out' }).uncheck();
   await expect(page.locator('svg [data-trim="wainscot"]')).toHaveAttribute('data-keep-out', 'false');
   await expect(page.locator('svg [data-part="keep-out-hatch"]')).toHaveCount(0);
-  await expect(zone(page)).toHaveAttribute('data-zone', BARE_ZONE);
 
   await type(field(panel, 'Edge margin'), '6');
   await type(field(panel, 'Centerline height'), '48');
-  await expect(zone(page)).toHaveAttribute('data-zone', zoneAttr(6, 6, 132, 84));
+  await expect(field(panel, 'Edge margin')).toHaveValue('6"');
+  // The centerline is drawn 48" up a 96" wall: halfway down the svg.
+  await expect(page.locator('svg [data-guide="centerline"]')).toHaveAttribute('y1', String(48 * SX_PER_INCH));
+  await expect(zone(page)).toHaveCount(0);
   await type(field(panel, 'Fixture clearance'), '0');
   await expect(field(panel, 'Fixture clearance')).toHaveValue('0"');
 });

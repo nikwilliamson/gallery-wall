@@ -1,4 +1,99 @@
-/** Gallery items, back to front in `itemOrder`. Filled in by M1.3. */
-export function ItemsLayer() {
-  return <g data-layer="items" />;
+import type { Severity } from '../../doc/collisions';
+import { itemName } from '../../doc/items';
+import type { GalleryItem } from '../../doc/types';
+import { CanvasView } from '../items/CanvasView';
+import { FrameView } from '../items/FrameView';
+import { MirrorView } from '../items/MirrorView';
+import type { ItemViewProps } from '../items/shared';
+import type { CanvasTheme } from '../theme';
+import { rectToSvg } from '../viewport';
+
+function ItemView({ item, ...view }: ItemViewProps & { item: GalleryItem }) {
+  switch (item.type) {
+    case 'frame':
+      return <FrameView item={item} {...view} />;
+    case 'canvas':
+      return <CanvasView item={item} {...view} />;
+    case 'mirror':
+      return <MirrorView item={item} {...view} />;
+    default:
+      // TVs, shelves and objects get their own renderers in M1.12; until then, their outline.
+      return (
+        <rect
+          data-part="placeholder"
+          {...rectToSvg(item.rect, view.wallHeight)}
+          fill={view.theme.canvasFill}
+          stroke={view.theme.itemStroke}
+          strokeOpacity={view.theme.itemStrokeOpacity}
+          strokeWidth={view.theme.itemStrokePx / view.pxPerUnit}
+        />
+      );
+  }
+}
+
+/**
+ * Gallery items (UX-2 layer 5), back to front in the order given (`itemOrder`). Each item's
+ * group carries `data-id`, `data-kind="item"` and `data-type` for hit-testing. On top of
+ * them all, one outline per colliding item: red for an overlap, amber for too close (A-8).
+ * The outline is the item's bounding box, which is what collides whatever its shape (A-23).
+ */
+export function ItemsLayer({
+  items,
+  collisions,
+  wallHeight,
+  interactive,
+  theme,
+  pxPerUnit,
+}: {
+  items: readonly GalleryItem[];
+  /** The worst collision of each item that has one. */
+  collisions: ReadonlyMap<string, Severity>;
+  wallHeight: number;
+  /** Edit mode: unlocked items show a move cursor. */
+  interactive: boolean;
+  theme: CanvasTheme;
+  pxPerUnit: number;
+}) {
+  const view: ItemViewProps = { wallHeight, theme, pxPerUnit };
+  const inset = theme.collisionStrokePx / pxPerUnit / 2;
+  return (
+    <g data-layer="items">
+      {items.map((item) => (
+        <g
+          key={item.id}
+          data-id={item.id}
+          data-kind="item"
+          data-type={item.type}
+          data-shape={item.type === 'mirror' ? item.shape : undefined}
+          data-collision={collisions.get(item.id)}
+          cursor={interactive ? (item.locked ? 'default' : 'move') : undefined}
+        >
+          <title>{itemName(item)}</title>
+          <ItemView item={item} {...view} />
+        </g>
+      ))}
+      <g data-part="collisions" pointerEvents="none">
+        {items.map((item) => {
+          const severity = collisions.get(item.id);
+          if (severity === undefined) return null;
+          const box = rectToSvg(item.rect, wallHeight);
+          return (
+            <rect
+              key={item.id}
+              data-collision-for={item.id}
+              data-severity={severity}
+              // Drawn just inside the edge, so two overlapping items' outlines both stay visible.
+              x={box.x + inset}
+              y={box.y + inset}
+              width={Math.max(0, box.width - 2 * inset)}
+              height={Math.max(0, box.height - 2 * inset)}
+              fill="none"
+              stroke={severity === 'red' ? theme.collisionRed : theme.collisionAmber}
+              strokeWidth={theme.collisionStrokePx / pxPerUnit}
+            />
+          );
+        })}
+      </g>
+    </g>
+  );
 }

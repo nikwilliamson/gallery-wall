@@ -2,7 +2,7 @@ import { inches, rect } from '@salon/geometry';
 import { describe, expect, it } from 'vitest';
 import { createEmptyDoc } from './defaults';
 import { createDoor, createFixtureFromPreset } from './presets';
-import { selectKeepOuts, selectZone, trimBands, trimIsKeepOut } from './selectors';
+import { selectKeepOuts, selectLayoutArea, trimBands, trimIsKeepOut } from './selectors';
 import type { Fixture, FixtureId, Wall, WallDoc } from './types';
 
 const bare = createEmptyDoc().wall; // 144" x 96"
@@ -114,53 +114,63 @@ describe('selectKeepOuts', () => {
   });
 });
 
-describe('selectZone', () => {
-  it('is the default zone right of the door, symmetric about 57", with the switch left inside it', () => {
+describe('selectLayoutArea', () => {
+  it('is the wall inset by the edge margin on a bare wall', () => {
+    expect(selectLayoutArea(createEmptyDoc())).toEqual(rect(inches(3), inches(3), inches(138), inches(90)));
+  });
+
+  it('does not cut doors, windows or switches out: pieces go around them', () => {
     const doc = doorWall();
-    const zone = selectZone(doc);
-    expect(zone).toEqual(rect(inches(50), inches(21), inches(91), inches(72)));
-    // The switch sits inside the zone: small fixtures are obstacles, not blockers (A-6).
-    const plate = Object.values(doc.fixtures).find((f) => f.type === 'fixture');
-    expect(plate?.type === 'fixture' && plate.rect.x > (zone?.x ?? 0)).toBe(true);
+    // Only the 5" baseboard shapes it: the bottom is its top plus the 3" margin.
+    expect(selectLayoutArea(doc)).toEqual(rect(inches(3), inches(8), inches(138), inches(85)));
+    const door = selectKeepOuts(doc)[0];
+    expect(door !== undefined && door.rect.x > inches(3) && door.rect.x + door.rect.w < inches(141)).toBe(true);
   });
 
-  it('is the margin-inset wall, cut symmetric, on a bare wall', () => {
-    expect(selectZone(createEmptyDoc())).toEqual(rect(inches(3), inches(21), inches(138), inches(72)));
-  });
-
-  it('follows the constraints', () => {
+  it('starts above a wainscot and stops below a crown, each with the margin', () => {
     const doc = createEmptyDoc();
-    doc.constraints = { ...doc.constraints, edgeMargin: inches(6), centerlineHeight: inches(48) };
-    expect(selectZone(doc)).toEqual(rect(inches(6), inches(6), inches(132), inches(84)));
+    doc.wall = withTrim({
+      baseboard: { height: inches(4), keepOut: true },
+      chairRail: { height: inches(36), thickness: inches(3), mode: 'wainscot', keepOut: true },
+      crown: { depth: inches(5), keepOut: true },
+    });
+    expect(selectLayoutArea(doc)).toEqual(rect(inches(3), inches(39), inches(138), inches(49)));
+  });
+
+  it('treats a chair rail band as an obstacle, not a floor', () => {
+    const doc = createEmptyDoc();
+    doc.wall = withTrim({ chairRail: { height: inches(36), thickness: inches(3), mode: 'rail', keepOut: true } });
+    expect(selectLayoutArea(doc)).toEqual(rect(inches(3), inches(3), inches(138), inches(90)));
   });
 
   it('ignores trim that does not count as a keep-out', () => {
     const doc = createEmptyDoc();
-    doc.constraints = { ...doc.constraints, centerlineHeight: inches(30) };
-    doc.wall = withTrim({ baseboard: { height: inches(10), keepOut: true } });
-    expect(selectZone(doc)?.y).toBe(inches(13));
+    doc.wall = withTrim({ baseboard: { height: inches(10), keepOut: true }, crown: { depth: inches(4), keepOut: false } });
+    expect(selectLayoutArea(doc)).toEqual(rect(inches(3), inches(13), inches(138), inches(80)));
     doc.wall = withTrim({ baseboard: { height: inches(10), keepOut: false } });
-    expect(selectZone(doc)?.y).toBe(inches(3));
+    expect(selectLayoutArea(doc)?.y).toBe(inches(3));
   });
 
-  it('is the stored rect when the zone is manual', () => {
-    const doc = doorWall();
-    const manual = rect(inches(60), inches(30), inches(40), inches(40));
-    doc.zone = { ...doc.zone, source: 'manual', rect: manual };
-    expect(selectZone(doc)).toBe(manual);
+  it('follows the edge margin, and ignores the stored zone', () => {
+    const doc = createEmptyDoc();
+    doc.constraints = { ...doc.constraints, edgeMargin: inches(6) };
+    doc.zone = { ...doc.zone, source: 'manual', rect: rect(inches(60), inches(30), inches(40), inches(40)) };
+    expect(selectLayoutArea(doc)).toEqual(rect(inches(6), inches(6), inches(132), inches(84)));
   });
 
-  it('is null when nothing is clear', () => {
-    const doc = createEmptyDoc({ width: inches(5), height: inches(5) });
-    expect(selectZone(doc)).toBeNull();
+  it('is null when the margins leave nothing', () => {
+    expect(selectLayoutArea(createEmptyDoc({ width: inches(5), height: inches(5) }))).toBeNull();
+    const low = createEmptyDoc({ height: inches(12) });
+    low.wall = { ...low.wall, trim: { ...low.wall.trim, baseboard: { height: inches(8), keepOut: true } } };
+    expect(selectLayoutArea(low)).toBeNull();
   });
 
   it('is memoized on the parts it reads', () => {
     const doc = doorWall();
-    const first = selectZone(doc);
-    expect(selectZone({ ...doc, name: 'Renamed' })).toBe(first);
+    const first = selectLayoutArea(doc);
+    expect(selectLayoutArea({ ...doc, name: 'Renamed' })).toBe(first);
     const moved = { ...doc, fixtures: { ...doc.fixtures } };
-    expect(selectZone(moved)).toEqual(first);
-    expect(selectZone(moved)).not.toBe(first);
+    expect(selectLayoutArea(moved)).toEqual(first);
+    expect(selectLayoutArea(moved)).not.toBe(first);
   });
 });

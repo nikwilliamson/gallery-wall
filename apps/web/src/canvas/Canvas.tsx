@@ -1,12 +1,13 @@
 import { wallBounds } from '@salon/geometry';
 import { Minus, Plus } from 'lucide-react';
-import { useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { Button } from '@/components/ui/button';
 import { formatDocSize } from '../doc/display';
 import { useDocStore } from '../store/useDocStore';
 import { useTransientStore } from '../store/useTransientStore';
 import { uiStore, useUiStore } from '../store/useUiStore';
-import { useFixturePointer } from './useFixturePointer';
+import { setCanvasSurface } from './surface';
+import { useCanvasPointer } from './useCanvasPointer';
 import { usePanZoom } from './usePanZoom';
 import { fitToView, visibleSvgBox, zoomAt, type Size, type ZoomLimits } from './viewport';
 import { WallSvg } from './WallSvg';
@@ -29,6 +30,8 @@ export function Canvas() {
   const viewport = useUiStore((s) => s.viewport);
   const selection = useUiStore((s) => s.selection);
   const fixtureMove = useTransientStore((s) => s.fixtureMove);
+  const itemMove = useTransientStore((s) => s.itemMove);
+  const placing = useTransientStore((s) => s.placing);
   const surface = useRef<HTMLDivElement>(null);
   const [view, setView] = useState<Size | null>(null);
 
@@ -47,6 +50,12 @@ export function Canvas() {
     return () => observer.disconnect();
   }, []);
 
+  // Gestures that start in the library need to find the wall under the pointer.
+  useEffect(() => {
+    setCanvasSurface(surface.current);
+    return () => setCanvasSurface(null);
+  }, []);
+
   const fit = useMemo(
     () => (view === null ? null : fitToView({ x: 0, y: 0, w: wallW, h: wallH }, view, FIT_PADDING_PX)),
     [view, wallW, wallH],
@@ -63,23 +72,23 @@ export function Canvas() {
 
   const { spaceHeld, panning, handlers: panHandlers } = usePanZoom(surface, limits);
   // While space is held the primary button pans, so it does not select or move anything.
-  const fixtureHandlers = useFixturePointer(view, !spaceHeld);
+  const objectHandlers = useCanvasPointer(view, !spaceHeld);
   const handlers = {
     onPointerDown(e: ReactPointerEvent<HTMLElement>): void {
       panHandlers.onPointerDown(e);
-      fixtureHandlers.onPointerDown(e);
+      objectHandlers.onPointerDown(e);
     },
     onPointerMove(e: ReactPointerEvent<HTMLElement>): void {
       panHandlers.onPointerMove(e);
-      fixtureHandlers.onPointerMove(e);
+      objectHandlers.onPointerMove(e);
     },
     onPointerUp(e: ReactPointerEvent<HTMLElement>): void {
       panHandlers.onPointerUp(e);
-      fixtureHandlers.onPointerUp(e);
+      objectHandlers.onPointerUp(e);
     },
     onPointerCancel(e: ReactPointerEvent<HTMLElement>): void {
       panHandlers.onPointerCancel(e);
-      fixtureHandlers.onPointerCancel(e);
+      objectHandlers.onPointerCancel(e);
     },
   };
 
@@ -117,6 +126,8 @@ export function Canvas() {
             pxPerUnit={viewport.zoom}
             selection={selection}
             fixtureMove={fixtureMove}
+            itemMove={itemMove}
+            placing={placing}
           />
         )}
       </div>

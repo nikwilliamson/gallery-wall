@@ -1,5 +1,5 @@
 /** Read-only views of a doc. Pure functions; nothing here changes the doc. */
-import { defaultZone, keepOuts, rect, wallBounds, type Obstacle } from '@salon/geometry';
+import { keepOuts, rect, wallBounds, type Obstacle } from '@salon/geometry';
 import type { Rect, Wall, WallDoc } from './types';
 
 export type TrimKind = 'baseboard' | 'chairRail' | 'wainscot' | 'crown';
@@ -50,7 +50,7 @@ export function trimIsKeepOut(wall: Wall, kind: TrimKind): boolean {
  * objects. Commits share every untouched part of the doc (Immer), so renaming the wall or
  * moving an item does not recompute keep-outs or the zone.
  */
-function memoByParts<P extends readonly unknown[], R>(
+export function memoByParts<P extends readonly unknown[], R>(
   parts: (doc: WallDoc) => P,
   compute: (doc: WallDoc) => R,
 ): (doc: WallDoc) => R {
@@ -71,15 +71,30 @@ export const selectKeepOuts: (doc: WallDoc) => readonly Obstacle[] = memoByParts
 );
 
 /**
- * The layout zone. A manual zone is the stored rect. An automatic one is the default zone
- * for the wall as it is now: it avoids trim and openings with their clearance, and leaves
- * small fixtures inside it as obstacles (A-6). Null when the wall has no clear space.
+ * The usable wall area: where gallery pieces may go without a margin warning. It is the
+ * wall inset by `edgeMargin` on the left, right and top, and at the bottom by `edgeMargin`
+ * from the floor or, where a baseboard or wainscot counts as a keep-out, from the top of
+ * that. A crown keep-out lowers the top the same way. Doors, windows and small fixtures
+ * are not cut out of it: pieces go around them, as obstacles (`selectKeepOuts`).
+ * A chair rail in 'rail' mode is a band across the middle, so it is an obstacle too.
+ * Null when the margins leave nothing.
  */
-export const selectZone: (doc: WallDoc) => Rect | null = memoByParts(
-  (doc) => [doc.wall, doc.fixtures, doc.constraints, doc.zone] as const,
+export const selectLayoutArea: (doc: WallDoc) => Rect | null = memoByParts(
+  (doc) => [doc.wall, doc.fixtures, doc.constraints] as const,
   (doc) => {
-    if (doc.zone.source === 'manual') return doc.zone.rect;
-    const blockers = selectKeepOuts(doc).filter((o) => o.kind !== 'fixture');
-    return defaultZone(wallBounds(doc.wall), blockers, doc.constraints.centerlineHeight, doc.constraints.edgeMargin);
+    const wall = wallBounds(doc.wall);
+    const { edgeMargin } = doc.constraints;
+    let bottom: number = wall.y + edgeMargin;
+    let top: number = wall.y + wall.h - edgeMargin;
+    const wainscot = doc.wall.trim.chairRail?.mode === 'wainscot';
+    for (const o of selectKeepOuts(doc)) {
+      if (o.id === 'trim:baseboard' || (o.id === 'trim:chair-rail' && wainscot)) {
+        bottom = Math.max(bottom, o.rect.y + o.rect.h + o.clearance);
+      } else if (o.id === 'trim:crown') {
+        top = Math.min(top, o.rect.y - o.clearance);
+      }
+    }
+    const w = wall.w - 2 * edgeMargin;
+    return w > 0 && top > bottom ? rect(wall.x + edgeMargin, bottom, w, top - bottom) : null;
   },
 );

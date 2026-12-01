@@ -1,14 +1,17 @@
 import { inches, rect } from '@salon/geometry';
 import { describe, expect, it } from 'vitest';
 import {
+  checkBandFits,
   checkCasing,
   checkCenterline,
   checkDiameterFits,
   checkHeightFits,
+  checkLeavesOpening,
   checkRailThickness,
   checkSpacing,
   checkTrimHeight,
   checkWidthFits,
+  parseHexColor,
   type CheckContext,
 } from './validate';
 
@@ -61,3 +64,34 @@ describe('field checks', () => {
     expect(checkSpacing(ctx)(inches(97))).toBe('That is bigger than the wall (144" × 96")');
   });
 });
+
+describe('item field checks', () => {
+  const outer = { w: inches(16), h: inches(20) };
+  const mat = { color: 'bright-white', top: inches(2), side: inches(2), bottom: inches(3) };
+
+  it('lets moulding and mat through while they leave an opening', () => {
+    const check = checkLeavesOpening('that moulding width', (frameWidth) => ({ outer, frameWidth, mat }));
+    expect(check(inches(1))).toBeNull();
+    expect(check(inches(5.5))).toBeNull();
+    expect(check(inches(6))).toBe('The moulding and mat leave no opening at that moulding width');
+  });
+
+  it('words it for a frame with no mat', () => {
+    const check = checkLeavesOpening('that width', (w) => ({ outer: { w, h: outer.h }, frameWidth: inches(1), mat: null }));
+    expect(check(inches(3))).toBeNull();
+    expect(check(inches(2))).toBe('The moulding leaves no opening at that width');
+  });
+
+  it('wants a band all round to leave a middle', () => {
+    const check = checkBandFits('The frame leaves no glass', (band) => ({ size: { w: inches(24), h: inches(36) }, band }));
+    expect(check(inches(11.5))).toBeNull();
+    expect(check(inches(12))).toBe('The frame leaves no glass');
+  });
+
+  it('reads a custom hex colour or says how to write one', () => {
+    expect(parseHexColor('#8A6F4D')).toEqual({ ok: true, value: '#8a6f4d' });
+    expect(parseHexColor('abc')).toEqual({ ok: true, value: '#aabbcc' });
+    expect(parseHexColor('oak')).toEqual({ ok: false, error: 'Enter a hex colour like #8a6f4d' });
+  });
+});
+

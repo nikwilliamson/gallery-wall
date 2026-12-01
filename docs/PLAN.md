@@ -6,6 +6,15 @@
 
 **Scope change, 2026-12-01:** the whole hang guide (hang hardware, hang guide view, hang order, PDF) and the real-wall gate move out of v1 into a follow-on phase, **v1.1 · Hang guide**, which runs before the PRD's v1.5. This overrides the PRD's v1 gate. v1 now ends at a working planner; section 3 has the new gate.
 
+**Scope change, 2026-12-01 (2):** the layout zone is removed. Frames can and should go around doors. This overrides the PRD's "Layout zone" and the parts of this plan built on it:
+
+- There is no drawn or user-editable zone. LAYOUT-1 and LAYOUT-2 are dropped, and A-6 no longer applies.
+- Auto-distribute works on the **layout area**: the wall inset by `edgeMargin` and by keep-out trim. Doors and windows are obstacles like any other fixture, so pieces can be placed above and beside them.
+- The engine's `zone` argument stays; the app passes the layout area (or a group's bounding box for a group-scope run, A-15). The "use the wall zone instead" fallback in A-15 becomes "use the whole wall".
+- Snapping targets (SNAP-1) and single-item align (SNAP-3) use the wall and the layout area in place of the zone. M1.9 loses its zone-drawing tool and "grow zone" action; a fit failure suggests a smaller gap or fewer pieces.
+- `doc.zone` stays in the schema, unused, to avoid a migration. `defaultZone` stays in `packages/geometry`, unused by the app.
+- Open consequence for Salon: a door-height obstacle splits the area, so packing must treat "beside the door" and "above the door" as usable space. The S1 spike assumed a zone that excluded the door.
+
 ---
 
 ## 1. Spec audit

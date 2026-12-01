@@ -1,0 +1,317 @@
+import { inches, rect } from '@salon/geometry';
+import { describe, expect, it } from 'vitest';
+import { createCanvas, createEmptyDoc, createFrame, createMirror } from '../../doc/defaults';
+import { newItemId } from '../../doc/ids';
+import { parseDoc } from '../../doc/schema';
+import { createSampleDoc } from '../../doc/testing';
+import type { GroupId, ItemId, WallDoc } from '../../doc/types';
+import { createDocStore, type DocStore } from '../docStore';
+import { createUiStore } from '../uiStore';
+import { addItem, addLibraryPiece, moveItem, placeLibraryPiece, removeItem, updateItem } from './items';
+
+const id = (raw: string): ItemId => newItemId(() => raw);
+const gid = (raw: string): GroupId => raw as GroupId;
+const fresh = (): DocStore => createDocStore(createEmptyDoc());
+const labels = (store: DocStore): string[] => store.getState().undoStack.map((e) => e.label);
+const docOf = (store: DocStore): WallDoc => store.getState().doc;
+const valid = (store: DocStore): void => {
+  expect(parseDoc(docOf(store))).toMatchObject({ ok: true });
+};
+
+const frame = createFrame(rect(inches(20), inches(40), inches(16), inches(20)), { id: id('frame'), label: 'Frame 1', sizePreset: '16x20' });
+const canvas = createCanvas(rect(inches(50), inches(40), inches(12), inches(16)), { id: id('canvas'), label: 'Canvas 1' });
+const mirror = createMirror(rect(inches(80), inches(40), inches(24), inches(24)), { id: id('mirror'), label: 'Mirror 1', shape: 'round' });
+
+function withAll(): DocStore {
+  const store = fresh();
+  for (const item of [frame, canvas, mirror]) addItem(store, item);
+  return store;
+}
+
+describe('addItem', () => {
+  it('adds the item and puts it at the front of the z-order, one undo step each', () => {
+    const store = withAll();
+    expect(docOf(store).items).toEqual({ frame, canvas, mirror });
+    expect(docOf(store).itemOrder).toEqual(['frame', 'canvas', 'mirror']);
+    expect(labels(store)).toEqual(['Add Frame 1', 'Add Canvas 1', 'Add Mirror 1']);
+    valid(store);
+
+    store.getState().undo();
+    expect(docOf(store).itemOrder).toEqual(['frame', 'canvas']);
+    expect(docOf(store).items[id('mirror')]).toBeUndefined();
+    valid(store);
+    store.getState().redo();
+    expect(docOf(store).items[id('mirror')]).toEqual(mirror);
+  });
+
+  it('names an unlabelled item by its type, and refuses an id already in use', () => {
+    const store = fresh();
+    addItem(store, createFrame(rect(0, 0, 16, 16), { id: id('a') }));
+    addItem(store, createFrame(rect(5, 5, 16, 16), { id: id('a') }));
+    expect(labels(store)).toEqual(['Add Frame']);
+    expect(docOf(store).itemOrder).toEqual(['a']);
+  });
+});
+
+describe('updateItem', () => {
+  it('changes the fields the item has, one undo step per call', () => {
+    const store = withAll();
+    const mat = { color: 'off-white', top: inches(2), side: inches(2), bottom: inches(3) };
+    updateItem(store, id('frame'), { frameWidth: inches(0.75), frameColor: 'walnut', mat });
+    updateItem(store, id('canvas'), { depth: inches(2), floater: { width: inches(0.25), color: 'black' } });
+    updateItem(store, id('mirror'), { shape: 'oval', frameWidth: inches(2), frameColor: '#123456' });
+    const { items } = docOf(store);
+    expect(items[id('frame')]).toEqual({ ...frame, frameWidth: inches(0.75), frameColor: 'walnut', mat });
+    expect(items[id('canvas')]).toEqual({ ...canvas, depth: inches(2), floater: { width: inches(0.25), color: 'black' } });
+    expect(items[id('mirror')]).toEqual({ ...mirror, shape: 'oval', frameWidth: inches(2), frameColor: '#123456' });
+    expect(labels(store).slice(-3)).toEqual(['Change Frame 1', 'Change Canvas 1', 'Change Mirror 1']);
+    valid(store);
+
+    store.getState().undo();
+    expect(docOf(store).items[id('mirror')]).toEqual(mirror);
+    valid(store);
+  });
+
+  it('ignores fields that belong to another type', () => {
+    const store = withAll();
+    const before = docOf(store);
+    updateItem(store, id('canvas'), { mat: null, frameWidth: inches(3), shape: 'oval', sizePreset: '5x7' });
+    updateItem(store, id('frame'), { floater: { width: inches(1), color: 'black' }, shape: 'round' });
+    updateItem(store, id('mirror'), { floater: null, mat: null });
+    expect(docOf(store)).toBe(before);
+  });
+
+  it('is not an undo step when nothing differs, or the id is not there', () => {
+    const store = withAll();
+    const steps = labels(store).length;
+    updateItem(store, id('frame'), { rect: { ...frame.rect }, frameColor: 'black', mat: null, label: 'Frame 1' });
+    updateItem(store, id('ghost'), { label: 'Boo' });
+    updateItem(store, id('frame'), {});
+    expect(labels(store)).toHaveLength(steps);
+  });
+
+  it('labels the step by what changed', () => {
+    const store = withAll();
+    updateItem(store, id('frame'), { label: 'Print' });
+    updateItem(store, id('frame'), { rect: rect(inches(22), inches(40), inches(16), inches(20)) });
+    updateItem(store, id('frame'), { rect: rect(inches(22), inches(40), inches(18), inches(24)) });
+    updateItem(store, id('frame'), { rect: rect(inches(22), inches(40), inches(11), inches(14)), frameColor: 'gold' });
+    expect(labels(store).slice(-4)).toEqual(['Rename Frame 1', 'Move Print', 'Resize Print', 'Change Print']);
+    valid(store);
+  });
+
+  it("keeps a frame's size preset in step with its size", () => {
+    const store = withAll();
+    const at = (w: number, h: number) => rect(inches(20), inches(40), inches(w), inches(h));
+    const preset = (): string | null => {
+      const item = docOf(store).items[id('frame')];
+      return item?.type === 'frame' ? item.sizePreset : null;
+    };
+
+    // Moving keeps it.
+    updateItem(store, id('frame'), { rect: rect(inches(30), inches(40), inches(16), inches(20)) });
+    expect(preset()).toBe('16x20');
+    // Turning it landscape keeps it.
+    updateItem(store, id('frame'), { rect: at(20, 16) });
+    expect(preset()).toBe('16x20');
+    // Edited away from the preset, it is cleared, in the same undo step.
+    updateItem(store, id('frame'), { rect: at(20, 17) });
+    expect(preset()).toBeNull();
+    store.getState().undo();
+    expect(preset()).toBe('16x20');
+    // Landing on another standard size names it.
+    updateItem(store, id('frame'), { rect: at(11, 14) });
+    expect(preset()).toBe('11x14');
+    // The caller can say otherwise.
+    updateItem(store, id('frame'), { rect: at(8, 10), sizePreset: null });
+    expect(preset()).toBeNull();
+    updateItem(store, id('frame'), { sizePreset: '8x10' });
+    expect(preset()).toBe('8x10');
+    valid(store);
+  });
+
+  it('refuses to move or resize a locked item but still restyles it', () => {
+    const store = fresh();
+    addItem(store, { ...frame, locked: true });
+    updateItem(store, id('frame'), { rect: rect(0, 0, inches(8), inches(10)) });
+    expect(labels(store)).toEqual(['Add Frame 1']);
+    expect(docOf(store).items[id('frame')]).toMatchObject({ rect: frame.rect, sizePreset: '16x20' });
+
+    updateItem(store, id('frame'), { rect: rect(0, 0, inches(8), inches(10)), frameColor: 'gold', label: 'Pinned' });
+    expect(docOf(store).items[id('frame')]).toMatchObject({ rect: frame.rect, frameColor: 'gold', label: 'Pinned', sizePreset: '16x20' });
+    expect(labels(store).at(-1)).toBe('Change Frame 1');
+    valid(store);
+  });
+});
+
+describe('moveItem', () => {
+  it('moves the left/bottom corner, as one undo step', () => {
+    const store = withAll();
+    moveItem(store, id('frame'), { x: inches(100), y: inches(10) });
+    expect(docOf(store).items[id('frame')]).toEqual({ ...frame, rect: rect(inches(100), inches(10), inches(16), inches(20)) });
+    expect(labels(store).at(-1)).toBe('Move Frame 1');
+    valid(store);
+    store.getState().undo();
+    expect(docOf(store).items[id('frame')]).toEqual(frame);
+  });
+
+  it('lets an item go anywhere, onto another or past the wall (A-7)', () => {
+    const store = withAll();
+    moveItem(store, id('frame'), { x: canvas.rect.x, y: canvas.rect.y });
+    moveItem(store, id('mirror'), { x: inches(-10), y: inches(90) });
+    expect(docOf(store).items[id('mirror')]?.rect).toMatchObject({ x: inches(-10), y: inches(90) });
+    valid(store);
+  });
+
+  it('does nothing for a locked item, an unchanged position or a missing id', () => {
+    const store = fresh();
+    addItem(store, { ...frame, locked: true });
+    addItem(store, canvas);
+    moveItem(store, id('frame'), { x: inches(1), y: inches(1) });
+    moveItem(store, id('canvas'), { x: canvas.rect.x, y: canvas.rect.y });
+    moveItem(store, id('ghost'), { x: inches(1), y: inches(1) });
+    expect(labels(store)).toHaveLength(2);
+    expect(docOf(store).items[id('frame')]?.rect).toEqual(frame.rect);
+  });
+});
+
+describe('removeItem', () => {
+  it('removes the item and its place in the z-order, and undo puts both back', () => {
+    const store = withAll();
+    removeItem(store, id('canvas'));
+    expect(docOf(store).itemOrder).toEqual(['frame', 'mirror']);
+    expect(docOf(store).items[id('canvas')]).toBeUndefined();
+    expect(labels(store).at(-1)).toBe('Remove Canvas 1');
+    valid(store);
+
+    store.getState().undo();
+    expect(docOf(store).itemOrder).toEqual(['frame', 'canvas', 'mirror']);
+    expect(docOf(store).items[id('canvas')]).toEqual(canvas);
+    valid(store);
+  });
+
+  it('takes it out of its group, and out of the hang-guide overrides', () => {
+    // Sample: group1 outer = [item1, group2]; group2 inner = [item2, item3]; item1 has an override.
+    const store = createDocStore(createSampleDoc());
+    removeItem(store, id('item1'));
+    const doc = docOf(store);
+    expect(doc.groups[gid('group1')]?.memberIds).toEqual(['group2']);
+    expect(doc.hangGuide.overrides).toEqual({});
+    valid(store);
+
+    store.getState().undo();
+    expect(docOf(store)).toEqual(createSampleDoc());
+  });
+
+  it('removes a group left empty, and its place in the parent group', () => {
+    const store = createDocStore(createSampleDoc());
+    removeItem(store, id('item2'));
+    expect(docOf(store).groups[gid('group2')]?.memberIds).toEqual(['item3']);
+    valid(store);
+    removeItem(store, id('item3'));
+    expect(docOf(store).groups[gid('group2')]).toBeUndefined();
+    expect(docOf(store).groups[gid('group1')]?.memberIds).toEqual(['item1']);
+    valid(store);
+    // The last member takes the outer group with it.
+    removeItem(store, id('item1'));
+    expect(docOf(store).groups).toEqual({});
+    valid(store);
+
+    for (let i = 0; i < 3; i++) store.getState().undo();
+    expect(docOf(store)).toEqual(createSampleDoc());
+  });
+
+  it('takes a child off its shelf, and leaves a removed shelf\'s children on the wall', () => {
+    // Sample: item5 is a shelf holding item6.
+    const child = createDocStore(createSampleDoc());
+    removeItem(child, id('item6'));
+    expect(child.getState().doc.items[id('item5')]).toMatchObject({ childIds: [] });
+    valid(child);
+
+    const shelf = createDocStore(createSampleDoc());
+    removeItem(shelf, id('item5'));
+    expect(shelf.getState().doc.items[id('item6')]).toMatchObject({ parentId: null });
+    expect(shelf.getState().doc.itemOrder).not.toContain('item5');
+    valid(shelf);
+    shelf.getState().undo();
+    expect(shelf.getState().doc).toEqual(createSampleDoc());
+  });
+
+  it('cleans up a group that lists the item without the item pointing back', () => {
+    const doc = createSampleDoc();
+    const stray = createFrame(rect(0, 0, 16, 16), { id: id('stray') });
+    doc.items[stray.id] = stray;
+    doc.itemOrder.push(stray.id);
+    doc.groups[gid('group2')]?.memberIds.push(stray.id);
+    const store = createDocStore(doc);
+    removeItem(store, id('stray'));
+    expect(docOf(store).groups[gid('group2')]?.memberIds).toEqual(['item2', 'item3']);
+    valid(store);
+  });
+
+  it('does nothing for an id that is not there', () => {
+    const store = fresh();
+    removeItem(store, id('ghost'));
+    expect(store.getState().canUndo).toBe(false);
+  });
+});
+
+describe('addLibraryPiece', () => {
+  it('adds the piece on the centerline, selects it, and is one undo step', () => {
+    const store = fresh();
+    const ui = createUiStore();
+    const added = addLibraryPiece(store, ui, 'frame:16x20', 'portrait');
+    if (added === null) throw new Error('expected an id');
+    expect(docOf(store).items[added]).toMatchObject({
+      type: 'frame',
+      label: 'Frame 1',
+      sizePreset: '16x20',
+      rect: rect(inches(64), inches(47), inches(16), inches(20)),
+    });
+    expect(docOf(store).itemOrder).toEqual([added]);
+    expect(ui.getState().selection).toEqual([added]);
+    expect(labels(store)).toEqual(['Add Frame 1']);
+    valid(store);
+    store.getState().undo();
+    expect(docOf(store).items).toEqual({});
+  });
+
+  it('numbers the next one and steps it off the first', () => {
+    const store = fresh();
+    const ui = createUiStore();
+    const a = addLibraryPiece(store, ui, 'frame:16x20', 'portrait');
+    const b = addLibraryPiece(store, ui, 'frame:16x20', 'landscape');
+    const c = addLibraryPiece(store, ui, 'mirror:round', 'portrait');
+    if (a === null || b === null || c === null) throw new Error('expected ids');
+    const { items } = docOf(store);
+    expect(items[b]).toMatchObject({ label: 'Frame 2', rect: { w: inches(20), h: inches(16) } });
+    expect(items[c]).toMatchObject({ label: 'Mirror 1', shape: 'round' });
+    const rects = [items[a]?.rect, items[b]?.rect, items[c]?.rect];
+    expect(new Set(rects.map((r) => `${2 * (r?.x ?? 0) + (r?.w ?? 0)},${2 * (r?.y ?? 0) + (r?.h ?? 0)}`)).size).toBe(3);
+    expect(ui.getState().selection).toEqual([c]);
+    valid(store);
+  });
+
+  it('is nothing for a piece the library does not have', () => {
+    const store = fresh();
+    expect(addLibraryPiece(store, createUiStore(), 'frame:nope', 'portrait')).toBeNull();
+    expect(placeLibraryPiece(store, createUiStore(), 'nope', 'portrait', { x: inches(1), y: inches(1) })).toBeNull();
+    expect(store.getState().canUndo).toBe(false);
+  });
+});
+
+describe('placeLibraryPiece', () => {
+  it('adds the piece with its corner where it was dropped, selected, as one undo step', () => {
+    const store = fresh();
+    const ui = createUiStore();
+    const dropped = placeLibraryPiece(store, ui, 'canvas:12x16', 'landscape', { x: inches(30), y: inches(50) });
+    if (dropped === null) throw new Error('expected an id');
+    expect(docOf(store).items[dropped]).toMatchObject({ type: 'canvas', rect: rect(inches(30), inches(50), inches(16), inches(12)) });
+    expect(ui.getState().selection).toEqual([dropped]);
+    expect(labels(store)).toEqual(['Add Canvas 1']);
+    valid(store);
+    store.getState().undo();
+    expect(docOf(store).itemOrder).toEqual([]);
+    expect(store.getState().canUndo).toBe(false);
+  });
+});

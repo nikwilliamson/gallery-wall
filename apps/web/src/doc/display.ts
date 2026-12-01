@@ -37,6 +37,14 @@ export function parseDistance(input: string, unit: UnitSystem): ParseLengthResul
   return parsed;
 }
 
+/**
+ * Parses a typed coordinate (an item's left or bottom edge). Any length is allowed, negative
+ * included: a piece may hang past the wall's corner, and that is flagged, not refused (A-7).
+ */
+export function parsePosition(input: string, unit: UnitSystem): ParseLengthResult {
+  return parseLength(input, unit);
+}
+
 /** A fixture or preset's size as text: `36" × 80"`, or `5 1/2" dia.` for a circle. */
 export function formatShapeSize(shape: 'rect' | 'circle', width: Sx, height: Sx, unit: UnitSystem): string {
   return shape === 'circle' ? `${formatDocLength(width, unit)} dia.` : formatDocSize(width, height, unit);

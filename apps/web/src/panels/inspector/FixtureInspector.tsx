@@ -27,8 +27,8 @@ export function FixtureInspector({ fixture }: { fixture: Fixture }) {
       <FixtureFields key={fixture.id} fixture={fixture} />
       <p className="text-xs text-muted-foreground">
         {fixture.type === 'fixture'
-          ? 'Gallery pieces keep clear of this, but it stays inside the layout zone.'
-          : 'The layout zone keeps clear of this, casing included.'}
+          ? 'Gallery pieces keep clear of this.'
+          : 'Gallery pieces keep clear of this, casing included.'}
       </p>
       <Button
         variant="outline"

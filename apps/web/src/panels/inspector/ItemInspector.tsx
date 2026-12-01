@@ -1,0 +1,75 @@
+import { Button } from '@/components/ui/button';
+import { collisionsForItem, describeCollision, selectCollisions } from '../../doc/collisions';
+import { itemName, ITEM_TYPE_NAMES } from '../../doc/items';
+import type { GalleryItem, ItemId } from '../../doc/types';
+import { removeItem, updateItem, type ItemChange } from '../../store/actions/items';
+import { docStore, useDocStore } from '../../store/useDocStore';
+import { uiStore } from '../../store/useUiStore';
+import { CanvasPlacement, CanvasStyle } from './CanvasFields';
+import { TextField } from './fields';
+import { FramePlacement, FrameStyle } from './FrameFields';
+import { PlacementFields } from './itemFields';
+import { MirrorPlacement, MirrorStyle } from './MirrorFields';
+
+export function removeItemAndDeselect(id: ItemId): void {
+  removeItem(docStore, id);
+  const ui = uiStore.getState();
+  ui.setSelection(ui.selection.filter((selected) => selected !== id));
+}
+
+const DOT = { red: 'bg-red-600', amber: 'bg-amber-500' } as const;
+
+/**
+ * The selected piece's collisions in plain words, red first, straight under its name where
+ * they can't be missed. Nothing when it has none.
+ */
+function Warnings({ id }: { id: ItemId }) {
+  const doc = useDocStore((s) => s.doc);
+  const own = collisionsForItem(selectCollisions(doc), id);
+  if (own.length === 0) return null;
+  return (
+    <ul aria-label="Collisions" className="flex flex-col gap-1 rounded-md bg-muted/60 px-2 py-1.5">
+      {own.map((c) => (
+        <li key={`${c.kind}:${c.otherId ?? ''}`} data-severity={c.severity} className="flex items-baseline gap-2 text-xs">
+          <span aria-hidden className={`size-1.5 shrink-0 -translate-y-px rounded-full ${DOT[c.severity]}`} />
+          <span>{describeCollision(doc, c)}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** Shown in the inspector when a gallery piece is selected. */
+export function ItemInspector({ item }: { item: GalleryItem }) {
+  const unit = useDocStore((s) => s.doc.displayUnit);
+  const change = (c: ItemChange): void => updateItem(docStore, item.id, c);
+  const fields = { unit, change };
+
+  return (
+    // Keyed so a draft typed for one piece never lands on the next one selected.
+    <div key={item.id} data-inspector-for={item.id}>
+      <section aria-labelledby="item-heading" className="flex flex-col gap-2.5 p-3">
+        <div className="flex items-baseline justify-between gap-2">
+          <h3 id="item-heading" className="min-w-0 truncate text-sm font-medium">
+            {itemName(item)}
+          </h3>
+          <span className="shrink-0 text-xs text-muted-foreground">{ITEM_TYPE_NAMES[item.type]}</span>
+        </div>
+        <Warnings id={item.id} />
+        <TextField label="Label" value={item.label} onCommit={(label) => change({ label })} />
+        {item.type === 'frame' && <FramePlacement item={item} {...fields} />}
+        {item.type === 'canvas' && <CanvasPlacement item={item} {...fields} />}
+        {item.type === 'mirror' && <MirrorPlacement item={item} {...fields} />}
+        {(item.type === 'tv' || item.type === 'shelf' || item.type === 'object') && <PlacementFields item={item} {...fields} />}
+      </section>
+      {item.type === 'frame' && <FrameStyle item={item} {...fields} />}
+      {item.type === 'canvas' && <CanvasStyle item={item} {...fields} />}
+      {item.type === 'mirror' && <MirrorStyle item={item} {...fields} />}
+      <div className="border-t p-3">
+        <Button variant="outline" size="sm" onClick={() => removeItemAndDeselect(item.id)}>
+          Remove
+        </Button>
+      </div>
+    </div>
+  );
+}

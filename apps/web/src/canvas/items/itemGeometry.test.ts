@@ -1,0 +1,122 @@
+import { inches, rect } from '@salon/geometry';
+import { describe, expect, it } from 'vitest';
+import { canvasGeometry, fitLabel, FLOATER_GAP, frameGeometry, insetBox, mirrorGeometry } from './itemGeometry';
+
+const box = (x: number, y: number, w: number, h: number) => ({ x, y, w, h });
+
+describe('insetBox', () => {
+  it('shrinks each side by its own amount', () => {
+    expect(insetBox(box(10, 20, 100, 200), 1, 2, 3, 4)).toEqual(box(11, 22, 96, 194));
+  });
+
+  it('never goes negative, and ignores negative insets', () => {
+    expect(insetBox(box(10, 20, 100, 200), 80, 0, 80, 0)).toEqual(box(90, 20, 0, 200));
+    expect(insetBox(box(10, 20, 100, 200), 500, 500, 0, 0)).toEqual(box(110, 220, 0, 0));
+    expect(insetBox(box(10, 20, 100, 200), -5, -5, -5, -5)).toEqual(box(10, 20, 100, 200));
+  });
+});
+
+describe('frameGeometry', () => {
+  const outer = rect(inches(10), inches(30), inches(16), inches(20));
+
+  it('nests moulding, mat and opening, taking the mat top off the top edge', () => {
+    const g = frameGeometry({
+      rect: outer,
+      frameWidth: inches(1),
+      mat: { color: 'bright-white', top: inches(2), side: inches(2), bottom: inches(3) },
+    });
+    expect(g.outer).toEqual(outer);
+    expect(g.sight).toEqual(box(inches(11), inches(31), inches(14), inches(18)));
+    // 10" x 13", sitting 3" above the sight's bottom edge and 2" below its top.
+    expect(g.opening).toEqual(box(inches(13), inches(34), inches(10), inches(13)));
+    expect(g.hasMat).toBe(true);
+  });
+
+  it('has the opening fill the sight when there is no mat', () => {
+    const g = frameGeometry({ rect: outer, frameWidth: inches(1.5), mat: null });
+    expect(g.opening).toEqual(g.sight);
+    expect(g.sight).toEqual(box(inches(11.5), inches(31.5), inches(13), inches(17)));
+    expect(g.hasMat).toBe(false);
+  });
+
+  it('clamps impossible numbers to empty boxes instead of negative ones', () => {
+    const thick = frameGeometry({ rect: outer, frameWidth: inches(30), mat: null });
+    expect(thick.sight).toEqual(box(inches(18), inches(38), 0, inches(4)));
+    const matted = frameGeometry({ rect: outer, frameWidth: inches(1), mat: { color: 'black', top: inches(20), side: inches(20), bottom: 0 as never } });
+    expect(matted.opening.w).toBe(0);
+    expect(matted.opening.h).toBe(0);
+  });
+});
+
+describe('canvasGeometry', () => {
+  const outer = rect(inches(10), inches(30), inches(12), inches(16));
+
+  it('is all face without a floater', () => {
+    expect(canvasGeometry({ rect: outer, floater: null })).toEqual({ outer, recess: null, face: outer });
+  });
+
+  it('puts a thin frame, then a small gap, then the face', () => {
+    const g = canvasGeometry({ rect: outer, floater: { width: inches(0.25), color: 'black' } });
+    expect(g.recess).toEqual(box(inches(10.25), inches(30.25), inches(11.5), inches(15.5)));
+    expect(g.face).toEqual(box(inches(10.25) + FLOATER_GAP, inches(30.25) + FLOATER_GAP, inches(11.5) - 2 * FLOATER_GAP, inches(15.5) - 2 * FLOATER_GAP));
+  });
+
+  it('gives way on the gap before the face disappears', () => {
+    const g = canvasGeometry({ rect: rect(0, 0, 20, 20), floater: { width: 4 as never, color: 'black' } });
+    expect(g.recess).toEqual(box(4, 4, 12, 12));
+    expect(g.face).toEqual(box(7, 7, 6, 6));
+  });
+});
+
+describe('mirrorGeometry', () => {
+  it('insets the glass of a rectangular mirror by the frame', () => {
+    const g = mirrorGeometry({ rect: rect(0, 0, inches(24), inches(36)), shape: 'rect', frameWidth: inches(1) });
+    expect(g).toEqual({ shape: 'rect', outer: box(0, 0, inches(24), inches(36)), glass: box(16, 16, inches(22), inches(34)) });
+  });
+
+  it('inscribes a round mirror in its bounding box, centred', () => {
+    const g = mirrorGeometry({ rect: rect(inches(10), inches(20), inches(24), inches(24)), shape: 'round', frameWidth: inches(1) });
+    expect(g).toEqual({
+      shape: 'round',
+      outer: { cx: inches(22), cy: inches(32), rx: inches(12), ry: inches(12) },
+      glass: { cx: inches(22), cy: inches(32), rx: inches(11), ry: inches(11) },
+    });
+    // Even in a box that is not square, it is the circle that fits.
+    const squat = mirrorGeometry({ rect: rect(0, 0, inches(30), inches(20)), shape: 'round', frameWidth: 0 as never });
+    expect(squat.outer).toEqual({ cx: inches(15), cy: inches(10), rx: inches(10), ry: inches(10) });
+  });
+
+  it('fills the box with an ellipse for an oval', () => {
+    const g = mirrorGeometry({ rect: rect(0, 0, inches(20), inches(30)), shape: 'oval', frameWidth: inches(1) });
+    expect(g.outer).toEqual({ cx: inches(10), cy: inches(15), rx: inches(10), ry: inches(15) });
+    expect(g.glass).toEqual({ cx: inches(10), cy: inches(15), rx: inches(9), ry: inches(14) });
+  });
+
+  it('never gives the glass a negative radius', () => {
+    const g = mirrorGeometry({ rect: rect(0, 0, inches(20), inches(30)), shape: 'oval', frameWidth: inches(50) });
+    expect(g.shape !== 'rect' && g.glass.rx).toBe(0);
+    expect(g.shape !== 'rect' && g.glass.ry).toBe(inches(5));
+  });
+});
+
+describe('fitLabel', () => {
+  it('shows a label that fits', () => {
+    expect(fitLabel('Frame 1', 120, 60, 11)).toBe('Frame 1');
+    expect(fitLabel('  Frame 1 ', 120, 60, 11)).toBe('Frame 1');
+  });
+
+  it('cuts a long label short with an ellipsis', () => {
+    const cut = fitLabel('Wedding photograph, 1987', 80, 60, 11);
+    expect(cut).toMatch(/^Wedding.*…$/);
+    expect((cut ?? '').length).toBeLessThan('Wedding photograph, 1987'.length);
+    expect(fitLabel('Print one', 44, 60, 11)).toBe('Print…');
+    expect(fitLabel('Print one', 60, 60, 11)).toBe('Print one');
+  });
+
+  it('hides the label when the space is too small on screen', () => {
+    expect(fitLabel('Frame 1', 120, 12, 11)).toBeNull();
+    expect(fitLabel('Frame 1', 24, 60, 11)).toBeNull();
+    expect(fitLabel('', 200, 60, 11)).toBeNull();
+    expect(fitLabel('   ', 200, 60, 11)).toBeNull();
+  });
+});
