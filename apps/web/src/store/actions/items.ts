@@ -156,33 +156,40 @@ function leaveGroup(draft: Draft<WallDoc>, groupId: GroupId, memberId: ItemId | 
 }
 
 /**
- * Removes the item and everything that refers to it, in one step: its place in the z-order,
- * its group membership (a group left empty is removed too), its place on a shelf, and any
- * hang-guide override. Removing a shelf leaves what was on it on the wall, unparented.
+ * Takes the item out of a draft along with everything that refers to it: its place in the
+ * z-order, its group membership (a group left empty is removed too), its place on a shelf,
+ * and any hang-guide override. Removing a shelf leaves what was on it on the wall, unparented.
+ */
+export function removeItemFromDraft(draft: Draft<WallDoc>, id: ItemId): void {
+  const item = draft.items[id];
+  if (item === undefined) return;
+
+  if (item.groupId !== null) leaveGroup(draft, item.groupId, id);
+  // Defensive: a group that lists the item without the item pointing back at it.
+  for (const group of Object.values(draft.groups)) {
+    if (group.memberIds.includes(id)) leaveGroup(draft, group.id, id);
+  }
+  for (const other of Object.values(draft.items)) {
+    if (other.type === 'shelf' && other.childIds.includes(id)) {
+      other.childIds = other.childIds.filter((child) => child !== id);
+    }
+    if (other.parentId === id) other.parentId = null;
+  }
+
+  delete draft.items[id];
+  draft.itemOrder = draft.itemOrder.filter((other) => other !== id);
+  delete draft.hangGuide.overrides[id];
+}
+
+/**
+ * Removes the item and everything that refers to it, in one step. This is the inspector's
+ * Remove button, and it works on a locked item too: a lock pins position and size, and
+ * guards against the Delete key (see `deleteSelection`), not against a deliberate removal.
  */
 export function removeItem(store: DocStore, id: ItemId): void {
   const current = store.getState().doc.items[id];
   if (current === undefined) return;
-  store.getState().commit(`Remove ${itemName(current)}`, (draft) => {
-    const item = draft.items[id];
-    if (item === undefined) return;
-
-    if (item.groupId !== null) leaveGroup(draft, item.groupId, id);
-    // Defensive: a group that lists the item without the item pointing back at it.
-    for (const group of Object.values(draft.groups)) {
-      if (group.memberIds.includes(id)) leaveGroup(draft, group.id, id);
-    }
-    for (const other of Object.values(draft.items)) {
-      if (other.type === 'shelf' && other.childIds.includes(id)) {
-        other.childIds = other.childIds.filter((child) => child !== id);
-      }
-      if (other.parentId === id) other.parentId = null;
-    }
-
-    delete draft.items[id];
-    draft.itemOrder = draft.itemOrder.filter((other) => other !== id);
-    delete draft.hangGuide.overrides[id];
-  });
+  store.getState().commit(`Remove ${itemName(current)}`, (draft) => removeItemFromDraft(draft, id));
 }
 
 /** Adds a ready-made item and selects it. */

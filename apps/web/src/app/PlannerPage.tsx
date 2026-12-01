@@ -2,11 +2,9 @@ import { useEffect } from 'react';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { Canvas } from '../canvas/Canvas';
 import { commandForKey } from '../interaction/keymap';
-import type { FixtureId, ItemId } from '../doc/types';
-import { removeAndDeselect } from '../panels/inspector/FixtureInspector';
 import { Inspector } from '../panels/inspector/Inspector';
-import { removeItemAndDeselect } from '../panels/inspector/ItemInspector';
 import { LeftPanel } from '../panels/LeftPanel';
+import { runCommand } from '../store/commands';
 import { docStore } from '../store/useDocStore';
 import { uiStore } from '../store/useUiStore';
 import { useWizardStore } from '../wizard/useWizardStore';
@@ -30,34 +28,23 @@ function isTextEntry(target: EventTarget | null): boolean {
   );
 }
 
-/** Removes whatever is selected, gallery piece or fixture. Returns false when nothing was. */
-function deleteSelection(): boolean {
-  const { doc } = docStore.getState();
-  const selected = uiStore.getState().selection;
-  let removed = false;
-  for (const id of selected) {
-    if (doc.items[id as ItemId] !== undefined) removeItemAndDeselect(id as ItemId);
-    else if (doc.fixtures[id as FixtureId] !== undefined) removeAndDeselect(id as FixtureId);
-    else continue;
-    removed = true;
-  }
-  return removed;
+/** Cmd is the command key on Apple platforms, Ctrl everywhere else. */
+function isApplePlatform(): boolean {
+  return /Mac|iPhone|iPad|iPod/.test(navigator.platform);
 }
 
+/**
+ * The planner's keyboard shortcuts. Which chord means which command, and when a key
+ * belongs to a text field instead, is all in the table in `interaction/keymap.ts`; what each
+ * command does is in `store/commands.ts`. This only joins the two to the window.
+ */
 function useKeyboardShortcuts(): void {
   useEffect(() => {
+    const mac = isApplePlatform();
     const onKeyDown = (e: KeyboardEvent): void => {
-      const command = commandForKey(e);
+      const command = commandForKey(e, { mac, inTextField: isTextEntry(e.target), hasDraft: hasUncommittedText(e.target) });
       if (command === null) return;
-      if (command === 'delete') {
-        if (!isTextEntry(e.target) && deleteSelection()) e.preventDefault();
-        return;
-      }
-      // Mid-edit, undo belongs to the text box. Otherwise it is the doc's, even from a field.
-      if (hasUncommittedText(e.target)) return;
-      e.preventDefault();
-      if (command === 'undo') docStore.getState().undo();
-      else docStore.getState().redo();
+      if (runCommand(command, { doc: docStore, ui: uiStore })) e.preventDefault();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);

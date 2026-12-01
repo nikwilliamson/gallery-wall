@@ -4,16 +4,21 @@
  * quiet during the gesture. No React here; see `useTransientStore.ts` for the hook.
  */
 import { createStore, type StoreApi } from 'zustand/vanilla';
-import type { Point } from '../canvas/viewport';
+import type { Box, Point } from '../canvas/viewport';
+import type { Severity } from '../doc/collisions';
 
-/** Something being dragged: where its left/bottom corner (a fixture's body) would land. */
-export interface MovePreview {
-  readonly id: string;
-  readonly to: Point;
+/**
+ * The pieces a drag is moving. This object is the same one from the first frame of a drag
+ * to the last, so what is drawn from it is drawn once; only `moveOffset` changes per frame.
+ */
+export interface MoveSet {
+  /** Item and fixture ids. In a copy drag these are the originals, which stay where they are. */
+  readonly ids: readonly string[];
+  /** Those of `ids` that slide along the floor only (doors): they ignore the offset's y. */
+  readonly floorBound: readonly string[];
+  /** An Alt-drag: copies of `ids` are what moves. */
+  readonly copy: boolean;
 }
-
-/** Kept under its M1.2 name for the fixture layer. */
-export type FixtureMovePreview = MovePreview;
 
 /** A library piece being dragged over the canvas: the outline it would occupy if dropped now. */
 export interface PlacingPreview {
@@ -22,42 +27,85 @@ export interface PlacingPreview {
   readonly rect: { readonly x: number; readonly y: number; readonly w: number; readonly h: number };
 }
 
+/** What a drag in progress looks like right now. */
+export interface MovePreview {
+  readonly set: MoveSet;
+  /** How far the set is from where it started, in wall units (+y up). */
+  readonly offset: Point;
+  /** The worst collision of each item with the set where it is now, by item id (a copy's is `previewCopyId(original)`). */
+  readonly collisions: ReadonlyMap<string, Severity>;
+}
+
 export interface TransientState {
-  readonly fixtureMove: MovePreview | null;
-  readonly itemMove: MovePreview | null;
+  /** The pieces being dragged, or null. */
+  readonly moving: MoveSet | null;
+  readonly moveOffset: Point;
+  /** Collisions as they would be if the drag ended now. Null when nothing is being dragged. */
+  readonly moveCollisions: ReadonlyMap<string, Severity> | null;
+  /** The marquee being drawn, in wall coordinates. */
+  readonly marquee: Box | null;
+  /** The locked piece under the pointer, which shows its lock (LOCK-2). */
+  readonly hoverLockedId: string | null;
   readonly placing: PlacingPreview | null;
-  setFixtureMove(preview: MovePreview | null): void;
-  setItemMove(preview: MovePreview | null): void;
+
+  /** Sets or clears the drag preview. `moving` keeps its identity while the set is the same one. */
+  setMove(preview: MovePreview | null): void;
+  setMarquee(marquee: Box | null): void;
+  setHoverLocked(id: string | null): void;
   setPlacing(preview: PlacingPreview | null): void;
 }
 
 export type TransientStore = StoreApi<TransientState>;
 
-const sameMove = (a: MovePreview | null, b: MovePreview | null): boolean =>
-  a === b || (a !== null && b !== null && a.id === b.id && a.to.x === b.to.x && a.to.y === b.to.y);
+const ZERO: Point = { x: 0, y: 0 };
+
+const sameList = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && a.every((id, i) => id === b[i]);
+
+const sameSet = (a: MoveSet | null, b: MoveSet): boolean =>
+  a !== null && a.copy === b.copy && sameList(a.ids, b.ids) && sameList(a.floorBound, b.floorBound);
+
+const sameMap = <V>(a: ReadonlyMap<string, V> | null, b: ReadonlyMap<string, V>): boolean => {
+  if (a === null || a.size !== b.size) return false;
+  for (const [key, value] of a) if (b.get(key) !== value) return false;
+  return true;
+};
+
+const sameBox = (a: Box | null, b: Box | null): boolean =>
+  a === b || (a !== null && b !== null && a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h);
 
 const samePlacing = (a: PlacingPreview | null, b: PlacingPreview | null): boolean =>
-  a === b ||
-  (a !== null &&
-    b !== null &&
-    a.pieceId === b.pieceId &&
-    a.shape === b.shape &&
-    a.rect.x === b.rect.x &&
-    a.rect.y === b.rect.y &&
-    a.rect.w === b.rect.w &&
-    a.rect.h === b.rect.h);
+  a === b || (a !== null && b !== null && a.pieceId === b.pieceId && a.shape === b.shape && sameBox(a.rect, b.rect));
 
 export function createTransientStore(): TransientStore {
   return createStore<TransientState>()((set, get) => ({
-    fixtureMove: null,
-    itemMove: null,
+    moving: null,
+    moveOffset: ZERO,
+    moveCollisions: null,
+    marquee: null,
+    hoverLockedId: null,
     placing: null,
-    // Pointer moves arrive faster than the preview changes, so an unchanged one is not a new state.
-    setFixtureMove(preview) {
-      if (!sameMove(get().fixtureMove, preview)) set({ fixtureMove: preview });
+
+    // Pointer moves arrive faster than a preview changes, so each part is replaced only
+    // when it differs: subscribers to one part are not woken by another.
+    setMove(preview) {
+      const current = get();
+      if (preview === null) {
+        if (current.moving !== null) set({ moving: null, moveOffset: ZERO, moveCollisions: null });
+        return;
+      }
+      const next: { -readonly [K in 'moving' | 'moveOffset' | 'moveCollisions']?: TransientState[K] } = {};
+      if (!sameSet(current.moving, preview.set)) next.moving = preview.set;
+      if (current.moveOffset.x !== preview.offset.x || current.moveOffset.y !== preview.offset.y) {
+        next.moveOffset = { x: preview.offset.x, y: preview.offset.y };
+      }
+      if (!sameMap(current.moveCollisions, preview.collisions)) next.moveCollisions = preview.collisions;
+      if (Object.keys(next).length > 0) set(next);
     },
-    setItemMove(preview) {
-      if (!sameMove(get().itemMove, preview)) set({ itemMove: preview });
+    setMarquee(marquee) {
+      if (!sameBox(get().marquee, marquee)) set({ marquee });
+    },
+    setHoverLocked(id) {
+      if (get().hoverLockedId !== id) set({ hoverLockedId: id });
     },
     setPlacing(preview) {
       if (!samePlacing(get().placing, preview)) set({ placing: preview });

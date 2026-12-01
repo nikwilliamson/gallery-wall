@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import type { Severity } from '../../doc/collisions';
 import { itemName } from '../../doc/items';
 import type { GalleryItem } from '../../doc/types';
@@ -32,6 +33,35 @@ function ItemView({ item, ...view }: ItemViewProps & { item: GalleryItem }) {
 }
 
 /**
+ * One item's group. Memoized on the item object and the few values it is drawn from, so a
+ * commit that leaves this item alone (Immer keeps its object) or a selection change does
+ * not redraw it.
+ */
+const ItemGroup = memo(function ItemGroup({
+  item,
+  collision,
+  interactive,
+  wallHeight,
+  theme,
+  pxPerUnit,
+}: ItemViewProps & { item: GalleryItem; collision: Severity | undefined; interactive: boolean }) {
+  return (
+    <g
+      data-id={item.id}
+      data-kind="item"
+      data-type={item.type}
+      data-shape={item.type === 'mirror' ? item.shape : undefined}
+      data-collision={collision}
+      data-locked={item.locked ? 'true' : undefined}
+      cursor={interactive ? (item.locked ? 'default' : 'move') : undefined}
+    >
+      <title>{itemName(item)}</title>
+      <ItemView item={item} wallHeight={wallHeight} theme={theme} pxPerUnit={pxPerUnit} />
+    </g>
+  );
+});
+
+/**
  * Gallery items (UX-2 layer 5), back to front in the order given (`itemOrder`). Each item's
  * group carries `data-id`, `data-kind="item"` and `data-type` for hit-testing. On top of
  * them all, one outline per colliding item: red for an overlap, amber for too close (A-8).
@@ -54,23 +84,19 @@ export function ItemsLayer({
   theme: CanvasTheme;
   pxPerUnit: number;
 }) {
-  const view: ItemViewProps = { wallHeight, theme, pxPerUnit };
   const inset = theme.collisionStrokePx / pxPerUnit / 2;
   return (
     <g data-layer="items">
       {items.map((item) => (
-        <g
+        <ItemGroup
           key={item.id}
-          data-id={item.id}
-          data-kind="item"
-          data-type={item.type}
-          data-shape={item.type === 'mirror' ? item.shape : undefined}
-          data-collision={collisions.get(item.id)}
-          cursor={interactive ? (item.locked ? 'default' : 'move') : undefined}
-        >
-          <title>{itemName(item)}</title>
-          <ItemView item={item} {...view} />
-        </g>
+          item={item}
+          collision={collisions.get(item.id)}
+          interactive={interactive}
+          wallHeight={wallHeight}
+          theme={theme}
+          pxPerUnit={pxPerUnit}
+        />
       ))}
       <g data-part="collisions" pointerEvents="none">
         {items.map((item) => {

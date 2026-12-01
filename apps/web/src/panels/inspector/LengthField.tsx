@@ -21,6 +21,7 @@ export function LengthField({
   allowZero = false,
   allowNegative = false,
   validate,
+  disabled = false,
 }: {
   label: string;
   value: Sx;
@@ -32,6 +33,8 @@ export function LengthField({
   allowNegative?: boolean;
   /** A further check on the parsed value: a sentence for the user, or null if it is fine. */
   validate?: (value: Sx) => string | null;
+  /** Shown but not editable: a locked piece's position and size. */
+  disabled?: boolean;
 }) {
   const id = useId();
   const [draft, setDraft] = useState<string | null>(null);
@@ -62,6 +65,7 @@ export function LengthField({
         id={id}
         value={draft ?? formatDocLength(value, unit)}
         inputMode="text"
+        disabled={disabled}
         autoComplete="off"
         spellCheck={false}
         // An uncommitted draft keeps the browser's own text undo; see PlannerPage.

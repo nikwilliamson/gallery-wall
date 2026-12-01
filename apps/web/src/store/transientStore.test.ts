@@ -1,40 +1,97 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createTransientStore } from './transientStore';
+import type { Severity } from '../doc/collisions';
+import { createTransientStore, type MoveSet } from './transientStore';
 
-describe('transientStore', () => {
-  it('starts with no gesture and holds a fixture move preview', () => {
+const set: MoveSet = { ids: ['a', 'b'], floorBound: [], copy: false };
+const none = new Map<string, Severity>();
+
+describe('transientStore: moving', () => {
+  it('starts with no gesture and holds a drag preview', () => {
     const store = createTransientStore();
-    expect(store.getState().fixtureMove).toBeNull();
-    store.getState().setFixtureMove({ id: 'a', to: { x: 1, y: 2 } });
-    expect(store.getState().fixtureMove).toEqual({ id: 'a', to: { x: 1, y: 2 } });
-    store.getState().setFixtureMove(null);
-    expect(store.getState().fixtureMove).toBeNull();
+    expect(store.getState()).toMatchObject({ moving: null, moveOffset: { x: 0, y: 0 }, moveCollisions: null });
+    store.getState().setMove({ set, offset: { x: 4, y: -2 }, collisions: none });
+    expect(store.getState()).toMatchObject({ moving: set, moveOffset: { x: 4, y: -2 }, moveCollisions: none });
+    store.getState().setMove(null);
+    expect(store.getState()).toMatchObject({ moving: null, moveOffset: { x: 0, y: 0 }, moveCollisions: null });
   });
 
-  it('does not notify when the preview is unchanged', () => {
+  it('keeps the same set object through a drag, so only the offset changes per frame', () => {
+    const store = createTransientStore();
+    store.getState().setMove({ set, offset: { x: 0, y: 0 }, collisions: none });
+    const first = store.getState().moving;
+    store.getState().setMove({ set: { ...set, ids: [...set.ids] }, offset: { x: 6, y: 0 }, collisions: new Map() });
+    expect(store.getState().moving).toBe(first);
+    expect(store.getState().moveCollisions).toBe(none);
+    expect(store.getState().moveOffset).toEqual({ x: 6, y: 0 });
+  });
+
+  it('replaces the set when the ids, the floor-bound ids or the copy flag differ', () => {
+    const store = createTransientStore();
+    store.getState().setMove({ set, offset: { x: 0, y: 0 }, collisions: none });
+    for (const other of [{ ...set, ids: ['a'] }, { ...set, floorBound: ['a'] }, { ...set, copy: true }]) {
+      store.getState().setMove({ set: other, offset: { x: 0, y: 0 }, collisions: none });
+      expect(store.getState().moving).toBe(other);
+    }
+  });
+
+  it('replaces the collisions only when they differ', () => {
+    const store = createTransientStore();
+    const red = new Map<string, Severity>([['a', 'red']]);
+    store.getState().setMove({ set, offset: { x: 0, y: 0 }, collisions: red });
+    store.getState().setMove({ set, offset: { x: 2, y: 0 }, collisions: new Map([['a', 'red']]) });
+    expect(store.getState().moveCollisions).toBe(red);
+    const amber = new Map<string, Severity>([['a', 'amber']]);
+    store.getState().setMove({ set, offset: { x: 4, y: 0 }, collisions: amber });
+    expect(store.getState().moveCollisions).toBe(amber);
+    const more = new Map<string, Severity>([
+      ['a', 'amber'],
+      ['b', 'red'],
+    ]);
+    store.getState().setMove({ set, offset: { x: 4, y: 0 }, collisions: more });
+    expect(store.getState().moveCollisions).toBe(more);
+  });
+
+  it('does not notify when nothing about the preview has changed', () => {
     const store = createTransientStore();
     const listener = vi.fn();
     store.subscribe(listener);
-    store.getState().setFixtureMove(null);
-    store.getState().setFixtureMove({ id: 'a', to: { x: 1, y: 2 } });
-    store.getState().setFixtureMove({ id: 'a', to: { x: 1, y: 2 } });
+    store.getState().setMove(null);
+    store.getState().setMove({ set, offset: { x: 1, y: 2 }, collisions: none });
+    store.getState().setMove({ set, offset: { x: 1, y: 2 }, collisions: none });
     expect(listener).toHaveBeenCalledTimes(1);
-    store.getState().setFixtureMove({ id: 'a', to: { x: 3, y: 2 } });
-    store.getState().setFixtureMove({ id: 'b', to: { x: 3, y: 2 } });
+    store.getState().setMove({ set, offset: { x: 3, y: 2 }, collisions: none });
+    store.getState().setMove({ set, offset: { x: 3, y: 4 }, collisions: none });
+    expect(listener).toHaveBeenCalledTimes(3);
+    store.getState().setMove(null);
+    store.getState().setMove(null);
+    expect(listener).toHaveBeenCalledTimes(4);
+  });
+});
+
+describe('transientStore: marquee, hover and placing', () => {
+  it('holds the marquee and does not notify for the same box', () => {
+    const store = createTransientStore();
+    const listener = vi.fn();
+    store.subscribe(listener);
+    store.getState().setMarquee(null);
+    store.getState().setMarquee({ x: 0, y: 0, w: 10, h: 20 });
+    store.getState().setMarquee({ x: 0, y: 0, w: 10, h: 20 });
+    expect(store.getState().marquee).toEqual({ x: 0, y: 0, w: 10, h: 20 });
+    expect(listener).toHaveBeenCalledTimes(1);
+    store.getState().setMarquee({ x: 0, y: 0, w: 12, h: 20 });
+    store.getState().setMarquee(null);
     expect(listener).toHaveBeenCalledTimes(3);
   });
 
-  it('holds an item move preview the same way', () => {
+  it('holds the hovered locked piece', () => {
     const store = createTransientStore();
     const listener = vi.fn();
     store.subscribe(listener);
-    store.getState().setItemMove({ id: 'frame', to: { x: 10, y: 20 } });
-    store.getState().setItemMove({ id: 'frame', to: { x: 10, y: 20 } });
-    expect(store.getState().itemMove).toEqual({ id: 'frame', to: { x: 10, y: 20 } });
-    expect(store.getState().fixtureMove).toBeNull();
+    store.getState().setHoverLocked(null);
+    store.getState().setHoverLocked('tv');
+    store.getState().setHoverLocked('tv');
+    expect(store.getState().hoverLockedId).toBe('tv');
     expect(listener).toHaveBeenCalledTimes(1);
-    store.getState().setItemMove(null);
-    expect(store.getState().itemMove).toBeNull();
   });
 
   it('holds the outline of a library piece being placed', () => {

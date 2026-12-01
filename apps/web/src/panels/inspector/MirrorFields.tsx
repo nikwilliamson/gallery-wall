@@ -67,6 +67,8 @@ export function MirrorStyle({ item, unit, change }: ItemFieldsProps<MirrorItem>)
               <ToggleGroupItem
                 key={s.value}
                 value={s.value}
+                // Going round means resizing to a square, which a locked mirror can't do.
+                disabled={s.value === 'round' && item.locked && rect.w !== rect.h}
                 aria-label={s.name}
                 className="px-2 data-[state=on]:bg-primary/10 data-[state=on]:text-primary"
               >

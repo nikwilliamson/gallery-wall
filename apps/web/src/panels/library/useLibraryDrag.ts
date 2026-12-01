@@ -4,6 +4,7 @@ import { canvasHit } from '../../canvas/surface';
 import { POSITION_QUANTUM } from '../../doc/fixtures';
 import type { Orientation } from '../../doc/framing';
 import { pieceSize, type LibraryPiece } from '../../doc/library';
+import { beginGesture } from '../../interaction/gesture';
 import { IDLE, reduce, type InteractionEvent, type InteractionState } from '../../interaction/machine';
 import { addLibraryPiece, placeLibraryPiece } from '../../store/actions/items';
 import { docStore } from '../../store/useDocStore';
@@ -72,7 +73,7 @@ export function useLibraryDrag(orientation: Orientation): {
     held.current = null;
   };
 
-  // The panel going away mid-drag must not leave a ghost on the wall or a key listener behind.
+  // The panel going away mid-drag must not leave a ghost on the wall or a gesture registered.
   useEffect(
     () => () => {
       stopListening.current?.();
@@ -98,14 +99,11 @@ export function useLibraryDrag(orientation: Orientation): {
         });
 
         // Escape drops the piece. The pointer is still down, so its release must not count as a click.
-        const onKeyDown = (key: KeyboardEvent): void => {
-          if (key.key !== 'Escape' || state.current.mode !== 'placingFromLibrary') return;
-          key.preventDefault();
+        stopListening.current = beginGesture(() => {
+          if (state.current.mode !== 'placingFromLibrary') return;
           swallowClick.current = true;
           dispatch({ type: 'cancel' });
-        };
-        window.addEventListener('keydown', onKeyDown);
-        stopListening.current = () => window.removeEventListener('keydown', onKeyDown);
+        });
       },
       onPointerMove(e) {
         if (pointer.current !== e.pointerId) return;

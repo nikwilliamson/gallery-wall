@@ -1,11 +1,11 @@
-import { sx } from '@salon/geometry';
 import { useEffect, useRef, type PointerEvent as ReactPointerEvent } from 'react';
 import type { FixtureId, ItemId } from '../doc/types';
-import { fixtureDragSpec } from '../interaction/fixtureDrag';
-import { itemDragSpec } from '../interaction/itemDrag';
+import { beginGesture } from '../interaction/gesture';
 import { IDLE, reduce, type InteractionEvent, type InteractionState, type PointerTarget } from '../interaction/machine';
-import { moveFixture } from '../store/actions/fixtures';
-import { moveItem } from '../store/actions/items';
+import { previewCollisions } from '../interaction/preview';
+import { sceneOf } from '../interaction/scene';
+import { resolveClickTarget } from '../interaction/selection';
+import { duplicatePieces, movePieces } from '../store/actions/selection';
 import { docStore } from '../store/useDocStore';
 import { transientStore } from '../store/useTransientStore';
 import { uiStore } from '../store/useUiStore';
@@ -16,57 +16,64 @@ export interface CanvasPointerHandlers {
   onPointerMove(e: ReactPointerEvent<HTMLElement>): void;
   onPointerUp(e: ReactPointerEvent<HTMLElement>): void;
   onPointerCancel(e: ReactPointerEvent<HTMLElement>): void;
+  onPointerLeave(e: ReactPointerEvent<HTMLElement>): void;
 }
 
-/** The item or fixture under the pointer, read from the `data-kind` / `data-id` the layers render. */
-function targetAt(e: ReactPointerEvent<HTMLElement>): PointerTarget {
+/** The id of the item or fixture under the pointer, read from the `data-kind` / `data-id` the layers render. */
+function idAt(e: ReactPointerEvent<HTMLElement>): string | null {
   const hit = e.target instanceof Element ? e.target.closest('[data-kind="item"], [data-kind="fixture"]') : null;
-  const id = hit?.getAttribute('data-id') ?? null;
-  if (hit === null || id === null) return { kind: 'empty' };
-  const doc = docStore.getState().doc;
-  if (hit.getAttribute('data-kind') === 'item') {
-    const item = doc.items[id as ItemId];
-    return item === undefined ? { kind: 'empty' } : { kind: 'item', id: item.id, drag: itemDragSpec(doc, item) };
-  }
-  const fixture = doc.fixtures[id as FixtureId];
-  return fixture === undefined ? { kind: 'empty' } : { kind: 'fixture', id: fixture.id, drag: fixtureDragSpec(doc, fixture) };
+  return hit?.getAttribute('data-id') ?? null;
+}
+
+/** What a press here is on. Every click goes through `resolveClickTarget`. */
+function targetAt(e: ReactPointerEvent<HTMLElement>): PointerTarget {
+  const raw = idAt(e);
+  const id = raw === null ? null : resolveClickTarget(docStore.getState().doc, uiStore.getState(), raw);
+  return id === null ? { kind: 'empty' } : { kind: 'piece', id };
 }
 
 /**
- * Selecting and moving items and fixtures with the primary pointer. All the decisions are
- * made by the pure reducer in `interaction/machine.ts`; this turns DOM events into its
- * events and carries out its effects: selection goes to the UI store, the drag preview to
- * the transient store, and the finished move to the doc as one commit.
+ * Selecting and moving items and fixtures with the primary pointer: mouse, pen or one
+ * finger (the canvas is `touch-action: none`, so a one-finger drag arrives as pointer
+ * events: on a piece it moves it, on empty wall it draws the marquee; A-22). All the
+ * decisions are made by the pure reducer in `interaction/machine.ts`; this turns DOM events
+ * into its events and carries out its effects: selection goes to the UI store, the drag
+ * and marquee previews to the transient store, and the finished move or copy to the doc as
+ * one commit.
  *
  * `enabled` is false while a pan owns the primary button (space held).
  */
 export function useCanvasPointer(view: Size | null, enabled: boolean): CanvasPointerHandlers {
   const state = useRef<InteractionState>(IDLE);
   const pointer = useRef<number | null>(null);
+  const endGesture = useRef<(() => void) | null>(null);
 
   const dispatch = (event: InteractionEvent): void => {
     const { state: next, effects } = reduce(state.current, event);
     state.current = next;
     for (const effect of effects) {
-      if (effect.type === 'select') {
-        uiStore.getState().setSelection(effect.ids as Array<ItemId | FixtureId>);
-      } else if (effect.type === 'move') {
-        const to = { x: sx(effect.to.x), y: sx(effect.to.y) };
-        if (effect.kind === 'item') moveItem(docStore, effect.id as ItemId, to);
-        else moveFixture(docStore, effect.id as FixtureId, to);
-      }
+      if (effect.type === 'select') uiStore.getState().setSelection(effect.ids as Array<ItemId | FixtureId>);
+      else if (effect.type === 'move') movePieces(docStore, effect.ids, effect.delta);
+      else if (effect.type === 'duplicate') duplicatePieces(docStore, uiStore, effect.ids, effect.delta);
     }
-    const preview = next.mode === 'moving' ? { id: next.id, to: next.position } : null;
     const transient = transientStore.getState();
-    transient.setFixtureMove(next.mode === 'moving' && next.kind === 'fixture' ? preview : null);
-    transient.setItemMove(next.mode === 'moving' && next.kind === 'item' ? preview : null);
+    if (next.mode === 'moving') {
+      const set = { ids: next.ids, floorBound: next.floorBound, copy: next.copy };
+      transient.setMove({ set, offset: next.delta, collisions: previewCollisions(docStore.getState().doc, set, next.delta) });
+    } else {
+      transient.setMove(null);
+    }
+    transient.setMarquee(next.mode === 'marquee' ? next.rect : null);
   };
 
-  // A drag left in flight (the canvas unmounting mid-gesture) must not leave a preview behind.
+  // A gesture left in flight (the canvas unmounting mid-drag) must not leave a preview behind.
   useEffect(
     () => () => {
-      transientStore.getState().setFixtureMove(null);
-      transientStore.getState().setItemMove(null);
+      endGesture.current?.();
+      const transient = transientStore.getState();
+      transient.setMove(null);
+      transient.setMarquee(null);
+      transient.setHoverLocked(null);
     },
     [],
   );
@@ -82,8 +89,17 @@ export function useCanvasPointer(view: Size | null, enabled: boolean): CanvasPoi
   const finish = (e: ReactPointerEvent<HTMLElement>, type: 'up' | 'cancel'): void => {
     if (pointer.current !== e.pointerId) return;
     pointer.current = null;
+    endGesture.current?.();
+    endGesture.current = null;
     if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
     dispatch({ type });
+  };
+
+  /** A locked piece under an idle pointer shows its lock badge (LOCK-2). */
+  const hover = (e: ReactPointerEvent<HTMLElement>): void => {
+    const id = idAt(e);
+    const item = id === null ? undefined : docStore.getState().doc.items[id as ItemId];
+    transientStore.getState().setHoverLocked(item?.locked === true ? item.id : null);
   };
 
   return {
@@ -91,19 +107,30 @@ export function useCanvasPointer(view: Size | null, enabled: boolean): CanvasPoi
       if (!enabled || e.button !== 0 || pointer.current !== null) return;
       const at = points(e);
       if (at === null) return;
-      const target = targetAt(e);
-      dispatch({ type: 'down', ...at, target });
-      if (state.current.mode !== 'idle') {
-        pointer.current = e.pointerId;
-        e.currentTarget.setPointerCapture(e.pointerId);
-      }
+      dispatch({
+        type: 'down',
+        ...at,
+        target: targetAt(e),
+        mods: { shift: e.shiftKey, toggle: e.metaKey || e.ctrlKey, alt: e.altKey },
+        selection: uiStore.getState().selection,
+        scene: sceneOf(docStore.getState().doc),
+      });
+      if (state.current.mode === 'idle') return;
+      pointer.current = e.pointerId;
+      e.currentTarget.setPointerCapture(e.pointerId);
+      // Escape cancels the gesture; the pointer is still down, and what it does next is ignored.
+      endGesture.current = beginGesture(() => dispatch({ type: 'cancel' }));
     },
     onPointerMove(e) {
+      if (pointer.current === null) return hover(e);
       if (pointer.current !== e.pointerId) return;
       const at = points(e);
       if (at !== null) dispatch({ type: 'move', ...at });
     },
     onPointerUp: (e) => finish(e, 'up'),
     onPointerCancel: (e) => finish(e, 'cancel'),
+    onPointerLeave() {
+      transientStore.getState().setHoverLocked(null);
+    },
   };
 }

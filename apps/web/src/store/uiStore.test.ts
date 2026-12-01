@@ -61,4 +61,33 @@ describe('uiStore', () => {
     store.getState().reset();
     expect(store.getState().libraryOrientation).toBe('landscape');
   });
+
+  it('keeps the selection in the order it was picked, each id once, and does not notify for the same one again', () => {
+    const store = createUiStore();
+    const [a, b, c] = ['a', 'b', 'c'].map((raw) => newItemId(() => raw));
+    if (a === undefined || b === undefined || c === undefined) throw new Error('unreachable');
+    let calls = 0;
+    store.subscribe(() => calls++);
+    store.getState().setSelection([c, a, b, a]);
+    expect(store.getState().selection).toEqual([c, a, b]);
+    store.getState().setSelection([c, a, b]);
+    expect(calls).toBe(1);
+    store.getState().setSelection([a, b, c]);
+    expect(store.getState().selection).toEqual([a, b, c]);
+    expect(calls).toBe(2);
+    store.getState().setSelection([]);
+    store.getState().setSelection([]);
+    expect(calls).toBe(3);
+  });
+
+  it('remembers the last duplicate offset until the wall is reset', () => {
+    const store = createUiStore();
+    expect(store.getState().lastDuplicateOffset).toBeNull();
+    const offset = { x: 288, y: -32 };
+    store.getState().setLastDuplicateOffset(offset);
+    expect(store.getState().lastDuplicateOffset).toEqual(offset);
+    expect(store.getState().lastDuplicateOffset).not.toBe(offset);
+    store.getState().reset();
+    expect(store.getState().lastDuplicateOffset).toBeNull();
+  });
 });

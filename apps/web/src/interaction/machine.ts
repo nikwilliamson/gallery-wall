@@ -3,27 +3,20 @@
  * normalized pointer events. No DOM and no stores; the canvas and the library feed it
  * events and carry out the effects it returns, so it is unit-tested on its own.
  *
- * It covers three gestures: click to select a fixture or an item (or empty wall to clear),
- * drag to move one of them, and drag a piece out of the library onto the wall
- * (`placingFromLibrary`). M1.4 extends the same reducer with multi-select and the marquee.
+ * Gestures:
+ * - click a piece to select it; Shift- or Cmd/Ctrl-click to toggle it in or out;
+ * - drag a piece to move it and, if it is selected, everything movable selected with it;
+ *   with Alt held when the press starts, the drag moves copies and leaves the originals;
+ * - click empty wall to clear the selection, or drag from it to draw a marquee;
+ * - drag a piece out of the library onto the wall (`placingFromLibrary`).
  */
-import type { Point } from '../canvas/viewport';
+import type { Box, Point } from '../canvas/viewport';
+import { dragDelta, moveLimits, type MoveLimits } from './move';
+import { EMPTY_SCENE, type Scene } from './scene';
+import { addIds, marqueeIds } from './selection';
 
-/** A press becomes a drag once the pointer has travelled this far on screen. */
+/** A press becomes a drag (or a marquee) once the pointer has travelled this far on screen. */
 export const DRAG_THRESHOLD_PX = 3;
-
-/** How one object may be dragged. Built by the caller from the doc when the press starts. */
-export interface DragSpec {
-  /** The position being moved (wall coordinates) as it was when the press started. */
-  readonly origin: Point;
-  /** `'x'` keeps `origin.y`: a door stays on the floor. */
-  readonly axes: 'x' | 'xy';
-  /** Limits for the moved position. Where `max` is below `min`, `min` wins. */
-  readonly min: Point;
-  readonly max: Point;
-  /** The moved position lands on multiples of this (2 = 1/8"). */
-  readonly quantum: number;
-}
 
 /** A width and height in wall units. */
 export interface PieceSize {
@@ -31,16 +24,38 @@ export interface PieceSize {
   readonly h: number;
 }
 
+/** The modifier keys held when a press starts. */
+export interface Mods {
+  /** Shift: add to or take from the selection. */
+  readonly shift: boolean;
+  /** Cmd on a Mac, Ctrl elsewhere: the same as Shift. */
+  readonly toggle: boolean;
+  /** Alt/Option: the drag copies. */
+  readonly alt: boolean;
+}
+
+export const NO_MODS: Mods = { shift: false, toggle: false, alt: false };
+
 export type PointerTarget =
-  | { readonly kind: 'fixture'; readonly id: string; readonly drag: DragSpec }
-  /** `drag` is null for a locked item: it can be selected but not moved (SEL-1). */
-  | { readonly kind: 'item'; readonly id: string; readonly drag: DragSpec | null }
+  /** An item or a fixture, already passed through `resolveClickTarget`. */
+  | { readonly kind: 'piece'; readonly id: string }
   /** A press on a library entry. The piece is placed centred on the pointer, on `quantum`. */
   | { readonly kind: 'library'; readonly pieceId: string; readonly size: PieceSize; readonly quantum: number }
   | { readonly kind: 'empty' };
 
 export type InteractionEvent =
-  | { readonly type: 'down'; readonly screen: Point; readonly wall: Point; readonly target: PointerTarget }
+  | {
+      readonly type: 'down';
+      readonly screen: Point;
+      readonly wall: Point;
+      readonly target: PointerTarget;
+      /** Left out: no modifiers. */
+      readonly mods?: Mods;
+      /** The selection as the press starts. Left out: nothing selected. */
+      readonly selection?: readonly string[];
+      /** The wall as the press starts. A library press needs none. */
+      readonly scene?: Scene;
+    }
   /**
    * `onCanvas` is false while the pointer is somewhere a library piece can't be dropped
    * (still over the library, or anywhere else outside the canvas). Absent means true.
@@ -49,28 +64,57 @@ export type InteractionEvent =
   | { readonly type: 'up' }
   | { readonly type: 'cancel' };
 
-/** What kind of thing a drag is moving. */
-export type MovableKind = 'fixture' | 'item';
-
 export type InteractionState =
   | { readonly mode: 'idle' }
-  /** Pointer is down on something draggable but has not moved past the threshold. */
+  /** Pointer is down on a piece and has not moved past the threshold. */
   | {
       readonly mode: 'pressing';
-      readonly kind: MovableKind;
       readonly id: string;
-      readonly drag: DragSpec;
+      /** The selection as the press left it. */
+      readonly selection: readonly string[];
+      /** The piece was already selected when it was pressed, so a release may still change the selection. */
+      readonly wasSelected: boolean;
+      readonly additive: boolean;
+      /** Alt was held: a drag from here copies. */
+      readonly copy: boolean;
+      readonly scene: Scene;
       readonly startScreen: Point;
       readonly startWall: Point;
     }
-  /** Dragging. `position` is where the object would land if released now. */
+  /** Dragging. `delta` is how far every moving piece would go if released now. */
   | {
       readonly mode: 'moving';
-      readonly kind: MovableKind;
-      readonly id: string;
-      readonly drag: DragSpec;
+      /** The pieces that move, back to front then fixtures. In a copy drag, the originals of the copies. */
+      readonly ids: readonly string[];
+      /** Those of `ids` that only slide along the floor (doors): they ignore `delta.y`. */
+      readonly floorBound: readonly string[];
+      readonly copy: boolean;
+      readonly scene: Scene;
+      readonly limits: MoveLimits;
+      /** The corner of the pressed piece, which the grid is measured from. */
+      readonly anchor: Point;
       readonly startWall: Point;
-      readonly position: Point;
+      readonly delta: Point;
+    }
+  /** Pointer is down on empty wall and has not moved past the threshold. */
+  | {
+      readonly mode: 'pressingEmpty';
+      readonly base: readonly string[];
+      readonly additive: boolean;
+      readonly scene: Scene;
+      readonly startScreen: Point;
+      readonly startWall: Point;
+    }
+  /** Drawing a marquee. `rect` is in wall coordinates. */
+  | {
+      readonly mode: 'marquee';
+      /** The selection when the marquee started: what Escape puts back, and what Shift adds to. */
+      readonly base: readonly string[];
+      readonly additive: boolean;
+      readonly scene: Scene;
+      readonly startWall: Point;
+      readonly rect: Box;
+      readonly selected: readonly string[];
     }
   /**
    * A library entry is held. Until the pointer passes the threshold (`dragging` false) it
@@ -90,8 +134,10 @@ export type InteractionState =
 export type InteractionEffect =
   /** Replace the selection. */
   | { readonly type: 'select'; readonly ids: readonly string[] }
-  /** Commit a finished drag: one undo step. */
-  | { readonly type: 'move'; readonly kind: MovableKind; readonly id: string; readonly to: Point }
+  /** Commit a finished drag: every piece in `ids` moves by `delta`, as one undo step. */
+  | { readonly type: 'move'; readonly ids: readonly string[]; readonly delta: Point }
+  /** Commit a finished Alt-drag: copies of `ids`, `delta` away from them, as one undo step. */
+  | { readonly type: 'duplicate'; readonly ids: readonly string[]; readonly delta: Point }
   /** Add a library piece with its left/bottom corner at `to`: one undo step. */
   | { readonly type: 'place'; readonly pieceId: string; readonly to: Point };
 
@@ -101,18 +147,6 @@ export interface Reduction {
 }
 
 export const IDLE: InteractionState = { mode: 'idle' };
-
-const clamp = (n: number, min: number, max: number): number => Math.max(min, Math.min(max, n));
-
-/** Where a drag that started at `startWall` puts the object when the pointer is at `wall`. */
-export function dragPosition(drag: DragSpec, startWall: Point, wall: Point): Point {
-  const along = (origin: number, delta: number, min: number, max: number): number =>
-    clamp(Math.round((origin + delta) / drag.quantum) * drag.quantum, min, max);
-  return {
-    x: along(drag.origin.x, wall.x - startWall.x, drag.min.x, drag.max.x),
-    y: drag.axes === 'x' ? drag.origin.y : along(drag.origin.y, wall.y - startWall.y, drag.min.y, drag.max.y),
-  };
-}
 
 /**
  * The left/bottom corner that centres a piece of `size` on the pointer at `wall`, on the
@@ -124,17 +158,80 @@ export function placePosition(size: PieceSize, quantum: number, wall: Point): Po
   return { x: snap(wall.x - size.w / 2), y: snap(wall.y - size.h / 2) };
 }
 
+/** The box with `a` and `b` at opposite corners. */
+export function boxBetween(a: Point, b: Point): Box {
+  return { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(a.x - b.x), h: Math.abs(a.y - b.y) };
+}
+
 const stay = (state: InteractionState): Reduction => ({ state, effects: [] });
 
 const travelled = (from: Point, to: Point): number => Math.hypot(to.x - from.x, to.y - from.y);
+
+const sameIds = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && a.every((id, i) => id === b[i]);
+
+type Pressing = Extract<InteractionState, { mode: 'pressing' }>;
+
+/**
+ * The drag a press turns into, or null if the pressed piece does not drag. A plain drag
+ * moves every unlocked piece in the selection, and starts only from an unlocked one: a
+ * locked piece selects but never moves (SEL-1). An Alt-drag copies every gallery item in
+ * the selection, locked or not (the originals stay put either way), and never a fixture.
+ */
+function startMoving(press: Pressing, wall: Point): InteractionState | null {
+  const { scene, selection, copy, startWall } = press;
+  const pressed = scene.pieces.find((p) => p.id === press.id);
+  if (pressed === undefined) return null;
+  if (copy ? pressed.kind !== 'item' : pressed.locked) return null;
+  const movers = scene.pieces.filter((p) => selection.includes(p.id) && (copy ? p.kind === 'item' : !p.locked));
+  const limits = moveLimits(movers, scene.wall);
+  const anchor = { x: pressed.rect.x, y: pressed.rect.y };
+  return {
+    mode: 'moving',
+    ids: movers.map((m) => m.id),
+    floorBound: movers.filter((m) => m.axes === 'x').map((m) => m.id),
+    copy,
+    scene,
+    limits,
+    anchor,
+    startWall,
+    delta: dragDelta(limits, anchor, { x: wall.x - startWall.x, y: wall.y - startWall.y }, scene.quantum),
+  };
+}
+
+/** The marquee stretched to the pointer, and the selection it makes if that has changed. */
+function drawMarquee(
+  from: Extract<InteractionState, { mode: 'pressingEmpty' | 'marquee' }>,
+  before: readonly string[],
+  wall: Point,
+): Reduction {
+  const { base, additive, scene, startWall } = from;
+  const rect = boxBetween(startWall, wall);
+  const hits = marqueeIds(scene, rect);
+  const selected = additive ? addIds(base, hits) : hits;
+  return {
+    state: { mode: 'marquee', base, additive, scene, startWall, rect, selected },
+    effects: sameIds(before, selected) ? [] : [{ type: 'select', ids: selected }],
+  };
+}
 
 export function reduce(state: InteractionState, event: InteractionEvent): Reduction {
   switch (event.type) {
     case 'down': {
       // A second pointer going down mid-gesture is ignored.
       if (state.mode !== 'idle') return stay(state);
-      const { target } = event;
-      if (target.kind === 'empty') return { state: IDLE, effects: [{ type: 'select', ids: [] }] };
+      const { target, mods = NO_MODS, selection = [], scene = EMPTY_SCENE } = event;
+      const additive = mods.shift || mods.toggle;
+      if (target.kind === 'empty') {
+        // Nothing changes yet: a release clears the selection, a drag draws a marquee.
+        return stay({
+          mode: 'pressingEmpty',
+          base: selection,
+          additive,
+          scene,
+          startScreen: event.screen,
+          startWall: event.wall,
+        });
+      }
       if (target.kind === 'library') {
         const { pieceId, size, quantum } = target;
         return stay({
@@ -147,42 +244,88 @@ export function reduce(state: InteractionState, event: InteractionEvent): Reduct
           position: null,
         });
       }
-      const { kind, id, drag } = target;
-      const select: InteractionEffect = { type: 'select', ids: [id] };
-      // A locked item is selected and that is all.
-      if (drag === null) return { state: IDLE, effects: [select] };
+      // An unselected piece is selected on the press, so a drag that follows moves it.
+      // A selected one keeps the selection as it is until the release shows this was a click.
+      const wasSelected = selection.includes(target.id);
+      const next = wasSelected ? selection : additive ? [...selection, target.id] : [target.id];
       return {
-        state: { mode: 'pressing', kind, id, drag, startScreen: event.screen, startWall: event.wall },
-        effects: [select],
+        state: {
+          mode: 'pressing',
+          id: target.id,
+          selection: next,
+          wasSelected,
+          additive,
+          copy: mods.alt,
+          scene,
+          startScreen: event.screen,
+          startWall: event.wall,
+        },
+        effects: wasSelected ? [] : [{ type: 'select', ids: next }],
       };
     }
 
     case 'move': {
-      if (state.mode === 'idle') return stay(state);
-      if (state.mode === 'placingFromLibrary') {
-        if (!state.dragging && travelled(state.startScreen, event.screen) < DRAG_THRESHOLD_PX) return stay(state);
-        const position = event.onCanvas === false ? null : placePosition(state.size, state.quantum, event.wall);
-        return stay({ ...state, dragging: true, position });
+      switch (state.mode) {
+        case 'idle':
+          return stay(state);
+        case 'placingFromLibrary': {
+          if (!state.dragging && travelled(state.startScreen, event.screen) < DRAG_THRESHOLD_PX) return stay(state);
+          const position = event.onCanvas === false ? null : placePosition(state.size, state.quantum, event.wall);
+          return stay({ ...state, dragging: true, position });
+        }
+        case 'pressing': {
+          if (travelled(state.startScreen, event.screen) < DRAG_THRESHOLD_PX) return stay(state);
+          return stay(startMoving(state, event.wall) ?? state);
+        }
+        case 'moving': {
+          const travel = { x: event.wall.x - state.startWall.x, y: event.wall.y - state.startWall.y };
+          return stay({ ...state, delta: dragDelta(state.limits, state.anchor, travel, state.scene.quantum) });
+        }
+        case 'pressingEmpty':
+          if (travelled(state.startScreen, event.screen) < DRAG_THRESHOLD_PX) return stay(state);
+          // The threshold is passed: this is a marquee from here on.
+          return drawMarquee(state, state.base, event.wall);
+        case 'marquee':
+          return drawMarquee(state, state.selected, event.wall);
       }
-      if (state.mode === 'pressing' && travelled(state.startScreen, event.screen) < DRAG_THRESHOLD_PX) return stay(state);
-      const { kind, id, drag, startWall } = state;
-      return stay({ mode: 'moving', kind, id, drag, startWall, position: dragPosition(drag, startWall, event.wall) });
+      return stay(state);
     }
 
     case 'up': {
-      if (state.mode === 'placingFromLibrary') {
-        // Released off the canvas, or never dragged (a click, which the library handles): nothing is added.
-        const { pieceId, position } = state;
-        return { state: IDLE, effects: position === null ? [] : [{ type: 'place', pieceId, to: position }] };
+      switch (state.mode) {
+        case 'placingFromLibrary': {
+          // Released off the canvas, or never dragged (a click, which the library handles): nothing is added.
+          const { pieceId, position } = state;
+          return { state: IDLE, effects: position === null ? [] : [{ type: 'place', pieceId, to: position }] };
+        }
+        case 'pressing': {
+          // A click on a piece that was already selected: with Shift it leaves the selection,
+          // without it the selection narrows to that piece.
+          const { id, selection, wasSelected, additive } = state;
+          if (!wasSelected) return stay(IDLE);
+          if (additive) return { state: IDLE, effects: [{ type: 'select', ids: selection.filter((other) => other !== id) }] };
+          return { state: IDLE, effects: selection.length > 1 ? [{ type: 'select', ids: [id] }] : [] };
+        }
+        case 'moving': {
+          const { ids, delta, copy } = state;
+          if (ids.length === 0 || (delta.x === 0 && delta.y === 0)) return stay(IDLE);
+          return { state: IDLE, effects: [{ type: copy ? 'duplicate' : 'move', ids, delta }] };
+        }
+        case 'pressingEmpty':
+          // A click on empty wall clears the selection; with Shift held it is left alone.
+          return { state: IDLE, effects: state.additive || state.base.length === 0 ? [] : [{ type: 'select', ids: [] }] };
+        case 'marquee':
+        case 'idle':
+          return stay(IDLE);
       }
-      if (state.mode !== 'moving') return stay(IDLE);
-      const { kind, id, drag, position } = state;
-      const moved = position.x !== drag.origin.x || position.y !== drag.origin.y;
-      return { state: IDLE, effects: moved ? [{ type: 'move', kind, id, to: position }] : [] };
+      return stay(IDLE);
     }
 
     case 'cancel':
-      // The preview is dropped and nothing is committed.
+      // The preview is dropped and nothing is committed. A marquee puts the selection back.
+      if (state.mode === 'marquee' && !sameIds(state.selected, state.base)) {
+        return { state: IDLE, effects: [{ type: 'select', ids: state.base }] };
+      }
       return stay(IDLE);
   }
 }

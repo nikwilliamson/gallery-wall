@@ -64,6 +64,12 @@ export function withOrigin(f: Fixture, to: Pt): Fixture {
   }
 }
 
+/** The same fixture `delta` away (wall units, +y up). A door stays on the floor: only `delta.x` moves it. */
+export function fixtureMovedBy(f: Fixture, delta: { readonly x: number; readonly y: number }): Fixture {
+  const from = fixtureOrigin(f);
+  return withOrigin(f, { x: sx(from.x + delta.x), y: sx(from.y + delta.y) });
+}
+
 /** A small fixture's center, on the whole sixteenth `cornerForCenter` inverts (A-1). */
 export function fixtureCenter(f: SmallFixture): Pt {
   return { x: sx(f.rect.x + Math.floor(f.rect.w / 2)), y: sx(f.rect.y + Math.floor(f.rect.h / 2)) };

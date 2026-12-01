@@ -12,6 +12,18 @@ enablePatches();
 /** Undo entries kept; the oldest is dropped beyond this (A-16). */
 export const UNDO_LIMIT = 200;
 
+/** Commits sharing a `coalesceKey` fold into one undo step while each follows the last within this. */
+export const COALESCE_WINDOW_MS = 500;
+
+export interface CommitOptions {
+  /**
+   * Folds this commit into the previous undo step when that step was committed with the
+   * same key no more than `COALESCE_WINDOW_MS` ago and is still the next one to undo.
+   * A run of arrow-key nudges is one step this way. Left out, every commit is its own step.
+   */
+  readonly coalesceKey?: string;
+}
+
 export interface HistoryEntry {
   readonly label: string;
   readonly patches: readonly Patch[];
@@ -33,7 +45,7 @@ export interface DocState {
    * Applies `recipe` to a draft of the doc as one undo step. A recipe that changes nothing
    * is ignored. `doc.updatedAt` is set as part of the same step, so undo restores it too.
    */
-  commit(label: string, recipe: (draft: Draft<WallDoc>) => void): void;
+  commit(label: string, recipe: (draft: Draft<WallDoc>) => void, options?: CommitOptions): void;
   undo(): void;
   redo(): void;
   /** Swaps in another doc (load, import, new) and clears both history stacks. */
@@ -45,10 +57,15 @@ export type DocStore = StoreApi<DocState>;
 export interface DocStoreDeps {
   /** Clock for `updatedAt`, as an ISO string. */
   now?: () => string;
+  /** Clock for coalescing, in milliseconds. */
+  nowMs?: () => number;
 }
 
 export function createDocStore(initial: WallDoc, deps: DocStoreDeps = {}): DocStore {
   const now = deps.now ?? (() => new Date().toISOString());
+  const nowMs = deps.nowMs ?? (() => Date.now());
+  /** The undo entry the next commit with the same key may fold into, and when it was last added to. */
+  let open: { key: string; at: number; entry: HistoryEntry } | null = null;
 
   return createStore<DocState>()((set, get) => ({
     doc: initial,
@@ -58,7 +75,7 @@ export function createDocStore(initial: WallDoc, deps: DocStoreDeps = {}): DocSt
     canUndo: false,
     canRedo: false,
 
-    commit(label, recipe) {
+    commit(label, recipe, options = {}) {
       const { doc, undoStack, revision } = get();
       const [changed, patches, inversePatches] = produceWithPatches(doc, (draft) => {
         // Braces matter: a value returned from an Immer recipe would replace the doc.
@@ -69,15 +86,24 @@ export function createDocStore(initial: WallDoc, deps: DocStoreDeps = {}): DocSt
       const [next, stampPatches, stampInverse] = produceWithPatches(changed, (draft) => {
         draft.updatedAt = now();
       });
+      const { coalesceKey } = options;
+      const at = nowMs();
+      const last = undoStack.at(-1);
+      // Still the top of the stack: nothing else was committed, and any undo has been redone.
+      const fold =
+        coalesceKey !== undefined && open !== null && open.key === coalesceKey && open.entry === last && at - open.at <= COALESCE_WINDOW_MS
+          ? open.entry
+          : null;
       const entry: HistoryEntry = {
-        label,
-        patches: [...patches, ...stampPatches],
+        label: fold?.label ?? label,
+        patches: [...(fold?.patches ?? []), ...patches, ...stampPatches],
         // Inverse patches undo in reverse order: the timestamp first, then the edit.
-        inversePatches: [...stampInverse, ...inversePatches],
+        inversePatches: [...stampInverse, ...inversePatches, ...(fold?.inversePatches ?? [])],
       };
+      open = coalesceKey === undefined ? null : { key: coalesceKey, at, entry };
       set({
         doc: next,
-        undoStack: [...undoStack, entry].slice(-UNDO_LIMIT),
+        undoStack: [...(fold === null ? undoStack : undoStack.slice(0, -1)), entry].slice(-UNDO_LIMIT),
         redoStack: [],
         revision: revision + 1,
         canUndo: true,
@@ -116,6 +142,7 @@ export function createDocStore(initial: WallDoc, deps: DocStoreDeps = {}): DocSt
     },
 
     replaceDoc(doc) {
+      open = null;
       set({
         doc,
         undoStack: [],

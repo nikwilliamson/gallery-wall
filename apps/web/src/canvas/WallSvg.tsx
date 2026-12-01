@@ -1,14 +1,16 @@
-import { fixtureRect, formatLength, sx, wallBounds } from '@salon/geometry';
-import { memo } from 'react';
-import { collisionsWith, selectCollisions, severityByItem } from '../doc/collisions';
-import { fixtureList, withOrigin } from '../doc/fixtures';
+import { fixtureRect, formatLength, wallBounds } from '@salon/geometry';
+import { memo, type ReactNode, type Ref } from 'react';
+import { selectCollisions, severityByItem, type Severity } from '../doc/collisions';
+import { fixtureList } from '../doc/fixtures';
 import { itemList } from '../doc/items';
-import type { WallDoc } from '../doc/types';
-import type { MovePreview, PlacingPreview } from '../store/transientStore';
+import type { GalleryItem, WallDoc } from '../doc/types';
+import { previewCopyId } from '../interaction/preview';
+import type { MoveSet, PlacingPreview } from '../store/transientStore';
 import { CenterlineLayer } from './layers/CenterlineLayer';
 import { FixturesLayer } from './layers/FixturesLayer';
 import { GuidesLayer } from './layers/GuidesLayer';
 import { ItemsLayer } from './layers/ItemsLayer';
+import { MovingLayer } from './layers/MovingLayer';
 import { TrimLayer } from './layers/TrimLayer';
 import { WallLayer } from './layers/WallLayer';
 import { canvasTheme, type CanvasTheme } from './theme';
@@ -35,18 +37,29 @@ export interface WallSvgProps {
   pxPerUnit?: number;
   /** Ids of the selected objects; each gets an outline. */
   selection?: readonly string[];
-  /** A fixture drag in progress: that fixture is drawn where it would land. */
-  fixtureMove?: MovePreview | null;
-  /** An item drag in progress: that item is drawn, and its collisions worked out, where it would land. */
-  itemMove?: MovePreview | null;
+  /**
+   * A drag in progress: these pieces are lifted into the moving layer, drawn where the drag
+   * started. This prop stays the same object for the whole drag, so the wall is not
+   * re-rendered as the pointer moves; `movingRef` is how the layer is kept on the pointer.
+   */
+  moving?: MoveSet | null;
+  /** Goes on the moving layer's group, whose `transform` the caller drives. */
+  movingRef?: Ref<SVGGElement>;
+  /** Collisions as the drag would leave them, in place of the doc's own. */
+  collisions?: ReadonlyMap<string, Severity> | null;
+  /** A locked piece under the pointer: it shows its lock badge, as selected locked pieces do. */
+  hoverLockedId?: string | null;
   /** A library piece held over the canvas: its outline is drawn where it would land. */
   placing?: PlacingPreview | null;
+  /** Drawn last, in the guides layer: the marquee and the drag readout. */
+  overlay?: ReactNode;
   theme?: CanvasTheme;
 }
 
 /**
  * The wall drawn to scale: one viewBox unit is one sixteenth of an inch. Layers are in PRD
- * order, back to front: wall, trim, fixtures, the centerline, gallery items, guides.
+ * order, back to front: wall, trim, fixtures, the centerline, gallery items, guides; and,
+ * only while something is being dragged, the moving layer between the last two.
  * Everything is styled with presentation attributes from the theme, never CSS classes (A-29).
  */
 export const WallSvg = memo(function WallSvg({
@@ -57,9 +70,12 @@ export const WallSvg = memo(function WallSvg({
   height = '100%',
   pxPerUnit,
   selection,
-  fixtureMove = null,
-  itemMove = null,
+  moving = null,
+  movingRef,
+  collisions: liveCollisions = null,
+  hoverLockedId = null,
   placing = null,
+  overlay,
   theme = canvasTheme,
 }: WallSvgProps) {
   const bounds = wallBounds(doc.wall);
@@ -68,26 +84,43 @@ export const WallSvg = memo(function WallSvg({
   const size = { system: doc.displayUnit, denominator: 16 } as const;
   const scale = pxPerUnit !== undefined && pxPerUnit > 0 ? pxPerUnit : theme.defaultPxPerUnit;
 
-  // The doc's fixtures, with the one being dragged shown at its preview position.
-  const fixtures = fixtureList(doc).map((f) =>
-    fixtureMove !== null && fixtureMove.id === f.id
-      ? withOrigin(f, { x: sx(fixtureMove.to.x), y: sx(fixtureMove.to.y) })
-      : f,
-  );
-  const items = itemList(doc).map((item) =>
-    itemMove !== null && itemMove.id === item.id
-      ? { ...item, rect: { ...item.rect, x: sx(itemMove.to.x), y: sx(itemMove.to.y) } }
-      : item,
-  );
+  const allFixtures = fixtureList(doc);
+  const allItems = itemList(doc);
+  const lifted = new Set(moving?.ids ?? []);
+  // A plain drag lifts its pieces out of their layers. A copy drag leaves the originals
+  // where they are and lifts stand-in copies of the items.
+  const leaves = moving === null || moving.copy;
+  const fixtures = leaves ? allFixtures : allFixtures.filter((f) => !lifted.has(f.id));
+  const items = leaves ? allItems : allItems.filter((item) => !lifted.has(item.id));
+  const movingFixtures = moving === null || moving.copy ? [] : allFixtures.filter((f) => lifted.has(f.id));
+  const movingItems = allItems
+    .filter((item) => lifted.has(item.id))
+    .map((item): GalleryItem => (moving?.copy === true ? { ...item, id: previewCopyId(item.id) as GalleryItem['id'], locked: false } : item));
+
   // At rest the collisions are the doc's own (memoized); mid-drag they follow the preview.
-  const dragging = fixtureMove !== null || itemMove !== null;
-  const collisions = severityByItem(dragging ? collisionsWith(doc, { items, fixtures }) : selectCollisions(doc));
+  const collisions = liveCollisions ?? severityByItem(selectCollisions(doc));
 
   const isSelected = (id: string): boolean => selection?.includes(id) === true;
+  // The moving pieces carry their own outlines; in a copy drag the originals give theirs up to the copies.
   const outlines = [
-    ...fixtures.filter((f) => isSelected(f.id)).map((f) => ({ id: f.id, rect: fixtureRect(f) })),
-    ...items.filter((item) => isSelected(item.id)).map((item) => ({ id: item.id, rect: item.rect })),
+    ...allFixtures.filter((f) => isSelected(f.id) && !lifted.has(f.id)).map((f) => ({ id: f.id, rect: fixtureRect(f) })),
+    ...allItems.filter((item) => isSelected(item.id) && !lifted.has(item.id)).map((item) => ({ id: item.id, rect: item.rect })),
   ];
+  const locks =
+    mode !== 'edit'
+      ? []
+      : items
+          .filter((item) => item.locked && (isSelected(item.id) || item.id === hoverLockedId))
+          .map((item) => ({ id: item.id, rect: item.rect }));
+
+  const fixtureLayer = {
+    bounds,
+    clearance: doc.constraints.fixtureClearance,
+    wallColor: doc.wall.color,
+    labelFloor: doc.wall.trim.baseboard?.height ?? 0,
+    theme,
+    pxPerUnit: scale,
+  };
 
   return (
     <svg
@@ -101,16 +134,7 @@ export const WallSvg = memo(function WallSvg({
     >
       <WallLayer bounds={bounds} color={doc.wall.color} theme={theme} />
       <TrimLayer wall={doc.wall} wallHeight={bounds.h} theme={theme} pxPerUnit={scale} />
-      <FixturesLayer
-        fixtures={fixtures}
-        bounds={bounds}
-        clearance={doc.constraints.fixtureClearance}
-        wallColor={doc.wall.color}
-        labelFloor={doc.wall.trim.baseboard?.height ?? 0}
-        interactive={mode === 'edit'}
-        theme={theme}
-        pxPerUnit={scale}
-      />
+      <FixturesLayer fixtures={fixtures} interactive={mode === 'edit'} {...fixtureLayer} />
       <CenterlineLayer bounds={bounds} centerlineHeight={doc.constraints.centerlineHeight} theme={theme} />
       <ItemsLayer
         items={items}
@@ -120,7 +144,19 @@ export const WallSvg = memo(function WallSvg({
         theme={theme}
         pxPerUnit={scale}
       />
-      <GuidesLayer outlines={outlines} placing={placing} wallHeight={bounds.h} theme={theme} pxPerUnit={scale} />
+      {moving !== null && (
+        <MovingLayer
+          groupRef={movingRef}
+          items={movingItems}
+          fixtures={movingFixtures}
+          floorBound={moving.floorBound}
+          collisions={collisions}
+          {...fixtureLayer}
+        />
+      )}
+      <GuidesLayer outlines={outlines} locks={locks} placing={placing} wallHeight={bounds.h} theme={theme} pxPerUnit={scale}>
+        {overlay}
+      </GuidesLayer>
     </svg>
   );
 });

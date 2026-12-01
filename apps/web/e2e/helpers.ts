@@ -24,3 +24,39 @@ export async function canvasSettled(page: Page): Promise<void> {
     )
     .toBe(true);
 }
+
+/**
+ * Deletes every IndexedDB database, so a test starts with no saved walls. Go to the debug
+ * route first: it never opens IndexedDB, so nothing blocks the delete.
+ */
+export async function clearSavedWalls(page: Page): Promise<void> {
+  await page.goto('./#/debug');
+  await page.evaluate(async () => {
+    const databases = await indexedDB.databases();
+    await Promise.all(
+      databases.map(
+        ({ name }) =>
+          new Promise<void>((resolve, reject) => {
+            if (name === undefined) return resolve();
+            const request = indexedDB.deleteDatabase(name);
+            request.onsuccess = () => resolve();
+            request.onerror = () => reject(request.error ?? new Error('deleteDatabase failed'));
+            request.onblocked = () => reject(new Error(`deleteDatabase("${name}") is blocked`));
+          }),
+      ),
+    );
+  });
+}
+
+export interface ScreenPoint {
+  x: number;
+  y: number;
+}
+
+/** Presses the primary button at `from` and moves to `to` in steps, leaving the button down. */
+export async function pressAndDrag(page: Page, from: ScreenPoint, to: ScreenPoint): Promise<void> {
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move((from.x + to.x) / 2, (from.y + to.y) / 2, { steps: 4 });
+  await page.mouse.move(to.x, to.y, { steps: 4 });
+}

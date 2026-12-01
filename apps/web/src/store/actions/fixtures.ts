@@ -2,9 +2,10 @@
  * Edits to doors, windows and small fixtures. Each function is one `commit`, so one undo
  * step. They do not validate; the fields that call them do.
  */
+import type { Draft } from 'immer';
 import { createWallFeature, fixtureOrigin, withOrigin } from '../../doc/fixtures';
 import type { WallFeatureId } from '../../doc/presets';
-import type { Fixture, FixtureId, Pt, Rect, Sx } from '../../doc/types';
+import type { Fixture, FixtureId, Pt, Rect, Sx, WallDoc } from '../../doc/types';
 import type { DocStore } from '../docStore';
 import type { UiStore } from '../uiStore';
 
@@ -56,18 +57,21 @@ export function updateFixture(store: DocStore, id: FixtureId, change: FixtureCha
   });
 }
 
+/** Takes the fixture out of a draft, and any hang-guide reference to its casing along with it. */
+export function removeFixtureFromDraft(draft: Draft<WallDoc>, id: FixtureId): void {
+  delete draft.fixtures[id];
+  const edges: string[] = [`${id}:casing-left`, `${id}:casing-right`];
+  if (edges.includes(draft.hangGuide.reference)) draft.hangGuide.reference = 'auto';
+  for (const [itemId, edge] of Object.entries(draft.hangGuide.overrides)) {
+    if (edges.includes(edge)) delete draft.hangGuide.overrides[itemId as keyof typeof draft.hangGuide.overrides];
+  }
+}
+
 /** Removes the fixture, and any hang-guide reference to its casing along with it. */
 export function removeFixture(store: DocStore, id: FixtureId): void {
   const current = store.getState().doc.fixtures[id];
   if (current === undefined) return;
-  store.getState().commit(`Remove ${current.label}`, (draft) => {
-    delete draft.fixtures[id];
-    const edges: string[] = [`${id}:casing-left`, `${id}:casing-right`];
-    if (edges.includes(draft.hangGuide.reference)) draft.hangGuide.reference = 'auto';
-    for (const [itemId, edge] of Object.entries(draft.hangGuide.overrides)) {
-      if (edges.includes(edge)) delete draft.hangGuide.overrides[itemId as keyof typeof draft.hangGuide.overrides];
-    }
-  });
+  store.getState().commit(`Remove ${current.label}`, (draft) => removeFixtureFromDraft(draft, id));
 }
 
 /**

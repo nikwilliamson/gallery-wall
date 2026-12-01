@@ -27,6 +27,11 @@ export function itemList(doc: WallDoc): GalleryItem[] {
   return out;
 }
 
+/** The same item `delta` away (wall units, +y up). Locks are the caller's business. */
+export function itemMovedBy<T extends GalleryItem>(item: T, delta: { readonly x: number; readonly y: number }): T {
+  return { ...item, rect: { ...item.rect, x: sx(item.rect.x + delta.x), y: sx(item.rect.y + delta.y) } };
+}
+
 /** What to call an item: its label, or its type if the label is empty (an imported doc). */
 export function itemName(item: Pick<GalleryItem, 'label' | 'type'>): string {
   return item.label === '' ? ITEM_TYPE_NAMES[item.type] : item.label;

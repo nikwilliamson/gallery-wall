@@ -69,10 +69,46 @@ function SizeChips({
   );
 }
 
+/** Turns the whole gallery-pieces group, and what it hands out, portrait or landscape. */
+export function OrientationToggle() {
+  const orientation = useUiStore((s) => s.libraryOrientation);
+  return (
+    <ToggleGroup
+      type="single"
+      size="sm"
+      variant="outline"
+      spacing={0}
+      aria-label="Orientation of new pieces"
+      value={orientation}
+      // Radix reports '' when the pressed item is pressed again; one orientation is always on.
+      onValueChange={(value) => {
+        if (value === 'portrait' || value === 'landscape') uiStore.getState().setLibraryOrientation(value);
+      }}
+    >
+      <ToggleGroupItem
+        value="portrait"
+        aria-label="Portrait"
+        title="Portrait"
+        className="h-6 data-[state=on]:bg-primary/10 data-[state=on]:text-primary"
+      >
+        <RectangleVertical />
+      </ToggleGroupItem>
+      <ToggleGroupItem
+        value="landscape"
+        aria-label="Landscape"
+        title="Landscape"
+        className="h-6 data-[state=on]:bg-primary/10 data-[state=on]:text-primary"
+      >
+        <RectangleHorizontal />
+      </ToggleGroupItem>
+    </ToggleGroup>
+  );
+}
+
 /**
  * The gallery pieces in the library: every standard frame size, a few canvases and three
- * mirrors. Click one to add it at the centerline, or drag it onto the wall.
- * The toggle turns the whole section portrait or landscape.
+ * mirrors. Click one to add it at the centerline, or drag it onto the wall. The group's
+ * heading and its orientation toggle are drawn by the panel (`OrientationToggle`).
  */
 export function GalleryPieces() {
   const unit = useDocStore((s) => s.doc.displayUnit);
@@ -82,39 +118,7 @@ export function GalleryPieces() {
 
   return (
     <div data-part="gallery-pieces" className="pb-1">
-      <div className="flex items-center justify-between gap-2 px-3 pt-2">
-        <h3 className="text-xs font-medium text-muted-foreground">Gallery pieces</h3>
-        <ToggleGroup
-          type="single"
-          size="sm"
-          variant="outline"
-          spacing={0}
-          aria-label="Orientation of new pieces"
-          value={orientation}
-          // Radix reports '' when the pressed item is pressed again; one orientation is always on.
-          onValueChange={(value) => {
-            if (value === 'portrait' || value === 'landscape') uiStore.getState().setLibraryOrientation(value);
-          }}
-        >
-          <ToggleGroupItem
-            value="portrait"
-            aria-label="Portrait"
-            title="Portrait"
-            className="h-6 data-[state=on]:bg-primary/10 data-[state=on]:text-primary"
-          >
-            <RectangleVertical />
-          </ToggleGroupItem>
-          <ToggleGroupItem
-            value="landscape"
-            aria-label="Landscape"
-            title="Landscape"
-            className="h-6 data-[state=on]:bg-primary/10 data-[state=on]:text-primary"
-          >
-            <RectangleHorizontal />
-          </ToggleGroupItem>
-        </ToggleGroup>
-      </div>
-      <p className="px-3 pt-0.5 text-xs text-muted-foreground">Click to add, or drag onto the wall.</p>
+      <p className="px-3 text-xs text-muted-foreground">Click to add, or drag onto the wall.</p>
 
       <SubHeading>Frames</SubHeading>
       <SizeChips label="Frame sizes" pieces={FRAME_PIECES} {...shared} />

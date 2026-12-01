@@ -3,12 +3,13 @@ import { collisionsForItem, describeCollision, selectCollisions } from '../../do
 import { itemName, ITEM_TYPE_NAMES } from '../../doc/items';
 import type { GalleryItem, ItemId } from '../../doc/types';
 import { removeItem, updateItem, type ItemChange } from '../../store/actions/items';
+import { setItemsLocked, setMountFixed } from '../../store/actions/selection';
 import { docStore, useDocStore } from '../../store/useDocStore';
 import { uiStore } from '../../store/useUiStore';
 import { CanvasPlacement, CanvasStyle } from './CanvasFields';
-import { TextField } from './fields';
+import { CheckField, TextField } from './fields';
 import { FramePlacement, FrameStyle } from './FrameFields';
-import { PlacementFields } from './itemFields';
+import { LockedNote, PlacementFields } from './itemFields';
 import { MirrorPlacement, MirrorStyle } from './MirrorFields';
 
 export function removeItemAndDeselect(id: ItemId): void {
@@ -57,15 +58,31 @@ export function ItemInspector({ item }: { item: GalleryItem }) {
         </div>
         <Warnings id={item.id} />
         <TextField label="Label" value={item.label} onCommit={(label) => change({ label })} />
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+          <CheckField
+            label="Locked"
+            title="Pins position and size. Colours, mat and label can still be changed."
+            checked={item.locked}
+            onChange={(locked) => setItemsLocked(docStore, [item.id], locked)}
+          />
+          <CheckField
+            label="Already on the wall"
+            title="A piece that is already hung. Ticking this locks it."
+            checked={item.mountFixed}
+            onChange={(on) => setMountFixed(docStore, item.id, on)}
+          />
+        </div>
         {item.type === 'frame' && <FramePlacement item={item} {...fields} />}
         {item.type === 'canvas' && <CanvasPlacement item={item} {...fields} />}
         {item.type === 'mirror' && <MirrorPlacement item={item} {...fields} />}
         {(item.type === 'tv' || item.type === 'shelf' || item.type === 'object') && <PlacementFields item={item} {...fields} />}
+        {item.locked && <LockedNote />}
       </section>
       {item.type === 'frame' && <FrameStyle item={item} {...fields} />}
       {item.type === 'canvas' && <CanvasStyle item={item} {...fields} />}
       {item.type === 'mirror' && <MirrorStyle item={item} {...fields} />}
       <div className="border-t p-3">
+        {/* Works on a locked piece too: a lock guards against the Delete key, not this button. */}
         <Button variant="outline" size="sm" onClick={() => removeItemAndDeselect(item.id)}>
           Remove
         </Button>

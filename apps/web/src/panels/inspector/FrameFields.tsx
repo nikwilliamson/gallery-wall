@@ -71,6 +71,7 @@ export function FramePlacement({ item, unit, change }: ItemFieldsProps<FrameItem
             <select
               aria-labelledby={labelId}
               value={item.sizePreset ?? CUSTOM}
+              disabled={item.locked}
               onChange={(e) => choosePreset(e.target.value)}
               className={SELECT_CLASS}
             >
@@ -90,6 +91,7 @@ export function FramePlacement({ item, unit, change }: ItemFieldsProps<FrameItem
         size="sm"
         className="self-start"
         title="Turn the frame between portrait and landscape"
+        disabled={item.locked}
         onClick={() => change({ rect: swappedOrientation(rect) })}
       >
         Swap width and height

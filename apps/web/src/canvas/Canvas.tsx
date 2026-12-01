@@ -6,8 +6,11 @@ import { formatDocSize } from '../doc/display';
 import { useDocStore } from '../store/useDocStore';
 import { useTransientStore } from '../store/useTransientStore';
 import { uiStore, useUiStore } from '../store/useUiStore';
+import { GestureOverlay } from './layers/GestureOverlay';
 import { setCanvasSurface } from './surface';
+import { canvasTheme } from './theme';
 import { useCanvasPointer } from './useCanvasPointer';
+import { useMoveTransform } from './useMoveTransform';
 import { usePanZoom } from './usePanZoom';
 import { fitToView, visibleSvgBox, zoomAt, type Size, type ZoomLimits } from './viewport';
 import { WallSvg } from './WallSvg';
@@ -29,8 +32,12 @@ export function Canvas() {
   const doc = useDocStore((s) => s.doc);
   const viewport = useUiStore((s) => s.viewport);
   const selection = useUiStore((s) => s.selection);
-  const fixtureMove = useTransientStore((s) => s.fixtureMove);
-  const itemMove = useTransientStore((s) => s.itemMove);
+  // The drag's offset and the marquee are deliberately not read here: they change on every
+  // pointer move, and the moving layer and the overlay follow them without this re-rendering.
+  const moving = useTransientStore((s) => s.moving);
+  const moveCollisions = useTransientStore((s) => s.moveCollisions);
+  const hoverLockedId = useTransientStore((s) => s.hoverLockedId);
+  const movingRef = useMoveTransform();
   const placing = useTransientStore((s) => s.placing);
   const surface = useRef<HTMLDivElement>(null);
   const [view, setView] = useState<Size | null>(null);
@@ -90,6 +97,7 @@ export function Canvas() {
       panHandlers.onPointerCancel(e);
       objectHandlers.onPointerCancel(e);
     },
+    onPointerLeave: objectHandlers.onPointerLeave,
   };
 
   const zoomBy = (factor: number): void => {
@@ -125,9 +133,12 @@ export function Canvas() {
             height={view.height}
             pxPerUnit={viewport.zoom}
             selection={selection}
-            fixtureMove={fixtureMove}
-            itemMove={itemMove}
+            moving={moving}
+            movingRef={movingRef}
+            collisions={moveCollisions}
+            hoverLockedId={hoverLockedId}
             placing={placing}
+            overlay={<GestureOverlay doc={doc} wallHeight={wallH} theme={canvasTheme} pxPerUnit={viewport.zoom} />}
           />
         )}
       </div>

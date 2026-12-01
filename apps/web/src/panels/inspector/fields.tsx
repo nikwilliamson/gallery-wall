@@ -45,15 +45,18 @@ export function CheckField({
   checked,
   onChange,
   strong = false,
+  title,
 }: {
   label: string;
   checked: boolean;
   onChange: (checked: boolean) => void;
+  /** A longer explanation, as a tooltip. */
+  title?: string;
   /** Heads a group of fields, so it is set a little heavier. */
   strong?: boolean;
 }) {
   return (
-    <label className={`flex items-center gap-2 text-sm select-none ${strong ? '' : 'text-muted-foreground'}`}>
+    <label title={title} className={`flex items-center gap-2 text-sm select-none ${strong ? '' : 'text-muted-foreground'}`}>
       <input
         type="checkbox"
         checked={checked}

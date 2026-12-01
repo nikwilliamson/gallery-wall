@@ -53,6 +53,21 @@ export interface CanvasTheme {
   readonly selectionStrokePx: number;
   /** Gap between a selected object and its outline. */
   readonly selectionOffsetPx: number;
+  /** The marquee: the selection colour, as a wash and a hairline. */
+  readonly marqueeFillOpacity: number;
+  readonly marqueeStrokePx: number;
+  /** The box around a multi-selection being dragged, and its size and position readout. */
+  readonly moveBoundsDashPx: readonly [number, number];
+  readonly readoutFill: string;
+  readonly readoutText: string;
+  readonly readoutFontPx: number;
+  /** Space between the box and the readout under it. */
+  readonly readoutGapPx: number;
+  /** The lock badge on a locked piece: a small disc with a padlock in it. */
+  readonly lockBadgePx: number;
+  readonly lockBadgeFill: string;
+  readonly lockBadgeStroke: string;
+  readonly lockGlyphFill: string;
 
   /** Hairlines between an item's parts (moulding, mat, opening) and around its outside. */
   readonly itemStroke: string;
@@ -121,6 +136,17 @@ export const canvasTheme: CanvasTheme = {
   selectionStroke: '#2563eb',
   selectionStrokePx: 1.5,
   selectionOffsetPx: 3,
+  marqueeFillOpacity: 0.08,
+  marqueeStrokePx: 1,
+  moveBoundsDashPx: [4, 3],
+  readoutFill: '#2563eb',
+  readoutText: '#ffffff',
+  readoutFontPx: 11,
+  readoutGapPx: 8,
+  lockBadgePx: 16,
+  lockBadgeFill: '#ffffff',
+  lockBadgeStroke: '#8b9098',
+  lockGlyphFill: '#3d4148',
 
   itemStroke: '#1f2126',
   itemStrokeOpacity: 0.45,

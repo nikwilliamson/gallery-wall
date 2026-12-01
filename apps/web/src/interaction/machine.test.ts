@@ -1,37 +1,65 @@
 import { describe, expect, it } from 'vitest';
 import {
-  dragPosition,
+  boxBetween,
   DRAG_THRESHOLD_PX,
   IDLE,
+  NO_MODS,
   placePosition,
   reduce,
-  type DragSpec,
   type InteractionEffect,
   type InteractionEvent,
   type InteractionState,
+  type Mods,
 } from './machine';
+import type { Scene, ScenePiece } from './scene';
 
-const free: DragSpec = {
-  origin: { x: 100, y: 200 },
+const item = (id: string, x: number, y: number, locked = false): ScenePiece => ({
+  id,
+  kind: 'item',
+  rect: { x, y, w: 100, h: 100 },
+  locked,
   axes: 'xy',
-  min: { x: 0, y: 0 },
-  max: { x: 1000, y: 800 },
+});
+
+/**
+ * A 2000 x 1500 wall with three frames in a row, a locked TV above them, a switch between
+ * `a` and `b`, and a door.
+ */
+const scene: Scene = {
+  pieces: [
+    item('a', 100, 200),
+    item('b', 300, 200),
+    item('c', 500, 200),
+    item('tv', 300, 600, true),
+    { id: 'switch', kind: 'fixture', rect: { x: 220, y: 230, w: 40, h: 60 }, locked: false, axes: 'xy' },
+    { id: 'door', kind: 'fixture', rect: { x: 1200, y: 0, w: 480, h: 1280 }, locked: false, axes: 'x' },
+  ],
+  wall: { x: 0, y: 0, w: 2000, h: 1500 },
   quantum: 2,
 };
-const floorOnly: DragSpec = { ...free, origin: { x: 100, y: 0 }, axes: 'x' };
 
-const down = (drag: DragSpec = free, id = 'switch'): InteractionEvent => ({
-  type: 'down',
-  screen: { x: 50, y: 50 },
-  wall: { x: 110, y: 210 },
-  target: { kind: 'fixture', id, drag },
-});
+const mods = (m: Partial<Mods>): Mods => ({ ...NO_MODS, ...m });
+
+/** A press at screen (50, 50), wall (110, 210). */
+function down(target: string | null, selection: readonly string[] = [], m: Partial<Mods> = {}, on: Scene = scene): InteractionEvent {
+  return {
+    type: 'down',
+    screen: { x: 50, y: 50 },
+    wall: { x: 110, y: 210 },
+    target: target === null ? { kind: 'empty' } : { kind: 'piece', id: target },
+    mods: mods(m),
+    selection,
+    scene: on,
+  };
+}
 /** A move `dx, dy` screen pixels from the press, at 4 px per wall unit, +y up on the wall. */
 const moveBy = (dx: number, dy: number): InteractionEvent => ({
   type: 'move',
   screen: { x: 50 + dx, y: 50 + dy },
   wall: { x: 110 + dx / 4, y: 210 - dy / 4 },
 });
+const up: InteractionEvent = { type: 'up' };
+const cancel: InteractionEvent = { type: 'cancel' };
 
 function run(events: InteractionEvent[], from: InteractionState = IDLE): { state: InteractionState; effects: InteractionEffect[] } {
   let state = from;
@@ -44,132 +72,327 @@ function run(events: InteractionEvent[], from: InteractionState = IDLE): { state
   return { state, effects };
 }
 
-describe('interaction machine: selecting', () => {
-  it('selects a fixture on press', () => {
-    const { state, effects } = run([down()]);
-    expect(state.mode).toBe('pressing');
-    expect(effects).toEqual([{ type: 'select', ids: ['switch'] }]);
+/** The selection a run of events leaves, starting from `selection`. */
+function selectionAfter(events: InteractionEvent[], selection: readonly string[]): readonly string[] {
+  let current = selection;
+  for (const effect of run(events).effects) if (effect.type === 'select') current = effect.ids;
+  return current;
+}
+
+describe('interaction machine: clicking', () => {
+  it('a click selects one piece, on the press', () => {
+    expect(run([down('a')])).toMatchObject({ state: { mode: 'pressing', id: 'a' }, effects: [{ type: 'select', ids: ['a'] }] });
+    expect(run([down('a'), up])).toEqual({ state: IDLE, effects: [{ type: 'select', ids: ['a'] }] });
   });
 
-  it('a click (press and release) selects and commits nothing', () => {
-    const { state, effects } = run([down(), { type: 'up' }]);
-    expect(state).toEqual(IDLE);
-    expect(effects).toEqual([{ type: 'select', ids: ['switch'] }]);
+  it('a click on another piece replaces the selection', () => {
+    expect(selectionAfter([down('b', ['a', 'c']), up], ['a', 'c'])).toEqual(['b']);
   });
 
-  it('clears the selection on empty wall and stays idle', () => {
-    const { state, effects } = run([{ type: 'down', screen: { x: 1, y: 1 }, wall: { x: 5, y: 5 }, target: { kind: 'empty' } }]);
-    expect(state).toEqual(IDLE);
-    expect(effects).toEqual([{ type: 'select', ids: [] }]);
+  it('a click on one of several selected pieces narrows the selection to it, on release', () => {
+    const pressed = run([down('a', ['a', 'b', 'c'])]);
+    // Nothing yet: the press might be the start of a drag of all three.
+    expect(pressed.effects).toEqual([]);
+    expect(run([up], pressed.state).effects).toEqual([{ type: 'select', ids: ['a'] }]);
+  });
+
+  it('a click on the only selected piece changes nothing', () => {
+    expect(run([down('a', ['a']), up])).toEqual({ state: IDLE, effects: [] });
+  });
+
+  it('a fixture is selected by clicking it directly', () => {
+    expect(selectionAfter([down('switch'), up], [])).toEqual(['switch']);
+  });
+
+  it('a click on empty wall clears the selection, on release', () => {
+    const pressed = run([down(null, ['a', 'b'])]);
+    expect(pressed).toMatchObject({ state: { mode: 'pressingEmpty' }, effects: [] });
+    expect(run([up], pressed.state)).toEqual({ state: IDLE, effects: [{ type: 'select', ids: [] }] });
+  });
+
+  it('a click on empty wall with nothing selected does nothing, and with Shift leaves the selection alone', () => {
+    expect(run([down(null), up])).toEqual({ state: IDLE, effects: [] });
+    expect(run([down(null, ['a'], { shift: true }), up])).toEqual({ state: IDLE, effects: [] });
+  });
+
+  it('defaults to no modifiers, no selection and an empty wall', () => {
+    const press: InteractionEvent = { type: 'down', screen: { x: 1, y: 1 }, wall: { x: 5, y: 5 }, target: { kind: 'empty' } };
+    expect(run([press, up])).toEqual({ state: IDLE, effects: [] });
+    const onPiece: InteractionEvent = { ...press, target: { kind: 'piece', id: 'ghost' } };
+    // A piece the scene does not know is selected but can't be dragged.
+    expect(run([onPiece, moveBy(40, 0), up])).toEqual({ state: IDLE, effects: [{ type: 'select', ids: ['ghost'] }] });
   });
 
   it('ignores moves and releases while idle', () => {
-    expect(run([moveBy(40, 0), { type: 'up' }, { type: 'cancel' }])).toEqual({ state: IDLE, effects: [] });
+    expect(run([moveBy(40, 0), up, cancel])).toEqual({ state: IDLE, effects: [] });
   });
 });
 
-describe('interaction machine: dragging', () => {
+describe('interaction machine: shift-click and cmd/ctrl-click', () => {
+  it('adds an unselected piece at the end, on the press', () => {
+    expect(run([down('b', ['a'], { shift: true })]).effects).toEqual([{ type: 'select', ids: ['a', 'b'] }]);
+    expect(selectionAfter([down('b', ['a'], { shift: true }), up], ['a'])).toEqual(['a', 'b']);
+    expect(selectionAfter([down('c', ['a', 'b'], { toggle: true }), up], ['a', 'b'])).toEqual(['a', 'b', 'c']);
+  });
+
+  it('takes a selected piece out, on release', () => {
+    const pressed = run([down('a', ['a', 'b'], { shift: true })]);
+    expect(pressed.effects).toEqual([]);
+    expect(run([up], pressed.state).effects).toEqual([{ type: 'select', ids: ['b'] }]);
+    expect(selectionAfter([down('b', ['b'], { toggle: true }), up], ['b'])).toEqual([]);
+  });
+
+  it('toggling in and out again ends where it started', () => {
+    const added = selectionAfter([down('b', ['a'], { shift: true }), up], ['a']);
+    expect(selectionAfter([down('b', added, { shift: true }), up], added)).toEqual(['a']);
+  });
+
+  it('adds a fixture to a selection of items when it is shift-clicked', () => {
+    expect(selectionAfter([down('switch', ['a', 'b'], { shift: true }), up], ['a', 'b'])).toEqual(['a', 'b', 'switch']);
+  });
+});
+
+describe('interaction machine: the drag threshold', () => {
   it('does not start a drag under the threshold', () => {
-    const { state, effects } = run([down(), moveBy(DRAG_THRESHOLD_PX - 1, 0), { type: 'up' }]);
+    const { state, effects } = run([down('a'), moveBy(DRAG_THRESHOLD_PX - 1, 0), up]);
     expect(state).toEqual(IDLE);
-    expect(effects).toEqual([{ type: 'select', ids: ['switch'] }]);
+    expect(effects).toEqual([{ type: 'select', ids: ['a'] }]);
   });
 
   it('starts moving at the threshold, measured along the diagonal', () => {
-    expect(run([down(), moveBy(2, 2)]).state.mode).toBe('pressing');
-    expect(run([down(), moveBy(3, 0)]).state.mode).toBe('moving');
-    expect(run([down(), moveBy(2.2, 2.2)]).state.mode).toBe('moving');
-  });
-
-  it('previews the position on every move and commits once on release', () => {
-    const moves = [moveBy(8, 0), moveBy(40, -20), moveBy(80, -40)];
-    const during = run([down(), ...moves]);
-    // 80 px right and 40 px up at 4 px per unit: +20, +10.
-    expect(during.state).toMatchObject({ mode: 'moving', id: 'switch', position: { x: 120, y: 210 } });
-    expect(during.effects).toEqual([{ type: 'select', ids: ['switch'] }]);
-
-    const { state, effects } = run([{ type: 'up' }], during.state);
-    expect(state).toEqual(IDLE);
-    expect(effects).toEqual([{ type: 'move', kind: 'fixture', id: 'switch', to: { x: 120, y: 210 } }]);
+    expect(run([down('a'), moveBy(2, 2)]).state.mode).toBe('pressing');
+    expect(run([down('a'), moveBy(3, 0)]).state.mode).toBe('moving');
+    expect(run([down('a'), moveBy(2.2, 2.2)]).state.mode).toBe('moving');
   });
 
   it('keeps moving once started, even back inside the threshold', () => {
-    const { state } = run([down(), moveBy(40, 0), moveBy(1, 0)]);
-    expect(state).toMatchObject({ mode: 'moving', position: { x: 100, y: 200 } });
+    expect(run([down('a'), moveBy(40, 0), moveBy(1, 0)]).state).toMatchObject({ mode: 'moving', delta: { x: 0, y: 0 } });
+  });
+
+  it('a marquee under the threshold is a click on empty wall', () => {
+    expect(run([down(null, ['a']), moveBy(2, 0)]).state.mode).toBe('pressingEmpty');
+    expect(run([down(null, ['a']), moveBy(2, 0), up]).effects).toEqual([{ type: 'select', ids: [] }]);
+    expect(run([down(null, ['a']), moveBy(3, 0)]).state.mode).toBe('marquee');
+  });
+});
+
+describe('interaction machine: moving one piece', () => {
+  it('previews the offset on every move and commits once on release', () => {
+    const during = run([down('a'), moveBy(8, 0), moveBy(40, -20), moveBy(80, -40)]);
+    // 80 px right and 40 px up at 4 px per unit: +20, +10.
+    expect(during.state).toMatchObject({ mode: 'moving', ids: ['a'], floorBound: [], copy: false, delta: { x: 20, y: 10 } });
+    expect(during.effects).toEqual([{ type: 'select', ids: ['a'] }]);
+    expect(run([up], during.state)).toEqual({ state: IDLE, effects: [{ type: 'move', ids: ['a'], delta: { x: 20, y: 10 } }] });
   });
 
   it('commits nothing when the drag ends where it began', () => {
-    const { effects } = run([down(), moveBy(40, 0), moveBy(0, 0), { type: 'up' }]);
-    expect(effects).toEqual([{ type: 'select', ids: ['switch'] }]);
+    expect(run([down('a'), moveBy(40, 0), moveBy(0, 0), up]).effects).toEqual([{ type: 'select', ids: ['a'] }]);
   });
 
-  it('snaps the position to the quantum', () => {
+  it('lands the piece on the grid', () => {
     // +5 px is 1.25 units: 101.25 rounds to 102 on the 1/8" grid.
-    expect(run([down(), moveBy(5, 0)]).state).toMatchObject({ position: { x: 102, y: 200 } });
-    expect(run([down(), moveBy(3, 0)]).state).toMatchObject({ position: { x: 100, y: 200 } });
+    expect(run([down('a'), moveBy(5, 0)]).state).toMatchObject({ delta: { x: 2, y: 0 } });
+    expect(run([down('a'), moveBy(3, 0)]).state).toMatchObject({ delta: { x: 0, y: 0 } });
   });
 
-  it('moves a door along the floor only', () => {
-    const { effects } = run([down(floorOnly, 'door'), moveBy(40, -200), { type: 'up' }]);
-    expect(effects.at(-1)).toEqual({ type: 'move', kind: 'fixture', id: 'door', to: { x: 110, y: 0 } });
+  it('moves a fixture, and a door along the floor only', () => {
+    expect(run([down('switch'), moveBy(80, -40), up]).effects.at(-1)).toEqual({ type: 'move', ids: ['switch'], delta: { x: 20, y: 10 } });
+    const door = run([down('door'), moveBy(40, -200)]);
+    expect(door.state).toMatchObject({ mode: 'moving', ids: ['door'], floorBound: ['door'], delta: { x: 10, y: 0 } });
   });
 
-  it('stops at the limits', () => {
-    expect(run([down(), moveBy(-4000, 4000)]).state).toMatchObject({ position: { x: 0, y: 0 } });
-    expect(run([down(), moveBy(8000, -8000)]).state).toMatchObject({ position: { x: 1000, y: 800 } });
-  });
-
-  it('cancel drops the preview and commits nothing', () => {
-    const { state, effects } = run([down(), moveBy(40, 0), { type: 'cancel' }]);
-    expect(state).toEqual(IDLE);
-    expect(effects).toEqual([{ type: 'select', ids: ['switch'] }]);
-  });
-
-  it('ignores a second press mid-gesture', () => {
-    const during = run([down(), moveBy(40, 0)]);
-    const again = reduce(during.state, down(free, 'other'));
-    expect(again).toEqual({ state: during.state, effects: [] });
-  });
-});
-
-describe('dragPosition', () => {
-  it('adds the pointer travel to the origin', () => {
-    expect(dragPosition(free, { x: 0, y: 0 }, { x: 30, y: -10 })).toEqual({ x: 130, y: 190 });
-  });
-
-  it('lets the lower limit win when the object is bigger than its range', () => {
-    const tight: DragSpec = { ...free, max: { x: -50, y: -50 } };
-    expect(dragPosition(tight, { x: 0, y: 0 }, { x: 30, y: 30 })).toEqual({ x: 0, y: 0 });
-  });
-});
-
-describe('interaction machine: items', () => {
-  const item = (drag: DragSpec | null): InteractionEvent => ({
-    type: 'down',
-    screen: { x: 50, y: 50 },
-    wall: { x: 110, y: 210 },
-    target: { kind: 'item', id: 'frame', drag },
-  });
-
-  it('selects an item on press and moves it as an item', () => {
-    const { state, effects } = run([item(free), moveBy(80, -40), { type: 'up' }]);
-    expect(state).toEqual(IDLE);
-    expect(effects).toEqual([
-      { type: 'select', ids: ['frame'] },
-      { type: 'move', kind: 'item', id: 'frame', to: { x: 120, y: 210 } },
-    ]);
-  });
-
-  it('carries the kind through pressing and moving', () => {
-    expect(run([item(free)]).state).toMatchObject({ mode: 'pressing', kind: 'item', id: 'frame' });
-    expect(run([item(free), moveBy(40, 0)]).state).toMatchObject({ mode: 'moving', kind: 'item', position: { x: 110, y: 200 } });
-    expect(run([down(), moveBy(40, 0)]).state).toMatchObject({ mode: 'moving', kind: 'fixture' });
+  it('keeps 1" of an item on the wall, and a fixture wholly on it', () => {
+    // `a` is 100 x 100 at (100, 200): its last 16 units stay on.
+    expect(run([down('a'), moveBy(-40000, 40000)]).state).toMatchObject({ delta: { x: -184, y: -284 } });
+    expect(run([down('a'), moveBy(40000, -40000)]).state).toMatchObject({ delta: { x: 1884, y: 1284 } });
+    // The switch is 40 x 60 at (220, 230).
+    expect(run([down('switch'), moveBy(-40000, 40000)]).state).toMatchObject({ delta: { x: -220, y: -230 } });
+    expect(run([down('switch'), moveBy(40000, -40000)]).state).toMatchObject({ delta: { x: 1740, y: 1210 } });
   });
 
   it('selects a locked item but never drags it', () => {
-    const { state, effects } = run([item(null), moveBy(80, -40), { type: 'up' }]);
+    const { state, effects } = run([down('tv'), moveBy(80, -40), up]);
     expect(state).toEqual(IDLE);
-    expect(effects).toEqual([{ type: 'select', ids: ['frame'] }]);
+    expect(effects).toEqual([{ type: 'select', ids: ['tv'] }]);
+    expect(run([down('tv'), moveBy(80, -40)]).state.mode).toBe('pressing');
+  });
+
+  it('ignores a second press mid-gesture', () => {
+    const during = run([down('a'), moveBy(40, 0)]);
+    expect(reduce(during.state, down('b'))).toEqual({ state: during.state, effects: [] });
+  });
+});
+
+describe('interaction machine: moving a selection', () => {
+  it('dragging one of several selected pieces moves them all by the same offset', () => {
+    const { state, effects } = run([down('b', ['a', 'b', 'c']), moveBy(80, -40), up]);
+    expect(state).toEqual(IDLE);
+    expect(effects).toEqual([{ type: 'move', ids: ['a', 'b', 'c'], delta: { x: 20, y: 10 } }]);
+  });
+
+  it('dragging an unselected piece selects it first and moves it alone', () => {
+    expect(run([down('c', ['a', 'b']), moveBy(80, 0), up]).effects).toEqual([
+      { type: 'select', ids: ['c'] },
+      { type: 'move', ids: ['c'], delta: { x: 20, y: 0 } },
+    ]);
+  });
+
+  it('with Shift, dragging an unselected piece adds it and moves the lot', () => {
+    expect(run([down('c', ['a', 'b'], { shift: true }), moveBy(80, 0), up]).effects).toEqual([
+      { type: 'select', ids: ['a', 'b', 'c'] },
+      { type: 'move', ids: ['a', 'b', 'c'], delta: { x: 20, y: 0 } },
+    ]);
+  });
+
+  it('with Shift, dragging a selected piece moves the selection and takes nothing out of it', () => {
+    expect(run([down('a', ['a', 'b'], { shift: true }), moveBy(80, 0), up]).effects).toEqual([
+      { type: 'move', ids: ['a', 'b'], delta: { x: 20, y: 0 } },
+    ]);
+  });
+
+  it('leaves locked pieces in the selection where they are', () => {
+    const during = run([down('a', ['a', 'tv', 'b']), moveBy(80, 0)]);
+    expect(during.state).toMatchObject({ mode: 'moving', ids: ['a', 'b'] });
+    expect(run([up], during.state).effects).toEqual([{ type: 'move', ids: ['a', 'b'], delta: { x: 20, y: 0 } }]);
+  });
+
+  it('a locked piece does not start a drag of the selection it is in', () => {
+    const { state, effects } = run([down('tv', ['a', 'tv']), moveBy(80, 0), up]);
+    expect(state).toEqual(IDLE);
+    // It was a click on a selected piece, so the selection narrows to it.
+    expect(effects).toEqual([{ type: 'select', ids: ['tv'] }]);
+  });
+
+  it('moves fixtures in the selection too, and names the ones that keep to the floor', () => {
+    const during = run([down('a', ['a', 'switch', 'door']), moveBy(80, -40)]);
+    expect(during.state).toMatchObject({ mode: 'moving', ids: ['a', 'switch', 'door'], floorBound: ['door'], delta: { x: 20, y: 10 } });
+  });
+
+  it('limits the selection as one box, keeping every piece the same distance from the others', () => {
+    // `a` and `c` span x 100..600: 16 units of that stay on the wall.
+    expect(run([down('a', ['a', 'c']), moveBy(-40000, 0)]).state).toMatchObject({ delta: { x: -584, y: 0 } });
+    // With the switch in the selection, its left edge stops at the wall's.
+    expect(run([down('a', ['a', 'c', 'switch']), moveBy(-40000, 0)]).state).toMatchObject({ delta: { x: -220, y: 0 } });
+  });
+
+  it('measures the grid from the piece under the pointer', () => {
+    const offGrid: Scene = { ...scene, pieces: [item('a', 100, 200), item('odd', 301, 201)] };
+    const press = down('odd', ['a', 'odd'], {}, offGrid);
+    // `odd` at (301, 201) lands on the grid at (306, 202). `a` goes the same way and stays as far from it.
+    expect(run([press, moveBy(20, 0)]).state).toMatchObject({ delta: { x: 5, y: 1 } });
+  });
+
+  it('Escape cancels the drag: no commit, and the pointer does nothing more', () => {
+    const { state, effects } = run([down('a', ['a', 'b']), moveBy(80, 0), cancel, moveBy(120, 0), up]);
+    expect(state).toEqual(IDLE);
+    expect(effects).toEqual([]);
+  });
+});
+
+describe('interaction machine: Alt-drag copies', () => {
+  it('copies the pressed piece and leaves it where it is', () => {
+    const during = run([down('a', [], { alt: true }), moveBy(80, -40)]);
+    expect(during.state).toMatchObject({ mode: 'moving', ids: ['a'], copy: true, delta: { x: 20, y: 10 } });
+    expect(run([up], during.state).effects).toEqual([{ type: 'duplicate', ids: ['a'], delta: { x: 20, y: 10 } }]);
+  });
+
+  it('copies every selected item, locked ones included, and never a fixture', () => {
+    const { effects } = run([down('a', ['a', 'tv', 'switch', 'b'], { alt: true }), moveBy(80, 0), up]);
+    expect(effects).toEqual([{ type: 'duplicate', ids: ['a', 'b', 'tv'], delta: { x: 20, y: 0 } }]);
+  });
+
+  it('can start from a locked item, since the original stays put', () => {
+    expect(run([down('tv', [], { alt: true }), moveBy(80, 0), up]).effects).toEqual([
+      { type: 'select', ids: ['tv'] },
+      { type: 'duplicate', ids: ['tv'], delta: { x: 20, y: 0 } },
+    ]);
+  });
+
+  it('does nothing from a fixture', () => {
+    const { state, effects } = run([down('switch', [], { alt: true }), moveBy(80, 0), up]);
+    expect(state).toEqual(IDLE);
+    expect(effects).toEqual([{ type: 'select', ids: ['switch'] }]);
+  });
+
+  it('an Alt-click, or an Alt-drag back to the start, copies nothing', () => {
+    expect(run([down('a', ['a'], { alt: true }), up]).effects).toEqual([]);
+    expect(run([down('a', ['a'], { alt: true }), moveBy(80, 0), moveBy(0, 0), up]).effects).toEqual([]);
+    expect(run([down('a', ['a'], { alt: true }), moveBy(80, 0), cancel, up]).effects).toEqual([]);
+  });
+});
+
+describe('interaction machine: the marquee', () => {
+  /** A marquee from wall (x0, y0) to (x1, y1), at 1 px per unit. */
+  const marquee = (x0: number, y0: number, x1: number, y1: number, selection: readonly string[] = [], m: Partial<Mods> = {}): InteractionEvent[] => [
+    { type: 'down', screen: { x: x0, y: -y0 }, wall: { x: x0, y: y0 }, target: { kind: 'empty' }, mods: mods(m), selection, scene },
+    { type: 'move', screen: { x: x1, y: -y1 }, wall: { x: x1, y: y1 } },
+  ];
+
+  it('selects every item it touches: overlapping is enough, containing is not needed', () => {
+    // From left of `a` to just inside `b`'s left edge, a thin band through both.
+    const during = run(marquee(50, 240, 310, 260));
+    expect(during.state).toMatchObject({ mode: 'marquee', rect: { x: 50, y: 240, w: 260, h: 20 }, selected: ['a', 'b'] });
+    expect(during.effects).toEqual([{ type: 'select', ids: ['a', 'b'] }]);
+    expect(run([up], during.state)).toEqual({ state: IDLE, effects: [] });
+  });
+
+  it('does not select an item it stops short of, and does one whose edge it reaches', () => {
+    expect(run(marquee(50, 240, 299, 260)).state).toMatchObject({ selected: ['a'] });
+    expect(run(marquee(50, 240, 300, 260)).state).toMatchObject({ selected: ['a', 'b'] });
+    expect(run(marquee(50, 20, 90, 60)).state).toMatchObject({ selected: [] });
+  });
+
+  it('never selects a fixture, even one it covers completely', () => {
+    // Around `a`, the switch and `b`.
+    const { state } = run(marquee(50, 150, 450, 350));
+    expect(state).toMatchObject({ selected: ['a', 'b'] });
+    // Around the door alone.
+    expect(run(marquee(1100, 0, 1800, 1400)).state).toMatchObject({ selected: [] });
+  });
+
+  it('selects locked items too', () => {
+    expect(run(marquee(250, 550, 450, 750)).state).toMatchObject({ selected: ['tv'] });
+  });
+
+  it('works in any direction', () => {
+    expect(boxBetween({ x: 310, y: 260 }, { x: 50, y: 240 })).toEqual({ x: 50, y: 240, w: 260, h: 20 });
+    expect(run(marquee(310, 260, 50, 240)).state).toMatchObject({ selected: ['a', 'b'] });
+  });
+
+  it('replaces the selection, and follows the pointer as it grows and shrinks', () => {
+    const events = marquee(50, 240, 310, 260, ['c', 'switch']);
+    const grown = run(events);
+    expect(grown.effects).toEqual([{ type: 'select', ids: ['a', 'b'] }]);
+    const shrunk = run([{ type: 'move', screen: { x: 150, y: -260 }, wall: { x: 150, y: 260 } }], grown.state);
+    expect(shrunk.effects).toEqual([{ type: 'select', ids: ['a'] }]);
+    // A move that touches the same items is not a new selection.
+    const same = run([{ type: 'move', screen: { x: 160, y: -260 }, wall: { x: 160, y: 260 } }], shrunk.state);
+    expect(same.effects).toEqual([]);
+    expect(same.state).toMatchObject({ rect: { x: 50, y: 240, w: 110, h: 20 } });
+  });
+
+  it('with Shift, adds to the selection and keeps what was there, fixtures included', () => {
+    const during = run(marquee(250, 240, 550, 260, ['a', 'switch', 'b'], { shift: true }));
+    expect(during.state).toMatchObject({ selected: ['a', 'switch', 'b', 'c'] });
+    expect(during.effects).toEqual([{ type: 'select', ids: ['a', 'switch', 'b', 'c'] }]);
+    // Shrinking it back gives up what the marquee added, not what was there before.
+    const shrunk = run([{ type: 'move', screen: { x: 260, y: -260 }, wall: { x: 260, y: 260 } }], during.state);
+    expect(shrunk.effects).toEqual([{ type: 'select', ids: ['a', 'switch', 'b'] }]);
+  });
+
+  it('a marquee over nothing clears the selection', () => {
+    expect(run(marquee(50, 20, 90, 60, ['a'])).effects).toEqual([{ type: 'select', ids: [] }]);
+  });
+
+  it('Escape puts the selection back as it was', () => {
+    const { state, effects } = run([...marquee(50, 240, 310, 260, ['c']), cancel, up]);
+    expect(state).toEqual(IDLE);
+    expect(effects).toEqual([
+      { type: 'select', ids: ['a', 'b'] },
+      { type: 'select', ids: ['c'] },
+    ]);
+    // Nothing to put back when the marquee had not changed anything.
+    expect(run([...marquee(50, 20, 90, 60), cancel]).effects).toEqual([]);
   });
 });
 
@@ -196,8 +419,8 @@ describe('interaction machine: placing from the library', () => {
   });
 
   it('a press and release without moving places nothing: that is a click', () => {
-    expect(run([press, { type: 'up' }])).toEqual({ state: IDLE, effects: [] });
-    expect(run([press, outside(31, 401), { type: 'up' }])).toEqual({ state: IDLE, effects: [] });
+    expect(run([press, up])).toEqual({ state: IDLE, effects: [] });
+    expect(run([press, outside(31, 401), up])).toEqual({ state: IDLE, effects: [] });
     expect(run([press, outside(31, 401)]).state).toMatchObject({ dragging: false });
   });
 
@@ -212,25 +435,19 @@ describe('interaction machine: placing from the library', () => {
   });
 
   it('places the piece once, where it was released', () => {
-    const { state, effects } = run([press, over(500, 300, { x: 1000, y: 800 }), over(520, 300, { x: 1081, y: 800 }), { type: 'up' }]);
+    const { state, effects } = run([press, over(500, 300, { x: 1000, y: 800 }), over(520, 300, { x: 1081, y: 800 }), up]);
     expect(state).toEqual(IDLE);
     expect(effects).toEqual([{ type: 'place', pieceId: 'frame:16x20', to: { x: 954, y: 640 } }]);
   });
 
   it('places nothing when released back off the canvas', () => {
-    const { state, effects } = run([press, over(500, 300, { x: 1000, y: 800 }), outside(40, 300), { type: 'up' }]);
+    const { state, effects } = run([press, over(500, 300, { x: 1000, y: 800 }), outside(40, 300), up]);
     expect(state).toEqual(IDLE);
     expect(effects).toEqual([]);
   });
 
   it('cancel (Escape) drops the ghost and places nothing, whatever follows', () => {
-    const { state, effects } = run([
-      press,
-      over(500, 300, { x: 1000, y: 800 }),
-      { type: 'cancel' },
-      over(510, 300, { x: 1040, y: 800 }),
-      { type: 'up' },
-    ]);
+    const { state, effects } = run([press, over(500, 300, { x: 1000, y: 800 }), cancel, over(510, 300, { x: 1040, y: 800 }), up]);
     expect(state).toEqual(IDLE);
     expect(effects).toEqual([]);
   });
@@ -242,7 +459,7 @@ describe('interaction machine: placing from the library', () => {
 
   it('ignores a second press while a piece is held', () => {
     const during = run([press, over(500, 300, { x: 1000, y: 800 })]);
-    expect(reduce(during.state, down())).toEqual({ state: during.state, effects: [] });
+    expect(reduce(during.state, down('a'))).toEqual({ state: during.state, effects: [] });
   });
 
   it('may be dropped anywhere, even off the wall', () => {

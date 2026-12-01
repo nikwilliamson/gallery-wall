@@ -5,7 +5,7 @@ import { newItemId, sequentialIds } from '../doc/ids';
 import { parseDoc } from '../doc/schema';
 import { createSampleDoc, SAMPLE_TIME } from '../doc/testing';
 import type { WallDoc } from '../doc/types';
-import { createDocStore, UNDO_LIMIT, type DocStore } from './docStore';
+import { COALESCE_WINDOW_MS, createDocStore, UNDO_LIMIT, type DocStore } from './docStore';
 
 /** A clock that advances one second per reading. */
 function tickingClock(): () => string {
@@ -242,5 +242,131 @@ describe('docStore undo/redo', () => {
     store.getState().commit('Nothing', () => {});
     store.getState().undo();
     expect(calls).toBe(2);
+  });
+});
+
+describe('docStore coalescing', () => {
+  /** A store on a hand-wound clock, and a commit that moves item7 right by `dx`. */
+  function setup() {
+    let ms = 1000;
+    const store = createDocStore(createSampleDoc(), { now: tickingClock(), nowMs: () => ms });
+    const id = newItemId(() => 'item7');
+    const nudge = (dx: number, key: string | null = 'nudge:item7'): void =>
+      store.getState().commit(
+        'Nudge',
+        (draft) => {
+          const item = draft.items[id];
+          if (item !== undefined) item.rect.x = sx(item.rect.x + dx);
+        },
+        key === null ? undefined : { coalesceKey: key },
+      );
+    const x = (): number => store.getState().doc.items[id]?.rect.x ?? NaN;
+    return { store, nudge, x, wait: (by: number) => (ms += by) };
+  }
+
+  it('folds commits with the same key into one undo step while each follows the last in time', () => {
+    const { store, nudge, x, wait } = setup();
+    const start = x();
+    const before = snapshot(store.getState().doc);
+    for (let n = 0; n < 5; n++) {
+      nudge(2);
+      wait(COALESCE_WINDOW_MS);
+    }
+    expect(x()).toBe(start + 10);
+    expect(store.getState().undoStack).toHaveLength(1);
+    expect(store.getState().revision).toBe(5);
+    const after = snapshot(store.getState().doc);
+
+    store.getState().undo();
+    expect(store.getState().doc).toEqual(before);
+    expect(store.getState().canUndo).toBe(false);
+    store.getState().redo();
+    expect(store.getState().doc).toEqual(after);
+  });
+
+  it('starts a new step once the window has passed', () => {
+    const { store, nudge, x, wait } = setup();
+    const start = x();
+    nudge(2);
+    wait(COALESCE_WINDOW_MS + 1);
+    nudge(2);
+    expect(store.getState().undoStack).toHaveLength(2);
+    store.getState().undo();
+    expect(x()).toBe(start + 2);
+  });
+
+  it('measures the window from the latest commit, not the first', () => {
+    const { store, nudge, wait } = setup();
+    nudge(2);
+    wait(400);
+    nudge(2);
+    wait(400);
+    nudge(2);
+    expect(store.getState().undoStack).toHaveLength(1);
+  });
+
+  it('does not fold different keys, or a commit with no key', () => {
+    const { store, nudge } = setup();
+    nudge(2, 'nudge:item7');
+    nudge(2, 'nudge:item1');
+    nudge(2, null);
+    nudge(2, null);
+    nudge(2, 'nudge:item7');
+    expect(store.getState().undoStack).toHaveLength(5);
+  });
+
+  it('does not fold across another commit, even one with the same key before it', () => {
+    const { store, nudge } = setup();
+    nudge(2);
+    store.getState().commit('Rename wall', (draft) => {
+      draft.name = 'Hallway';
+    });
+    nudge(2);
+    expect(store.getState().undoStack.map((e) => e.label)).toEqual(['Nudge', 'Rename wall', 'Nudge']);
+  });
+
+  it('does not fold into a step that has been undone', () => {
+    const { store, nudge, x } = setup();
+    const start = x();
+    nudge(2);
+    store.getState().undo();
+    nudge(4);
+    expect(store.getState().undoStack).toHaveLength(1);
+    expect(store.getState().canRedo).toBe(false);
+    store.getState().undo();
+    expect(x()).toBe(start);
+  });
+
+  it('does not fold across replaceDoc', () => {
+    const { store, nudge } = setup();
+    nudge(2);
+    store.getState().replaceDoc(createSampleDoc());
+    nudge(2);
+    expect(store.getState().undoStack).toHaveLength(1);
+    store.getState().undo();
+    expect(store.getState().doc).toEqual(createSampleDoc());
+  });
+
+  it('a folded commit that changes nothing leaves the step as it was', () => {
+    const { store, nudge } = setup();
+    nudge(2);
+    const entry = store.getState().undoStack.at(-1);
+    nudge(0);
+    expect(store.getState().undoStack.at(-1)).toBe(entry);
+  });
+
+  it('keeps the first label and clears redo like any commit', () => {
+    const { store, nudge } = setup();
+    store.getState().commit('Rename wall', (draft) => {
+      draft.name = 'Hallway';
+    });
+    store.getState().undo();
+    store.getState().commit('First', (draft) => void (draft.name = 'A'), { coalesceKey: 'k' });
+    store.getState().commit('Second', (draft) => void (draft.name = 'B'), { coalesceKey: 'k' });
+    expect(store.getState().undoStack.map((e) => e.label)).toEqual(['First']);
+    expect(store.getState().canRedo).toBe(false);
+    expect(store.getState().doc.name).toBe('B');
+    nudge(2);
+    expect(store.getState().undoStack).toHaveLength(2);
   });
 });

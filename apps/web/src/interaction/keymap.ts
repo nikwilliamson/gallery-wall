@@ -1,6 +1,29 @@
-/** Keyboard chords → commands. Pure, so it is tested without a DOM. Grows with M1.4. */
+/**
+ * Keyboard chords → commands (docs/PLAN.md section 2.4). One table, pure, so it is tested
+ * without a DOM. `commands.ts` maps each command to the store action that carries it out.
+ */
 
-export type Command = 'undo' | 'redo' | 'delete';
+export type NudgeCommand =
+  | 'nudgeLeft'
+  | 'nudgeRight'
+  | 'nudgeUp'
+  | 'nudgeDown'
+  | 'nudgeLeftFar'
+  | 'nudgeRightFar'
+  | 'nudgeUpFar'
+  | 'nudgeDownFar';
+
+export type Command =
+  | 'undo'
+  | 'redo'
+  | 'delete'
+  | 'escape'
+  | 'selectAll'
+  | 'duplicate'
+  | 'toggleLock'
+  | 'bringToFront'
+  | 'sendToBack'
+  | NudgeCommand;
 
 /** The parts of a `KeyboardEvent` a chord is matched on. */
 export interface KeyChord {
@@ -11,18 +34,109 @@ export interface KeyChord {
   readonly altKey: boolean;
 }
 
+/** Where the keystroke happened. */
+export interface KeyContext {
+  /** True on Apple platforms, where the command key is Cmd; elsewhere it is Ctrl. */
+  readonly mac: boolean;
+  /** Focus is in a text field, a menu or other text entry: the key may belong to it. */
+  readonly inTextField: boolean;
+  /** That field holds typing that has not been committed to the doc yet. */
+  readonly hasDraft: boolean;
+}
+
 /**
- * Cmd/Ctrl+Z undoes, Shift+Cmd/Ctrl+Z redoes, and Ctrl+Y also redoes.
- * Either modifier works on every platform, so nothing here needs to know the OS.
- * Delete and Backspace on their own remove the selection.
+ * When a binding applies while focus is in a text field:
+ * - `never`: the key belongs to the field (Backspace edits text, arrows move the caret);
+ * - `unlessDraft`: it is the doc's unless the field holds an uncommitted draft (undo, which
+ *   mid-edit belongs to the text box).
  */
-export function commandForKey(e: KeyChord): Command | null {
-  if (e.key === 'Delete' || e.key === 'Backspace') {
-    return e.altKey || e.metaKey || e.ctrlKey || e.shiftKey ? null : 'delete';
-  }
-  if (e.altKey || !(e.metaKey || e.ctrlKey)) return null;
+export type TextFieldRule = 'never' | 'unlessDraft';
+
+export interface Binding {
+  /** `KeyboardEvent.key`, lower-cased. */
+  readonly key: string;
+  /** Needs the platform's command key: Cmd on a Mac, Ctrl elsewhere. */
+  readonly mod: boolean;
+  readonly shift: boolean;
+  readonly command: Command;
+  readonly inTextField: TextFieldRule;
+  /** Limits the binding to one platform family. Left out: both. */
+  readonly platform?: 'mac' | 'other';
+}
+
+const bind = (
+  key: string,
+  command: Command,
+  opts: { mod?: boolean; shift?: boolean; inTextField?: TextFieldRule; platform?: 'mac' | 'other' } = {},
+): Binding => ({
+  key,
+  command,
+  mod: opts.mod ?? false,
+  shift: opts.shift ?? false,
+  inTextField: opts.inTextField ?? 'never',
+  ...(opts.platform === undefined ? {} : { platform: opts.platform }),
+});
+
+/** Every shortcut the planner has. Alt is never part of one. */
+export const KEYMAP: readonly Binding[] = [
+  bind('z', 'undo', { mod: true, inTextField: 'unlessDraft' }),
+  bind('z', 'redo', { mod: true, shift: true, inTextField: 'unlessDraft' }),
+  bind('y', 'redo', { mod: true, inTextField: 'unlessDraft', platform: 'other' }),
+  bind('delete', 'delete'),
+  bind('backspace', 'delete'),
+  bind('escape', 'escape'),
+  bind('a', 'selectAll', { mod: true }),
+  bind('d', 'duplicate', { mod: true }),
+  bind('l', 'toggleLock', { mod: true }),
+  bind(']', 'bringToFront'),
+  bind('[', 'sendToBack'),
+  // Arrow keys nudge by 1/8"; with Shift, by 1" (SNAP-5).
+  bind('arrowleft', 'nudgeLeft'),
+  bind('arrowright', 'nudgeRight'),
+  bind('arrowup', 'nudgeUp'),
+  bind('arrowdown', 'nudgeDown'),
+  bind('arrowleft', 'nudgeLeftFar', { shift: true }),
+  bind('arrowright', 'nudgeRightFar', { shift: true }),
+  bind('arrowup', 'nudgeUpFar', { shift: true }),
+  bind('arrowdown', 'nudgeDownFar', { shift: true }),
+];
+
+/**
+ * The command a keystroke means here, or null. The command key is Cmd on a Mac and Ctrl
+ * elsewhere, and the other of the two never stands in for it: Ctrl+A on a Mac is the
+ * system's "start of line", and the Windows key is not a shortcut key.
+ */
+export function commandForKey(e: KeyChord, context: KeyContext): Command | null {
+  if (e.altKey) return null;
+  const mod = context.mac ? e.metaKey : e.ctrlKey;
+  const otherMod = context.mac ? e.ctrlKey : e.metaKey;
+  if (otherMod) return null;
   const key = e.key.toLowerCase();
-  if (key === 'z') return e.shiftKey ? 'redo' : 'undo';
-  if (key === 'y' && e.ctrlKey && !e.metaKey && !e.shiftKey) return 'redo';
-  return null;
+  const platform = context.mac ? 'mac' : 'other';
+  const binding = KEYMAP.find(
+    (b) => b.key === key && b.mod === mod && b.shift === e.shiftKey && (b.platform === undefined || b.platform === platform),
+  );
+  if (binding === undefined) return null;
+  if (context.inTextField && (binding.inTextField === 'never' || context.hasDraft)) return null;
+  return binding.command;
+}
+
+/** Nudge distances in wall units: 1/8" and 1". */
+export const NUDGE_STEP = 2;
+export const NUDGE_STEP_FAR = 16;
+
+/** How far each nudge command moves the selection, in wall units (+y up). */
+export const NUDGE_DELTAS: Record<NudgeCommand, { readonly x: number; readonly y: number }> = {
+  nudgeLeft: { x: -NUDGE_STEP, y: 0 },
+  nudgeRight: { x: NUDGE_STEP, y: 0 },
+  nudgeUp: { x: 0, y: NUDGE_STEP },
+  nudgeDown: { x: 0, y: -NUDGE_STEP },
+  nudgeLeftFar: { x: -NUDGE_STEP_FAR, y: 0 },
+  nudgeRightFar: { x: NUDGE_STEP_FAR, y: 0 },
+  nudgeUpFar: { x: 0, y: NUDGE_STEP_FAR },
+  nudgeDownFar: { x: 0, y: -NUDGE_STEP_FAR },
+};
+
+export function isNudge(command: Command): command is NudgeCommand {
+  return command in NUDGE_DELTAS;
 }
