@@ -95,6 +95,27 @@ export interface CanvasTheme {
   readonly ghostFillOpacity: number;
   readonly ghostStrokePx: number;
   readonly ghostDashPx: readonly [number, number];
+
+  /**
+   * Smart guides (SNAP-1): the lines a dragged piece has snapped to. Their colour also
+   * marks a gap that is exactly the standard gap.
+   */
+  readonly guideStroke: string;
+  readonly guideStrokePx: number;
+  /** How far a guide runs past the pieces it joins. */
+  readonly guideOvershootPx: number;
+  /** Gap readouts (SNAP-2): a dimension line with end ticks and a small label. */
+  readonly dimensionStroke: string;
+  readonly dimensionStrokePx: number;
+  readonly dimensionTickPx: number;
+  readonly dimensionFontPx: number;
+  readonly dimensionLabelFill: string;
+  readonly dimensionLabelText: string;
+  readonly dimensionLabelStroke: string;
+  /** Text on a label filled with the guide colour or the amber. */
+  readonly dimensionMarkedText: string;
+  /** A gap narrower than this on screen gets no readout: there is nothing to see. */
+  readonly dimensionMinPx: number;
 }
 
 export const canvasTheme: CanvasTheme = {
@@ -168,4 +189,17 @@ export const canvasTheme: CanvasTheme = {
   ghostFillOpacity: 0.08,
   ghostStrokePx: 1.5,
   ghostDashPx: [5, 4],
+
+  guideStroke: '#db2777',
+  guideStrokePx: 1,
+  guideOvershootPx: 8,
+  dimensionStroke: '#4b505a',
+  dimensionStrokePx: 1,
+  dimensionTickPx: 7,
+  dimensionFontPx: 10,
+  dimensionLabelFill: '#ffffff',
+  dimensionLabelText: '#1f2126',
+  dimensionLabelStroke: '#8b9098',
+  dimensionMarkedText: '#ffffff',
+  dimensionMinPx: 4,
 };

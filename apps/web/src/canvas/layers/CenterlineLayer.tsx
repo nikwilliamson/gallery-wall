@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import type { Rect, Sx } from '../../doc/types';
 import type { CanvasTheme } from '../theme';
 import { flipY } from '../viewport';
@@ -6,7 +7,7 @@ import { flipY } from '../viewport';
  * The faint dashed line at `centerlineHeight` (UX-2 layer 4): the height an arrangement is
  * centred on. Nothing is drawn when that height is not on the wall.
  */
-export function CenterlineLayer({ bounds, centerlineHeight, theme }: { bounds: Rect; centerlineHeight: Sx; theme: CanvasTheme }) {
+export const CenterlineLayer = memo(function CenterlineLayer({ bounds, centerlineHeight, theme }: { bounds: Rect; centerlineHeight: Sx; theme: CanvasTheme }) {
   const onWall = centerlineHeight > 0 && centerlineHeight < bounds.h;
   const y = flipY(centerlineHeight, bounds.h);
   return (
@@ -26,4 +27,4 @@ export function CenterlineLayer({ bounds, centerlineHeight, theme }: { bounds: R
       )}
     </g>
   );
-}
+});

@@ -7,6 +7,7 @@ import type { Box } from '../canvas/viewport';
 import { fixtureBody, fixtureList, POSITION_QUANTUM } from '../doc/fixtures';
 import { itemList } from '../doc/items';
 import type { WallDoc } from '../doc/types';
+import { snapSourceOf, type SnapSource } from './snap';
 
 export type PieceKind = 'item' | 'fixture';
 
@@ -27,6 +28,8 @@ export interface Scene {
   readonly wall: Box;
   /** Moved positions land on multiples of this (2 = 1/8"). */
   readonly quantum: number;
+  /** What a move snaps to besides the pieces. Left out: moves on this scene do not snap. */
+  readonly snap?: SnapSource;
 }
 
 export const EMPTY_SCENE: Scene = { pieces: [], wall: { x: 0, y: 0, w: 0, h: 0 }, quantum: POSITION_QUANTUM };
@@ -38,5 +41,5 @@ export function sceneOf(doc: WallDoc): Scene {
   const fixtures = fixtureList(doc).map(
     (f): ScenePiece => ({ id: f.id, kind: 'fixture', rect: fixtureBody(f), locked: false, axes: f.type === 'door' ? 'x' : 'xy' }),
   );
-  return { pieces: [...items, ...fixtures], wall: wallBounds(doc.wall), quantum: POSITION_QUANTUM };
+  return { pieces: [...items, ...fixtures], wall: wallBounds(doc.wall), quantum: POSITION_QUANTUM, snap: snapSourceOf(doc) };
 }

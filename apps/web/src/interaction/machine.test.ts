@@ -11,6 +11,7 @@ import {
   type InteractionState,
   type Mods,
 } from './machine';
+import { sx } from '@salon/geometry';
 import type { Scene, ScenePiece } from './scene';
 
 const item = (id: string, x: number, y: number, locked = false): ScenePiece => ({
@@ -472,5 +473,86 @@ describe('placePosition', () => {
     expect(placePosition({ w: 93, h: 132 }, 2, { x: 100, y: 100 })).toEqual({ x: 54, y: 34 });
     const origin = placePosition({ w: 1, h: 1 }, 2, { x: 0, y: 0 });
     expect(Object.is(origin.x, 0) && Object.is(origin.y, 0)).toBe(true);
+  });
+});
+
+describe('interaction machine: snapping', () => {
+  /** The scene above with something to snap to: a 32-unit standard gap and a centerline at 912. */
+  const snappy: Scene = { ...scene, snap: { fixtures: [], layoutArea: null, centerlineHeight: sx(912), minGap: sx(32) } };
+  /** A move that also says how far a guide pulls (wall units), or null for "the modifier is held". */
+  const moveSnap = (dx: number, dy: number, snap: number | null): InteractionEvent => ({
+    type: 'move',
+    screen: { x: 50 + dx, y: 50 + dy },
+    wall: { x: 110 + dx / 4, y: 210 - dy / 4 },
+    snap,
+  });
+
+  it('pulls a dragged piece onto a neighbor’s line and reports the guide', () => {
+    // `a` (100, 200) dragged 196 right: its left edge is 4 short of `b`'s (300).
+    const { state } = run([down('a', [], {}, snappy), moveSnap(784, 0, 6)]);
+    expect(state).toMatchObject({ mode: 'moving', delta: { x: 200, y: 0 } });
+    if (state.mode !== 'moving') throw new Error('not moving');
+    expect(state.guides.some((g) => g.kind === 'edge' && g.axis === 'x' && g.pos2 === 600)).toBe(true);
+    // Released there, it has moved by the snapped amount.
+    expect(run([up], state).effects).toEqual([{ type: 'move', ids: ['a'], delta: { x: 200, y: 0 } }]);
+  });
+
+  it('sticks at the standard gap from a neighbor', () => {
+    // 62 right: `a`'s right edge (262) is 6 short of `b`'s left edge less the gap (268).
+    const { state } = run([down('a', [], {}, snappy), moveSnap(248, 0, 6)]);
+    expect(state).toMatchObject({ delta: { x: 68, y: 0 } });
+    if (state.mode !== 'moving') throw new Error('not moving');
+    expect(state.guides.filter((g) => g.kind === 'gap')).toMatchObject([{ sourceId: 'b', edge: 300 }]);
+  });
+
+  it('keeps to the grid when the move carries no threshold: the modifier is held, live', () => {
+    const during = run([down('a', [], {}, snappy), moveSnap(784, 0, 6)]);
+    const off = reduce(during.state, moveSnap(784, 0, null));
+    expect(off.state).toMatchObject({ delta: { x: 196, y: 0 }, guides: [] });
+    expect(reduce(off.state, moveSnap(784, 0, 6)).state).toMatchObject({ delta: { x: 200, y: 0 } });
+    expect(run([down('a', [], {}, snappy), moveBy(784, 0)]).state).toMatchObject({ delta: { x: 196, y: 0 }, guides: [] });
+  });
+
+  it('does not snap on a scene with nothing to snap to', () => {
+    expect(run([down('a'), moveSnap(784, 0, 6)]).state).toMatchObject({ delta: { x: 196, y: 0 }, snap: null });
+  });
+
+  it('snaps a multi-selection by its bounding box', () => {
+    // `a` and `b` (bounds 100..400) dragged 96 right: the box's right edge (496) is 4 short of `c`'s left (500).
+    const { state } = run([down('a', ['a', 'b'], {}, snappy), moveSnap(384, 0, 6)]);
+    expect(state).toMatchObject({ ids: ['a', 'b'], box: { x: 100, y: 200, w: 300, h: 100 }, delta: { x: 100, y: 0 } });
+  });
+
+  it('snaps a copy to the piece it was copied from', () => {
+    // An Alt-drag of `a` 4 units up and 300 across open wall: its copy lines up with `a` itself.
+    const { state } = run([down('a', [], { alt: true }, snappy), moveSnap(1600, -16, 6)]);
+    expect(state).toMatchObject({ copy: true, delta: { x: 400, y: 0 } });
+  });
+
+  it('leaves a drag of fixtures, or one that takes a door along, on the grid', () => {
+    expect(run([down('switch', [], {}, snappy), moveSnap(784, 0, 6)]).state).toMatchObject({ snap: null, delta: { x: 196, y: 0 } });
+    expect(run([down('a', ['a', 'door'], {}, snappy), moveSnap(784, 0, 6)]).state).toMatchObject({ snap: null, delta: { x: 196, y: 0 } });
+  });
+
+  it('snaps a piece dragged in from the library, and not while the modifier is held', () => {
+    const size = { w: 100, h: 100 };
+    const press: InteractionEvent = {
+      type: 'down',
+      screen: { x: 30, y: 400 },
+      wall: { x: 0, y: 0 },
+      target: { kind: 'library', pieceId: 'frame:x', size, quantum: 2 },
+      scene: snappy,
+    };
+    const over = (wall: { x: number; y: number }, snap: number | null): InteractionEvent => ({ type: 'move', screen: { x: 500, y: 300 }, wall, onCanvas: true, snap });
+    // Centred on (154, 700): the corner would be at (104, 650), 4 right of `a`'s left edge.
+    const snapped = run([press, over({ x: 154, y: 700 }, 6)]);
+    expect(snapped.state).toMatchObject({ position: { x: 100, y: 650 } });
+    if (snapped.state.mode !== 'placingFromLibrary') throw new Error('not placing');
+    // The same width as `a`: both edges and the center line up.
+    expect(snapped.state.guides.map((g) => g.kind)).toEqual(['edge', 'center', 'edge']);
+    expect(run([up], snapped.state).effects).toEqual([{ type: 'place', pieceId: 'frame:x', to: { x: 100, y: 650 } }]);
+
+    expect(reduce(snapped.state, over({ x: 154, y: 700 }, null)).state).toMatchObject({ position: { x: 104, y: 650 }, guides: [] });
+    expect(reduce(snapped.state, { type: 'move', screen: { x: 40, y: 300 }, wall: { x: 0, y: 0 }, onCanvas: false, snap: 6 }).state).toMatchObject({ position: null, guides: [] });
   });
 });

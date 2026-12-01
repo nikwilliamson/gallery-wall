@@ -3,6 +3,7 @@
  * pointer move and commits to the doc once, on release: one undo step, and autosave stays
  * quiet during the gesture. No React here; see `useTransientStore.ts` for the hook.
  */
+import type { GapReadouts, Readout, SnapGuide } from '@salon/geometry';
 import { createStore, type StoreApi } from 'zustand/vanilla';
 import type { Box, Point } from '../canvas/viewport';
 import type { Severity } from '../doc/collisions';
@@ -36,6 +37,14 @@ export interface MovePreview {
   readonly collisions: ReadonlyMap<string, Severity>;
 }
 
+/** What snapping shows for the gesture in flight (SNAP-1, SNAP-2). */
+export interface SnapPreview {
+  /** The guides the moving box is on. */
+  readonly guides: readonly SnapGuide[];
+  /** The gap on each side of the moving box, or null to show none. */
+  readonly readouts: GapReadouts | null;
+}
+
 export interface TransientState {
   /** The pieces being dragged, or null. */
   readonly moving: MoveSet | null;
@@ -47,12 +56,18 @@ export interface TransientState {
   /** The locked piece under the pointer, which shows its lock (LOCK-2). */
   readonly hoverLockedId: string | null;
   readonly placing: PlacingPreview | null;
+  /** The smart guides the moving box is on right now. Empty when nothing is being dragged. */
+  readonly guides: readonly SnapGuide[];
+  /** The gaps around the moving box right now. Null when nothing is being dragged. */
+  readonly readouts: GapReadouts | null;
 
   /** Sets or clears the drag preview. `moving` keeps its identity while the set is the same one. */
   setMove(preview: MovePreview | null): void;
   setMarquee(marquee: Box | null): void;
   setHoverLocked(id: string | null): void;
   setPlacing(preview: PlacingPreview | null): void;
+  /** Sets or clears the guides and gap readouts. Each keeps its identity while it is unchanged. */
+  setSnap(preview: SnapPreview | null): void;
 }
 
 export type TransientStore = StoreApi<TransientState>;
@@ -76,6 +91,44 @@ const sameBox = (a: Box | null, b: Box | null): boolean =>
 const samePlacing = (a: PlacingPreview | null, b: PlacingPreview | null): boolean =>
   a === b || (a !== null && b !== null && a.pieceId === b.pieceId && a.shape === b.shape && sameBox(a.rect, b.rect));
 
+const NO_GUIDES: readonly SnapGuide[] = [];
+
+const sameGuides = (a: readonly SnapGuide[], b: readonly SnapGuide[]): boolean =>
+  a.length === b.length &&
+  a.every((g, i) => {
+    const o = b[i];
+    return (
+      o !== undefined &&
+      g.axis === o.axis &&
+      g.pos2 === o.pos2 &&
+      g.kind === o.kind &&
+      g.from === o.from &&
+      g.to === o.to &&
+      g.sourceId === o.sourceId &&
+      g.edge === o.edge
+    );
+  });
+
+const sameReadout = (a: Readout | undefined, b: Readout | undefined): boolean =>
+  a === b ||
+  (a !== undefined &&
+    b !== undefined &&
+    a.distance === b.distance &&
+    a.toId === b.toId &&
+    a.from.x === b.from.x &&
+    a.from.y === b.from.y &&
+    a.to.x === b.to.x &&
+    a.to.y === b.to.y);
+
+const sameReadouts = (a: GapReadouts | null, b: GapReadouts | null): boolean =>
+  a === b ||
+  (a !== null &&
+    b !== null &&
+    sameReadout(a.left, b.left) &&
+    sameReadout(a.right, b.right) &&
+    sameReadout(a.top, b.top) &&
+    sameReadout(a.bottom, b.bottom));
+
 export function createTransientStore(): TransientStore {
   return createStore<TransientState>()((set, get) => ({
     moving: null,
@@ -84,6 +137,8 @@ export function createTransientStore(): TransientStore {
     marquee: null,
     hoverLockedId: null,
     placing: null,
+    guides: NO_GUIDES,
+    readouts: null,
 
     // Pointer moves arrive faster than a preview changes, so each part is replaced only
     // when it differs: subscribers to one part are not woken by another.
@@ -109,6 +164,15 @@ export function createTransientStore(): TransientStore {
     },
     setPlacing(preview) {
       if (!samePlacing(get().placing, preview)) set({ placing: preview });
+    },
+    setSnap(preview) {
+      const current = get();
+      const guides = preview === null || preview.guides.length === 0 ? NO_GUIDES : preview.guides;
+      const readouts = preview?.readouts ?? null;
+      const next: { -readonly [K in 'guides' | 'readouts']?: TransientState[K] } = {};
+      if (!sameGuides(current.guides, guides)) next.guides = guides;
+      if (!sameReadouts(current.readouts, readouts)) next.readouts = readouts;
+      if (Object.keys(next).length > 0) set(next);
     },
   }));
 }

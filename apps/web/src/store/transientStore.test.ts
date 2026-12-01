@@ -1,3 +1,4 @@
+import { sx } from '@salon/geometry';
 import { describe, expect, it, vi } from 'vitest';
 import type { Severity } from '../doc/collisions';
 import { createTransientStore, type MoveSet } from './transientStore';
@@ -110,5 +111,52 @@ describe('transientStore: marquee, hover and placing', () => {
     store.getState().setPlacing({ ...ghost, pieceId: 'mirror:round', rect: { ...ghost.rect, x: 2, h: 300 }, shape: 'round' });
     store.getState().setPlacing(null);
     expect(listener).toHaveBeenCalledTimes(6);
+  });
+});
+
+describe('transientStore: guides and gap readouts', () => {
+  const guide = { axis: 'x', pos2: 800, kind: 'edge', from: sx(0), to: sx(100) } as const;
+  const readout = { distance: sx(32), toId: 'a', from: { x: sx(100), y: sx(50) }, to: { x: sx(68), y: sx(50) } };
+
+  it('starts with none, holds them, and clears them', () => {
+    const store = createTransientStore();
+    expect(store.getState()).toMatchObject({ guides: [], readouts: null });
+    store.getState().setSnap({ guides: [guide], readouts: { left: readout } });
+    expect(store.getState()).toMatchObject({ guides: [guide], readouts: { left: readout } });
+    store.getState().setSnap(null);
+    expect(store.getState()).toMatchObject({ guides: [], readouts: null });
+  });
+
+  it('keeps each part’s identity while it is unchanged, so its subscribers are not woken', () => {
+    const store = createTransientStore();
+    const none = store.getState().guides;
+    store.getState().setSnap({ guides: [], readouts: null });
+    expect(store.getState().guides).toBe(none);
+
+    store.getState().setSnap({ guides: [guide], readouts: { left: readout } });
+    const { guides, readouts } = store.getState();
+    const listener = vi.fn();
+    store.subscribe(listener);
+    store.getState().setSnap({ guides: [{ ...guide }], readouts: { left: { ...readout, from: { ...readout.from } } } });
+    expect(listener).not.toHaveBeenCalled();
+    expect(store.getState().guides).toBe(guides);
+    expect(store.getState().readouts).toBe(readouts);
+
+    // The readout moves with the box: only it is replaced.
+    store.getState().setSnap({ guides: [{ ...guide }], readouts: { left: { ...readout, from: { x: sx(100), y: sx(52) } } } });
+    expect(store.getState().guides).toBe(guides);
+    expect(store.getState().readouts).not.toBe(readouts);
+    // A different guide, a guide more, a side more or less: each is a change.
+    for (const next of [[{ ...guide, pos2: 802 }], [guide, { ...guide, axis: 'y' as const }], [{ ...guide, kind: 'gap' as const, sourceId: 'a', edge: sx(0) }]]) {
+      const before = store.getState().guides;
+      store.getState().setSnap({ guides: next, readouts: null });
+      expect(store.getState().guides).not.toBe(before);
+    }
+    store.getState().setSnap({ guides: [], readouts: { left: readout } });
+    const one = store.getState().readouts;
+    store.getState().setSnap({ guides: [], readouts: { left: readout, top: readout } });
+    expect(store.getState().readouts).not.toBe(one);
+    store.getState().setSnap({ guides: [], readouts: { left: { ...readout, toId: 'b' } } });
+    expect(store.getState().readouts).toEqual({ left: { ...readout, toId: 'b' } });
   });
 });

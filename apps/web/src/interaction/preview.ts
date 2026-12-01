@@ -2,10 +2,12 @@
  * The wall as it would be if the drag in progress ended now: the moving pieces at their
  * preview positions, and the collisions that would result (UX-3). Pure.
  */
+import { findCollisions, separation, wallBounds } from '@salon/geometry';
 import { collisionsWith, selectCollisions, severityByItem, type Severity } from '../doc/collisions';
 import { fixtureList, fixtureMovedBy } from '../doc/fixtures';
 import { itemList, itemMovedBy } from '../doc/items';
-import type { Fixture, GalleryItem, WallDoc } from '../doc/types';
+import { selectKeepOuts } from '../doc/selectors';
+import type { Fixture, FixtureId, GalleryItem, WallDoc } from '../doc/types';
 
 /** What is being dragged. Matches the transient store's `MoveSet`. */
 export interface MovingPieces {
@@ -52,4 +54,46 @@ export function previewPieces(doc: WallDoc, moving: MovingPieces, delta: Delta):
 export function previewCollisions(doc: WallDoc, moving: MovingPieces | null, delta: Delta): Map<string, Severity> {
   if (moving === null || moving.ids.length === 0) return severityByItem(selectCollisions(doc));
   return severityByItem(collisionsWith(doc, previewPieces(doc, moving, delta)));
+}
+
+/**
+ * `previewCollisions` for one drag, made once when it starts and called on every frame.
+ * It gives the same answer, but only does the part of the work that a frame can change:
+ * collisions among the pieces that stay put are worked out once, and each frame adds the
+ * moving pieces against them, against the fixtures and trim, and against each other. With
+ * 200 pieces on the wall that is some 200 comparisons a frame in place of 20,000 (spike S3).
+ *
+ * A drag that moves a fixture moves a keep-out, which can change any item's warning, so
+ * that case does the whole computation each time.
+ */
+export function collisionPreviewer(doc: WallDoc, moving: MovingPieces): (delta: Delta) => Map<string, Severity> {
+  const ids = new Set(moving.ids);
+  const movesFixture = !moving.copy && moving.ids.some((id) => doc.fixtures[id as FixtureId] !== undefined);
+  if (moving.ids.length === 0 || movesFixture) return (delta) => previewCollisions(doc, moving, delta);
+
+  const all = itemList(doc);
+  const statics = moving.copy ? all : all.filter((item) => !ids.has(item.id));
+  const movers = all
+    .filter((item) => ids.has(item.id))
+    .map((item): GalleryItem => (moving.copy ? { ...item, id: previewCopyId(item.id) as GalleryItem['id'], locked: false } : item));
+  const obstacles = selectKeepOuts(doc);
+  const wall = wallBounds(doc.wall);
+  const { minGap } = doc.constraints;
+  const base = severityByItem(findCollisions(statics, obstacles, doc.constraints, wall));
+
+  return (delta) => {
+    const moved = movers.map((item) => itemMovedBy(item, delta));
+    const out = new Map(base);
+    for (const [id, severity] of severityByItem(findCollisions(moved, obstacles, doc.constraints, wall))) out.set(id, severity);
+    for (const mover of moved) {
+      for (const other of statics) {
+        const gap = separation(mover.rect, other.rect);
+        if (gap >= minGap) continue;
+        const severity: Severity = gap < 0 ? 'red' : 'amber';
+        if (severity === 'red' || !out.has(mover.id)) out.set(mover.id, severity);
+        if (severity === 'red' || !out.has(other.id)) out.set(other.id, severity);
+      }
+    }
+    return out;
+  };
 }

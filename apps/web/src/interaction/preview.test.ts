@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { createEmptyDoc, createFrame } from '../doc/defaults';
 import { newFixtureId, newItemId } from '../doc/ids';
 import type { ItemId, WallDoc } from '../doc/types';
-import { previewCollisions, previewCopyId, previewPieces } from './preview';
+import { collisionPreviewer, previewCollisions, previewCopyId, previewPieces } from './preview';
 
 const id = (raw: string): ItemId => newItemId(() => raw);
 
@@ -95,5 +95,48 @@ describe('previewCollisions', () => {
       ]),
     );
     expect(previewCollisions(doc, { ids: ['a'], copy: true }, { x: inches(12), y: 0 })).toEqual(new Map());
+  });
+});
+
+describe('collisionPreviewer', () => {
+  /** A 6 x 4 block of frames 2" apart, some overlapping the switch and the door, on the `wall()` above. */
+  function crowded(): WallDoc {
+    const doc = wall();
+    for (let row = 0; row < 4; row++) {
+      for (let col = 0; col < 6; col++) {
+        const frame = createFrame(rect(inches(30 + col * 10), inches(20 + row * 12), inches(8), inches(10)), { id: id(`g${row}${col}`) });
+        doc.items[frame.id] = frame;
+        doc.itemOrder.push(frame.id);
+      }
+    }
+    return doc;
+  }
+  const sorted = (map: Map<string, unknown>) => [...map].sort(([a], [b]) => (a < b ? -1 : 1));
+
+  it('agrees with previewCollisions on every frame of a drag, a copy drag and a fixture drag', () => {
+    const doc = crowded();
+    const sets = [
+      { ids: ['a'], copy: false },
+      { ids: ['a', 'g00', 'g23'], copy: false },
+      { ids: ['a', 'g11'], copy: true },
+      { ids: ['a', 'switch'], copy: false },
+      { ids: ['a', 'switch'], copy: true },
+      { ids: [], copy: false },
+    ];
+    for (const set of sets) {
+      const preview = collisionPreviewer(doc, set);
+      for (let step = 0; step < 60; step++) {
+        const delta = { x: step * 34 - 300, y: ((step * 7) % 23) * 16 - 160 };
+        expect(sorted(preview(delta))).toEqual(sorted(previewCollisions(doc, set, delta)));
+      }
+    }
+  });
+
+  it('marks both a moving piece and the piece it lands on', () => {
+    const preview = collisionPreviewer(wall(), { ids: ['a'], copy: false });
+    expect(preview({ x: 0, y: 0 }).size).toBe(0);
+    // 80" right puts `a` on top of `b`; 71" right leaves them 1" apart.
+    expect(sorted(preview({ x: inches(80), y: 0 }))).toEqual([['a', 'red'], ['b', 'red']]);
+    expect(sorted(preview({ x: inches(71), y: 0 }))).toEqual([['a', 'amber'], ['b', 'amber']]);
   });
 });

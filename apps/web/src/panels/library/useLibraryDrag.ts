@@ -1,11 +1,14 @@
 import { sx } from '@salon/geometry';
 import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
+import { snapHeldOff, watchSnapModifier } from '../../canvas/snapModifier';
 import { canvasHit } from '../../canvas/surface';
 import { POSITION_QUANTUM } from '../../doc/fixtures';
 import type { Orientation } from '../../doc/framing';
 import { pieceSize, type LibraryPiece } from '../../doc/library';
 import { beginGesture } from '../../interaction/gesture';
 import { IDLE, reduce, type InteractionEvent, type InteractionState } from '../../interaction/machine';
+import { sceneOf } from '../../interaction/scene';
+import { readoutsFor, snapThreshold } from '../../interaction/snap';
 import { addLibraryPiece, placeLibraryPiece } from '../../store/actions/items';
 import { docStore } from '../../store/useDocStore';
 import { transientStore } from '../../store/useTransientStore';
@@ -25,7 +28,8 @@ export interface LibraryDragHandlers {
  * after the pointer has left the panel; each one asks the canvas which wall point is under
  * it, and the reducer (`placingFromLibrary`) turns that into the ghost shown on the wall and,
  * on release over the canvas, one `place` effect, which is one commit. Releasing anywhere
- * else, or pressing Escape, adds nothing.
+ * else, or pressing Escape, adds nothing. Over the wall the piece snaps to the same guides
+ * as a piece dragged on the canvas, so it lands already aligned; Cmd/Ctrl turns that off.
  *
  * Pointer events, not HTML5 drag-and-drop, so the same code serves mouse, pen and touch.
  */
@@ -40,7 +44,15 @@ export function useLibraryDrag(orientation: Orientation): {
   /** Set once a press has become a drag (or been cancelled), so the click that follows it adds nothing. */
   const swallowClick = useRef(false);
   const stopListening = useRef<(() => void) | null>(null);
+  const lastMove = useRef<Extract<InteractionEvent, { type: 'move' }> | null>(null);
+  const snapOff = useRef(false);
   const [dragging, setDragging] = useState<string | null>(null);
+
+  /** How far a guide pulls right now, in wall units, or null while snapping is off. */
+  const snapNow = (): number | null => {
+    const viewport = uiStore.getState().viewport;
+    return snapOff.current || viewport === null ? null : snapThreshold(viewport.zoom);
+  };
 
   const dispatch = (event: InteractionEvent): void => {
     const { state: next, effects } = reduce(state.current, event);
@@ -54,19 +66,21 @@ export function useLibraryDrag(orientation: Orientation): {
     if (placing?.dragging === true) swallowClick.current = true;
     setDragging(placing?.dragging === true ? placing.pieceId : null);
     const piece = held.current;
-    transientStore.getState().setPlacing(
-      placing === null || placing.position === null || piece === null
-        ? null
-        : {
-            pieceId: placing.pieceId,
-            shape: piece.shape ?? 'rect',
-            rect: { x: placing.position.x, y: placing.position.y, w: placing.size.w, h: placing.size.h },
-          },
-    );
+    const transient = transientStore.getState();
+    if (placing === null || placing.position === null || piece === null) {
+      transient.setPlacing(null);
+      transient.setSnap(null);
+      return;
+    }
+    const rect = { x: placing.position.x, y: placing.position.y, w: placing.size.w, h: placing.size.h };
+    transient.setPlacing({ pieceId: placing.pieceId, shape: piece.shape ?? 'rect', rect });
+    const { snap, guides } = placing;
+    transient.setSnap(snap === null ? null : { guides, readouts: readoutsFor(rect, snap.statics, snap.wall, guides) });
   };
 
   const end = (type: 'up' | 'cancel'): void => {
     pointer.current = null;
+    lastMove.current = null;
     stopListening.current?.();
     stopListening.current = null;
     dispatch({ type });
@@ -78,6 +92,7 @@ export function useLibraryDrag(orientation: Orientation): {
     () => () => {
       stopListening.current?.();
       transientStore.getState().setPlacing(null);
+      transientStore.getState().setSnap(null);
     },
     [],
   );
@@ -96,24 +111,40 @@ export function useLibraryDrag(orientation: Orientation): {
           screen: { x: e.clientX, y: e.clientY },
           wall: { x: 0, y: 0 },
           target: { kind: 'library', pieceId: piece.id, size: pieceSize(piece, orientation), quantum: POSITION_QUANTUM },
+          // What is on the wall now, for the piece to snap to.
+          scene: sceneOf(docStore.getState().doc),
         });
 
+        snapOff.current = snapHeldOff(e);
         // Escape drops the piece. The pointer is still down, so its release must not count as a click.
-        stopListening.current = beginGesture(() => {
+        const endEscape = beginGesture(() => {
           if (state.current.mode !== 'placingFromLibrary') return;
           swallowClick.current = true;
           dispatch({ type: 'cancel' });
         });
+        // Pressing or letting go of Cmd/Ctrl mid-drag turns snapping off or on where the pointer is.
+        const endKeys = watchSnapModifier((off) => {
+          if (off === snapOff.current) return;
+          snapOff.current = off;
+          if (lastMove.current !== null) dispatch({ ...lastMove.current, snap: snapNow() });
+        });
+        stopListening.current = () => {
+          endKeys();
+          endEscape();
+        };
       },
       onPointerMove(e) {
         if (pointer.current !== e.pointerId) return;
         const hit = canvasHit(e.clientX, e.clientY);
-        dispatch({
+        snapOff.current = snapHeldOff(e);
+        const move = {
           type: 'move',
           screen: { x: e.clientX, y: e.clientY },
           wall: hit?.wall ?? { x: 0, y: 0 },
           onCanvas: hit?.onCanvas ?? false,
-        });
+        } as const;
+        lastMove.current = move;
+        dispatch({ ...move, snap: snapNow() });
       },
       onPointerUp(e) {
         if (pointer.current !== e.pointerId) return;

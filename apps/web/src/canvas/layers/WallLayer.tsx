@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import type { Rect } from '../../doc/types';
 import type { CanvasTheme } from '../theme';
 import { rectToSvg } from '../viewport';
@@ -7,7 +8,7 @@ import { rectToSvg } from '../viewport';
  * outside the wall, so the coloured surface is exactly the wall's size and later layers
  * (trim, fixtures at the floor) never paint over it.
  */
-export function WallLayer({ bounds, color, theme }: { bounds: Rect; color: string; theme: CanvasTheme }) {
+export const WallLayer = memo(function WallLayer({ bounds, color, theme }: { bounds: Rect; color: string; theme: CanvasTheme }) {
   const surface = rectToSvg(bounds, bounds.h);
   const half = theme.wallStrokeWidth / 2;
   return (
@@ -25,4 +26,4 @@ export function WallLayer({ bounds, color, theme }: { bounds: Rect; color: strin
       />
     </g>
   );
-}
+});

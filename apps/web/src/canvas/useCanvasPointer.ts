@@ -1,14 +1,16 @@
 import { useEffect, useRef, type PointerEvent as ReactPointerEvent } from 'react';
-import type { FixtureId, ItemId } from '../doc/types';
+import type { FixtureId, ItemId, WallDoc } from '../doc/types';
 import { beginGesture } from '../interaction/gesture';
 import { IDLE, reduce, type InteractionEvent, type InteractionState, type PointerTarget } from '../interaction/machine';
-import { previewCollisions } from '../interaction/preview';
+import { collisionPreviewer } from '../interaction/preview';
 import { sceneOf } from '../interaction/scene';
 import { resolveClickTarget } from '../interaction/selection';
+import { readoutsFor, snapThreshold } from '../interaction/snap';
 import { duplicatePieces, movePieces } from '../store/actions/selection';
 import { docStore } from '../store/useDocStore';
 import { transientStore } from '../store/useTransientStore';
 import { uiStore } from '../store/useUiStore';
+import { snapHeldOff, watchSnapModifier } from './snapModifier';
 import { screenToWall, type Point, type Size } from './viewport';
 
 export interface CanvasPointerHandlers {
@@ -47,6 +49,18 @@ export function useCanvasPointer(view: Size | null, enabled: boolean): CanvasPoi
   const state = useRef<InteractionState>(IDLE);
   const pointer = useRef<number | null>(null);
   const endGesture = useRef<(() => void) | null>(null);
+  /** The collision preview of the drag in flight, made when it starts (see `collisionPreviewer`). */
+  const collisions = useRef<{ ids: readonly string[]; doc: WallDoc; at: ReturnType<typeof collisionPreviewer> } | null>(null);
+  /** Where the pointer last was, so the drag can be worked out again when only a key changed. */
+  const lastMove = useRef<{ screen: Point; wall: Point } | null>(null);
+  /** Cmd/Ctrl is held: the drag keeps to the grid and ignores the guides. */
+  const snapOff = useRef(false);
+
+  /** How far a guide pulls right now, in wall units, or null while snapping is off. */
+  const snapNow = (): number | null => {
+    const viewport = uiStore.getState().viewport;
+    return snapOff.current || viewport === null ? null : snapThreshold(viewport.zoom);
+  };
 
   const dispatch = (event: InteractionEvent): void => {
     const { state: next, effects } = reduce(state.current, event);
@@ -59,9 +73,22 @@ export function useCanvasPointer(view: Size | null, enabled: boolean): CanvasPoi
     const transient = transientStore.getState();
     if (next.mode === 'moving') {
       const set = { ids: next.ids, floorBound: next.floorBound, copy: next.copy };
-      transient.setMove({ set, offset: next.delta, collisions: previewCollisions(docStore.getState().doc, set, next.delta) });
+      // `ids` is the same array for the whole drag; the doc only changes under one if it is undone mid-drag.
+      const doc = docStore.getState().doc;
+      if (collisions.current?.ids !== next.ids || collisions.current.doc !== doc) {
+        collisions.current = { ids: next.ids, doc, at: collisionPreviewer(doc, set) };
+      }
+      transient.setMove({ set, offset: next.delta, collisions: collisions.current.at(next.delta) });
+      const { snap, box, delta, guides } = next;
+      transient.setSnap(
+        snap === null || box === null
+          ? null
+          : { guides, readouts: readoutsFor({ ...box, x: box.x + delta.x, y: box.y + delta.y }, snap.statics, snap.wall, guides) },
+      );
     } else {
+      collisions.current = null;
       transient.setMove(null);
+      transient.setSnap(null);
     }
     transient.setMarquee(next.mode === 'marquee' ? next.rect : null);
   };
@@ -72,6 +99,7 @@ export function useCanvasPointer(view: Size | null, enabled: boolean): CanvasPoi
       endGesture.current?.();
       const transient = transientStore.getState();
       transient.setMove(null);
+      transient.setSnap(null);
       transient.setMarquee(null);
       transient.setHoverLocked(null);
     },
@@ -89,6 +117,7 @@ export function useCanvasPointer(view: Size | null, enabled: boolean): CanvasPoi
   const finish = (e: ReactPointerEvent<HTMLElement>, type: 'up' | 'cancel'): void => {
     if (pointer.current !== e.pointerId) return;
     pointer.current = null;
+    lastMove.current = null;
     endGesture.current?.();
     endGesture.current = null;
     if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
@@ -118,14 +147,28 @@ export function useCanvasPointer(view: Size | null, enabled: boolean): CanvasPoi
       if (state.current.mode === 'idle') return;
       pointer.current = e.pointerId;
       e.currentTarget.setPointerCapture(e.pointerId);
+      snapOff.current = snapHeldOff(e);
       // Escape cancels the gesture; the pointer is still down, and what it does next is ignored.
-      endGesture.current = beginGesture(() => dispatch({ type: 'cancel' }));
+      const endEscape = beginGesture(() => dispatch({ type: 'cancel' }));
+      // Pressing or letting go of Cmd/Ctrl mid-drag turns snapping off or on where the pointer is.
+      const endKeys = watchSnapModifier((off) => {
+        if (off === snapOff.current) return;
+        snapOff.current = off;
+        if (lastMove.current !== null) dispatch({ type: 'move', ...lastMove.current, snap: snapNow() });
+      });
+      endGesture.current = () => {
+        endKeys();
+        endEscape();
+      };
     },
     onPointerMove(e) {
       if (pointer.current === null) return hover(e);
       if (pointer.current !== e.pointerId) return;
       const at = points(e);
-      if (at !== null) dispatch({ type: 'move', ...at });
+      if (at === null) return;
+      snapOff.current = snapHeldOff(e);
+      lastMove.current = at;
+      dispatch({ type: 'move', ...at, snap: snapNow() });
     },
     onPointerUp: (e) => finish(e, 'up'),
     onPointerCancel: (e) => finish(e, 'cancel'),

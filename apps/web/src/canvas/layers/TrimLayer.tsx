@@ -1,4 +1,4 @@
-import { useId } from 'react';
+import { memo, useId } from 'react';
 import { trimBands, trimIsKeepOut } from '../../doc/selectors';
 import type { Wall } from '../../doc/types';
 import type { CanvasTheme } from '../theme';
@@ -10,7 +10,7 @@ import { flipY, rectToSvg } from '../viewport';
  * Trim that counts as a keep-out carries a light diagonal hatch (`data-keep-out="true"`),
  * so it can be told from trim that pieces may hang over.
  */
-export function TrimLayer({
+export const TrimLayer = memo(function TrimLayer({
   wall,
   wallHeight,
   theme,
@@ -79,4 +79,4 @@ export function TrimLayer({
       })}
     </g>
   );
-}
+});

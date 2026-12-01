@@ -7,3 +7,4 @@ export * from './wall';
 export * from './keepout';
 export * from './collision';
 export * from './zone';
+export * from './snap';

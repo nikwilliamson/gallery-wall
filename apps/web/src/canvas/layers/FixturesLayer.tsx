@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import { fixtureRect } from '@salon/geometry';
 import { clearanceHalo, fixtureBody } from '../../doc/fixtures';
 import type { DoorFixture, Fixture, Rect, SmallFixture, Sx, WindowFixture } from '../../doc/types';
@@ -130,7 +131,7 @@ function FixtureLabel({
  * `data-kind="fixture"` for hit-testing. Behind them, one faint dashed halo per fixture
  * marks the clearance gallery items should keep.
  */
-export function FixturesLayer({
+export const FixturesLayer = memo(function FixturesLayer({
   fixtures,
   bounds,
   clearance,
@@ -200,4 +201,4 @@ export function FixturesLayer({
       ))}
     </g>
   );
-}
+});

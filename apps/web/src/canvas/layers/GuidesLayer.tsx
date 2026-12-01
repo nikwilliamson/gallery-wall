@@ -65,12 +65,38 @@ function LockBadge({ id, rect, wallHeight, theme, pxPerUnit }: Shared & Selectio
   );
 }
 
+/** The true-scale outline of a library piece held over the wall, where it would land. */
+export function PlacingGhost({ placing, wallHeight, theme, pxPerUnit }: Shared & { placing: PlacingPreview }) {
+  const ghostBox = rectToSvg(placing.rect, wallHeight);
+  const ghost = {
+    fill: theme.ghostFill,
+    fillOpacity: theme.ghostFillOpacity,
+    stroke: theme.ghostStroke,
+    strokeWidth: theme.ghostStrokePx / pxPerUnit,
+    strokeDasharray: theme.ghostDashPx.map((n) => n / pxPerUnit).join(' '),
+  };
+  return (
+    <g data-part="placing-ghost" data-piece={placing.pieceId}>
+      <rect {...ghostBox} {...ghost} fill={placing.shape === 'rect' ? ghost.fill : 'none'} />
+      {placing.shape !== 'rect' && (
+        <ellipse
+          cx={ghostBox.x + ghostBox.width / 2}
+          cy={ghostBox.y + ghostBox.height / 2}
+          rx={(placing.shape === 'round' ? Math.min(ghostBox.width, ghostBox.height) : ghostBox.width) / 2}
+          ry={(placing.shape === 'round' ? Math.min(ghostBox.width, ghostBox.height) : ghostBox.height) / 2}
+          {...ghost}
+          strokeDasharray={undefined}
+        />
+      )}
+    </g>
+  );
+}
+
 /**
  * Selection chrome, on top of everything (UX-2 layer 6): an outline around each selected
- * object, the lock badge on locked pieces that are selected or under the pointer, the
- * true-scale ghost of a library piece being dragged onto the wall, and whatever the
- * gesture in flight draws (`children`: the marquee, the moving selection's readout).
- * Smart guides and gap readouts arrive with M1.6.
+ * object, the lock badge on locked pieces that are selected or under the pointer, and
+ * whatever the canvas draws for the gesture in flight (`children`: smart guides and gap
+ * readouts, the marquee, the moving selection's readout, the ghost of a library piece).
  */
 export function GuidesLayer({
   outlines,
@@ -84,40 +110,18 @@ export function GuidesLayer({
   outlines: readonly SelectionOutline[];
   /** Locked pieces that show their lock badge. */
   locks?: readonly SelectionOutline[];
-  /** A library piece held over the canvas: drawn where it would land. */
+  /** A library piece to draw where it would land. The canvas draws its own, in `children`. */
   placing?: PlacingPreview | null;
   children?: ReactNode;
 }) {
   const shared: Shared = { wallHeight, theme, pxPerUnit };
-  const ghostBox = placing === null ? null : rectToSvg(placing.rect, wallHeight);
-  const ghost = {
-    fill: theme.ghostFill,
-    fillOpacity: theme.ghostFillOpacity,
-    stroke: theme.ghostStroke,
-    strokeWidth: theme.ghostStrokePx / pxPerUnit,
-    strokeDasharray: theme.ghostDashPx.map((n) => n / pxPerUnit).join(' '),
-  };
   return (
     <g data-layer="guides" pointerEvents="none">
       <SelectionOutlines outlines={outlines} {...shared} />
       {locks.map((lock) => (
         <LockBadge key={lock.id} {...lock} {...shared} />
       ))}
-      {placing !== null && ghostBox !== null && (
-        <g data-part="placing-ghost" data-piece={placing.pieceId}>
-          <rect {...ghostBox} {...ghost} fill={placing.shape === 'rect' ? ghost.fill : 'none'} />
-          {placing.shape !== 'rect' && (
-            <ellipse
-              cx={ghostBox.x + ghostBox.width / 2}
-              cy={ghostBox.y + ghostBox.height / 2}
-              rx={(placing.shape === 'round' ? Math.min(ghostBox.width, ghostBox.height) : ghostBox.width) / 2}
-              ry={(placing.shape === 'round' ? Math.min(ghostBox.width, ghostBox.height) : ghostBox.height) / 2}
-              {...ghost}
-              strokeDasharray={undefined}
-            />
-          )}
-        </g>
-      )}
+      {placing !== null && <PlacingGhost placing={placing} {...shared} />}
       {children}
     </g>
   );

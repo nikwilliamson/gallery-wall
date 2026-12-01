@@ -6,6 +6,8 @@ import { boundsOf } from '../../interaction/move';
 import { previewPieces } from '../../interaction/preview';
 import { useTransientStore } from '../../store/useTransientStore';
 import type { CanvasTheme } from '../theme';
+import { PlacingGhost } from './GuidesLayer';
+import { SnapOverlay } from './SnapOverlay';
 import { rectToSvg, type Box } from '../viewport';
 
 interface Shared {
@@ -109,15 +111,24 @@ function MoveReadout({ doc, wallHeight, theme, pxPerUnit }: Shared & { doc: Wall
   );
 }
 
+/** The library piece held over the wall. Its own subscriber, so the wall is not re-rendered as it moves. */
+function Placing(shared: Shared) {
+  const placing = useTransientStore((s) => s.placing);
+  return placing === null ? null : <PlacingGhost placing={placing} {...shared} />;
+}
+
 /**
- * What the gesture in flight draws over the wall: the marquee, or the bounding box and
- * readout of a multi-selection being dragged. It reads the transient store itself, so it
- * is the only part of the canvas that re-renders on each frame of those gestures.
+ * What the gesture in flight draws over the wall: the ghost of a library piece, the smart
+ * guides and gap readouts, the marquee, and the bounding box and readout of a
+ * multi-selection being dragged. Each part reads the transient store itself, so these are
+ * the only parts of the canvas that re-render on each frame of a gesture.
  */
-export function GestureOverlay({ doc, ...shared }: Shared & { doc: WallDoc }) {
+export function GestureOverlay({ doc, selection, ...shared }: Shared & { doc: WallDoc; selection: readonly string[] }) {
   const marquee = useTransientStore((s) => s.marquee);
   return (
     <>
+      <Placing {...shared} />
+      <SnapOverlay doc={doc} selection={selection} {...shared} />
       {marquee !== null && <Marquee box={marquee} {...shared} />}
       <MoveReadout doc={doc} {...shared} />
     </>

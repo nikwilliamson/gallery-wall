@@ -9,11 +9,17 @@
  *   with Alt held when the press starts, the drag moves copies and leaves the originals;
  * - click empty wall to clear the selection, or drag from it to draw a marquee;
  * - drag a piece out of the library onto the wall (`placingFromLibrary`).
+ *
+ * A move or a library drag that includes gallery items snaps to smart guides (SNAP-1): the
+ * snap index is built when the drag starts, and each `move` event says how far a line
+ * pulls just then (`snap`), or that snapping is off (the modifier is held).
  */
+import type { SnapGuide } from '@salon/geometry';
 import type { Box, Point } from '../canvas/viewport';
-import { dragDelta, moveLimits, type MoveLimits } from './move';
+import { boundsOf, dragDelta, moveLimits, type MoveLimits } from './move';
 import { EMPTY_SCENE, type Scene } from './scene';
 import { addIds, marqueeIds } from './selection';
+import { snapContext, snapOffset, type SnapContext } from './snap';
 
 /** A press becomes a drag (or a marquee) once the pointer has travelled this far on screen. */
 export const DRAG_THRESHOLD_PX = 3;
@@ -53,14 +59,24 @@ export type InteractionEvent =
       readonly mods?: Mods;
       /** The selection as the press starts. Left out: nothing selected. */
       readonly selection?: readonly string[];
-      /** The wall as the press starts. A library press needs none. */
+      /** The wall as the press starts. A library press uses it only to snap. */
       readonly scene?: Scene;
     }
   /**
    * `onCanvas` is false while the pointer is somewhere a library piece can't be dropped
    * (still over the library, or anywhere else outside the canvas). Absent means true.
    */
-  | { readonly type: 'move'; readonly screen: Point; readonly wall: Point; readonly onCanvas?: boolean }
+  | {
+      readonly type: 'move';
+      readonly screen: Point;
+      readonly wall: Point;
+      readonly onCanvas?: boolean;
+      /**
+       * How far a guide pulls, in wall units (6 screen px at the current zoom). Null or
+       * left out: no snapping, just the grid (Cmd/Ctrl is held).
+       */
+      readonly snap?: number | null;
+    }
   | { readonly type: 'up' }
   | { readonly type: 'cancel' };
 
@@ -95,6 +111,12 @@ export type InteractionState =
       readonly anchor: Point;
       readonly startWall: Point;
       readonly delta: Point;
+      /** What the drag snaps to, or null if it does not snap (only fixtures are moving). */
+      readonly snap: SnapContext | null;
+      /** The bounding box of the moving pieces where the drag started: the box that snaps. */
+      readonly box: Box | null;
+      /** The guides the set is on at `delta`. */
+      readonly guides: readonly SnapGuide[];
     }
   /** Pointer is down on empty wall and has not moved past the threshold. */
   | {
@@ -129,6 +151,9 @@ export type InteractionState =
       readonly startScreen: Point;
       readonly dragging: boolean;
       readonly position: Point | null;
+      readonly snap: SnapContext | null;
+      /** The guides the piece is on at `position`. */
+      readonly guides: readonly SnapGuide[];
     };
 
 export type InteractionEffect =
@@ -170,6 +195,18 @@ const travelled = (from: Point, to: Point): number => Math.hypot(to.x - from.x, 
 const sameIds = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && a.every((id, i) => id === b[i]);
 
 type Pressing = Extract<InteractionState, { mode: 'pressing' }>;
+type Moving = Extract<InteractionState, { mode: 'moving' }>;
+
+const NO_GUIDES: readonly SnapGuide[] = [];
+
+/** The drag's offset and guides with the pointer `travel` from where it went down. */
+function dragTo(drag: Pick<Moving, 'limits' | 'anchor' | 'scene' | 'snap' | 'box'>, travel: Point, threshold: number | null | undefined): Pick<Moving, 'delta' | 'guides'> {
+  const { limits, anchor, scene, snap, box } = drag;
+  const delta = dragDelta(limits, anchor, travel, scene.quantum);
+  if (snap === null || box === null || threshold === null || threshold === undefined) return { delta, guides: NO_GUIDES };
+  const snapped = snapOffset(snap, box, delta, threshold, scene.quantum, limits);
+  return { delta: snapped.offset, guides: snapped.guides };
+}
 
 /**
  * The drag a press turns into, or null if the pressed piece does not drag. A plain drag
@@ -177,7 +214,7 @@ type Pressing = Extract<InteractionState, { mode: 'pressing' }>;
  * locked piece selects but never moves (SEL-1). An Alt-drag copies every gallery item in
  * the selection, locked or not (the originals stay put either way), and never a fixture.
  */
-function startMoving(press: Pressing, wall: Point): InteractionState | null {
+function startMoving(press: Pressing, wall: Point, threshold: number | null | undefined): InteractionState | null {
   const { scene, selection, copy, startWall } = press;
   const pressed = scene.pieces.find((p) => p.id === press.id);
   if (pressed === undefined) return null;
@@ -185,17 +222,28 @@ function startMoving(press: Pressing, wall: Point): InteractionState | null {
   const movers = scene.pieces.filter((p) => selection.includes(p.id) && (copy ? p.kind === 'item' : !p.locked));
   const limits = moveLimits(movers, scene.wall);
   const anchor = { x: pressed.rect.x, y: pressed.rect.y };
+  const ids = movers.map((m) => m.id);
+  // Snapping is for hanging pieces: a drag of fixtures alone, or one that takes a door
+  // along (which keeps to the floor, so the set does not move as one box), stays on the grid.
+  const snaps = movers.some((m) => m.kind === 'item') && movers.every((m) => m.axes === 'xy');
+  const drag = { limits, anchor, scene, snap: snaps ? snapContext(scene, ids, copy) : null, box: boundsOf(movers.map((m) => m.rect)) };
   return {
     mode: 'moving',
-    ids: movers.map((m) => m.id),
+    ids,
     floorBound: movers.filter((m) => m.axes === 'x').map((m) => m.id),
     copy,
-    scene,
-    limits,
-    anchor,
     startWall,
-    delta: dragDelta(limits, anchor, { x: wall.x - startWall.x, y: wall.y - startWall.y }, scene.quantum),
+    ...drag,
+    ...dragTo(drag, { x: wall.x - startWall.x, y: wall.y - startWall.y }, threshold),
   };
+}
+
+/** Where a held library piece would land with the pointer at `wall`, and the guides it is on there. */
+function placeAt(state: Extract<InteractionState, { mode: 'placingFromLibrary' }>, wall: Point, threshold: number | null | undefined): { position: Point; guides: readonly SnapGuide[] } {
+  const position = placePosition(state.size, state.quantum, wall);
+  if (state.snap === null || threshold === null || threshold === undefined) return { position, guides: NO_GUIDES };
+  const snapped = snapOffset(state.snap, { x: 0, y: 0, ...state.size }, position, threshold, state.quantum);
+  return { position: snapped.offset, guides: snapped.guides };
 }
 
 /** The marquee stretched to the pointer, and the selection it makes if that has changed. */
@@ -242,6 +290,9 @@ export function reduce(state: InteractionState, event: InteractionEvent): Reduct
           startScreen: event.screen,
           dragging: false,
           position: null,
+          // Everything on the wall is a target: nothing there is moving.
+          snap: snapContext(scene, [], false),
+          guides: NO_GUIDES,
         });
       }
       // An unselected piece is selected on the press, so a drag that follows moves it.
@@ -270,16 +321,16 @@ export function reduce(state: InteractionState, event: InteractionEvent): Reduct
           return stay(state);
         case 'placingFromLibrary': {
           if (!state.dragging && travelled(state.startScreen, event.screen) < DRAG_THRESHOLD_PX) return stay(state);
-          const position = event.onCanvas === false ? null : placePosition(state.size, state.quantum, event.wall);
-          return stay({ ...state, dragging: true, position });
+          if (event.onCanvas === false) return stay({ ...state, dragging: true, position: null, guides: NO_GUIDES });
+          return stay({ ...state, dragging: true, ...placeAt(state, event.wall, event.snap) });
         }
         case 'pressing': {
           if (travelled(state.startScreen, event.screen) < DRAG_THRESHOLD_PX) return stay(state);
-          return stay(startMoving(state, event.wall) ?? state);
+          return stay(startMoving(state, event.wall, event.snap) ?? state);
         }
         case 'moving': {
           const travel = { x: event.wall.x - state.startWall.x, y: event.wall.y - state.startWall.y };
-          return stay({ ...state, delta: dragDelta(state.limits, state.anchor, travel, state.scene.quantum) });
+          return stay({ ...state, ...dragTo(state, travel, event.snap) });
         }
         case 'pressingEmpty':
           if (travelled(state.startScreen, event.screen) < DRAG_THRESHOLD_PX) return stay(state);

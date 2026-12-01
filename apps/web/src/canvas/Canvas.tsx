@@ -32,13 +32,13 @@ export function Canvas() {
   const doc = useDocStore((s) => s.doc);
   const viewport = useUiStore((s) => s.viewport);
   const selection = useUiStore((s) => s.selection);
-  // The drag's offset and the marquee are deliberately not read here: they change on every
-  // pointer move, and the moving layer and the overlay follow them without this re-rendering.
+  // The drag's offset, the guides, the marquee and the library ghost are deliberately not
+  // read here: they change on every pointer move, and the moving layer and the overlay
+  // follow them without this re-rendering.
   const moving = useTransientStore((s) => s.moving);
   const moveCollisions = useTransientStore((s) => s.moveCollisions);
   const hoverLockedId = useTransientStore((s) => s.hoverLockedId);
   const movingRef = useMoveTransform();
-  const placing = useTransientStore((s) => s.placing);
   const surface = useRef<HTMLDivElement>(null);
   const [view, setView] = useState<Size | null>(null);
 
@@ -137,8 +137,7 @@ export function Canvas() {
             movingRef={movingRef}
             collisions={moveCollisions}
             hoverLockedId={hoverLockedId}
-            placing={placing}
-            overlay={<GestureOverlay doc={doc} wallHeight={wallH} theme={canvasTheme} pxPerUnit={viewport.zoom} />}
+            overlay={<GestureOverlay doc={doc} selection={selection} wallHeight={wallH} theme={canvasTheme} pxPerUnit={viewport.zoom} />}
           />
         )}
       </div>

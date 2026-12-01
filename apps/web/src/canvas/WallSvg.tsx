@@ -1,5 +1,5 @@
 import { fixtureRect, formatLength, wallBounds } from '@salon/geometry';
-import { memo, type ReactNode, type Ref } from 'react';
+import { memo, useMemo, type ReactNode, type Ref } from 'react';
 import { selectCollisions, severityByItem, type Severity } from '../doc/collisions';
 import { fixtureList } from '../doc/fixtures';
 import { itemList } from '../doc/items';
@@ -78,24 +78,34 @@ export const WallSvg = memo(function WallSvg({
   overlay,
   theme = canvasTheme,
 }: WallSvgProps) {
-  const bounds = wallBounds(doc.wall);
+  // Kept the same object from render to render, so the layers under it that have not changed are skipped.
+  const bounds = useMemo(() => wallBounds(doc.wall), [doc.wall]);
   const m = theme.defaultMargin;
   const box = viewBox ?? { x: -m, y: -m, w: bounds.w + 2 * m, h: bounds.h + 2 * m };
   const size = { system: doc.displayUnit, denominator: 16 } as const;
   const scale = pxPerUnit !== undefined && pxPerUnit > 0 ? pxPerUnit : theme.defaultPxPerUnit;
 
-  const allFixtures = fixtureList(doc);
-  const allItems = itemList(doc);
-  const lifted = new Set(moving?.ids ?? []);
-  // A plain drag lifts its pieces out of their layers. A copy drag leaves the originals
-  // where they are and lifts stand-in copies of the items.
-  const leaves = moving === null || moving.copy;
-  const fixtures = leaves ? allFixtures : allFixtures.filter((f) => !lifted.has(f.id));
-  const items = leaves ? allItems : allItems.filter((item) => !lifted.has(item.id));
-  const movingFixtures = moving === null || moving.copy ? [] : allFixtures.filter((f) => lifted.has(f.id));
-  const movingItems = allItems
-    .filter((item) => lifted.has(item.id))
-    .map((item): GalleryItem => (moving?.copy === true ? { ...item, id: previewCopyId(item.id) as GalleryItem['id'], locked: false } : item));
+  // What is drawn in which layer changes with the doc and when a drag starts or ends, not
+  // as the drag goes on: a re-render for new collision colours reuses all of this.
+  const { allFixtures, allItems, lifted, fixtures, items, movingFixtures, movingItems } = useMemo(() => {
+    const allFixtures = fixtureList(doc);
+    const allItems = itemList(doc);
+    const lifted = new Set(moving?.ids ?? []);
+    // A plain drag lifts its pieces out of their layers. A copy drag leaves the originals
+    // where they are and lifts stand-in copies of the items.
+    const leaves = moving === null || moving.copy;
+    return {
+      allFixtures,
+      allItems,
+      lifted,
+      fixtures: leaves ? allFixtures : allFixtures.filter((f) => !lifted.has(f.id)),
+      items: leaves ? allItems : allItems.filter((item) => !lifted.has(item.id)),
+      movingFixtures: moving === null || moving.copy ? [] : allFixtures.filter((f) => lifted.has(f.id)),
+      movingItems: allItems
+        .filter((item) => lifted.has(item.id))
+        .map((item): GalleryItem => (moving?.copy === true ? { ...item, id: previewCopyId(item.id) as GalleryItem['id'], locked: false } : item)),
+    };
+  }, [doc, moving]);
 
   // At rest the collisions are the doc's own (memoized); mid-drag they follow the preview.
   const collisions = liveCollisions ?? severityByItem(selectCollisions(doc));
