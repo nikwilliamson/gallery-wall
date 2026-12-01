@@ -1,16 +1,19 @@
 import { useEffect, useRef, type PointerEvent as ReactPointerEvent } from 'react';
+import { POSITION_QUANTUM } from '../doc/fixtures';
 import type { FixtureId, ItemId, WallDoc } from '../doc/types';
 import { beginGesture } from '../interaction/gesture';
 import { IDLE, reduce, type InteractionEvent, type InteractionState, type PointerTarget } from '../interaction/machine';
-import { collisionPreviewer } from '../interaction/preview';
+import { collisionPreviewer, resizeCollisionPreviewer } from '../interaction/preview';
+import { HANDLES, resizePieceOf, type Handle } from '../interaction/resize';
 import { sceneOf } from '../interaction/scene';
 import { resolveClickTarget } from '../interaction/selection';
 import { readoutsFor, snapThreshold } from '../interaction/snap';
+import { updateItem } from '../store/actions/items';
 import { duplicatePieces, movePieces } from '../store/actions/selection';
 import { docStore } from '../store/useDocStore';
 import { transientStore } from '../store/useTransientStore';
 import { uiStore } from '../store/useUiStore';
-import { snapHeldOff, watchSnapModifier } from './snapModifier';
+import { heldKeys, watchHeldKeys, type HeldKeys } from './snapModifier';
 import { screenToWall, type Point, type Size } from './viewport';
 
 export interface CanvasPointerHandlers {
@@ -27,8 +30,21 @@ function idAt(e: ReactPointerEvent<HTMLElement>): string | null {
   return hit?.getAttribute('data-id') ?? null;
 }
 
-/** What a press here is on. Every click goes through `resolveClickTarget`. */
+/** The resize handle under the pointer, if it belongs to an unlocked gallery item. */
+function handleAt(e: ReactPointerEvent<HTMLElement>): PointerTarget | null {
+  const hit = e.target instanceof Element ? e.target.closest('[data-handle]') : null;
+  const handle = hit?.getAttribute('data-handle') as Handle | null | undefined;
+  const id = hit?.getAttribute('data-handle-for');
+  if (handle === null || handle === undefined || id === null || id === undefined || !HANDLES.includes(handle)) return null;
+  const item = docStore.getState().doc.items[id as ItemId];
+  if (item === undefined || item.locked) return null;
+  return { kind: 'handle', id: item.id, handle, piece: resizePieceOf(item, POSITION_QUANTUM) };
+}
+
+/** What a press here is on. Every click on a piece goes through `resolveClickTarget`. */
 function targetAt(e: ReactPointerEvent<HTMLElement>): PointerTarget {
+  const handle = handleAt(e);
+  if (handle !== null) return handle;
   const raw = idAt(e);
   const id = raw === null ? null : resolveClickTarget(docStore.getState().doc, uiStore.getState(), raw);
   return id === null ? { kind: 'empty' } : { kind: 'piece', id };
@@ -41,7 +57,8 @@ function targetAt(e: ReactPointerEvent<HTMLElement>): PointerTarget {
  * decisions are made by the pure reducer in `interaction/machine.ts`; this turns DOM events
  * into its events and carries out its effects: selection goes to the UI store, the drag
  * and marquee previews to the transient store, and the finished move or copy to the doc as
- * one commit.
+ * one commit. A drag that starts on a resize handle goes the same way: the preview of the
+ * resized piece to the transient store, the finished size to the doc as one commit.
  *
  * `enabled` is false while a pan owns the primary button (space held).
  */
@@ -53,22 +70,37 @@ export function useCanvasPointer(view: Size | null, enabled: boolean): CanvasPoi
   const collisions = useRef<{ ids: readonly string[]; doc: WallDoc; at: ReturnType<typeof collisionPreviewer> } | null>(null);
   /** Where the pointer last was, so the drag can be worked out again when only a key changed. */
   const lastMove = useRef<{ screen: Point; wall: Point } | null>(null);
-  /** Cmd/Ctrl is held: the drag keeps to the grid and ignores the guides. */
-  const snapOff = useRef(false);
+  /** The collision preview of the resize in flight, made when it starts. */
+  const resizeCollisions = useRef<{ id: string; doc: WallDoc; at: ReturnType<typeof resizeCollisionPreviewer> } | null>(null);
+  /**
+   * The keys held: Cmd/Ctrl keeps the drag to the grid and ignores the guides; Shift and
+   * Alt change how a resize behaves.
+   */
+  const keys = useRef<HeldKeys>({ snapOff: false, shift: false, alt: false });
 
   /** How far a guide pulls right now, in wall units, or null while snapping is off. */
   const snapNow = (): number | null => {
     const viewport = uiStore.getState().viewport;
-    return snapOff.current || viewport === null ? null : snapThreshold(viewport.zoom);
+    return keys.current.snapOff || viewport === null ? null : snapThreshold(viewport.zoom);
   };
+  /** The `move` event for the pointer at `at` with the keys as they are held now. */
+  const moveEvent = (at: { screen: Point; wall: Point }): InteractionEvent => ({
+    type: 'move',
+    ...at,
+    snap: snapNow(),
+    mods: { shift: keys.current.shift, alt: keys.current.alt },
+  });
 
   const dispatch = (event: InteractionEvent): void => {
     const { state: next, effects } = reduce(state.current, event);
     state.current = next;
     for (const effect of effects) {
       if (effect.type === 'select') uiStore.getState().setSelection(effect.ids as Array<ItemId | FixtureId>);
+      else if (effect.type === 'key') uiStore.getState().toggleKeyObject(effect.id as ItemId);
       else if (effect.type === 'move') movePieces(docStore, effect.ids, effect.delta);
       else if (effect.type === 'duplicate') duplicatePieces(docStore, uiStore, effect.ids, effect.delta);
+      // One commit, labelled "Resize Frame 3"; a frame's size preset follows the new size.
+      else if (effect.type === 'resize') updateItem(docStore, effect.id as ItemId, { rect: effect.rect });
     }
     const transient = transientStore.getState();
     if (next.mode === 'moving') {
@@ -88,7 +120,20 @@ export function useCanvasPointer(view: Size | null, enabled: boolean): CanvasPoi
     } else {
       collisions.current = null;
       transient.setMove(null);
-      transient.setSnap(null);
+    }
+    if (next.mode === 'resizing' && next.dragging) {
+      const doc = docStore.getState().doc;
+      if (resizeCollisions.current?.id !== next.id || resizeCollisions.current.doc !== doc) {
+        resizeCollisions.current = { id: next.id, doc, at: resizeCollisionPreviewer(doc, next.id) };
+      }
+      transient.setResize({ id: next.id, rect: next.rect, sizeName: next.sizeName, collisions: resizeCollisions.current.at(next.rect) });
+      // The guides the dragged edges are on. The four gap readouts are left out while the
+      // size readout is up: they come back when the piece is at rest.
+      transient.setSnap({ guides: next.guides, readouts: null });
+    } else {
+      resizeCollisions.current = null;
+      transient.setResize(null);
+      if (next.mode !== 'moving') transient.setSnap(null);
     }
     transient.setMarquee(next.mode === 'marquee' ? next.rect : null);
   };
@@ -99,6 +144,7 @@ export function useCanvasPointer(view: Size | null, enabled: boolean): CanvasPoi
       endGesture.current?.();
       const transient = transientStore.getState();
       transient.setMove(null);
+      transient.setResize(null);
       transient.setSnap(null);
       transient.setMarquee(null);
       transient.setHoverLocked(null);
@@ -147,14 +193,16 @@ export function useCanvasPointer(view: Size | null, enabled: boolean): CanvasPoi
       if (state.current.mode === 'idle') return;
       pointer.current = e.pointerId;
       e.currentTarget.setPointerCapture(e.pointerId);
-      snapOff.current = snapHeldOff(e);
+      keys.current = heldKeys(e);
       // Escape cancels the gesture; the pointer is still down, and what it does next is ignored.
       const endEscape = beginGesture(() => dispatch({ type: 'cancel' }));
-      // Pressing or letting go of Cmd/Ctrl mid-drag turns snapping off or on where the pointer is.
-      const endKeys = watchSnapModifier((off) => {
-        if (off === snapOff.current) return;
-        snapOff.current = off;
-        if (lastMove.current !== null) dispatch({ type: 'move', ...lastMove.current, snap: snapNow() });
+      // Pressing or letting go of a modifier mid-drag takes effect where the pointer is:
+      // Cmd/Ctrl turns snapping off or on, Shift and Alt change a resize.
+      const endKeys = watchHeldKeys((held) => {
+        const was = keys.current;
+        if (held.snapOff === was.snapOff && held.shift === was.shift && held.alt === was.alt) return;
+        keys.current = held;
+        if (lastMove.current !== null) dispatch(moveEvent(lastMove.current));
       });
       endGesture.current = () => {
         endKeys();
@@ -166,9 +214,9 @@ export function useCanvasPointer(view: Size | null, enabled: boolean): CanvasPoi
       if (pointer.current !== e.pointerId) return;
       const at = points(e);
       if (at === null) return;
-      snapOff.current = snapHeldOff(e);
+      keys.current = heldKeys(e);
       lastMove.current = at;
-      dispatch({ type: 'move', ...at, snap: snapNow() });
+      dispatch(moveEvent(at));
     },
     onPointerUp: (e) => finish(e, 'up'),
     onPointerCancel: (e) => finish(e, 'cancel'),

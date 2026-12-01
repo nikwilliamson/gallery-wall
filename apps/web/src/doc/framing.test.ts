@@ -3,6 +3,10 @@ import { describe, expect, it } from 'vitest';
 import { createFrame } from './defaults';
 import {
   colorName,
+  contentSize,
+  frameSizeName,
+  matInsets,
+  nearestFrameSize,
   defaultMat,
   FRAME_COLORS,
   FRAME_SIZES,
@@ -207,5 +211,64 @@ describe('defaultMat', () => {
     expect(mat).toEqual({ color: 'bright-white', top: inches(1), side: inches(1), bottom: inches(1) });
     expect(openingFor(size(5, 7), inches(1), mat)).toEqual(size(1, 3));
     expect(defaultMat(size(3, 3), inches(1), null)).toBeNull();
+  });
+});
+
+describe('rotation', () => {
+  const mat = { color: 'bright-white', top: inches(2), side: inches(1.5), bottom: inches(3) };
+
+  it('turns the mat with the frame: at 90° the bottom is on the left and the top on the right', () => {
+    expect(matInsets(mat)).toEqual({ left: inches(1.5), right: inches(1.5), top: inches(2), bottom: inches(3) });
+    expect(matInsets(mat, 90)).toEqual({ left: inches(3), right: inches(2), top: inches(1.5), bottom: inches(1.5) });
+    expect(matInsets(null, 90)).toEqual({ left: 0, right: 0, top: 0, bottom: 0 });
+  });
+
+  it('gives a rotated frame the same opening, on its side', () => {
+    // 16 x 20, 1" moulding: 11 x 13 unrotated.
+    expect(openingFor(size(16, 20), inches(1), mat)).toEqual(size(11, 13));
+    expect(openingFor(size(20, 16), inches(1), mat, 90)).toEqual(size(13, 11));
+    const frame = createFrame(rect(0, 0, inches(20), inches(16)), { mat, rotation: 90 });
+    expect(frameOpening(frame)).toEqual(size(13, 11));
+    // A mat that only fits one way round.
+    const heavy = { color: 'black', top: inches(4), side: inches(1), bottom: inches(5) };
+    expect(openingFor(size(10, 12), inches(1), heavy)).toEqual(size(6, 1));
+    expect(openingFor(size(10, 12), inches(1), heavy, 90)).toBeNull();
+  });
+
+  it('swaps a size between as hung and as made', () => {
+    expect(contentSize(size(20, 16))).toEqual(size(20, 16));
+    expect(contentSize(size(20, 16), 90)).toEqual(size(16, 20));
+  });
+});
+
+describe('nearestFrameSize', () => {
+  it('finds a standard size within the threshold on both sides, either way up', () => {
+    expect(nearestFrameSize(178, 220, 6)).toMatchObject({ size: { id: '11x14' }, w: 176, h: 224 });
+    expect(nearestFrameSize(220, 178, 6)).toMatchObject({ size: { id: '11x14' }, w: 224, h: 176 });
+    expect(nearestFrameSize(178, 216, 6)).toBeNull();
+    expect(nearestFrameSize(192, 192, 0)).toMatchObject({ size: { id: '12x12' }, w: 192, h: 192 });
+  });
+
+  it('takes the nearest when two are in range', () => {
+    // Between 11 x 14 (176 x 224) and 12 x 16 (192 x 256), nearer the first.
+    expect(nearestFrameSize(182, 236, 20)?.size.id).toBe('11x14');
+    expect(nearestFrameSize(188, 246, 20)?.size.id).toBe('12x16');
+  });
+
+  it('needs a side that is not free to match exactly', () => {
+    // 18" wide: 18 x 24 is the only size with that side.
+    expect(nearestFrameSize(288, 380, 6, { w: false, h: true })).toMatchObject({ size: { id: '18x24' }, h: 384 });
+    expect(nearestFrameSize(286, 380, 6, { w: false, h: true })).toBeNull();
+    expect(nearestFrameSize(380, 288, 6, { w: true, h: false })).toMatchObject({ size: { id: '18x24' }, w: 384 });
+  });
+
+  it('names a size the way the piece hangs', () => {
+    const s = frameSize('11x14');
+    if (s === null) throw new Error('no 11x14');
+    expect(frameSizeName(s, 176, 224)).toBe('11 × 14');
+    expect(frameSizeName(s, 224, 176)).toBe('14 × 11');
+    const a4 = frameSize('a4');
+    if (a4 === null) throw new Error('no A4');
+    expect(frameSizeName(a4, 187, 132)).toBe('A4');
   });
 });

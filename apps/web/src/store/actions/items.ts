@@ -4,6 +4,7 @@
  * cross-references intact and honour `locked`.
  */
 import { castDraft, type Draft } from 'immer';
+import { bulkUpdate, type BulkChange, type BulkResult } from '../../doc/bulk';
 import { sizePresetFor, type Orientation } from '../../doc/framing';
 import { defaultItemRect, itemName } from '../../doc/items';
 import { createPiece, libraryPiece, pieceSize } from '../../doc/library';
@@ -128,6 +129,30 @@ export function updateItem(store: DocStore, id: ItemId, change: ItemChange): voi
     const item = draft.items[id];
     if (item !== undefined) Object.assign(item, applied);
   });
+}
+
+/**
+ * Sets one field on every piece named by `ids` that has it (SEL-4, FRAME-3), as one undo
+ * step: "Set frame colour on 5 pieces". Locked pieces take style edits like any other
+ * (LOCK-1). All or nothing: when the value would leave any piece invalid, nothing is
+ * committed and the result carries the message to show. A change that alters nothing is
+ * fine and is not an undo step.
+ */
+export function bulkEdit(store: DocStore, ids: readonly string[], change: BulkChange): BulkResult {
+  const { doc } = store.getState();
+  const items = ids.flatMap((id) => {
+    const item = doc.items[id as ItemId];
+    return item === undefined ? [] : [item];
+  });
+  const result = bulkUpdate(items, change);
+  if (!result.ok || result.updates.length === 0) return result;
+  store.getState().commit(result.label, (draft) => {
+    for (const { id, patch } of result.updates) {
+      const item = draft.items[id];
+      if (item !== undefined) Object.assign(item, patch);
+    }
+  });
+  return result;
 }
 
 /**

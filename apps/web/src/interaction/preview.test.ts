@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { createEmptyDoc, createFrame } from '../doc/defaults';
 import { newFixtureId, newItemId } from '../doc/ids';
 import type { ItemId, WallDoc } from '../doc/types';
-import { collisionPreviewer, previewCollisions, previewCopyId, previewPieces } from './preview';
+import { collisionPreviewer, previewCollisions, previewCopyId, previewPieces, resizeCollisionPreviewer } from './preview';
 
 const id = (raw: string): ItemId => newItemId(() => raw);
 
@@ -138,5 +138,28 @@ describe('collisionPreviewer', () => {
     // 80" right puts `a` on top of `b`; 71" right leaves them 1" apart.
     expect(sorted(preview({ x: inches(80), y: 0 }))).toEqual([['a', 'red'], ['b', 'red']]);
     expect(sorted(preview({ x: inches(71), y: 0 }))).toEqual([['a', 'amber'], ['b', 'amber']]);
+  });
+});
+
+describe('resizeCollisionPreviewer', () => {
+  it('follows the piece as it is resized, and matches the collisions of a doc with that rect', () => {
+    const doc = wall();
+    const at = resizeCollisionPreviewer(doc, 'a');
+    const a = doc.items[id('a')];
+    if (a === undefined) throw new Error('no a');
+    expect(at(a.rect).size).toBe(0);
+    // Stretched right until it is under the gap from `b` (100"), then onto it.
+    const near = rect(inches(20), inches(43), inches(79), inches(10));
+    expect(at(near)).toEqual(previewCollisions({ ...doc, items: { ...doc.items, [a.id]: { ...a, rect: near } } }, null, { x: 0, y: 0 }));
+    expect(at(near).get('a')).toBe('red'); // across the switch
+    const over = rect(inches(20), inches(43), inches(84), inches(10));
+    expect(at(over).get('b')).toBe('red');
+    // Back at its own size, nothing collides again.
+    expect(at(a.rect).size).toBe(0);
+  });
+
+  it('gives the doc’s own collisions for an id it does not have', () => {
+    const doc = wall();
+    expect(resizeCollisionPreviewer(doc, 'ghost')(rect(0, 0, 16, 16))).toEqual(previewCollisions(doc, null, { x: 0, y: 0 }));
   });
 });

@@ -7,7 +7,7 @@ import { collisionsWith, selectCollisions, severityByItem, type Severity } from 
 import { fixtureList, fixtureMovedBy } from '../doc/fixtures';
 import { itemList, itemMovedBy } from '../doc/items';
 import { selectKeepOuts } from '../doc/selectors';
-import type { Fixture, FixtureId, GalleryItem, WallDoc } from '../doc/types';
+import type { Fixture, FixtureId, GalleryItem, Rect, WallDoc } from '../doc/types';
 
 /** What is being dragged. Matches the transient store's `MoveSet`. */
 export interface MovingPieces {
@@ -76,16 +76,25 @@ export function collisionPreviewer(doc: WallDoc, moving: MovingPieces): (delta: 
   const movers = all
     .filter((item) => ids.has(item.id))
     .map((item): GalleryItem => (moving.copy ? { ...item, id: previewCopyId(item.id) as GalleryItem['id'], locked: false } : item));
+  const against = collisionsAgainst(doc, statics);
+  return (delta) => against(movers.map((item) => itemMovedBy(item, delta)));
+}
+
+/**
+ * The collisions of the wall with `statics` where they are and some other items as given
+ * on each call. What `statics` do to each other is worked out once; a call adds the given
+ * items against them, against the fixtures and trim, and against each other.
+ */
+function collisionsAgainst(doc: WallDoc, statics: readonly GalleryItem[]): (changed: readonly GalleryItem[]) => Map<string, Severity> {
   const obstacles = selectKeepOuts(doc);
   const wall = wallBounds(doc.wall);
   const { minGap } = doc.constraints;
   const base = severityByItem(findCollisions(statics, obstacles, doc.constraints, wall));
 
-  return (delta) => {
-    const moved = movers.map((item) => itemMovedBy(item, delta));
+  return (changed) => {
     const out = new Map(base);
-    for (const [id, severity] of severityByItem(findCollisions(moved, obstacles, doc.constraints, wall))) out.set(id, severity);
-    for (const mover of moved) {
+    for (const [id, severity] of severityByItem(findCollisions(changed, obstacles, doc.constraints, wall))) out.set(id, severity);
+    for (const mover of changed) {
       for (const other of statics) {
         const gap = separation(mover.rect, other.rect);
         if (gap >= minGap) continue;
@@ -96,4 +105,20 @@ export function collisionPreviewer(doc: WallDoc, moving: MovingPieces): (delta: 
     }
     return out;
   };
+}
+
+/**
+ * The collisions of the wall with the item `id` at another rect, for a resize in flight:
+ * made once when the drag starts and called with the preview rect on every frame. An
+ * unknown id gives the doc's own collisions.
+ */
+export function resizeCollisionPreviewer(doc: WallDoc, id: string): (rect: Rect) => Map<string, Severity> {
+  const all = itemList(doc);
+  const item = all.find((other) => other.id === id);
+  if (item === undefined) return () => severityByItem(selectCollisions(doc));
+  const against = collisionsAgainst(
+    doc,
+    all.filter((other) => other.id !== id),
+  );
+  return (rect) => against([{ ...item, rect }]);
 }

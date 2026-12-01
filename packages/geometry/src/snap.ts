@@ -67,6 +67,18 @@ const LO = 1;
 const MID = 2;
 const HI = 4;
 const LINE_BITS: readonly number[] = [LO, MID, HI];
+const ALL_LINES = LO | MID | HI;
+
+/** One edge of a box on an axis: its low side (left, bottom) or its high side (right, top). */
+export type EdgeSide = 'lo' | 'hi';
+
+/** The edges of a box that a resize is dragging: at most one per axis. */
+export interface DraggedEdges {
+  readonly x?: EdgeSide | null;
+  readonly y?: EdgeSide | null;
+}
+
+const edgeBit = (side: EdgeSide | null | undefined): number => (side === 'lo' ? LO : side === 'hi' ? HI : 0);
 
 /** One axis of the index: parallel arrays, sorted by `pos2`. */
 interface AxisIndex {
@@ -248,6 +260,7 @@ function pick(
   threshold: number,
   quantum: number,
   gaps: boolean,
+  lines: number = ALL_LINES,
 ): number {
   let best = -1;
   let bestOff = 0;
@@ -257,6 +270,7 @@ function pick(
   let bestSrc = 0;
   for (let line = 0; line < 3; line++) {
     const bit = LINE_BITS[line] as number;
+    if ((lines & bit) === 0) continue;
     const mine = line2(pos, size, line);
     const max = mine + 2 * threshold;
     for (let i = lowerBound(ax.pos2, ax.n, mine - 2 * threshold); i < ax.n && (ax.pos2[i] as number) <= max; i++) {
@@ -307,11 +321,13 @@ function collectGuides(
   size: number,
   otherLo: number,
   otherHi: number,
+  lines: number = ALL_LINES,
 ): void {
   const ax = index[axis];
   const first = out.length;
   for (let line = 0; line < 3; line++) {
     const bit = LINE_BITS[line] as number;
+    if ((lines & bit) === 0) continue;
     const mine = line2(pos, size, line);
     // An edge must be exact. A center may be half a unit off: an odd size on a whole line (A-1).
     const slack = line === 1 ? 1 : 0;
@@ -353,12 +369,43 @@ function collectGuides(
 /**
  * Every guide the box sits on where it is: x-axis lines (vertical on the wall) first.
  * `snapMove` reports these for the snapped position; they are also true of a box at rest.
+ * With `edges` (a resize), only the guides those edges are on: the edges that are not
+ * being dragged, and the centers, report nothing.
  */
-export function guidesAt(box: Rect, index: SnapIndex): SnapGuide[] {
+export function guidesAt(box: Rect, index: SnapIndex, edges?: DraggedEdges): SnapGuide[] {
   const out: SnapGuide[] = [];
-  collectGuides(out, index, 'x', box.x, box.w, box.y, box.y + box.h);
-  collectGuides(out, index, 'y', box.y, box.h, box.x, box.x + box.w);
+  const xLines = edges === undefined ? ALL_LINES : edgeBit(edges.x);
+  const yLines = edges === undefined ? ALL_LINES : edgeBit(edges.y);
+  if (xLines !== 0) collectGuides(out, index, 'x', box.x, box.w, box.y, box.y + box.h, xLines);
+  if (yLines !== 0) collectGuides(out, index, 'y', box.y, box.h, box.x, box.x + box.w, yLines);
   return out;
+}
+
+/**
+ * Snaps the edges a resize is dragging (SEL-5): returns how far each should move to sit on
+ * the nearest candidate line within `threshold`, zero where nothing is in range or the
+ * axis has no dragged edge. Only those edges offer lines: the rest of the box, and its
+ * centers, do not snap. The rules are `snapMove`'s: a snapped edge is on the `quantum`
+ * grid, within one unit of its line, and a 'gap' line counts only while the box overlaps
+ * the neighbor on the other axis and only for the edge that faces it. The x edge is
+ * snapped first, and the y edge against the box as that leaves it.
+ */
+export function snapEdges(box: Rect, edges: DraggedEdges, index: SnapIndex, threshold: Sx, quantum: Sx = sx(2)): { dx: Sx; dy: Sx } {
+  const edgeAt = (pos: number, size: number, side: EdgeSide): number => (side === 'lo' ? pos : pos + size);
+  let dx = 0;
+  if (edges.x === 'lo' || edges.x === 'hi') {
+    // The edge is a box of no size: its one line is the low or the high edge, as dragged.
+    const at = edgeAt(box.x, box.w, edges.x);
+    dx = correction(index.x, pick(index.x, at, 0, box.y, box.y + box.h, threshold, quantum, true, edgeBit(edges.x)), at, 0, quantum);
+  }
+  let dy = 0;
+  if (edges.y === 'lo' || edges.y === 'hi') {
+    const x0 = box.x + (edges.x === 'lo' ? dx : 0);
+    const x1 = box.x + box.w + (edges.x === 'hi' ? dx : 0);
+    const at = edgeAt(box.y, box.h, edges.y);
+    dy = correction(index.y, pick(index.y, at, 0, Math.min(x0, x1), Math.max(x0, x1), threshold, quantum, true, edgeBit(edges.y)), at, 0, quantum);
+  }
+  return { dx: sx(dx), dy: sx(dy) };
 }
 
 /**

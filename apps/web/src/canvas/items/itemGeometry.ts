@@ -4,6 +4,7 @@
  * the PDF. Every result is clamped so a doc with impossible numbers (moulding wider than
  * the frame) still draws something sensible and never a negative size.
  */
+import { FLOATER_GAP, matInsets } from '../../doc/framing';
 import type { CanvasItem, FrameItem, MirrorItem } from '../../doc/types';
 import type { Box } from '../viewport';
 
@@ -32,19 +33,21 @@ export interface FrameGeometry {
 }
 
 /**
- * Moulding, mat and opening as nested boxes. The mat's top and bottom are taken in wall
- * terms: `top` comes off the top edge (the higher y).
+ * Moulding, mat and opening as nested boxes, as the frame hangs. Unrotated, the mat's
+ * `top` comes off the top edge (the higher y) and its `bottom` off the bottom. A frame at
+ * `rotation` 90 has been turned a quarter turn clockwise, and its mat with it: the bottom
+ * width is on the left and the top width on the right (`matInsets`).
  */
-export function frameGeometry(item: Pick<FrameItem, 'rect' | 'frameWidth' | 'mat'>): FrameGeometry {
+export function frameGeometry(item: Pick<FrameItem, 'rect' | 'frameWidth' | 'mat'> & { readonly rotation?: 0 | 90 }): FrameGeometry {
   const outer: Box = item.rect;
   const sight = inset(outer, Math.min(item.frameWidth, maxBand(outer)));
   const { mat } = item;
   if (mat === null) return { outer, sight, opening: sight, hasMat: false };
-  return { outer, sight, opening: insetBox(sight, mat.side, mat.bottom, mat.side, mat.top), hasMat: true };
+  const m = matInsets(mat, item.rotation ?? 0);
+  return { outer, sight, opening: insetBox(sight, m.left, m.bottom, m.right, m.top), hasMat: true };
 }
 
-/** The shadow gap between a floater frame and the canvas it floats: 1/4". */
-export const FLOATER_GAP = 4;
+export { FLOATER_GAP };
 
 export interface CanvasGeometry {
   readonly outer: Box;

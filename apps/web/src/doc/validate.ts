@@ -4,7 +4,7 @@
  * is parsed (`parseSize`, `parseDistance`); these are the checks that need the wall.
  */
 import { formatDocLength } from './display';
-import { normalizeHex, openingFor, type Size } from './framing';
+import { normalizeHex, openingFor, type Rotation, type Size } from './framing';
 import type { MatSpec, Rect, Sx, UnitSystem } from './types';
 
 export type Check = (value: Sx) => string | null;
@@ -68,6 +68,8 @@ export interface FrameTrial {
   readonly outer: Size;
   readonly frameWidth: Sx;
   readonly mat: MatSpec | null;
+  /** Which way up the frame hangs; the mat turns with it. Left out: unrotated. */
+  readonly rotation?: Rotation;
 }
 
 /**
@@ -76,8 +78,8 @@ export interface FrameTrial {
  */
 export function checkLeavesOpening(what: string, apply: (value: Sx) => FrameTrial): Check {
   return (value) => {
-    const { outer, frameWidth, mat } = apply(value);
-    if (openingFor(outer, frameWidth, mat) !== null) return null;
+    const { outer, frameWidth, mat, rotation } = apply(value);
+    if (openingFor(outer, frameWidth, mat, rotation) !== null) return null;
     return mat === null ? `The moulding leaves no opening at ${what}` : `The moulding and mat leave no opening at ${what}`;
   };
 }

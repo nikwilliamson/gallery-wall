@@ -111,6 +111,58 @@ function MoveReadout({ doc, wallHeight, theme, pxPerUnit }: Shared & { doc: Wall
   );
 }
 
+/**
+ * The size of the piece being resized, under it: width × height in the doc's display unit
+ * and, when that is exactly a standard frame size, a tag naming it (`11 × 14`). Sized in
+ * screen pixels and laid out from an estimate of the text's width, side by side.
+ */
+function ResizeReadout({ doc, wallHeight, theme, pxPerUnit }: Shared & { doc: WallDoc }) {
+  const resizing = useTransientStore((s) => s.resizing);
+  if (resizing === null) return null;
+  const { rect, sizeName } = resizing;
+  const text = formatDocSize(rect.w, rect.h, doc.displayUnit);
+  const box = rectToSvg(rect, wallHeight);
+  const px = 1 / pxPerUnit;
+  const pillH = (theme.readoutFontPx + 8) * px;
+  const sizeW = (textWidthPx(text, theme.readoutFontPx) + 2 * PILL_PAD_PX) * px;
+  const tagW = sizeName === null ? 0 : (textWidthPx(sizeName, theme.readoutFontPx) + 2 * PILL_PAD_PX) * px;
+  const between = sizeName === null ? 0 : 4 * px;
+  const left = box.x + box.width / 2 - (sizeW + between + tagW) / 2;
+  const top = box.y + box.height + (theme.selectionOffsetPx + theme.readoutGapPx) * px;
+  const label = {
+    y: top + pillH / 2,
+    textAnchor: 'middle',
+    dominantBaseline: 'central',
+    fontSize: theme.readoutFontPx * px,
+    fontFamily: theme.labelFontFamily,
+  } as const;
+  return (
+    <g data-part="resize-readout">
+      <rect x={left} y={top} width={sizeW} height={pillH} rx={pillH / 2} fill={theme.readoutFill} />
+      <text data-part="resize-readout-text" x={left + sizeW / 2} {...label} fill={theme.readoutText}>
+        {text}
+      </text>
+      {sizeName !== null && (
+        <g data-part="size-tag">
+          <rect
+            x={left + sizeW + between}
+            y={top}
+            width={tagW}
+            height={pillH}
+            rx={pillH / 2}
+            fill={theme.sizeTagFill}
+            stroke={theme.selectionStroke}
+            strokeWidth={px}
+          />
+          <text x={left + sizeW + between + tagW / 2} {...label} fontWeight={600} fill={theme.sizeTagText}>
+            {sizeName}
+          </text>
+        </g>
+      )}
+    </g>
+  );
+}
+
 /** The library piece held over the wall. Its own subscriber, so the wall is not re-rendered as it moves. */
 function Placing(shared: Shared) {
   const placing = useTransientStore((s) => s.placing);
@@ -119,8 +171,8 @@ function Placing(shared: Shared) {
 
 /**
  * What the gesture in flight draws over the wall: the ghost of a library piece, the smart
- * guides and gap readouts, the marquee, and the bounding box and readout of a
- * multi-selection being dragged. Each part reads the transient store itself, so these are
+ * guides and gap readouts, the marquee, the bounding box and readout of a
+ * multi-selection being dragged, and the size readout of a piece being resized. Each part reads the transient store itself, so these are
  * the only parts of the canvas that re-render on each frame of a gesture.
  */
 export function GestureOverlay({ doc, selection, ...shared }: Shared & { doc: WallDoc; selection: readonly string[] }) {
@@ -131,6 +183,7 @@ export function GestureOverlay({ doc, selection, ...shared }: Shared & { doc: Wa
       <SnapOverlay doc={doc} selection={selection} {...shared} />
       {marquee !== null && <Marquee box={marquee} {...shared} />}
       <MoveReadout doc={doc} {...shared} />
+      <ResizeReadout doc={doc} {...shared} />
     </>
   );
 }

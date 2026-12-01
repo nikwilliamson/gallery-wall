@@ -1,11 +1,13 @@
+import { RotateCw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { collisionsForItem, describeCollision, selectCollisions } from '../../doc/collisions';
-import { itemName, ITEM_TYPE_NAMES } from '../../doc/items';
+import { canRotate, itemName, ITEM_TYPE_NAMES } from '../../doc/items';
 import type { GalleryItem, ItemId } from '../../doc/types';
 import { removeItem, updateItem, type ItemChange } from '../../store/actions/items';
-import { setItemsLocked, setMountFixed } from '../../store/actions/selection';
+import { rotatePieces, setItemsLocked, setMountFixed } from '../../store/actions/selection';
 import { docStore, useDocStore } from '../../store/useDocStore';
 import { uiStore } from '../../store/useUiStore';
+import { ArrangeSection } from './ArrangeSection';
 import { CanvasPlacement, CanvasStyle } from './CanvasFields';
 import { CheckField, TextField } from './fields';
 import { FramePlacement, FrameStyle } from './FrameFields';
@@ -76,8 +78,22 @@ export function ItemInspector({ item }: { item: GalleryItem }) {
         {item.type === 'canvas' && <CanvasPlacement item={item} {...fields} />}
         {item.type === 'mirror' && <MirrorPlacement item={item} {...fields} />}
         {(item.type === 'tv' || item.type === 'shelf' || item.type === 'object') && <PlacementFields item={item} {...fields} />}
+        {canRotate(item) && (
+          <Button
+            variant="outline"
+            size="sm"
+            className="self-start"
+            title="Turn the piece a quarter turn about its centre (R)"
+            disabled={item.locked}
+            onClick={() => rotatePieces(docStore, [item.id])}
+          >
+            <RotateCw data-icon="inline-start" />
+            Rotate 90°
+          </Button>
+        )}
         {item.locked && <LockedNote />}
       </section>
+      <ArrangeSection ids={[item.id]} />
       {item.type === 'frame' && <FrameStyle item={item} {...fields} />}
       {item.type === 'canvas' && <CanvasStyle item={item} {...fields} />}
       {item.type === 'mirror' && <MirrorStyle item={item} {...fields} />}

@@ -4,20 +4,26 @@
  * events and carry out the effects it returns, so it is unit-tested on its own.
  *
  * Gestures:
- * - click a piece to select it; Shift- or Cmd/Ctrl-click to toggle it in or out;
+ * - click a piece to select it; Shift- or Cmd/Ctrl-click to toggle it in or out; click a
+ *   gallery item that is already one of several selected to make it the key object that
+ *   the others align to (SNAP-3), and once more to let it go;
  * - drag a piece to move it and, if it is selected, everything movable selected with it;
  *   with Alt held when the press starts, the drag moves copies and leaves the originals;
  * - click empty wall to clear the selection, or drag from it to draw a marquee;
- * - drag a piece out of the library onto the wall (`placingFromLibrary`).
+ * - drag a piece out of the library onto the wall (`placingFromLibrary`);
+ * - drag one of the eight handles of the one selected, unlocked gallery item to resize it
+ *   (`resizing`): Shift flips the aspect lock, Alt resizes about the centre, and the size
+ *   snaps to the standard sizes and the dragged edges to the smart guides.
  *
  * A move or a library drag that includes gallery items snaps to smart guides (SNAP-1): the
  * snap index is built when the drag starts, and each `move` event says how far a line
  * pulls just then (`snap`), or that snapping is off (the modifier is held).
  */
-import type { SnapGuide } from '@salon/geometry';
+import type { Rect, SnapGuide } from '@salon/geometry';
 import type { Box, Point } from '../canvas/viewport';
 import { boundsOf, dragDelta, moveLimits, type MoveLimits } from './move';
 import { EMPTY_SCENE, type Scene } from './scene';
+import { resizeDrag, type Handle, type ResizePiece } from './resize';
 import { addIds, marqueeIds } from './selection';
 import { snapContext, snapOffset, type SnapContext } from './snap';
 
@@ -47,6 +53,8 @@ export type PointerTarget =
   | { readonly kind: 'piece'; readonly id: string }
   /** A press on a library entry. The piece is placed centred on the pointer, on `quantum`. */
   | { readonly kind: 'library'; readonly pieceId: string; readonly size: PieceSize; readonly quantum: number }
+  /** A resize handle of the gallery item `id`. `piece` says how that item resizes (`resizePieceOf`). */
+  | { readonly kind: 'handle'; readonly id: string; readonly handle: Handle; readonly piece: ResizePiece }
   | { readonly kind: 'empty' };
 
 export type InteractionEvent =
@@ -76,6 +84,8 @@ export type InteractionEvent =
        * left out: no snapping, just the grid (Cmd/Ctrl is held).
        */
       readonly snap?: number | null;
+      /** The keys held right now, which a resize reads on every frame. Left out: none. */
+      readonly mods?: Pick<Mods, 'shift' | 'alt'>;
     }
   | { readonly type: 'up' }
   | { readonly type: 'cancel' };
@@ -154,6 +164,27 @@ export type InteractionState =
       readonly snap: SnapContext | null;
       /** The guides the piece is on at `position`. */
       readonly guides: readonly SnapGuide[];
+    }
+  /**
+   * A resize handle is held. Until the pointer passes the threshold (`dragging` false)
+   * nothing shows. After that, `rect` is what the piece would be if released now.
+   */
+  | {
+      readonly mode: 'resizing';
+      readonly id: string;
+      readonly handle: Handle;
+      readonly piece: ResizePiece;
+      readonly quantum: number;
+      /** What the dragged edges snap to, or null if the scene carries nothing to snap to. */
+      readonly snap: SnapContext | null;
+      readonly startScreen: Point;
+      readonly startWall: Point;
+      readonly dragging: boolean;
+      readonly rect: Rect;
+      /** The guides the dragged edges are on at `rect`. */
+      readonly guides: readonly SnapGuide[];
+      /** The standard size `rect` is exactly, as it hangs (`11 × 14`), or null. */
+      readonly sizeName: string | null;
     };
 
 export type InteractionEffect =
@@ -164,7 +195,11 @@ export type InteractionEffect =
   /** Commit a finished Alt-drag: copies of `ids`, `delta` away from them, as one undo step. */
   | { readonly type: 'duplicate'; readonly ids: readonly string[]; readonly delta: Point }
   /** Add a library piece with its left/bottom corner at `to`: one undo step. */
-  | { readonly type: 'place'; readonly pieceId: string; readonly to: Point };
+  | { readonly type: 'place'; readonly pieceId: string; readonly to: Point }
+  /** A plain click on a gallery item that is one of several selected: it becomes the key object, or stops being it. */
+  | { readonly type: 'key'; readonly id: string }
+  /** Commit a finished resize: the item `id` takes `rect`, as one undo step. */
+  | { readonly type: 'resize'; readonly id: string; readonly rect: Rect };
 
 export interface Reduction {
   readonly state: InteractionState;
@@ -280,6 +315,26 @@ export function reduce(state: InteractionState, event: InteractionEvent): Reduct
           startWall: event.wall,
         });
       }
+      if (target.kind === 'handle') {
+        // Handles are only drawn on an unlocked gallery item; a press that claims otherwise is ignored.
+        const owner = scene.pieces.find((p) => p.id === target.id);
+        if (owner === undefined || owner.kind !== 'item' || owner.locked) return stay(state);
+        return stay({
+          mode: 'resizing',
+          id: target.id,
+          handle: target.handle,
+          piece: target.piece,
+          quantum: scene.quantum,
+          // Everything but the piece itself is a target.
+          snap: snapContext(scene, [target.id], false),
+          startScreen: event.screen,
+          startWall: event.wall,
+          dragging: false,
+          rect: target.piece.rect,
+          guides: NO_GUIDES,
+          sizeName: null,
+        });
+      }
       if (target.kind === 'library') {
         const { pieceId, size, quantum } = target;
         return stay({
@@ -324,6 +379,13 @@ export function reduce(state: InteractionState, event: InteractionEvent): Reduct
           if (event.onCanvas === false) return stay({ ...state, dragging: true, position: null, guides: NO_GUIDES });
           return stay({ ...state, dragging: true, ...placeAt(state, event.wall, event.snap) });
         }
+        case 'resizing': {
+          if (!state.dragging && travelled(state.startScreen, event.screen) < DRAG_THRESHOLD_PX) return stay(state);
+          const travel = { x: event.wall.x - state.startWall.x, y: event.wall.y - state.startWall.y };
+          const { shift = false, alt = false } = event.mods ?? {};
+          const resized = resizeDrag(state.piece, state.handle, travel, { shift, alt }, { context: state.snap, threshold: event.snap ?? null }, state.quantum);
+          return stay({ ...state, dragging: true, ...resized });
+        }
         case 'pressing': {
           if (travelled(state.startScreen, event.screen) < DRAG_THRESHOLD_PX) return stay(state);
           return stay(startMoving(state, event.wall, event.snap) ?? state);
@@ -349,13 +411,22 @@ export function reduce(state: InteractionState, event: InteractionEvent): Reduct
           const { pieceId, position } = state;
           return { state: IDLE, effects: position === null ? [] : [{ type: 'place', pieceId, to: position }] };
         }
+        case 'resizing': {
+          // A press that never became a drag, or one dragged back to where it started, changes nothing.
+          const { id, rect, piece } = state;
+          const same = rect.x === piece.rect.x && rect.y === piece.rect.y && rect.w === piece.rect.w && rect.h === piece.rect.h;
+          return { state: IDLE, effects: !state.dragging || same ? [] : [{ type: 'resize', id, rect }] };
+        }
         case 'pressing': {
-          // A click on a piece that was already selected: with Shift it leaves the selection,
-          // without it the selection narrows to that piece.
-          const { id, selection, wasSelected, additive } = state;
+          // A click on a piece that was already selected: with Shift it leaves the selection.
+          // Without it the selection stays as it is, and if there is more than one piece in it
+          // this gallery item becomes the key object, as in Illustrator (a fixture never does:
+          // align leaves fixtures out). To get down to one piece, click empty wall first.
+          const { id, selection, wasSelected, additive, scene } = state;
           if (!wasSelected) return stay(IDLE);
           if (additive) return { state: IDLE, effects: [{ type: 'select', ids: selection.filter((other) => other !== id) }] };
-          return { state: IDLE, effects: selection.length > 1 ? [{ type: 'select', ids: [id] }] : [] };
+          const isItem = scene.pieces.some((p) => p.id === id && p.kind === 'item');
+          return { state: IDLE, effects: selection.length > 1 && isItem ? [{ type: 'key', id }] : [] };
         }
         case 'moving': {
           const { ids, delta, copy } = state;

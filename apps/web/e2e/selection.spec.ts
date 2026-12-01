@@ -285,7 +285,7 @@ test('a locked frame can be selected but not dragged or retyped, and its colour 
     await expect(field(panel, name)).toBeDisabled();
   }
   await expect(panel.getByRole('combobox', { name: 'Standard size' })).toBeDisabled();
-  await expect(panel.getByRole('button', { name: 'Swap width and height' })).toBeDisabled();
+  await expect(panel.getByRole('button', { name: 'Rotate 90°' })).toBeDisabled();
   await expect(field(panel, 'Label')).toBeEnabled();
   await expect(field(panel, 'Moulding')).toBeEnabled();
   // The lock shows on its Layers row, and on the canvas while it is selected.

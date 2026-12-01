@@ -178,19 +178,88 @@ export function oriented(s: Size, orientation: Orientation): Size {
 
 // ── Mat and opening ───────────────────────────────────────────────
 
+/** Which way up a frame's content is: as made, or a quarter turn clockwise (ITEM-1). */
+export type Rotation = 0 | 90;
+
 /**
- * What shows through a frame: the outer size less the moulding on both sides, less the mat
- * (top, both sides, bottom). Null when nothing would be left.
+ * A frame's size as it was made, from its size as it hangs: a frame turned a quarter turn
+ * hangs with its made width as its height. The mat's top, side and bottom are widths of
+ * the frame as made. The same swap turns a made size into an as-hung one.
  */
-export function openingFor(outer: Size, frameWidth: Sx, mat: MatSpec | null): Size | null {
-  const w = outer.w - 2 * frameWidth - 2 * (mat?.side ?? 0);
-  const h = outer.h - 2 * frameWidth - (mat?.top ?? 0) - (mat?.bottom ?? 0);
+export function contentSize<T extends { readonly w: Sx; readonly h: Sx }>(asHung: T, rotation: Rotation = 0): Size {
+  return rotation === 90 ? { w: asHung.h, h: asHung.w } : { w: asHung.w, h: asHung.h };
+}
+
+/** How much mat shows on each side of the opening of a frame as it hangs. */
+export interface MatInsets {
+  readonly left: Sx;
+  readonly right: Sx;
+  readonly top: Sx;
+  readonly bottom: Sx;
+}
+
+const NO_MAT: MatInsets = { left: sx(0), right: sx(0), top: sx(0), bottom: sx(0) };
+
+/**
+ * The mat as it hangs. Unrotated, `top` and `bottom` are the top and bottom. At 90° the
+ * frame has been turned a quarter turn clockwise, so what was its top is on the right and
+ * its (usually heavier) bottom is on the left, with the two sides now top and bottom.
+ */
+export function matInsets(mat: MatSpec | null, rotation: Rotation = 0): MatInsets {
+  if (mat === null) return NO_MAT;
+  return rotation === 90
+    ? { left: mat.bottom, right: mat.top, top: mat.side, bottom: mat.side }
+    : { left: mat.side, right: mat.side, top: mat.top, bottom: mat.bottom };
+}
+
+/**
+ * What shows through a frame: the outer size (as it hangs) less the moulding on both sides,
+ * less the mat as it hangs at `rotation`. Null when nothing would be left.
+ */
+export function openingFor(outer: Size, frameWidth: Sx, mat: MatSpec | null, rotation: Rotation = 0): Size | null {
+  const m = matInsets(mat, rotation);
+  const w = outer.w - 2 * frameWidth - m.left - m.right;
+  const h = outer.h - 2 * frameWidth - m.top - m.bottom;
   return w > 0 && h > 0 ? { w: sx(w), h: sx(h) } : null;
 }
 
 /** The opening of a frame as it hangs (ITEM-2). Null when moulding and mat leave none. */
-export function frameOpening(item: Pick<FrameItem, 'rect' | 'frameWidth' | 'mat'>): Size | null {
-  return openingFor(item.rect, item.frameWidth, item.mat);
+export function frameOpening(item: Pick<FrameItem, 'rect' | 'frameWidth' | 'mat'> & { readonly rotation?: Rotation }): Size | null {
+  return openingFor(item.rect, item.frameWidth, item.mat, item.rotation ?? 0);
+}
+
+/**
+ * The standard size whose outer dimensions are within `threshold` of `w` × `h` on every
+ * axis that is `free` to change, and exactly right on any that is not (SEL-5): what a
+ * resize snaps to. Either way up; the nearest wins, then the earlier in the library.
+ * `w` and `h` of the result are the size as it would hang.
+ */
+export function nearestFrameSize(
+  w: number,
+  h: number,
+  threshold: number,
+  free: { readonly w: boolean; readonly h: boolean } = { w: true, h: true },
+): { readonly size: FrameSize; readonly w: Sx; readonly h: Sx } | null {
+  let best: { size: FrameSize; w: Sx; h: Sx } | null = null;
+  let bestOff = Infinity;
+  for (const size of FRAME_SIZES) {
+    for (const turned of size.w === size.h ? [size] : [size, { w: size.h, h: size.w }]) {
+      const dw = Math.abs(turned.w - w);
+      const dh = Math.abs(turned.h - h);
+      if (dw > (free.w ? threshold : 0) || dh > (free.h ? threshold : 0)) continue;
+      const off = Math.max(dw, dh);
+      if (off >= bestOff) continue;
+      best = { size, w: turned.w, h: turned.h };
+      bestOff = off;
+    }
+  }
+  return best;
+}
+
+/** A standard size's short name the way a `w` × `h` piece hangs: `11 × 14`, or `14 × 11` on its side. */
+export function frameSizeName(size: FrameSize, w: number, h: number): string {
+  const sides = size.name.split(' × ');
+  return w > h && sides.length === 2 ? `${sides[1]} × ${sides[0]}` : size.name;
 }
 
 /**
@@ -214,6 +283,17 @@ export function matForOpening(
   const side = Math.floor(spareW / 2);
   const top = Math.floor(spareH / 2);
   return { color, top: sx(top), side: sx(side), bottom: sx(spareH - top) };
+}
+
+/** The shadow gap between a floater frame and the canvas it floats: 1/4". */
+export const FLOATER_GAP = 4;
+
+/** A floater frame starts as a 1/4" strip, black. */
+export const DEFAULT_FLOATER = { width: inches(0.25), color: DEFAULT_FRAME_COLOR } as const;
+
+/** True when a floater frame `width` wide, plus its shadow gap, leaves some canvas in the middle of `size`. */
+export function floaterFits(size: Size, width: number): boolean {
+  return 2 * (width + FLOATER_GAP) < Math.min(size.w, size.h);
 }
 
 export function isUniformMat(mat: MatSpec): boolean {

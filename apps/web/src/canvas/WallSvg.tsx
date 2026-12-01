@@ -5,7 +5,7 @@ import { fixtureList } from '../doc/fixtures';
 import { itemList } from '../doc/items';
 import type { GalleryItem, WallDoc } from '../doc/types';
 import { previewCopyId } from '../interaction/preview';
-import type { MoveSet, PlacingPreview } from '../store/transientStore';
+import type { MoveSet, PlacingPreview, Resizing } from '../store/transientStore';
 import { CenterlineLayer } from './layers/CenterlineLayer';
 import { FixturesLayer } from './layers/FixturesLayer';
 import { GuidesLayer } from './layers/GuidesLayer';
@@ -37,6 +37,8 @@ export interface WallSvgProps {
   pxPerUnit?: number;
   /** Ids of the selected objects; each gets an outline. */
   selection?: readonly string[];
+  /** The key object among them (SNAP-3), whose outline is heavier. */
+  keyObjectId?: string | null;
   /**
    * A drag in progress: these pieces are lifted into the moving layer, drawn where the drag
    * started. This prop stays the same object for the whole drag, so the wall is not
@@ -45,6 +47,8 @@ export interface WallSvgProps {
   moving?: MoveSet | null;
   /** Goes on the moving layer's group, whose `transform` the caller drives. */
   movingRef?: Ref<SVGGElement>;
+  /** A resize in progress: that item is drawn at this rect in place of its own. */
+  resizing?: Pick<Resizing, 'id' | 'rect'> | null;
   /** Collisions as the drag would leave them, in place of the doc's own. */
   collisions?: ReadonlyMap<string, Severity> | null;
   /** A locked piece under the pointer: it shows its lock badge, as selected locked pieces do. */
@@ -70,8 +74,10 @@ export const WallSvg = memo(function WallSvg({
   height = '100%',
   pxPerUnit,
   selection,
+  keyObjectId = null,
   moving = null,
   movingRef,
+  resizing = null,
   collisions: liveCollisions = null,
   hoverLockedId = null,
   placing = null,
@@ -89,7 +95,7 @@ export const WallSvg = memo(function WallSvg({
   // as the drag goes on: a re-render for new collision colours reuses all of this.
   const { allFixtures, allItems, lifted, fixtures, items, movingFixtures, movingItems } = useMemo(() => {
     const allFixtures = fixtureList(doc);
-    const allItems = itemList(doc);
+    const allItems = itemList(doc).map((item): GalleryItem => (resizing !== null && item.id === resizing.id ? { ...item, rect: resizing.rect } : item));
     const lifted = new Set(moving?.ids ?? []);
     // A plain drag lifts its pieces out of their layers. A copy drag leaves the originals
     // where they are and lifts stand-in copies of the items.
@@ -105,7 +111,7 @@ export const WallSvg = memo(function WallSvg({
         .filter((item) => lifted.has(item.id))
         .map((item): GalleryItem => (moving?.copy === true ? { ...item, id: previewCopyId(item.id) as GalleryItem['id'], locked: false } : item)),
     };
-  }, [doc, moving]);
+  }, [doc, moving, resizing]);
 
   // At rest the collisions are the doc's own (memoized); mid-drag they follow the preview.
   const collisions = liveCollisions ?? severityByItem(selectCollisions(doc));
@@ -114,7 +120,9 @@ export const WallSvg = memo(function WallSvg({
   // The moving pieces carry their own outlines; in a copy drag the originals give theirs up to the copies.
   const outlines = [
     ...allFixtures.filter((f) => isSelected(f.id) && !lifted.has(f.id)).map((f) => ({ id: f.id, rect: fixtureRect(f) })),
-    ...allItems.filter((item) => isSelected(item.id) && !lifted.has(item.id)).map((item) => ({ id: item.id, rect: item.rect })),
+    ...allItems
+      .filter((item) => isSelected(item.id) && !lifted.has(item.id))
+      .map((item) => ({ id: item.id, rect: item.rect, isKey: item.id === keyObjectId })),
   ];
   const locks =
     mode !== 'edit'
@@ -122,6 +130,10 @@ export const WallSvg = memo(function WallSvg({
       : items
           .filter((item) => item.locked && (isSelected(item.id) || item.id === hoverLockedId))
           .map((item) => ({ id: item.id, rect: item.rect }));
+
+  // Resize handles: on the one selected gallery item, unless it is locked or being dragged.
+  const only = mode === 'edit' && selection?.length === 1 && moving === null ? allItems.find((item) => item.id === selection[0]) : undefined;
+  const handles = only === undefined || only.locked ? null : { id: only.id, rect: only.rect };
 
   const fixtureLayer = {
     bounds,
@@ -160,11 +172,12 @@ export const WallSvg = memo(function WallSvg({
           items={movingItems}
           fixtures={movingFixtures}
           floorBound={moving.floorBound}
+          keyObjectId={keyObjectId}
           collisions={collisions}
           {...fixtureLayer}
         />
       )}
-      <GuidesLayer outlines={outlines} locks={locks} placing={placing} wallHeight={bounds.h} theme={theme} pxPerUnit={scale}>
+      <GuidesLayer outlines={outlines} locks={locks} handles={handles} placing={placing} wallHeight={bounds.h} theme={theme} pxPerUnit={scale}>
         {overlay}
       </GuidesLayer>
     </svg>

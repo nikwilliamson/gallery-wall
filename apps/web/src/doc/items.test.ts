@@ -9,7 +9,9 @@ import {
   nextItemLabel,
   PLACEMENT_STEP,
   resizedAboutCenter,
-  swappedOrientation,
+  rotatedItem,
+  rotatedRect,
+  canRotate,
 } from './items';
 import { createDoor, createFixtureFromPreset } from './presets';
 import { createSampleDoc } from './testing';
@@ -64,19 +66,48 @@ describe('centre and orientation helpers', () => {
     expect(Object.is(origin.x, 0) && Object.is(origin.y, 0)).toBe(true);
   });
 
-  it('swaps width and height about the centre', () => {
+  it('rotates about the centre, swapping width and height', () => {
     const tall = rect(inches(60), inches(40), W, H);
-    const wide = swappedOrientation(tall);
+    const wide = rotatedRect(tall, 90);
     expect(wide).toEqual(rect(inches(58), inches(42), H, W));
-    expect(swappedOrientation(wide)).toEqual(tall);
+    expect(rotatedRect(wide, 0)).toEqual(tall);
   });
 
-  it('stays on the grid when the centre is between grid lines', () => {
-    const odd = rect(10, 10, 93, 132);
-    const turned = swappedOrientation(odd);
-    expect(turned.w).toBe(132);
-    expect(Math.abs(turned.x % 2)).toBe(0);
-    expect(Math.abs(turned.y % 2)).toBe(0);
+  it('takes the 1/16" the grid needs left and down on the way to 90°, and gives it back', () => {
+    // Sides that differ by a multiple of 1/4" turn exactly: x 98, y 202.
+    const piece = rect(100, 200, 160, 164);
+    const turned = rotatedRect(piece, 90);
+
+    expect(turned).toEqual(rect(98, 202, 164, 160));
+    // Sides that differ by 1/8": the exact corner (x 99, y 201) is 1/16" off the grid.
+    const eighth = rect(100, 200, 160, 162);
+    const turnedEighth = rotatedRect(eighth, 90);
+    expect(turnedEighth).toEqual(rect(98, 200, 162, 160));
+    expect(rotatedRect(turnedEighth, 0)).toEqual(eighth);
+    // Two more turns still come back to the same place: nothing drifts.
+    expect(rotatedRect(rotatedRect(eighth, 90), 0)).toEqual(eighth);
+  });
+
+  it('goes to the nearest grid position when the sides differ by an odd sixteenth (A-series)', () => {
+    const a4 = rect(10, 10, 132, 187);
+    const turned = rotatedRect(a4, 90);
+    expect(turned.w).toBe(187);
+    expect(turned.h).toBe(132);
+    // Exact corner: x -17.5, y 37.5.
+    expect(turned).toEqual(rect(-18, 38, 187, 132));
+    expect(rotatedRect(turned, 0)).toEqual(a4);
+  });
+
+  it('rotatedItem flips rotation between 0 and 90 and keeps everything else', () => {
+    const frame = createFrame(rect(inches(60), inches(40), W, H), { sizePreset: '16x20', mat: { color: 'black', top: inches(2), side: inches(2), bottom: inches(3) } });
+    const turned = rotatedItem(frame);
+    expect(turned).toEqual({ ...frame, rect: rect(inches(58), inches(42), H, W), rotation: 90 });
+    expect(rotatedItem(turned)).toEqual(frame);
+    expect(canRotate(frame)).toBe(true);
+    expect(canRotate({ type: 'shelf' })).toBe(false);
+  });
+
+  it('resizes about the centre onto the grid', () => {
     expect(resizedAboutCenter(rect(100, 100, 40, 40), inches(1), inches(1))).toEqual(rect(112, 112, 16, 16));
   });
 });

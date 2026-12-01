@@ -7,7 +7,7 @@ import { castDraft } from 'immer';
 import { duplicateItems, type Offset } from '../../doc/duplicate';
 import { fixtureMovedBy, fixtureOrigin } from '../../doc/fixtures';
 import type { IdGenerator } from '../../doc/ids';
-import { itemName } from '../../doc/items';
+import { canRotate, itemName, rotatedItem } from '../../doc/items';
 import { bringToFront, moveToLayerRow, sendToBack } from '../../doc/order';
 import type { FixtureId, ItemId, WallDoc } from '../../doc/types';
 import { boundsOf, limitDelta, moveLimits } from '../../interaction/move';
@@ -110,6 +110,45 @@ export function toggleLockSelection(store: DocStore, ui: UiStore): boolean {
     store,
     items.map((item) => item.id),
     !items.every((item) => item.locked),
+  );
+  return true;
+}
+
+/**
+ * Turns every unlocked item named by `ids` a quarter turn about its own centre (ITEM-1):
+ * width and height swap, and `rotation` flips between 0 and 90, as one undo step. Locked
+ * items, shelves and fixtures are skipped. Returns the ids that turned.
+ *
+ * Hang hardware: `hangPoints` is always empty in v1, so there is nothing to reset. From
+ * v1.1 a rotation must reset them to the type's default and flag the piece "re-measure
+ * hardware" (docs/PLAN.md, row A-2).
+ */
+export function rotatePieces(store: DocStore, ids: readonly string[]): ItemId[] {
+  const { doc } = store.getState();
+  const turning = selectedItems(doc, ids)
+    .filter((item) => !item.locked && canRotate(item))
+    .map((item) => item.id);
+  if (turning.length === 0) return [];
+  store.getState().commit(`Rotate ${describePieces(doc, turning)}`, (draft) => {
+    for (const id of turning) {
+      const item = draft.items[id];
+      if (item === undefined) continue;
+      const turned = rotatedItem(item);
+      item.rect = turned.rect;
+      item.rotation = turned.rotation;
+    }
+  });
+  return turning;
+}
+
+/** `R`: rotates the selected items. False when no item is selected. */
+export function rotateSelection(store: DocStore, ui: UiStore): boolean {
+  const { doc } = store.getState();
+  const items = selectedItems(doc, ui.getState().selection);
+  if (items.length === 0) return false;
+  rotatePieces(
+    store,
+    items.map((item) => item.id),
   );
   return true;
 }

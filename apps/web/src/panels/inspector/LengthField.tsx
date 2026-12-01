@@ -12,6 +12,9 @@ export const FIELD_LABEL = 'text-xs leading-tight font-normal text-muted-foregro
  * A length input. It shows the stored value in the display unit; typing makes a draft that
  * is parsed, checked and committed on Enter or blur. A bad draft stays in the box with a
  * message under it and nothing is committed; Escape throws the draft away.
+ *
+ * A `value` of null is "Mixed": several pieces are selected and they differ. The box is
+ * empty with "Mixed" as its placeholder, and stays that way unless something is typed.
  */
 export function LengthField({
   label,
@@ -24,7 +27,8 @@ export function LengthField({
   disabled = false,
 }: {
   label: string;
-  value: Sx;
+  /** Null: the selected pieces differ, and the field reads "Mixed". */
+  value: Sx | null;
   unit: UnitSystem;
   onCommit: (value: Sx) => void;
   /** A distance or position, where zero is fine. Sizes (the default) must be above zero. */
@@ -46,6 +50,8 @@ export function LengthField({
   };
   const commit = (): void => {
     if (draft === null) return;
+    // Nothing typed into a "Mixed" field: it stays mixed.
+    if (value === null && draft.trim() === '') return discard();
     const parsed = (allowNegative ? parsePosition : allowZero ? parseDistance : parseSize)(draft, unit);
     const problem = parsed.ok ? (validate?.(parsed.value) ?? null) : parsed.error;
     if (!parsed.ok || problem !== null) {
@@ -63,7 +69,9 @@ export function LengthField({
       </Label>
       <Input
         id={id}
-        value={draft ?? formatDocLength(value, unit)}
+        value={draft ?? (value === null ? '' : formatDocLength(value, unit))}
+        placeholder={value === null ? 'Mixed' : undefined}
+        data-mixed={value === null ? 'true' : undefined}
         inputMode="text"
         disabled={disabled}
         autoComplete="off"

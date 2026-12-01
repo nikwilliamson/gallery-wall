@@ -1,7 +1,7 @@
 import { useState } from 'react';
-import { Button } from '@/components/ui/button';
 import { formatDocSize } from '../../doc/display';
 import {
+  contentSize,
   DEFAULT_MAT_COLOR,
   defaultMat,
   FRAME_COLORS,
@@ -14,7 +14,7 @@ import {
   orientationOf,
   oriented,
 } from '../../doc/framing';
-import { resizedAboutCenter, swappedOrientation } from '../../doc/items';
+import { resizedAboutCenter } from '../../doc/items';
 import type { FrameItem, MatSpec, Sx } from '../../doc/types';
 import { checkLeavesOpening } from '../../doc/validate';
 import { CheckField, Section } from './fields';
@@ -32,10 +32,10 @@ function Problem({ children }: { children: string }) {
   );
 }
 
-/** Position and size, the standard-size menu, and the portrait/landscape swap. */
+/** Position and size, and the standard-size menu. */
 export function FramePlacement({ item, unit, change }: ItemFieldsProps<FrameItem>) {
   const [sizeError, setSizeError] = useState<string | null>(null);
-  const { rect, frameWidth, mat } = item;
+  const { rect, frameWidth, mat, rotation } = item;
 
   const choosePreset = (id: string): void => {
     setSizeError(null);
@@ -48,11 +48,11 @@ export function FramePlacement({ item, unit, change }: ItemFieldsProps<FrameItem
       return setSizeError(`The moulding leaves no opening at ${size.name}`);
     }
     // A mat that no longer fits is swapped for the one this size usually takes, or dropped.
-    const fits = openingFor(outer, frameWidth, mat) !== null;
+    const fits = openingFor(outer, frameWidth, mat, rotation) !== null;
     change({
       rect: resizedAboutCenter(rect, outer.w, outer.h),
       sizePreset: id,
-      ...(fits ? {} : { mat: defaultMat(outer, frameWidth, id, mat?.color ?? DEFAULT_MAT_COLOR) }),
+      ...(fits ? {} : { mat: defaultMat(contentSize(outer, rotation), frameWidth, id, mat?.color ?? DEFAULT_MAT_COLOR) }),
     });
   };
 
@@ -62,8 +62,8 @@ export function FramePlacement({ item, unit, change }: ItemFieldsProps<FrameItem
         item={item}
         unit={unit}
         change={change}
-        checkWidth={checkLeavesOpening('that width', (w) => ({ outer: { w, h: rect.h }, frameWidth, mat }))}
-        checkHeight={checkLeavesOpening('that height', (h) => ({ outer: { w: rect.w, h }, frameWidth, mat }))}
+        checkWidth={checkLeavesOpening('that width', (w) => ({ outer: { w, h: rect.h }, frameWidth, mat, rotation }))}
+        checkHeight={checkLeavesOpening('that height', (h) => ({ outer: { w: rect.w, h }, frameWidth, mat, rotation }))}
       />
       <FieldRow label="Standard size">
         {(labelId) => (
@@ -86,23 +86,13 @@ export function FramePlacement({ item, unit, change }: ItemFieldsProps<FrameItem
           </>
         )}
       </FieldRow>
-      <Button
-        variant="outline"
-        size="sm"
-        className="self-start"
-        title="Turn the frame between portrait and landscape"
-        disabled={item.locked}
-        onClick={() => change({ rect: swappedOrientation(rect) })}
-      >
-        Swap width and height
-      </Button>
     </>
   );
 }
 
 /** Moulding and frame colour, then the mat and the opening it leaves. */
 export function FrameStyle({ item, unit, change }: ItemFieldsProps<FrameItem>) {
-  const { rect, frameWidth, mat } = item;
+  const { rect, frameWidth, mat, rotation } = item;
   // "Same width all round" is a way of editing, not something the doc stores. It starts on
   // when the three widths agree and then stays as the user left it, so typing 2" into each of
   // three fields does not fold them into one halfway through. A mat whose widths differ
@@ -114,7 +104,7 @@ export function FrameStyle({ item, unit, change }: ItemFieldsProps<FrameItem>) {
 
   const withMat = (next: Partial<MatSpec>): MatSpec | null => (mat === null ? null : { ...mat, ...next });
   const checkMat = (next: (v: Sx) => Partial<MatSpec>) =>
-    checkLeavesOpening('that mat width', (v) => ({ outer: rect, frameWidth, mat: withMat(next(v)) }));
+    checkLeavesOpening('that mat width', (v) => ({ outer: rect, frameWidth, mat: withMat(next(v)), rotation }));
   const setMat = (next: Partial<MatSpec>): void => {
     setMatError(null);
     change({ mat: withMat(next) });
@@ -123,7 +113,7 @@ export function FrameStyle({ item, unit, change }: ItemFieldsProps<FrameItem>) {
   const toggleMat = (on: boolean): void => {
     setMatError(null);
     if (!on) return change({ mat: null });
-    const fresh = defaultMat(rect, frameWidth, item.sizePreset);
+    const fresh = defaultMat(contentSize(rect, rotation), frameWidth, item.sizePreset);
     if (fresh === null) return setMatError('This frame is too small to take a mat');
     change({ mat: fresh });
   };
@@ -135,7 +125,7 @@ export function FrameStyle({ item, unit, change }: ItemFieldsProps<FrameItem>) {
     if (!isUniformMat(mat)) {
       // All three take the side width, if that still leaves an opening.
       const even = { ...mat, top: mat.side, bottom: mat.side };
-      if (openingFor(rect, frameWidth, even) === null) {
+      if (openingFor(rect, frameWidth, even, rotation) === null) {
         return setMatError('The moulding and mat leave no opening with the side width all round');
       }
       change({ mat: even });
@@ -150,7 +140,7 @@ export function FrameStyle({ item, unit, change }: ItemFieldsProps<FrameItem>) {
           label="Moulding"
           value={frameWidth}
           unit={unit}
-          validate={checkLeavesOpening('that moulding width', (v) => ({ outer: rect, frameWidth: v, mat }))}
+          validate={checkLeavesOpening('that moulding width', (v) => ({ outer: rect, frameWidth: v, mat, rotation }))}
           onCommit={(v) => change({ frameWidth: v })}
         />
         <PaletteField label="Frame colour" palette={FRAME_COLORS} value={item.frameColor} onCommit={(frameColor) => change({ frameColor })} />
@@ -192,6 +182,11 @@ export function FrameStyle({ item, unit, change }: ItemFieldsProps<FrameItem>) {
               />
             )}
           </>
+        )}
+        {split && rotation === 90 && (
+          <p data-testid="mat-rotated-note" className="text-xs text-muted-foreground">
+            Rotated 90°: the mat&rsquo;s bottom is on the left and its top on the right.
+          </p>
         )}
         {matError !== null && (
           <p role="alert" className="text-xs text-destructive">

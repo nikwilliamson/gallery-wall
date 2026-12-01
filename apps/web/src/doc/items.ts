@@ -61,9 +61,43 @@ export function resizedAboutCenter(r: Rect, w: Sx, h: Sx): Rect {
   return rect(corner.x, corner.y, w, h);
 }
 
-/** Width and height swapped about the centre: portrait to landscape and back. */
-export function swappedOrientation(r: Rect): Rect {
-  return resizedAboutCenter(r, r.h, r.w);
+/**
+ * `r` turned a quarter turn about its centre: width and height swapped, with the corner on
+ * the 1/8" grid (A-1). The exact corner is on the grid whenever the two sides differ by a
+ * multiple of 1/4". When they don't, the piece cannot keep its centre and stay on the
+ * grid, so the corner goes to the nearest grid position, up to 1/16" away. Where two are
+ * equally near (the sides differ by an odd number of eighths), the corner goes left and
+ * down on the way `to` 90° and right and up on the way back to 0°, so a second rotation
+ * puts the piece exactly where it started.
+ */
+export function rotatedRect(r: Rect, to: 0 | 90): Rect {
+  const corner = (pos: number, size: number, turned: number): number => {
+    // Twice the exact corner, so half-units stay whole.
+    const target2 = 2 * pos + size - turned;
+    const lo = Math.floor(target2 / (2 * POSITION_QUANTUM)) * POSITION_QUANTUM + 0;
+    const below = target2 - 2 * lo;
+    if (below === 0) return lo;
+    const hi = lo + POSITION_QUANTUM;
+    const above = 2 * hi - target2;
+    if (below !== above) return below < above ? lo : hi;
+    return to === 90 ? lo : hi;
+  };
+  return rect(corner(r.x, r.w, r.h), corner(r.y, r.h, r.w), r.h, r.w);
+}
+
+/** An item can be rotated unless it is a shelf, which only hangs one way. */
+export function canRotate(item: Pick<GalleryItem, 'type'>): boolean {
+  return item.type !== 'shelf';
+}
+
+/**
+ * The item turned a quarter turn (ITEM-1): its rect swapped about its centre and
+ * `rotation` flipped between 0 and 90, so the renderers turn its content with it. A
+ * frame's size preset names the same size either way up, so it stays.
+ */
+export function rotatedItem<T extends GalleryItem>(item: T): T {
+  const rotation = item.rotation === 0 ? 90 : 0;
+  return { ...item, rect: rotatedRect(item.rect, rotation), rotation };
 }
 
 // ── Default placement for a piece added by clicking the library ────

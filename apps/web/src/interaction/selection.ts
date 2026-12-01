@@ -1,7 +1,7 @@
 /**
  * The selection rules (docs/PLAN.md section 2.4), as pure functions over the doc and a
- * list of ids. A selection is an ordered list of item and fixture ids with the last one
- * clicked last: that one is the key object for align (M1.8).
+ * list of ids. A selection is an ordered list of item and fixture ids in the order they
+ * were picked. The key object for align is kept beside it, in the UI store.
  */
 import type { Box } from '../canvas/viewport';
 import { itemList } from '../doc/items';

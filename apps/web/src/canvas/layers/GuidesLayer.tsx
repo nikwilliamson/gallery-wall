@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import type { Rect } from '../../doc/types';
+import { HANDLES, handleDirection, type Handle } from '../../interaction/resize';
 import type { PlacingPreview } from '../../store/transientStore';
 import type { CanvasTheme } from '../theme';
 import { rectToSvg } from '../viewport';
@@ -8,6 +9,8 @@ export interface SelectionOutline {
   readonly id: string;
   /** What is selected, in wall coordinates. */
   readonly rect: Rect;
+  /** The key object: the piece the others align to. Its outline is heavier. */
+  readonly isKey?: boolean;
 }
 
 interface Shared {
@@ -21,19 +24,20 @@ export function SelectionOutlines({ outlines, wallHeight, theme, pxPerUnit }: Sh
   const offset = theme.selectionOffsetPx / pxPerUnit;
   return (
     <>
-      {outlines.map(({ id, rect }) => {
+      {outlines.map(({ id, rect, isKey = false }) => {
         const box = rectToSvg(rect, wallHeight);
         return (
           <rect
             key={id}
             data-selection-for={id}
+            data-key-object={isKey ? 'true' : undefined}
             x={box.x - offset}
             y={box.y - offset}
             width={box.width + 2 * offset}
             height={box.height + 2 * offset}
             fill="none"
             stroke={theme.selectionStroke}
-            strokeWidth={theme.selectionStrokePx / pxPerUnit}
+            strokeWidth={(isKey ? theme.keyObjectStrokePx : theme.selectionStrokePx) / pxPerUnit}
             pointerEvents="none"
           />
         );
@@ -61,6 +65,61 @@ function LockBadge({ id, rect, wallHeight, theme, pxPerUnit }: Shared & Selectio
       <circle cx={8} cy={8} r={7.5} fill={theme.lockBadgeFill} stroke={theme.lockBadgeStroke} strokeWidth={0.75} />
       <path d="M5.75 7.5 V6 a2.25 2.25 0 0 1 4.5 0 V7.5" fill="none" stroke={theme.lockGlyphFill} strokeWidth={1.25} strokeLinecap="round" />
       <rect x={4.5} y={7.25} width={7} height={5} rx={1} fill={theme.lockGlyphFill} />
+    </g>
+  );
+}
+
+const HANDLE_CURSORS: Record<Handle, string> = {
+  nw: 'nwse-resize',
+  se: 'nwse-resize',
+  ne: 'nesw-resize',
+  sw: 'nesw-resize',
+  n: 'ns-resize',
+  s: 'ns-resize',
+  e: 'ew-resize',
+  w: 'ew-resize',
+};
+
+/**
+ * The eight resize handles of the one selected piece (SEL-5): small squares on its
+ * selection outline, the same size on screen at every zoom. Each carries `data-handle` for
+ * hit-testing, and takes the pointer although the rest of this layer does not. On a piece
+ * too small on screen to hold all eight apart, the edge handles give way to the corners.
+ */
+function ResizeHandles({ id, rect, wallHeight, theme, pxPerUnit }: Shared & SelectionOutline) {
+  const box = rectToSvg(rect, wallHeight);
+  const offset = theme.selectionOffsetPx / pxPerUnit;
+  const size = theme.handlePx / pxPerUnit;
+  const x0 = box.x - offset;
+  const y0 = box.y - offset;
+  const w = box.width + 2 * offset;
+  const h = box.height + 2 * offset;
+  const roomFor = (length: number): boolean => length * pxPerUnit >= theme.handlePx * 3.5;
+  return (
+    <g data-part="resize-handles" data-handles-for={id}>
+      {HANDLES.map((handle) => {
+        const d = handleDirection(handle);
+        if ((d.x === 0 && !roomFor(w)) || (d.y === 0 && !roomFor(h))) return null;
+        // Wall y points up and svg y down: the top handles are at the smaller y.
+        const cx = x0 + ((d.x + 1) / 2) * w;
+        const cy = y0 + ((1 - d.y) / 2) * h;
+        return (
+          <rect
+            key={handle}
+            data-handle={handle}
+            data-handle-for={id}
+            x={cx - size / 2}
+            y={cy - size / 2}
+            width={size}
+            height={size}
+            fill={theme.handleFill}
+            stroke={theme.selectionStroke}
+            strokeWidth={theme.selectionStrokePx / pxPerUnit}
+            cursor={HANDLE_CURSORS[handle]}
+            pointerEvents="all"
+          />
+        );
+      })}
     </g>
   );
 }
@@ -94,13 +153,15 @@ export function PlacingGhost({ placing, wallHeight, theme, pxPerUnit }: Shared &
 
 /**
  * Selection chrome, on top of everything (UX-2 layer 6): an outline around each selected
- * object, the lock badge on locked pieces that are selected or under the pointer, and
+ * object, the lock badge on locked pieces that are selected or under the pointer, the
+ * resize handles of a single selected piece, and
  * whatever the canvas draws for the gesture in flight (`children`: smart guides and gap
  * readouts, the marquee, the moving selection's readout, the ghost of a library piece).
  */
 export function GuidesLayer({
   outlines,
   locks = [],
+  handles = null,
   placing = null,
   wallHeight,
   theme,
@@ -110,6 +171,8 @@ export function GuidesLayer({
   outlines: readonly SelectionOutline[];
   /** Locked pieces that show their lock badge. */
   locks?: readonly SelectionOutline[];
+  /** The piece that shows resize handles. */
+  handles?: SelectionOutline | null;
   /** A library piece to draw where it would land. The canvas draws its own, in `children`. */
   placing?: PlacingPreview | null;
   children?: ReactNode;
@@ -123,6 +186,7 @@ export function GuidesLayer({
       ))}
       {placing !== null && <PlacingGhost placing={placing} {...shared} />}
       {children}
+      {handles !== null && <ResizeHandles {...handles} {...shared} />}
     </g>
   );
 }

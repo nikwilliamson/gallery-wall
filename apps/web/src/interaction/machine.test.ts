@@ -11,7 +11,8 @@ import {
   type InteractionState,
   type Mods,
 } from './machine';
-import { sx } from '@salon/geometry';
+import { rect, sx } from '@salon/geometry';
+import type { Handle, ResizePiece } from './resize';
 import type { Scene, ScenePiece } from './scene';
 
 const item = (id: string, x: number, y: number, locked = false): ScenePiece => ({
@@ -90,11 +91,18 @@ describe('interaction machine: clicking', () => {
     expect(selectionAfter([down('b', ['a', 'c']), up], ['a', 'c'])).toEqual(['b']);
   });
 
-  it('a click on one of several selected pieces narrows the selection to it, on release', () => {
+  it('a click on one of several selected pieces keeps the selection and makes it the key object, on release', () => {
     const pressed = run([down('a', ['a', 'b', 'c'])]);
     // Nothing yet: the press might be the start of a drag of all three.
     expect(pressed.effects).toEqual([]);
-    expect(run([up], pressed.state).effects).toEqual([{ type: 'select', ids: ['a'] }]);
+    expect(run([up], pressed.state).effects).toEqual([{ type: 'key', id: 'a' }]);
+    // A drag from it is a move, not a key object.
+    expect(run([down('a', ['a', 'b']), moveBy(80, 0), up]).effects).toEqual([{ type: 'move', ids: ['a', 'b'], delta: { x: 20, y: 0 } }]);
+  });
+
+  it('a fixture is never the key object, and a Shift-click still takes a piece out', () => {
+    expect(run([down('switch', ['a', 'switch']), up]).effects).toEqual([]);
+    expect(run([down('a', ['a', 'b'], { shift: true }), up]).effects).toEqual([{ type: 'select', ids: ['b'] }]);
   });
 
   it('a click on the only selected piece changes nothing', () => {
@@ -260,8 +268,8 @@ describe('interaction machine: moving a selection', () => {
   it('a locked piece does not start a drag of the selection it is in', () => {
     const { state, effects } = run([down('tv', ['a', 'tv']), moveBy(80, 0), up]);
     expect(state).toEqual(IDLE);
-    // It was a click on a selected piece, so the selection narrows to it.
-    expect(effects).toEqual([{ type: 'select', ids: ['tv'] }]);
+    // It was a click on a selected piece: a locked piece can be the key object.
+    expect(effects).toEqual([{ type: 'key', id: 'tv' }]);
   });
 
   it('moves fixtures in the selection too, and names the ones that keep to the floor', () => {
@@ -554,5 +562,103 @@ describe('interaction machine: snapping', () => {
 
     expect(reduce(snapped.state, over({ x: 154, y: 700 }, null)).state).toMatchObject({ position: { x: 104, y: 650 }, guides: [] });
     expect(reduce(snapped.state, { type: 'move', screen: { x: 40, y: 300 }, wall: { x: 0, y: 0 }, onCanvas: false, snap: 6 }).state).toMatchObject({ position: null, guides: [] });
+  });
+});
+
+describe('interaction machine: resizing', () => {
+  /** `a` is 100 x 100 at (100, 200). A frame: locked by default, 1" floor, standard sizes. */
+  const piece: ResizePiece = { rect: rect(100, 200, 100, 100), lockByDefault: true, uniform: false, min: { w: 16, h: 16 }, standardSizes: true };
+  const snappy: Scene = { ...scene, snap: { fixtures: [], layoutArea: null, centerlineHeight: sx(912), minGap: sx(32) } };
+  const grab = (handle: Handle, id = 'a', on: Scene = scene, held: ResizePiece = piece): InteractionEvent => ({
+    type: 'down',
+    screen: { x: 50, y: 50 },
+    wall: { x: 200, y: 300 },
+    target: { kind: 'handle', id, handle, piece: held },
+    selection: [id],
+    scene: on,
+  });
+  /** A move `dx, dy` wall units from the press (+y up), far enough on screen to count as a drag. */
+  const drag = (dx: number, dy: number, extra: Partial<Extract<InteractionEvent, { type: 'move' }>> = {}): InteractionEvent => ({
+    type: 'move',
+    screen: { x: 50 + dx * 4, y: 50 - dy * 4 },
+    wall: { x: 200 + dx, y: 300 + dy },
+    ...extra,
+  });
+
+  it('a press on a handle holds it without changing the selection or the piece', () => {
+    const pressed = run([grab('ne')]);
+    expect(pressed.effects).toEqual([]);
+    expect(pressed.state).toMatchObject({ mode: 'resizing', id: 'a', handle: 'ne', dragging: false, rect: piece.rect });
+    // Released without moving: nothing.
+    expect(run([up], pressed.state)).toEqual({ state: IDLE, effects: [] });
+  });
+
+  it('does not start under the drag threshold', () => {
+    const tiny: InteractionEvent = { type: 'move', screen: { x: 51, y: 51 }, wall: { x: 220, y: 320 } };
+    expect(run([grab('ne'), tiny]).state).toMatchObject({ mode: 'resizing', dragging: false, rect: piece.rect });
+    expect(run([grab('ne'), tiny, up]).effects).toEqual([]);
+  });
+
+  it('a corner drag keeps the aspect ratio and commits one resize on release', () => {
+    const during = run([grab('ne'), drag(20, 0)]);
+    expect(during.state).toMatchObject({ mode: 'resizing', dragging: true, rect: rect(100, 200, 120, 120), guides: [] });
+    expect(during.effects).toEqual([]);
+    expect(run([up], during.state)).toEqual({ state: IDLE, effects: [{ type: 'resize', id: 'a', rect: rect(100, 200, 120, 120) }] });
+  });
+
+  it('Shift releases the ratio, and Alt resizes about the centre, read on every move', () => {
+    const during = run([grab('ne'), drag(20, 0)]);
+    expect(reduce(during.state, drag(20, 0, { mods: { shift: true, alt: false } })).state).toMatchObject({ rect: rect(100, 200, 120, 100) });
+    expect(reduce(during.state, drag(20, 0, { mods: { shift: true, alt: true } })).state).toMatchObject({ rect: rect(80, 200, 140, 100) });
+    // Let go of the keys and it is locked again.
+    expect(reduce(during.state, drag(20, 0, { mods: { shift: false, alt: false } })).state).toMatchObject({ rect: rect(100, 200, 120, 120) });
+  });
+
+  it('an edge handle changes one side only', () => {
+    expect(run([grab('e'), drag(20, 50)]).state).toMatchObject({ rect: rect(100, 200, 120, 100) });
+    expect(run([grab('s'), drag(50, 20)]).state).toMatchObject({ rect: rect(100, 220, 100, 80) });
+  });
+
+  it('dragged back to the starting size, it commits nothing', () => {
+    expect(run([grab('e'), drag(20, 0), drag(0, 0), up])).toEqual({ state: IDLE, effects: [] });
+  });
+
+  it('Escape drops the resize: nothing is committed, and the rest of the drag is ignored', () => {
+    const during = run([grab('ne'), drag(20, 0)]);
+    expect(run([cancel], during.state)).toEqual({ state: IDLE, effects: [] });
+    expect(run([cancel, drag(40, 0), up], during.state)).toEqual({ state: IDLE, effects: [] });
+  });
+
+  it('snaps to a standard size and names it, unless the modifier is held', () => {
+    // A 16 x 20 shrunk towards 11 x 14 (176 x 224).
+    const frame: ResizePiece = { ...piece, rect: rect(100, 200, 256, 320) };
+    const press = grab('ne', 'a', scene, frame);
+    const near = run([press, drag(-78, -200, { snap: 10 })]);
+    expect(near.state).toMatchObject({ rect: rect(100, 200, 176, 224), sizeName: '11 × 14' });
+    expect(reduce(near.state, drag(-78, -200, { snap: null })).state).toMatchObject({ rect: rect(100, 200, 178, 222), sizeName: null });
+    expect(run([up], near.state).effects).toEqual([{ type: 'resize', id: 'a', rect: rect(100, 200, 176, 224) }]);
+  });
+
+  it('snaps the dragged edge to a neighbor and reports the guide', () => {
+    // `a`'s right edge (200) dragged 96 right: 4 short of `b`'s left edge (300).
+    const free: ResizePiece = { ...piece, standardSizes: false };
+    const press = grab('e', 'a', snappy, free);
+    const { state } = run([press, drag(96, 0, { snap: 6 })]);
+    expect(state).toMatchObject({ rect: rect(100, 200, 200, 100) });
+    if (state.mode !== 'resizing') throw new Error('not resizing');
+    expect(state.guides.map((g) => `${g.axis}:${g.kind}:${g.pos2}`)).toEqual(['x:edge:600']);
+    // The piece itself is not a snap target, and with the modifier held nothing is.
+    expect(reduce(state, drag(96, 0, { snap: null })).state).toMatchObject({ rect: rect(100, 200, 196, 100), guides: [] });
+  });
+
+  it('ignores a handle on a locked piece, a fixture or a piece the scene does not have', () => {
+    expect(run([grab('ne', 'tv'), drag(20, 0), up])).toEqual({ state: IDLE, effects: [] });
+    expect(run([grab('ne', 'switch'), drag(20, 0), up])).toEqual({ state: IDLE, effects: [] });
+    expect(run([grab('ne', 'ghost'), drag(20, 0), up])).toEqual({ state: IDLE, effects: [] });
+  });
+
+  it('ignores a second press mid-resize', () => {
+    const during = run([grab('ne'), drag(20, 0)]);
+    expect(reduce(during.state, down('b')).state).toBe(during.state);
   });
 });

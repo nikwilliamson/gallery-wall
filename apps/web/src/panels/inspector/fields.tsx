@@ -1,4 +1,4 @@
-import { useId, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { FIELD_LABEL, FIELD_ROW } from './LengthField';
@@ -39,27 +39,40 @@ export function TextField({ label, value, onCommit }: { label: string; value: st
   );
 }
 
-/** A labelled checkbox on one line. */
+/**
+ * A labelled checkbox on one line. `mixed` is for a selection whose pieces differ: the box
+ * shows the indeterminate dash, and ticking it turns the setting on for all of them.
+ */
 export function CheckField({
   label,
   checked,
   onChange,
+  mixed = false,
   strong = false,
   title,
 }: {
   label: string;
   checked: boolean;
   onChange: (checked: boolean) => void;
+  /** Some of the selected pieces have it and some do not. */
+  mixed?: boolean;
   /** A longer explanation, as a tooltip. */
   title?: string;
   /** Heads a group of fields, so it is set a little heavier. */
   strong?: boolean;
 }) {
+  const box = useRef<HTMLInputElement>(null);
+  // `indeterminate` is a property of the element, not an attribute React can set.
+  useEffect(() => {
+    if (box.current !== null) box.current.indeterminate = mixed;
+  }, [mixed]);
   return (
     <label title={title} className={`flex items-center gap-2 text-sm select-none ${strong ? '' : 'text-muted-foreground'}`}>
       <input
+        ref={box}
         type="checkbox"
-        checked={checked}
+        aria-checked={mixed ? 'mixed' : undefined}
+        checked={checked && !mixed}
         onChange={(e) => onChange(e.target.checked)}
         className="size-3.5 shrink-0 rounded-sm accent-primary outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
       />

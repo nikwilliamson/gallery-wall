@@ -158,8 +158,8 @@ test('clicking a size adds a frame and selects it, and the inspector shows the o
   await expect(field(panel, 'Mat top')).toHaveCount(0);
   await expect(opening(page)).toHaveText('Opening: 10" × 14"');
 
-  // Swapping turns it about its centre; editing the size away from the preset clears it.
-  await panel.getByRole('button', { name: 'Swap width and height' }).click();
+  // Rotating turns it about its centre; editing the size away from the preset clears it.
+  await panel.getByRole('button', { name: 'Rotate 90°' }).click();
   await expect(field(panel, 'Width')).toHaveValue('20"');
   await expect(field(panel, 'Height')).toHaveValue('16"');
   await expect(fromLeft(page)).toHaveValue('62"');

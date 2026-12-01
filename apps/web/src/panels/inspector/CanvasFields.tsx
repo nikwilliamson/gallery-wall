@@ -1,6 +1,5 @@
-import { inches, sx } from '@salon/geometry';
-import { FLOATER_GAP } from '../../canvas/items/itemGeometry';
-import { DEFAULT_FRAME_COLOR, FRAME_COLORS } from '../../doc/framing';
+import { sx } from '@salon/geometry';
+import { DEFAULT_FLOATER, FLOATER_GAP, floaterFits as roomForFloater, FRAME_COLORS } from '../../doc/framing';
 import type { CanvasItem, Sx } from '../../doc/types';
 import { checkBandFits, type Check } from '../../doc/validate';
 import { CheckField, Section } from './fields';
@@ -8,8 +7,6 @@ import { PlacementFields, type ItemFieldsProps } from './itemFields';
 import { LengthField } from './LengthField';
 import { PaletteField } from './PaletteField';
 
-/** A floater frame starts as a 1/4" strip, black. */
-const DEFAULT_FLOATER = { width: inches(0.25), color: DEFAULT_FRAME_COLOR } as const;
 const NO_ROOM = 'The floater frame leaves no room for the canvas';
 
 /** The floater frame and its shadow gap have to leave some canvas in the middle. */
@@ -37,7 +34,7 @@ export function CanvasPlacement({ item, unit, change }: ItemFieldsProps<CanvasIt
 /** Depth, and the optional floater frame. */
 export function CanvasStyle({ item, unit, change }: ItemFieldsProps<CanvasItem>) {
   const { rect, floater } = item;
-  const roomForDefault = 2 * (DEFAULT_FLOATER.width + FLOATER_GAP) < Math.min(rect.w, rect.h);
+  const roomForDefault = roomForFloater(rect, DEFAULT_FLOATER.width);
   return (
     <Section title="Canvas">
       <LengthField

@@ -3,7 +3,7 @@
  * pointer move and commits to the doc once, on release: one undo step, and autosave stays
  * quiet during the gesture. No React here; see `useTransientStore.ts` for the hook.
  */
-import type { GapReadouts, Readout, SnapGuide } from '@salon/geometry';
+import type { GapReadouts, Readout, Rect, SnapGuide } from '@salon/geometry';
 import { createStore, type StoreApi } from 'zustand/vanilla';
 import type { Box, Point } from '../canvas/viewport';
 import type { Severity } from '../doc/collisions';
@@ -45,12 +45,33 @@ export interface SnapPreview {
   readonly readouts: GapReadouts | null;
 }
 
+/** A resize in progress: the one piece being resized, as it would be if released now. */
+export interface ResizePreview {
+  readonly id: string;
+  readonly rect: Rect;
+  /** The standard size the piece is exactly at (`11 × 14`), or null. */
+  readonly sizeName: string | null;
+  /** Collisions as they would be if the resize ended now. */
+  readonly collisions: ReadonlyMap<string, Severity>;
+}
+
+/** The piece being resized and the rect it is drawn at. The same object while neither changes. */
+export interface Resizing {
+  readonly id: string;
+  readonly rect: Rect;
+  readonly sizeName: string | null;
+}
+
 export interface TransientState {
   /** The pieces being dragged, or null. */
   readonly moving: MoveSet | null;
   readonly moveOffset: Point;
   /** Collisions as they would be if the drag ended now. Null when nothing is being dragged. */
   readonly moveCollisions: ReadonlyMap<string, Severity> | null;
+  /** The piece being resized, or null. */
+  readonly resizing: Resizing | null;
+  /** Collisions as they would be if the resize ended now. Null when nothing is being resized. */
+  readonly resizeCollisions: ReadonlyMap<string, Severity> | null;
   /** The marquee being drawn, in wall coordinates. */
   readonly marquee: Box | null;
   /** The locked piece under the pointer, which shows its lock (LOCK-2). */
@@ -63,6 +84,8 @@ export interface TransientState {
 
   /** Sets or clears the drag preview. `moving` keeps its identity while the set is the same one. */
   setMove(preview: MovePreview | null): void;
+  /** Sets or clears the resize preview. Each part keeps its identity while it is unchanged. */
+  setResize(preview: ResizePreview | null): void;
   setMarquee(marquee: Box | null): void;
   setHoverLocked(id: string | null): void;
   setPlacing(preview: PlacingPreview | null): void;
@@ -134,6 +157,8 @@ export function createTransientStore(): TransientStore {
     moving: null,
     moveOffset: ZERO,
     moveCollisions: null,
+    resizing: null,
+    resizeCollisions: null,
     marquee: null,
     hoverLockedId: null,
     placing: null,
@@ -154,6 +179,20 @@ export function createTransientStore(): TransientStore {
         next.moveOffset = { x: preview.offset.x, y: preview.offset.y };
       }
       if (!sameMap(current.moveCollisions, preview.collisions)) next.moveCollisions = preview.collisions;
+      if (Object.keys(next).length > 0) set(next);
+    },
+    setResize(preview) {
+      const current = get();
+      if (preview === null) {
+        if (current.resizing !== null) set({ resizing: null, resizeCollisions: null });
+        return;
+      }
+      const next: { -readonly [K in 'resizing' | 'resizeCollisions']?: TransientState[K] } = {};
+      const was = current.resizing;
+      if (was === null || was.id !== preview.id || was.sizeName !== preview.sizeName || !sameBox(was.rect, preview.rect)) {
+        next.resizing = { id: preview.id, rect: preview.rect, sizeName: preview.sizeName };
+      }
+      if (!sameMap(current.resizeCollisions, preview.collisions)) next.resizeCollisions = preview.collisions;
       if (Object.keys(next).length > 0) set(next);
     },
     setMarquee(marquee) {

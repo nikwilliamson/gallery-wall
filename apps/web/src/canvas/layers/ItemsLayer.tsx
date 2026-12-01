@@ -53,6 +53,7 @@ const ItemGroup = memo(function ItemGroup({
       data-shape={item.type === 'mirror' ? item.shape : undefined}
       data-collision={collision}
       data-locked={item.locked ? 'true' : undefined}
+      data-rotation={item.rotation}
       cursor={interactive ? (item.locked ? 'default' : 'move') : undefined}
     >
       <title>{itemName(item)}</title>

@@ -128,7 +128,7 @@ function Readouts({ readouts, doc, ...shared }: Shared & { readouts: GapReadouts
 export function SnapOverlay({ doc, selection, ...shared }: Shared & { doc: WallDoc; selection: readonly string[] }) {
   const guides = useTransientStore((s) => s.guides);
   const live = useTransientStore((s) => s.readouts);
-  const inGesture = useTransientStore((s) => s.moving !== null || s.placing !== null);
+  const inGesture = useTransientStore((s) => s.moving !== null || s.placing !== null || s.resizing !== null);
   const only = selection.length === 1 ? selection[0] : undefined;
   const resting = useMemo(
     () => (only === undefined || doc.items[only as ItemId] === undefined ? null : restingReadouts(doc, only)),

@@ -25,6 +25,7 @@ export function MovingLayer({
   items,
   fixtures,
   floorBound,
+  keyObjectId = null,
   collisions,
   bounds,
   clearance,
@@ -39,6 +40,8 @@ export function MovingLayer({
   fixtures: readonly Fixture[];
   /** Ids of the fixtures that keep to the floor. */
   floorBound: readonly string[];
+  /** The key object, if it is among the moving pieces: its outline stays heavier. */
+  keyObjectId?: string | null;
   collisions: ReadonlyMap<string, Severity>;
   bounds: Rect;
   clearance: Sx;
@@ -62,7 +65,10 @@ export function MovingLayer({
       )}
       {free.length > 0 && <FixturesLayer fixtures={free} {...fixtureLayer} />}
       {items.length > 0 && <ItemsLayer items={items} collisions={collisions} interactive {...shared} />}
-      <SelectionOutlines outlines={[...free.map(outline), ...items.map((item) => ({ id: item.id, rect: item.rect }))]} {...shared} />
+      <SelectionOutlines
+        outlines={[...free.map(outline), ...items.map((item) => ({ id: item.id, rect: item.rect, isKey: item.id === keyObjectId }))]}
+        {...shared}
+      />
     </g>
   );
 }

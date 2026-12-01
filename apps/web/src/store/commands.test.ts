@@ -104,6 +104,35 @@ describe('runCommand', () => {
     expect(stores.doc.getState().doc.itemOrder[0]).toBe('a');
   });
 
+  it('the align chords align the selection, and are ours whenever a gallery piece is selected', () => {
+    const stores = setup();
+    expect(runCommand('alignLeft', stores)).toBe(false);
+    select(stores, 'a', 'c');
+    expect(runCommand('alignRight', stores)).toBe(true);
+    expect([x(stores, 'a'), x(stores, 'c')]).toEqual([inches(60), inches(60)]);
+    expect(stores.doc.getState().undoStack.at(-1)?.label).toBe('Align Frame a right');
+    // Only the locked piece: nothing to do, but the chord is still not the browser's.
+    select(stores, 'b');
+    expect(runCommand('alignTop', stores)).toBe(true);
+    expect(y(stores, 'b')).toBe(inches(40));
+    select(stores, 'switch');
+    expect(runCommand('alignBottom', stores)).toBe(false);
+    // One piece aligns to the layout area: its bottom is 3" up.
+    select(stores, 'a');
+    for (const command of ['alignCenter', 'alignMiddle', 'alignBottom'] as const) expect(runCommand(command, stores)).toBe(true);
+    expect([x(stores, 'a'), y(stores, 'a')]).toEqual([inches(64), inches(3)]);
+  });
+
+  it('R rotates the selected items about their own centres, and is not ours with none selected', () => {
+    const stores = setup();
+    expect(runCommand('rotate', stores)).toBe(false);
+    select(stores, 'a', 'b', 'c');
+    expect(runCommand('rotate', stores)).toBe(true);
+    const items = stores.doc.getState().doc.items;
+    expect([items[id('a')]?.rect.w, items[id('b')]?.rect.w, items[id('c')]?.rect.w]).toEqual([inches(20), inches(16), inches(20)]);
+    expect(stores.doc.getState().undoStack.at(-1)?.label).toBe('Rotate 2 pieces');
+  });
+
   it('Escape cancels a gesture in flight first, and only then clears the selection', () => {
     const stores = setup();
     select(stores, 'a', 'c');

@@ -9,6 +9,9 @@ import { FIELD_LABEL } from './LengthField';
  * A colour picked from a palette or typed as a custom hex. The palette entries are swatch
  * buttons; the box beside them takes a hex colour, committed on Enter or blur. A value that
  * is not a hex colour stays in the box with a message under it and nothing is committed.
+ *
+ * A `value` of null is "Mixed": the selected pieces differ. No swatch is marked, and the
+ * hex box is empty with "Mixed" as its placeholder.
  */
 export function PaletteField({
   label,
@@ -18,14 +21,14 @@ export function PaletteField({
 }: {
   label: string;
   palette: readonly PaletteColor[];
-  /** What the doc stores: a palette id, or a hex string for a custom colour. */
-  value: string;
+  /** What the doc stores: a palette id, or a hex string for a custom colour. Null: mixed. */
+  value: string | null;
   onCommit: (value: string) => void;
 }) {
   const id = useId();
   const [draft, setDraft] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const custom = paletteColor(palette, value) === null ? value : '';
+  const custom = value === null || paletteColor(palette, value) !== null ? '' : value;
 
   const discard = (): void => {
     setDraft(null);
@@ -42,7 +45,7 @@ export function PaletteField({
   };
 
   return (
-    <div role="group" aria-labelledby={`${id}-label`} className="grid grid-cols-[5.5rem_minmax(0,1fr)] items-start gap-x-2 gap-y-1.5">
+    <div role="group" aria-labelledby={`${id}-label`} data-mixed={value === null ? 'true' : undefined} className="grid grid-cols-[5.5rem_minmax(0,1fr)] items-start gap-x-2 gap-y-1.5">
       <Label id={`${id}-label`} className={`${FIELD_LABEL} pt-1`}>
         {label}
       </Label>
@@ -80,7 +83,7 @@ export function PaletteField({
           <Input
             aria-label={`${label}, custom hex`}
             value={draft ?? custom}
-            placeholder="Custom #hex"
+            placeholder={value === null ? 'Mixed' : 'Custom #hex'}
             autoComplete="off"
             spellCheck={false}
             maxLength={9}

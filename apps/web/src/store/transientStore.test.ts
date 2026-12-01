@@ -160,3 +160,42 @@ describe('transientStore: guides and gap readouts', () => {
     expect(store.getState().readouts).toEqual({ left: { ...readout, toId: 'b' } });
   });
 });
+
+describe('transientStore: resizing', () => {
+  const r = (w: number) => ({ x: sx(10), y: sx(20), w: sx(w), h: sx(50) });
+
+  it('holds the resize preview and clears it', () => {
+    const store = createTransientStore();
+    expect(store.getState()).toMatchObject({ resizing: null, resizeCollisions: null });
+    store.getState().setResize({ id: 'a', rect: r(40), sizeName: null, collisions: none });
+    expect(store.getState()).toMatchObject({ resizing: { id: 'a', rect: r(40), sizeName: null }, resizeCollisions: none });
+    store.getState().setResize(null);
+    expect(store.getState()).toMatchObject({ resizing: null, resizeCollisions: null });
+  });
+
+  it('keeps each part’s identity while it has not changed, and wakes no one for a repeat', () => {
+    const store = createTransientStore();
+    store.getState().setResize({ id: 'a', rect: r(40), sizeName: null, collisions: none });
+    const first = store.getState().resizing;
+    const listener = vi.fn();
+    store.subscribe(listener);
+    store.getState().setResize({ id: 'a', rect: r(40), sizeName: null, collisions: new Map() });
+    expect(listener).not.toHaveBeenCalled();
+    expect(store.getState().resizing).toBe(first);
+    // A new rect or a new size name is a new preview; new collisions leave the rect alone.
+    store.getState().setResize({ id: 'a', rect: r(42), sizeName: null, collisions: none });
+    expect(store.getState().resizing).not.toBe(first);
+    const second = store.getState().resizing;
+    store.getState().setResize({ id: 'a', rect: r(42), sizeName: '11 × 14', collisions: none });
+    expect(store.getState().resizing).toMatchObject({ sizeName: '11 × 14' });
+    const third = store.getState().resizing;
+    expect(third).not.toBe(second);
+    store.getState().setResize({ id: 'a', rect: r(42), sizeName: '11 × 14', collisions: new Map([['a', 'red' as Severity]]) });
+    expect(store.getState().resizing).toBe(third);
+    expect(store.getState().resizeCollisions?.get('a')).toBe('red');
+    store.getState().setResize(null);
+    listener.mockClear();
+    store.getState().setResize(null);
+    expect(listener).not.toHaveBeenCalled();
+  });
+});

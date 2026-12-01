@@ -6,8 +6,9 @@ import { hairline, ItemLabel, type ItemViewProps } from './shared';
 
 /**
  * A frame: moulding in the frame colour, the mat in the mat colour, and the opening as a
- * neutral fill carrying the label, with a hairline at each step in. Drawn as hung:
- * `rotation` only records which way up the artwork is, and the rect is already as-hung (A-2).
+ * neutral fill carrying the label, with a hairline at each step in. Drawn as hung: the rect
+ * is already the as-hung box (A-2), and `rotation` says which way up the content is, so a
+ * frame turned to 90° shows its mat's bottom width on the left. The label stays upright.
  */
 export function FrameView({ item, ...view }: ItemViewProps & { item: FrameItem }) {
   const { wallHeight, theme } = view;
@@ -19,7 +20,7 @@ export function FrameView({ item, ...view }: ItemViewProps & { item: FrameItem }
       {hasMat && item.mat !== null && (
         <rect data-part="mat" {...rectToSvg(sight, wallHeight)} fill={resolveColor(item.mat.color)} {...line} />
       )}
-      <rect data-part="opening" {...rectToSvg(opening, wallHeight)} fill={theme.openingFill} {...line} />
+      <rect data-part="opening" data-rotation={item.rotation} {...rectToSvg(opening, wallHeight)} fill={theme.openingFill} {...line} />
       <ItemLabel label={item.label} box={opening} {...view} />
     </>
   );

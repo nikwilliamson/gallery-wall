@@ -51,8 +51,16 @@ export interface CanvasTheme {
 
   readonly selectionStroke: string;
   readonly selectionStrokePx: number;
+  /** The key object's outline: the selection colour, heavier. */
+  readonly keyObjectStrokePx: number;
   /** Gap between a selected object and its outline. */
   readonly selectionOffsetPx: number;
+  /** A resize handle: a small square on the selection outline. */
+  readonly handlePx: number;
+  readonly handleFill: string;
+  /** The tag naming the standard size a piece being resized is at. */
+  readonly sizeTagFill: string;
+  readonly sizeTagText: string;
   /** The marquee: the selection colour, as a wash and a hairline. */
   readonly marqueeFillOpacity: number;
   readonly marqueeStrokePx: number;
@@ -156,7 +164,12 @@ export const canvasTheme: CanvasTheme = {
 
   selectionStroke: '#2563eb',
   selectionStrokePx: 1.5,
+  keyObjectStrokePx: 3.5,
   selectionOffsetPx: 3,
+  handlePx: 8,
+  handleFill: '#ffffff',
+  sizeTagFill: '#ffffff',
+  sizeTagText: '#1d4ed8',
   marqueeFillOpacity: 0.08,
   marqueeStrokePx: 1,
   moveBoundsDashPx: [4, 3],

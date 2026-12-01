@@ -91,3 +91,62 @@ describe('uiStore', () => {
     expect(store.getState().lastDuplicateOffset).toBeNull();
   });
 });
+
+describe('uiStore: key object and arrange preferences', () => {
+  const a = newItemId(() => 'a');
+  const b = newItemId(() => 'b');
+  const c = newItemId(() => 'c');
+
+  it('starts with no key object, aligning one piece to the layout area and distributing by gaps', () => {
+    expect(createUiStore().getState()).toMatchObject({ keyObjectId: null, alignTarget: 'area', distributeBy: 'gaps' });
+  });
+
+  it('toggles the key object among several selected pieces', () => {
+    const store = createUiStore();
+    store.getState().setSelection([a, b, c]);
+    store.getState().toggleKeyObject(b);
+    expect(store.getState().keyObjectId).toBe(b);
+    store.getState().toggleKeyObject(a);
+    expect(store.getState().keyObjectId).toBe(a);
+    store.getState().toggleKeyObject(a);
+    expect(store.getState().keyObjectId).toBeNull();
+  });
+
+  it('ignores a key object that is not selected, or the only piece selected', () => {
+    const store = createUiStore();
+    store.getState().setSelection([a, b]);
+    store.getState().toggleKeyObject(c);
+    expect(store.getState().keyObjectId).toBeNull();
+    store.getState().setSelection([a]);
+    store.getState().toggleKeyObject(a);
+    expect(store.getState().keyObjectId).toBeNull();
+  });
+
+  it('drops the key object when the selection changes, and keeps it when it does not', () => {
+    const store = createUiStore();
+    store.getState().setSelection([a, b, c]);
+    store.getState().toggleKeyObject(b);
+    store.getState().setSelection([a, b, c]);
+    expect(store.getState().keyObjectId).toBe(b);
+    store.getState().setSelection([a, b]);
+    expect(store.getState().keyObjectId).toBeNull();
+    store.getState().toggleKeyObject(b);
+    store.getState().setSelection([]);
+    expect(store.getState().keyObjectId).toBeNull();
+  });
+
+  it('keeps the arrange preferences through a reset, and clears the key object', () => {
+    const store = createUiStore();
+    store.getState().setAlignTarget('wall');
+    store.getState().setDistributeBy('centers');
+    store.getState().setSelection([a, b]);
+    store.getState().toggleKeyObject(a);
+    let calls = 0;
+    store.subscribe(() => calls++);
+    store.getState().setAlignTarget('wall');
+    store.getState().setDistributeBy('centers');
+    expect(calls).toBe(0);
+    store.getState().reset();
+    expect(store.getState()).toMatchObject({ keyObjectId: null, alignTarget: 'wall', distributeBy: 'centers', selection: [] });
+  });
+});

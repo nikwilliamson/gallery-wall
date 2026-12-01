@@ -32,12 +32,16 @@ export function Canvas() {
   const doc = useDocStore((s) => s.doc);
   const viewport = useUiStore((s) => s.viewport);
   const selection = useUiStore((s) => s.selection);
+  const keyObjectId = useUiStore((s) => s.keyObjectId);
   // The drag's offset, the guides, the marquee and the library ghost are deliberately not
   // read here: they change on every pointer move, and the moving layer and the overlay
   // follow them without this re-rendering.
   const moving = useTransientStore((s) => s.moving);
   const moveCollisions = useTransientStore((s) => s.moveCollisions);
   const hoverLockedId = useTransientStore((s) => s.hoverLockedId);
+  // A resize redraws its one piece on every frame, so the wall does follow this.
+  const resizing = useTransientStore((s) => s.resizing);
+  const resizeCollisions = useTransientStore((s) => s.resizeCollisions);
   const movingRef = useMoveTransform();
   const surface = useRef<HTMLDivElement>(null);
   const [view, setView] = useState<Size | null>(null);
@@ -133,9 +137,11 @@ export function Canvas() {
             height={view.height}
             pxPerUnit={viewport.zoom}
             selection={selection}
+            keyObjectId={keyObjectId}
             moving={moving}
             movingRef={movingRef}
-            collisions={moveCollisions}
+            resizing={resizing}
+            collisions={moveCollisions ?? resizeCollisions}
             hoverLockedId={hoverLockedId}
             overlay={<GestureOverlay doc={doc} selection={selection} wallHeight={wallH} theme={canvasTheme} pxPerUnit={viewport.zoom} />}
           />

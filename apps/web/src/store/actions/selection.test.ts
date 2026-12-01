@@ -19,6 +19,8 @@ import {
   moveItemToLayerRow,
   movePieces,
   nudgeSelection,
+  rotatePieces,
+  rotateSelection,
   selectAll,
   sendSelectionToBack,
   setItemsLocked,
@@ -498,5 +500,56 @@ describe('selectAll', () => {
     select(ui, 'switch');
     selectAll(store, ui);
     expect(ui.getState().selection).toEqual(['a', 'c']);
+  });
+});
+
+describe('rotating', () => {
+  const item = (store: DocStore, name: string) => store.getState().doc.items[id(name)];
+
+  it('turns a 16 x 20 into a 20 x 16 about its centre and flips rotation, as one step', () => {
+    const { store } = setup();
+    expect(rotatePieces(store, ['a'])).toEqual(['a']);
+    expect(item(store, 'a')).toMatchObject({ rect: rect(inches(18), inches(42), inches(20), inches(16)), rotation: 90 });
+    expect(store.getState().undoStack.map((e) => e.label)).toEqual(['Rotate Frame a']);
+    rotatePieces(store, ['a']);
+    expect(item(store, 'a')).toMatchObject({ rect: rect(inches(20), inches(40), inches(16), inches(20)), rotation: 0 });
+    store.getState().undo();
+    store.getState().undo();
+    expect(item(store, 'a')).toMatchObject({ rect: rect(inches(20), inches(40), inches(16), inches(20)), rotation: 0 });
+  });
+
+  it('turns each unlocked piece about its own centre in one commit, skipping locked ones and fixtures', () => {
+    const { store } = setup();
+    expect(rotatePieces(store, ['a', 'b', 'c', 'switch', 'ghost'])).toEqual(['a', 'c']);
+    expect(item(store, 'a')?.rect).toEqual(rect(inches(18), inches(42), inches(20), inches(16)));
+    expect(item(store, 'c')?.rect).toEqual(rect(inches(58), inches(42), inches(20), inches(16)));
+    expect(item(store, 'b')).toMatchObject({ rect: rect(inches(40), inches(40), inches(16), inches(20)), rotation: 0 });
+    expect(store.getState().undoStack.map((e) => e.label)).toEqual(['Rotate 2 pieces']);
+    store.getState().undo();
+    expect(item(store, 'a')?.rotation).toBe(0);
+    expect(item(store, 'c')?.rect).toEqual(rect(inches(60), inches(40), inches(16), inches(20)));
+  });
+
+  it('keeps a frame’s size preset, leaves hang points empty, and is not a step when nothing can turn', () => {
+    const { store, ui } = setup();
+    updateItem(store, id('a'), { sizePreset: '16x20' });
+    rotatePieces(store, ['a']);
+    expect(item(store, 'a')).toMatchObject({ sizePreset: '16x20', hangPoints: [] });
+    const steps = store.getState().undoStack.length;
+    expect(rotatePieces(store, ['b', 'switch'])).toEqual([]);
+    expect(store.getState().undoStack).toHaveLength(steps);
+    // The keyboard command: true while an item is selected, even if it is locked.
+    ui.getState().setSelection([id('b')]);
+    expect(rotateSelection(store, ui)).toBe(true);
+    ui.getState().setSelection([fid('switch')]);
+    expect(rotateSelection(store, ui)).toBe(false);
+    ui.getState().setSelection([id('c')]);
+    expect(rotateSelection(store, ui)).toBe(true);
+    expect(item(store, 'c')?.rotation).toBe(90);
+  });
+
+  it('does not turn a shelf', () => {
+    const store = createDocStore(createSampleDoc());
+    expect(rotatePieces(store, ['item5'])).toEqual([]);
   });
 });

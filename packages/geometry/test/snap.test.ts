@@ -1,6 +1,6 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { buildSnapIndex, gapReadouts, guidesAt, rect, separation, snapLines, snapMove, sx, translate, type Rect, type SnapGuide } from '../src';
+import { buildSnapIndex, gapReadouts, guidesAt, rect, separation, snapEdges, snapLines, snapMove, sx, translate, type Rect, type SnapGuide } from '../src';
 
 // Everything here is in sixteenths. The wall is 144" x 96".
 const wall = rect(0, 0, 2304, 1536);
@@ -466,5 +466,97 @@ describe('gapReadouts', () => {
     const far = gapReadouts(rect(2250, -10, 100, 100), [], wall);
     expect(far.right).toBeUndefined();
     expect(far.bottom).toBeUndefined();
+  });
+});
+
+describe('snapEdges: resizing', () => {
+  /** A box left of A whose right edge is 6 short of A's left edge (400), level with it. */
+  const mine = rect(200, 420, 194, 100);
+
+  it('moves only the dragged edge onto a line in range', () => {
+    expect(snapEdges(mine, { x: 'hi' }, index([A], { minGap: 0 }), T)).toEqual({ dx: 6, dy: 0 });
+    // The left edge has nothing near it, and the right edge is not being dragged.
+    expect(snapEdges(mine, { x: 'lo' }, index([A], { minGap: 0 }), T)).toEqual({ dx: 0, dy: 0 });
+    expect(snapEdges(mine, {}, index([A]), T)).toEqual({ dx: 0, dy: 0 });
+    expect(snapEdges(mine, { x: null, y: null }, index([A]), T)).toEqual({ dx: 0, dy: 0 });
+  });
+
+  it('does not snap outside the threshold', () => {
+    expect(snapEdges(rect(200, 420, 190, 100), { x: 'hi' }, index([A], { minGap: 0 }), T)).toEqual({ dx: 0, dy: 0 });
+  });
+
+  it('never snaps an edge to a center line', () => {
+    // A's center is at x 480; the wall's at 1152.
+    expect(snapEdges(rect(200, 700, 278, 100), { x: 'hi' }, index([A]), T)).toEqual({ dx: 0, dy: 0 });
+    expect(snapEdges(rect(1000, 700, 150, 100), { x: 'hi' }, index([]), T)).toEqual({ dx: 0, dy: 0 });
+  });
+
+  it('snaps the facing edge to the standard gap, only while level with the neighbor', () => {
+    // A's left edge less the gap is 368.
+    expect(snapEdges(rect(200, 420, 164, 100), { x: 'hi' }, index([A]), T)).toEqual({ dx: 4, dy: 0 });
+    expect(snapEdges(rect(200, 700, 164, 100), { x: 'hi' }, index([A]), T)).toEqual({ dx: 0, dy: 0 });
+    // The low edge does not take a gap meant for the high one.
+    expect(snapEdges(rect(370, 420, 10, 100), { x: 'lo' }, index([A]), T)).toEqual({ dx: 0, dy: 0 });
+  });
+
+  it('snaps both dragged edges, the y edge against the box as the x snap leaves it', () => {
+    // Top edge 4 short of A's top (600), right edge 6 short of A's left.
+    expect(snapEdges(rect(200, 420, 194, 176), { x: 'hi', y: 'hi' }, index([A], { minGap: 0 }), T)).toEqual({ dx: 6, dy: 4 });
+    expect(snapEdges(rect(200, 404, 194, 100), { x: 'lo', y: 'lo' }, index([A], { minGap: 0 }), T)).toEqual({ dx: 0, dy: -4 });
+    // A gap above A (632) counts for the bottom edge only once the x snap has brought the box level with A.
+    const beside = rect(200, 636, 194, 100);
+    expect(snapEdges(beside, { x: 'hi', y: 'lo' }, index([A]), T)).toEqual({ dx: 6, dy: 0 });
+    expect(snapEdges(rect(300, 636, 106, 100), { x: 'hi', y: 'lo' }, index([A]), T)).toEqual({ dx: -6, dy: 0 });
+    expect(snapEdges(rect(300, 636, 200, 100), { x: 'lo', y: 'lo' }, index([A]), T)).toEqual({ dx: 0, dy: -4 });
+  });
+
+  it('keeps the snapped edge on the quantum grid', () => {
+    const odd = box('odd', 401, 400, 160, 200);
+    // 401 is off the 1/8" grid: the edge goes to 400 or 402, within one unit of the line.
+    const { dx } = snapEdges(rect(200, 420, 196, 100), { x: 'hi' }, index([odd], { minGap: 0 }), T);
+    expect((396 + dx) % 2).toBe(0);
+    expect(Math.abs(396 + dx - 401)).toBe(1);
+    // On a 1/16" grid it is exact.
+    expect(snapEdges(rect(200, 420, 196, 100), { x: 'hi' }, index([odd], { minGap: 0 }), T, sx(1))).toEqual({ dx: 5, dy: 0 });
+  });
+
+  it('guidesAt with edges reports only the lines those edges are on', () => {
+    // Same box as A, moved right: every horizontal line matches, but only the top one is dragged.
+    const level = rect(700, 400, 160, 200);
+    const idx = index([A], { minGap: 0 });
+    expect(guidesAt(level, idx).map((g) => `${g.axis}:${g.kind}:${g.pos2 / 2}`)).toEqual(['y:edge:400', 'y:center:500', 'y:edge:600']);
+    expect(guidesAt(level, idx, { y: 'hi' }).map((g) => `${g.axis}:${g.kind}:${g.pos2 / 2}`)).toEqual(['y:edge:600']);
+    expect(guidesAt(level, idx, { y: 'lo' }).map((g) => `${g.axis}:${g.kind}:${g.pos2 / 2}`)).toEqual(['y:edge:400']);
+    expect(guidesAt(level, idx, { x: 'hi' })).toEqual([]);
+    expect(guidesAt(level, idx, {})).toEqual([]);
+  });
+
+  it('property: a snapped edge is on the grid, within the threshold, and on a line it reports', () => {
+    const neighbors = fc.array(
+      fc.record({ x: fc.integer({ min: 0, max: 1000 }), y: fc.integer({ min: 0, max: 700 }), w: fc.integer({ min: 8, max: 200 }), h: fc.integer({ min: 8, max: 200 }) }),
+      { minLength: 1, maxLength: 6 },
+    );
+    const moving = fc.record({ x: fc.integer({ min: 0, max: 500 }), y: fc.integer({ min: 0, max: 350 }), w: fc.integer({ min: 8, max: 150 }), h: fc.integer({ min: 8, max: 150 }) });
+    const side = fc.constantFrom<'lo' | 'hi'>('lo', 'hi');
+    fc.assert(
+      fc.property(neighbors, moving, side, side, (ns, m, ex, ey) => {
+        const idx = index(ns.map((n, i) => box(`n${i}`, n.x * 2, n.y * 2, n.w * 2, n.h * 2)));
+        const start = rect(m.x * 2, m.y * 2, m.w * 2, m.h * 2);
+        const { dx, dy } = snapEdges(start, { x: ex, y: ey }, idx, T);
+        expect(Math.abs(dx)).toBeLessThanOrEqual(T);
+        expect(Math.abs(dy)).toBeLessThanOrEqual(T);
+        expect(Math.abs(dx % 2)).toBe(0);
+        expect(Math.abs(dy % 2)).toBe(0);
+        // Applied to the box, each edge that moved sits on a guide.
+        const x0 = start.x + (ex === 'lo' ? dx : 0);
+        const x1 = start.x + start.w + (ex === 'hi' ? dx : 0);
+        const y0 = start.y + (ey === 'lo' ? dy : 0);
+        const y1 = start.y + start.h + (ey === 'hi' ? dy : 0);
+        if (x1 <= x0 || y1 <= y0) return;
+        const guides = guidesAt(rect(x0, y0, x1 - x0, y1 - y0), idx, { x: ex, y: ey });
+        if (dx !== 0) expect(guides.some((g) => g.axis === 'x')).toBe(true);
+        if (dy !== 0) expect(guides.some((g) => g.axis === 'y')).toBe(true);
+      }),
+    );
   });
 });

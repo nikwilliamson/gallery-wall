@@ -8,3 +8,4 @@ export * from './keepout';
 export * from './collision';
 export * from './zone';
 export * from './snap';
+export * from './align';

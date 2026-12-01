@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { commandForKey, isNudge, KEYMAP, NUDGE_DELTAS, type Command, type KeyChord, type KeyContext } from './keymap';
+import { ALIGN_COMMAND_EDGES, commandForKey, isAlign, isNudge, KEYMAP, NUDGE_DELTAS, type Command, type KeyChord, type KeyContext } from './keymap';
 
 const chord = (key: string, mods: Partial<Omit<KeyChord, 'key'>> = {}): KeyChord => ({
   key,
@@ -28,6 +28,13 @@ describe('keymap: chord to command', () => {
     ['Escape', {}, 'escape'],
     ['a', cmd, 'selectAll'],
     ['d', cmd, 'duplicate'],
+    ['r', {}, 'rotate'],
+    ['L', { altKey: true, ...shift }, 'alignLeft'],
+    ['C', { altKey: true, ...shift }, 'alignCenter'],
+    ['R', { altKey: true, ...shift }, 'alignRight'],
+    ['T', { altKey: true, ...shift }, 'alignTop'],
+    ['M', { altKey: true, ...shift }, 'alignMiddle'],
+    ['B', { altKey: true, ...shift }, 'alignBottom'],
     ['l', cmd, 'toggleLock'],
     [']', {}, 'bringToFront'],
     ['[', {}, 'sendToBack'],
@@ -62,7 +69,26 @@ describe('keymap: chord to command', () => {
     expect(commandForKey(chord('D', ctrl), pc)).toBe('duplicate');
   });
 
-  it('ignores a bare letter, an unbound key and any chord with Alt', () => {
+  it('reads an Alt chord off the physical key, since Option changes the character a Mac reports', () => {
+    const optionShift = { altKey: true, ...shift };
+    // Option+Shift+L types Ò on a Mac; the key is still KeyL.
+    expect(commandForKey({ ...chord('Ò', optionShift), code: 'KeyL' }, mac)).toBe('alignLeft');
+    expect(commandForKey({ ...chord('Â', optionShift), code: 'KeyM' }, mac)).toBe('alignMiddle');
+    expect(commandForKey({ ...chord('L', optionShift), code: 'KeyL' }, pc)).toBe('alignLeft');
+    // Without Alt the character is what counts, whatever the physical key.
+    expect(commandForKey({ ...chord('a', cmd), code: 'KeyQ' }, mac)).toBe('selectAll');
+    // A code that is not a letter key falls back to the character.
+    expect(commandForKey({ ...chord('ArrowLeft', { altKey: true }), code: 'ArrowLeft' }, pc)).toBeNull();
+    // Alt alone, or with the command key too, is not an align.
+    expect(commandForKey({ ...chord('l', { altKey: true }), code: 'KeyL' }, pc)).toBeNull();
+    expect(commandForKey({ ...chord('L', { ...optionShift, ...cmd }), code: 'KeyL' }, mac)).toBeNull();
+    expect(commandForKey(chord('L', shift), mac)).toBeNull();
+    expect(isAlign('alignTop')).toBe(true);
+    expect(isAlign('rotate')).toBe(false);
+    expect(Object.values(ALIGN_COMMAND_EDGES)).toEqual(['left', 'center-x', 'right', 'top', 'center-y', 'bottom']);
+  });
+
+  it('ignores a bare letter, an unbound key and an unbound chord with Alt', () => {
     expect(commandForKey(chord('z'), mac)).toBeNull();
     expect(commandForKey(chord('a'), pc)).toBeNull();
     expect(commandForKey(chord('z', shift), mac)).toBeNull();

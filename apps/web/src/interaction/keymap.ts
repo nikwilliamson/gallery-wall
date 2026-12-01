@@ -13,6 +13,8 @@ export type NudgeCommand =
   | 'nudgeUpFar'
   | 'nudgeDownFar';
 
+export type AlignCommand = 'alignLeft' | 'alignCenter' | 'alignRight' | 'alignTop' | 'alignMiddle' | 'alignBottom';
+
 export type Command =
   | 'undo'
   | 'redo'
@@ -21,13 +23,20 @@ export type Command =
   | 'selectAll'
   | 'duplicate'
   | 'toggleLock'
+  | 'rotate'
   | 'bringToFront'
   | 'sendToBack'
+  | AlignCommand
   | NudgeCommand;
 
 /** The parts of a `KeyboardEvent` a chord is matched on. */
 export interface KeyChord {
   readonly key: string;
+  /**
+   * `KeyboardEvent.code`, the physical key. Chords with Alt are matched on it, because
+   * with Option held a Mac reports the character typed (`Ò` for Option+Shift+L), not the letter.
+   */
+  readonly code?: string;
   readonly metaKey: boolean;
   readonly ctrlKey: boolean;
   readonly shiftKey: boolean;
@@ -53,8 +62,10 @@ export interface KeyContext {
 export type TextFieldRule = 'never' | 'unlessDraft';
 
 export interface Binding {
-  /** `KeyboardEvent.key`, lower-cased. */
+  /** `KeyboardEvent.key`, lower-cased. For a chord with Alt: the letter on the physical key. */
   readonly key: string;
+  /** Needs Alt (Option on a Mac). */
+  readonly alt: boolean;
   /** Needs the platform's command key: Cmd on a Mac, Ctrl elsewhere. */
   readonly mod: boolean;
   readonly shift: boolean;
@@ -67,17 +78,18 @@ export interface Binding {
 const bind = (
   key: string,
   command: Command,
-  opts: { mod?: boolean; shift?: boolean; inTextField?: TextFieldRule; platform?: 'mac' | 'other' } = {},
+  opts: { mod?: boolean; shift?: boolean; alt?: boolean; inTextField?: TextFieldRule; platform?: 'mac' | 'other' } = {},
 ): Binding => ({
   key,
   command,
+  alt: opts.alt ?? false,
   mod: opts.mod ?? false,
   shift: opts.shift ?? false,
   inTextField: opts.inTextField ?? 'never',
   ...(opts.platform === undefined ? {} : { platform: opts.platform }),
 });
 
-/** Every shortcut the planner has. Alt is never part of one. */
+/** Every shortcut the planner has. */
 export const KEYMAP: readonly Binding[] = [
   bind('z', 'undo', { mod: true, inTextField: 'unlessDraft' }),
   bind('z', 'redo', { mod: true, shift: true, inTextField: 'unlessDraft' }),
@@ -88,8 +100,16 @@ export const KEYMAP: readonly Binding[] = [
   bind('a', 'selectAll', { mod: true }),
   bind('d', 'duplicate', { mod: true }),
   bind('l', 'toggleLock', { mod: true }),
+  bind('r', 'rotate'),
   bind(']', 'bringToFront'),
   bind('[', 'sendToBack'),
+  // Align (SNAP-3): Alt+Shift with the initial of the edge; C is centre across, M is middle up and down.
+  bind('l', 'alignLeft', { alt: true, shift: true }),
+  bind('c', 'alignCenter', { alt: true, shift: true }),
+  bind('r', 'alignRight', { alt: true, shift: true }),
+  bind('t', 'alignTop', { alt: true, shift: true }),
+  bind('m', 'alignMiddle', { alt: true, shift: true }),
+  bind('b', 'alignBottom', { alt: true, shift: true }),
   // Arrow keys nudge by 1/8"; with Shift, by 1" (SNAP-5).
   bind('arrowleft', 'nudgeLeft'),
   bind('arrowright', 'nudgeRight'),
@@ -107,14 +127,16 @@ export const KEYMAP: readonly Binding[] = [
  * system's "start of line", and the Windows key is not a shortcut key.
  */
 export function commandForKey(e: KeyChord, context: KeyContext): Command | null {
-  if (e.altKey) return null;
   const mod = context.mac ? e.metaKey : e.ctrlKey;
   const otherMod = context.mac ? e.ctrlKey : e.metaKey;
   if (otherMod) return null;
-  const key = e.key.toLowerCase();
+  // With Alt, the letter is read off the physical key (`KeyL` → `l`) where the event gives one.
+  const physical = e.altKey && e.code !== undefined ? /^Key([A-Z])$/.exec(e.code)?.[1] : undefined;
+  const key = (physical ?? e.key).toLowerCase();
   const platform = context.mac ? 'mac' : 'other';
   const binding = KEYMAP.find(
-    (b) => b.key === key && b.mod === mod && b.shift === e.shiftKey && (b.platform === undefined || b.platform === platform),
+    (b) =>
+      b.key === key && b.alt === e.altKey && b.mod === mod && b.shift === e.shiftKey && (b.platform === undefined || b.platform === platform),
   );
   if (binding === undefined) return null;
   if (context.inTextField && (binding.inTextField === 'never' || context.hasDraft)) return null;
@@ -139,4 +161,18 @@ export const NUDGE_DELTAS: Record<NudgeCommand, { readonly x: number; readonly y
 
 export function isNudge(command: Command): command is NudgeCommand {
   return command in NUDGE_DELTAS;
+}
+
+/** The edge each align command aligns by. */
+export const ALIGN_COMMAND_EDGES: Record<AlignCommand, 'left' | 'center-x' | 'right' | 'top' | 'center-y' | 'bottom'> = {
+  alignLeft: 'left',
+  alignCenter: 'center-x',
+  alignRight: 'right',
+  alignTop: 'top',
+  alignMiddle: 'center-y',
+  alignBottom: 'bottom',
+};
+
+export function isAlign(command: Command): command is AlignCommand {
+  return command in ALIGN_COMMAND_EDGES;
 }

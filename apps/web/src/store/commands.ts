@@ -3,16 +3,19 @@
  * each a store action. No React and no DOM, so the mapping is tested against plain stores.
  */
 import { cancelGesture } from '../interaction/gesture';
-import { isNudge, NUDGE_DELTAS, type Command } from '../interaction/keymap';
+import { ALIGN_COMMAND_EDGES, isAlign, isNudge, NUDGE_DELTAS, type Command } from '../interaction/keymap';
+import { alignSelection } from './actions/arrange';
 import {
   bringSelectionToFront,
   deleteSelection,
   duplicateSelection,
   nudgeSelection,
+  rotateSelection,
   selectAll,
   sendSelectionToBack,
   toggleLockSelection,
 } from './actions/selection';
+import { selectedItems } from '../interaction/selection';
 import type { DocStore } from './docStore';
 import type { UiStore } from './uiStore';
 
@@ -32,6 +35,8 @@ export function runCommand(command: Command, { doc, ui }: CommandStores): boolea
     nudgeSelection(doc, ui, NUDGE_DELTAS[command]);
     return ui.getState().selection.length > 0;
   }
+  // Ours whenever a gallery piece is selected, so the browser never acts on the chord then.
+  if (isAlign(command)) return alignSelection(doc, ui, ALIGN_COMMAND_EDGES[command]) || selectedItems(doc.getState().doc, ui.getState().selection).length > 0;
   switch (command) {
     case 'undo':
       doc.getState().undo();
@@ -57,6 +62,8 @@ export function runCommand(command: Command, { doc, ui }: CommandStores): boolea
     case 'toggleLock':
       toggleLockSelection(doc, ui);
       return true;
+    case 'rotate':
+      return rotateSelection(doc, ui);
     case 'bringToFront':
       return bringSelectionToFront(doc, ui);
     case 'sendToBack':

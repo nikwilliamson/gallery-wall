@@ -120,3 +120,40 @@ describe('fitLabel', () => {
     expect(fitLabel('   ', 200, 60, 11)).toBeNull();
   });
 });
+
+describe('frameGeometry: rotation 90', () => {
+  const mat = { color: 'bright-white', top: inches(2), side: inches(2), bottom: inches(3) };
+  // The 16 x 20 above, turned: 20 x 16 about the same centre.
+  const outer = rect(inches(8), inches(32), inches(20), inches(16));
+
+  it('puts the heavy bottom of the mat on the left and its top on the right', () => {
+    const g = frameGeometry({ rect: outer, frameWidth: inches(1), mat, rotation: 90 });
+    expect(g.sight).toEqual(box(inches(9), inches(33), inches(18), inches(14)));
+    // 13" x 10": 3" in from the sight's left edge, 2" from its right, 2" top and bottom.
+    expect(g.opening).toEqual(box(inches(12), inches(35), inches(13), inches(10)));
+    expect(g.opening.x - g.sight.x).toBe(inches(3));
+    expect(g.sight.x + g.sight.w - (g.opening.x + g.opening.w)).toBe(inches(2));
+  });
+
+  it('is the unrotated opening turned a quarter turn: same size, sides swapped', () => {
+    const upright = frameGeometry({ rect: rect(inches(10), inches(30), inches(16), inches(20)), frameWidth: inches(1), mat, rotation: 0 });
+    const turned = frameGeometry({ rect: outer, frameWidth: inches(1), mat, rotation: 90 });
+    expect([turned.opening.w, turned.opening.h]).toEqual([upright.opening.h, upright.opening.w]);
+  });
+
+  it('changes nothing for a frame without a mat or with a uniform one', () => {
+    const plain = { rect: outer, frameWidth: inches(1), mat: null };
+    expect(frameGeometry({ ...plain, rotation: 90 })).toEqual(frameGeometry(plain));
+    const even = { rect: outer, frameWidth: inches(1), mat: { color: 'black', top: inches(2), side: inches(2), bottom: inches(2) } };
+    expect(frameGeometry({ ...even, rotation: 90 })).toEqual(frameGeometry(even));
+  });
+});
+
+describe('mirrorGeometry: a rotated oval', () => {
+  it('follows its as-hung box, so its axes swap with the rect', () => {
+    const tall = mirrorGeometry({ rect: rect(0, 0, inches(20), inches(30)), shape: 'oval', frameWidth: inches(1) });
+    const wide = mirrorGeometry({ rect: rect(0, 0, inches(30), inches(20)), shape: 'oval', frameWidth: inches(1) });
+    if (tall.shape === 'rect' || wide.shape === 'rect') throw new Error('not an oval');
+    expect([wide.outer.rx, wide.outer.ry]).toEqual([tall.outer.ry, tall.outer.rx]);
+  });
+});
