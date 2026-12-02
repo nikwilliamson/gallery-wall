@@ -20,7 +20,7 @@ function wall(): WallDoc {
   const doc = createEmptyDoc();
   doc.fixtures[DOOR] = { type: 'door', id: DOOR, label: 'Door', x: inches(100), width: inches(36), height: inches(80), casingWidth: inches(3.5) };
   doc.fixtures[WINDOW] = { type: 'window', id: WINDOW, label: 'Window', x: inches(20), sillHeight: inches(36), width: inches(30), height: inches(40), casingWidth: inches(3) };
-  doc.fixtures[TV] = { type: 'fixture', id: TV, label: 'Thermostat', shape: 'rect', rect: rect(inches(70), inches(56), inches(4), inches(4)) };
+  doc.fixtures[TV] = { type: 'fixture', id: TV, label: 'Thermostat', preset: 'thermostat', shape: 'rect', rect: rect(inches(70), inches(56), inches(4), inches(4)) };
   const frame = createFrame(rect(inches(60), inches(20), inches(16), inches(20)), { id: newItemId(() => 'a'), label: 'Frame a' });
   doc.items[frame.id] = frame;
   doc.itemOrder.push(frame.id);

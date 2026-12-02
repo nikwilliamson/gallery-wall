@@ -45,6 +45,12 @@ export interface LayoutSummary {
   readonly variants?: { readonly index: number; readonly count: number };
   /** A group run: the group whose members were arranged. Left out for a run on the wall. */
   readonly groupId?: GroupId;
+  /**
+   * What the run was on: the kind of scope and, within that kind, which thing (`layoutScopeKey`:
+   * nothing for the wall, the ids arranged for a selection, a group's or a shelf's id). The
+   * panel shows a result's layout count only beside the scope it belongs to.
+   */
+  readonly scope: { readonly kind: LayoutScope['kind']; readonly key: string };
 }
 
 /** A run whose pieces did not fit. Nothing was moved. */
@@ -212,6 +218,68 @@ export function shuffleBlockedReason(
   if (mode === 'salon') return null;
   if (mode === 'symmetric') return variants !== undefined && variants.count <= 1 ? SHUFFLE_ONE_LAYOUT : null;
   return 'Grid and Row have one result. Shuffle is for Salon and Symmetric.';
+}
+
+/** What the Shuffle button and the hint beside it say for one scope. */
+export interface ShuffleHints {
+  /** The mode this scope was last arranged with, which its button is marked with. Null: none that is known. */
+  readonly lastMode: LayoutMode | null;
+  /** The mode Shuffle runs. */
+  readonly shuffleMode: LayoutMode;
+  /** Why Shuffle is unavailable, or null when it has another layout to show. */
+  readonly shuffleBlocked: string | null;
+  /** "Layout 3 of 7", or null when there is no count to give. */
+  readonly layoutHint: string | null;
+}
+
+/**
+ * Shuffle and its hint, for the scope the panel is on (G7).
+ *
+ * `shown` is the result on show WHEN it came from a run on this same scope (same kind, same
+ * thing) and the wall has not changed since; null otherwise. With one, everything is read
+ * off it: its mode, and "Layout N of M" from the engine's own count. Without one there is
+ * no count to give, so there is no layout hint at all: after an undo, or a reload, the panel
+ * does not guess ("of up to 16"). What is left then is the mode that was stored, which
+ * still says whether Shuffle has anything to follow on from: the wall's for a wall run, a
+ * group's for a group run. A selection run stores nothing (it is a one-off), so for a
+ * selection nothing is known until it has been arranged.
+ */
+export function shuffleHints(
+  scopeKind: 'wall' | 'selection' | 'group',
+  stored: { readonly lastMode: LayoutMode | null; readonly seed: number } | null,
+  shown: Pick<LayoutSummary, 'mode' | 'seed' | 'variants'> | null,
+  never: string,
+): ShuffleHints {
+  const lastMode = shown !== null ? shown.mode : scopeKind === 'selection' ? null : (stored?.lastMode ?? null);
+  const variants = shown?.variants;
+  const counted = variants !== undefined && variants.count > 0;
+  const layoutHint =
+    shown === null
+      ? null
+      : shown.mode === 'salon'
+        ? counted
+          ? describeSalonSeed(shown.seed, variants)
+          : null
+        : shown.mode === 'symmetric'
+          ? describeSymmetricSeed(shown.seed, variants)
+          : null;
+  return {
+    lastMode,
+    shuffleMode: lastMode === 'symmetric' ? 'symmetric' : 'salon',
+    shuffleBlocked: shuffleBlockedReason(lastMode, variants, never),
+    layoutHint,
+  };
+}
+
+/** The result on show, if it is a fresh one from a run on exactly this scope. */
+export function shownFor(
+  layout: { readonly status: string; readonly summary?: LayoutSummary; readonly revision?: number },
+  revision: number,
+  scope: { readonly kind: LayoutScope['kind']; readonly key: string },
+): LayoutSummary | null {
+  if (layout.status !== 'done' || layout.summary === undefined || layout.revision !== revision) return null;
+  const { summary } = layout;
+  return summary.scope.kind === scope.kind && summary.scope.key === scope.key ? summary : null;
 }
 
 /** An engine or worker error, as shown. The engine's own sentence is kept; it is already plain. */

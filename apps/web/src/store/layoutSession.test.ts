@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { selectCollisions } from '../doc/collisions';
 import { groupBounds, groupItems } from '../doc/groups';
 import { newGroupId } from '../doc/ids';
-import { describeFailure } from '../doc/layoutMessages';
+import { describeFailure, shownFor, shuffleHints } from '../doc/layoutMessages';
 import { addFrames, corners, doorWall, itemId, mixedDozen, pile } from '../doc/layoutTesting';
 import { parseDoc } from '../doc/schema';
 import type { LayoutScope } from '../doc/toLayoutRequest';
@@ -15,6 +15,7 @@ import type { LayoutJob, LayoutOutcome } from '../worker/protocol';
 import { createDocStore, type DocStore } from './docStore';
 import {
   createLayoutSession,
+  layoutScopeKey,
   GROUP_LOCKED,
   INVALID_LAYOUT,
   NO_LAYOUT_AREA,
@@ -139,6 +140,7 @@ describe('layout session with a fake engine', () => {
         minGap: inches(2),
         centerlineHeight: inches(58),
         warnings: [{ code: 'off-centerline', detail: 'moved' }],
+        scope: { kind: 'wall', key: '' },
       },
     });
 
@@ -653,6 +655,63 @@ describe('Shuffle and the pool', () => {
     expect(await session.run({ kind: 'selection', ids: [itemId('f4'), itemId('f5'), itemId('f6')] }, 'salon', { shuffle: true })).toBe('committed');
     expect(summaryOf(ui).seed).toBe(0);
     expect(store.getState().doc.zone).toMatchObject({ lastMode: 'salon', seed: 2 });
+  });
+
+  it('G7: the panel’s Shuffle and "Layout N of M" follow the scope it is on, and go after an undo', async () => {
+    const NEVER = 'never';
+    const { store, ui, session } = setup(addFrames(doorWall(), pile(5)), apart(() => 3));
+    const three: LayoutScope = { kind: 'selection', ids: [itemId('f1'), itemId('f2'), itemId('f3')] };
+    const others: LayoutScope = { kind: 'selection', ids: [itemId('f4'), itemId('f5')] };
+    /** What the panel would show with `scope` chosen, read the way the panel reads it. */
+    const hintsFor = (scope: LayoutScope) => {
+      const { doc, revision } = store.getState();
+      const shown = shownFor(ui.getState().layout, revision, { kind: scope.kind, key: layoutScopeKey(doc, scope) });
+      return shuffleHints(scope.kind === 'selection' ? 'selection' : 'wall', doc.zone, shown, NEVER);
+    };
+
+    // The wall was last arranged with Grid: that is what it remembers.
+    store.getState().commit('seed', (draft) => {
+      draft.zone.lastMode = 'grid';
+    });
+    expect(hintsFor(WALL)).toMatchObject({ lastMode: 'grid', layoutHint: null });
+    expect(hintsFor(WALL).shuffleBlocked).toMatch(/Grid and Row/);
+
+    // Three pieces, Salon: the result carries what it was run on, and the selection's hints read it.
+    expect(await session.run(three, 'salon')).toBe('committed');
+    expect(summaryOf(ui).scope).toEqual({ kind: 'selection', key: layoutScopeKey(store.getState().doc, three) });
+    expect(hintsFor(three)).toEqual({ lastMode: 'salon', shuffleMode: 'salon', shuffleBlocked: null, layoutHint: 'Layout 1 of 3' });
+    // The wall's own are untouched by it: still Grid, no Shuffle, no layout count borrowed from the selection.
+    expect(hintsFor(WALL)).toMatchObject({ lastMode: 'grid', layoutHint: null });
+    expect(hintsFor(WALL).shuffleBlocked).toMatch(/Grid and Row/);
+    // Other pieces selected: that result is not theirs.
+    expect(hintsFor(others)).toEqual({ lastMode: null, shuffleMode: 'salon', shuffleBlocked: NEVER, layoutHint: null });
+
+    // Shuffle steps the selection's own pool, and the hint with it.
+    expect(await session.run(three, 'salon', { shuffle: true })).toBe('committed');
+    expect(hintsFor(three).layoutHint).toBe('Layout 2 of 3');
+
+    // After an undo there is no layout hint at all, for either scope, until the next run.
+    store.getState().undo();
+    expect(hintsFor(three)).toEqual({ lastMode: null, shuffleMode: 'salon', shuffleBlocked: NEVER, layoutHint: null });
+    expect(hintsFor(WALL).layoutHint).toBeNull();
+    expect(await session.run(three, 'salon')).toBe('committed');
+    expect(hintsFor(three).layoutHint).toBe('Layout 1 of 3');
+  });
+
+  it('G7: a wall Salon run shows its count, and after an undo the wall keeps Shuffle but shows no count', async () => {
+    const { store, ui, session } = setup(addFrames(doorWall(), pile(5)), apart(() => 7));
+    const hints = () => {
+      const { doc, revision } = store.getState();
+      return shuffleHints('wall', doc.zone, shownFor(ui.getState().layout, revision, { kind: 'wall', key: '' }), 'never');
+    };
+    expect(await session.run(WALL, 'salon')).toBe('committed');
+    expect(hints().layoutHint).toBe('Layout 1 of 7');
+    expect(await session.run(WALL, 'salon', { shuffle: true })).toBe('committed');
+    expect(hints().layoutHint).toBe('Layout 2 of 7');
+    // Undo the shuffle: the wall is on layout 1 again, and the panel does not guess a count for it.
+    store.getState().undo();
+    expect(store.getState().doc.zone).toMatchObject({ lastMode: 'salon', seed: 0 });
+    expect(hints()).toEqual({ lastMode: 'salon', shuffleMode: 'salon', shuffleBlocked: null, layoutHint: null });
   });
 
   it('m8: the pool size comes only from a result of the same kind of run', async () => {

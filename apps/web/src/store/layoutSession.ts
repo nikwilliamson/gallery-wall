@@ -40,7 +40,7 @@ import { itemName } from '../doc/items';
 import { selectLayoutArea } from '../doc/selectors';
 import { shelfOf } from '../doc/shelves';
 import { buildLayoutRequest, memberPlacements, movablePieces, recenterOnBox, type BuiltLayoutRequest, type LayoutScope, type RowAlign } from '../doc/toLayoutRequest';
-import type { LayoutMode, LayoutZone, Sx } from '../doc/types';
+import type { LayoutMode, LayoutZone, Sx, WallDoc } from '../doc/types';
 import { isSuperseded, type LayoutJob, type LayoutOutcome } from '../worker/protocol';
 import type { DocStore } from './docStore';
 import { settleDraft } from './actions/commitDoc';
@@ -108,6 +108,21 @@ export function seedFor(zone: Pick<LayoutZone, 'lastMode' | 'seed'>, mode: Layou
   return poolSize !== undefined && poolSize > 0 ? (((zone.seed + 1) % poolSize) + poolSize) % poolSize : zone.seed + 1;
 }
 
+/**
+ * What a run is on, within its kind: the pieces a selection run would move, a group's or
+ * shelf's id, nothing for the wall. Two runs with the same kind and key are runs on the
+ * same thing, so the second may follow on from the first (Shuffle), and the panel shows the
+ * first's layout count beside it.
+ */
+export function layoutScopeKey(doc: WallDoc, scope: LayoutScope): string {
+  if (scope.kind === 'wall') return '';
+  if (scope.kind !== 'selection') return scope.id;
+  return movablePieces(doc, scope)
+    .movable.map((unit) => unit.id)
+    .sort()
+    .join('\n');
+}
+
 export function createLayoutSession(deps: LayoutSessionDeps): LayoutSession {
   const { doc, ui, runLayout } = deps;
   const now = deps.now ?? (() => Date.now());
@@ -121,15 +136,7 @@ export function createLayoutSession(deps: LayoutSessionDeps): LayoutSession {
    */
   let shown: { readonly revision: number; readonly kind: LayoutScope['kind']; readonly key: string; readonly mode: LayoutMode; readonly seed: number } | null = null;
 
-  /** What a run is on, within its kind: the pieces a selection run would move, a group's or shelf's id, nothing for the wall. */
-  const keyOf = (scope: LayoutScope): string => {
-    if (scope.kind === 'wall') return '';
-    if (scope.kind !== 'selection') return scope.id;
-    return movablePieces(doc.getState().doc, scope)
-      .movable.map((unit) => unit.id)
-      .sort()
-      .join('\n');
-  };
+  const keyOf = (scope: LayoutScope): string => layoutScopeKey(doc.getState().doc, scope);
 
   /** Whose inspector the run reports in: the group's or the shelf's. Undefined for a run on the wall. */
   const ownerOf = (scope: LayoutScope): LayoutRunOwner | undefined => (scope.kind === 'group' || scope.kind === 'shelf' ? scope.id : undefined);
@@ -184,9 +191,14 @@ export function createLayoutSession(deps: LayoutSessionDeps): LayoutSession {
       const tag = groupId === undefined ? {} : { groupId };
       const group = scope.kind !== 'group' ? undefined : groupOf(before.doc, scope.id);
       const key = keyOf(scope);
-      // The result on show, when it came from a run of this kind on this same thing.
+      // The result on show, when it came from a run of this kind on this same thing. One the
+      // wall has moved on from (an undo, an edit) is not on show any more: the panel has
+      // stopped showing it, and a run does not follow on from it.
       const last = ui.getState().layout;
-      const same = last.status === 'done' && shown !== null && shown.revision === last.revision && shown.kind === scope.kind && shown.key === key ? shown : null;
+      const same =
+        last.status === 'done' && last.revision === before.revision && shown !== null && shown.revision === last.revision && shown.kind === scope.kind && shown.key === key
+          ? shown
+          : null;
       // A shelf run is always the one Row: it keeps no seed. A selection's is kept only here.
       const stored =
         scope.kind === 'shelf'
@@ -309,6 +321,7 @@ export function createLayoutSession(deps: LayoutSessionDeps): LayoutSession {
           // A row on a shelf is held to the shelf, not to the centerline: that is not news.
           warnings: scope.kind === 'shelf' ? result.warnings.filter((warning) => warning.code !== 'off-centerline') : result.warnings,
           ...(result.variants === undefined ? {} : { variants: result.variants }),
+          scope: { kind: scope.kind, key },
         },
       });
       return 'committed';

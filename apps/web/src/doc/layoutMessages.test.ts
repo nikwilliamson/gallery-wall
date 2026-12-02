@@ -11,7 +11,9 @@ import {
   describeWarning,
   layoutCommitLabel,
   SHUFFLE_ONE_LAYOUT,
+  shownFor,
   shuffleBlockedReason,
+  shuffleHints,
   type LayoutFitFailure,
   type LayoutSummary,
 } from './layoutMessages';
@@ -25,6 +27,7 @@ const summary: LayoutSummary = {
   minGap: inches(2),
   centerlineHeight: inches(57),
   warnings: [],
+  scope: { kind: 'wall', key: '' },
 };
 
 const failure: LayoutFitFailure = {
@@ -221,6 +224,79 @@ describe('describeFailure for a group run', () => {
   it('labels the undo step with the group’s name', () => {
     expect(layoutCommitLabel(3, 'row', 'Sofa cluster')).toBe('Arrange Sofa cluster: Row');
     expect(layoutCommitLabel(3, 'row')).toBe('Arrange 3 pieces: Row');
+  });
+});
+
+describe('shuffleHints (G7)', () => {
+  const NEVER = 'Arrange with Salon or Symmetric first, then shuffle for another layout.';
+  const salonRun = { mode: 'salon', seed: 2, variants: { index: 2, count: 7 } } as const;
+
+  it('a selection reads everything off the result on show: its mode, and the engine’s own count', () => {
+    // The wall's stored values are another run's and are not looked at.
+    expect(shuffleHints('selection', { lastMode: 'grid', seed: 9 }, salonRun, NEVER)).toEqual({
+      lastMode: 'salon',
+      shuffleMode: 'salon',
+      shuffleBlocked: null,
+      layoutHint: 'Layout 3 of 7',
+    });
+    expect(shuffleHints('selection', { lastMode: 'salon', seed: 9 }, { mode: 'grid', seed: 0 }, NEVER)).toEqual({
+      lastMode: 'grid',
+      shuffleMode: 'salon',
+      shuffleBlocked: 'Grid and Row have one result. Shuffle is for Salon and Symmetric.',
+      layoutHint: null,
+    });
+  });
+
+  it('a selection with no result of its own on show knows nothing, whatever the wall was last arranged with', () => {
+    expect(shuffleHints('selection', { lastMode: 'salon', seed: 4 }, null, NEVER)).toEqual({
+      lastMode: null,
+      shuffleMode: 'salon',
+      shuffleBlocked: NEVER,
+      layoutHint: null,
+    });
+  });
+
+  it('the whole wall falls back to its stored mode for Shuffle, and gives no layout hint without a result', () => {
+    // After an undo of an arrange, or a reload: Shuffle can still follow on, but there is no count to show.
+    expect(shuffleHints('wall', { lastMode: 'salon', seed: 0 }, null, NEVER)).toEqual({ lastMode: 'salon', shuffleMode: 'salon', shuffleBlocked: null, layoutHint: null });
+    expect(shuffleHints('wall', { lastMode: 'symmetric', seed: 1 }, null, NEVER)).toMatchObject({ shuffleMode: 'symmetric', shuffleBlocked: null, layoutHint: null });
+    expect(shuffleHints('wall', { lastMode: null, seed: 0 }, null, NEVER)).toMatchObject({ lastMode: null, shuffleBlocked: NEVER, layoutHint: null });
+    // With its own result on show, the count is the engine's: never "of up to 16".
+    expect(shuffleHints('wall', { lastMode: 'salon', seed: 2 }, salonRun, NEVER).layoutHint).toBe('Layout 3 of 7');
+    for (const stored of [0, 1, 5, 17]) expect(shuffleHints('wall', { lastMode: 'salon', seed: stored }, null, NEVER).layoutHint).toBeNull();
+  });
+
+  it('a group likewise: its own stored mode for Shuffle, a count only from its own result', () => {
+    expect(shuffleHints('group', { lastMode: 'salon', seed: 3 }, null, NEVER)).toEqual({ lastMode: 'salon', shuffleMode: 'salon', shuffleBlocked: null, layoutHint: null });
+    expect(shuffleHints('group', { lastMode: 'salon', seed: 3 }, { mode: 'salon', seed: 3, variants: { index: 3, count: 5 } }, NEVER).layoutHint).toBe('Layout 4 of 5');
+    expect(shuffleHints('group', null, null, NEVER)).toMatchObject({ lastMode: null, shuffleBlocked: NEVER });
+  });
+
+  it('Symmetric: its count when the engine gave one, the one layout it has blocks Shuffle, and Salon without a count says nothing', () => {
+    expect(shuffleHints('selection', null, { mode: 'symmetric', seed: 1, variants: { index: 1, count: 3 } }, NEVER)).toMatchObject({ shuffleMode: 'symmetric', shuffleBlocked: null, layoutHint: 'Layout 2 of 3' });
+    expect(shuffleHints('selection', null, { mode: 'symmetric', seed: 0, variants: { index: 0, count: 1 } }, NEVER)).toMatchObject({ shuffleBlocked: SHUFFLE_ONE_LAYOUT, layoutHint: 'Layout 1 of 1' });
+    expect(shuffleHints('selection', null, { mode: 'symmetric', seed: 1 }, NEVER).layoutHint).toBe('Layout 2');
+    expect(shuffleHints('wall', { lastMode: 'salon', seed: 4 }, { mode: 'salon', seed: 4 }, NEVER).layoutHint).toBeNull();
+    expect(shuffleHints('wall', { lastMode: 'salon', seed: 4 }, { mode: 'salon', seed: 4, variants: { index: 0, count: 0 } }, NEVER).layoutHint).toBeNull();
+  });
+});
+
+describe('shownFor (G7)', () => {
+  const selectionRun: LayoutSummary = { ...summary, mode: 'salon', scope: { kind: 'selection', key: 'a\nb' } };
+  const done = { status: 'done', summary: selectionRun, revision: 7 } as const;
+
+  it('is the result when it came from a run on this same scope and the wall has not changed since', () => {
+    expect(shownFor(done, 7, { kind: 'selection', key: 'a\nb' })).toBe(selectionRun);
+  });
+
+  it('is null for another scope, other pieces, a wall that has moved on, or no finished run', () => {
+    expect(shownFor(done, 7, { kind: 'wall', key: '' })).toBeNull();
+    expect(shownFor(done, 7, { kind: 'selection', key: 'a\nc' })).toBeNull();
+    expect(shownFor(done, 7, { kind: 'group', key: 'a\nb' })).toBeNull();
+    // After an undo the revision is another one.
+    expect(shownFor(done, 8, { kind: 'selection', key: 'a\nb' })).toBeNull();
+    expect(shownFor({ status: 'idle' }, 7, { kind: 'selection', key: 'a\nb' })).toBeNull();
+    expect(shownFor({ status: 'running' }, 7, { kind: 'selection', key: 'a\nb' })).toBeNull();
   });
 });
 

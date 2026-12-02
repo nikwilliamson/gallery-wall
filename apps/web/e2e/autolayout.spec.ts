@@ -211,6 +211,70 @@ test('a locked piece does not move, nothing lands within the gap of it, and the 
   expect(errors).toEqual([]);
 });
 
+test('after a run on selected pieces, Shuffle and the layout count are that selection’s, not the wall’s (G7)', async ({ page }) => {
+  const sizes: Array<[number, number]> = [
+    [16, 20],
+    [8, 10],
+    [11, 14],
+    [8, 8],
+    [10, 8],
+    [5, 7],
+  ];
+  const frames = sizes.map(([w, h], i): SeedFrame => ({ x: 20 + i * 20, y: 30, w, h }));
+  const errors = await openWall(page, frames);
+  const hint = panel(page).getByTestId('layout-hint');
+  const shuffle = panel(page).getByRole('button', { name: 'Shuffle' });
+
+  // The whole wall, as a Grid: Shuffle has nothing to follow on from.
+  await modeButton(page, 'Grid').click();
+  await expect(status(page)).toContainText('Arranged 6 pieces.');
+  const all = await placed(page);
+  await expect(shuffle).toBeDisabled();
+
+  // Four of the six, selected and arranged with Salon.
+  const empty = await wallPoint(page, 4, 4);
+  await page.mouse.click(empty.x, empty.y);
+  for (const [i, p] of all.slice(0, 4).entries()) {
+    const at = await wallPoint(page, p.x + p.w / 2, p.y + p.h / 2);
+    if (i > 0) await page.keyboard.down('Shift');
+    await page.mouse.click(at.x, at.y);
+    if (i > 0) await page.keyboard.up('Shift');
+  }
+  await expect(scopeRadio(page, 'Selected pieces')).toHaveAttribute('aria-checked', 'true');
+  await expect(hint).toHaveText('4 pieces to arrange');
+  await expect(shuffle).toBeDisabled();
+  await expect(shuffle).toHaveAttribute('data-blocked', /Salon or Symmetric first/);
+  await modeButton(page, 'Salon').click();
+  await expect(status(page)).toContainText('Arranged 4 pieces.');
+
+  // The selection's own count, and its Shuffle: the wall is still on its Grid.
+  await expect(hint).toHaveText(/^Layout 1 of \d+$/);
+  await expect(modeButton(page, 'Salon')).toHaveAttribute('data-last', 'true');
+  await expect(shuffle).toBeEnabled();
+  await shuffle.click();
+  // (The engine counts the pool afresh on each run, so only the position is pinned.)
+  await expect(hint).toHaveText(/^Layout 2 of \d+$/);
+  await expect(status(page)).toContainText('Arranged 4 pieces.');
+  const second = (await hint.textContent()) ?? '';
+
+  // "Whole wall" for the same selection shows the wall's own state: Grid, no Shuffle, no layout count.
+  await scopeRadio(page, 'Whole wall').click();
+  await expect(hint).toHaveText('6 pieces to arrange');
+  await expect(modeButton(page, 'Grid')).toHaveAttribute('data-last', 'true');
+  await expect(modeButton(page, 'Salon')).not.toHaveAttribute('data-last', 'true');
+  await expect(shuffle).toBeDisabled();
+  await scopeRadio(page, 'Selected pieces').click();
+  await expect(hint).toHaveText(second);
+
+  // Undo the shuffle: no layout hint at all until the next run.
+  await undo(page).click();
+  await expect(hint).toHaveText('4 pieces to arrange');
+  await expect(hint).not.toContainText('Layout');
+  await modeButton(page, 'Salon').click();
+  await expect(hint).toHaveText(/^Layout 1 of \d+$/);
+  expect(errors).toEqual([]);
+});
+
 test('with four of twelve selected, "Selected pieces" moves only those four', async ({ page }) => {
   const errors = await openWall(page, tidy(12));
   const before = await placed(page);
@@ -380,20 +444,22 @@ test('Salon arranges twelve mixed frames and Shuffle gives another layout', asyn
   await expectClean(page);
   const first = byId(await placed(page));
   expect(first).not.toEqual(before);
-  await expect(panel(page).getByTestId('layout-hint')).toHaveText(/^Layout 1 of (up to )?\d+$/);
+  await expect(panel(page).getByTestId('layout-hint')).toHaveText(/^Layout 1 of \d+$/);
 
   const shuffle = panel(page).getByRole('button', { name: 'Shuffle' });
   await expect(shuffle).toBeEnabled();
   await shuffle.click();
-  await expect(panel(page).getByTestId('layout-hint')).toHaveText(/^Layout 2 of (up to )?\d+$/);
+  await expect(panel(page).getByTestId('layout-hint')).toHaveText(/^Layout 2 of \d+$/);
   await expectClean(page);
   const second = byId(await placed(page));
   expect(second).not.toEqual(first);
 
-  // Undo takes back the shuffle, then the first run.
+  // Undo takes back the shuffle, then the first run. With no result on show there is no layout
+  // count to give (G7: never a guessed "of up to 16"), and Shuffle can still follow on.
   await undo(page).click();
   expect(byId(await placed(page))).toEqual(first);
-  await expect(panel(page).getByTestId('layout-hint')).toHaveText(/^Layout 1 of (up to )?\d+$/);
+  await expect(panel(page).getByTestId('layout-hint')).toHaveText('12 pieces to arrange');
+  await expect(shuffle).toBeEnabled();
   await undo(page).click();
   expect(byId(await placed(page))).toEqual(before);
   expect(errors).toEqual([]);
