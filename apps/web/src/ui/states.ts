@@ -16,8 +16,13 @@ export const SELECTED_CARD = 'border-primary/50 bg-primary/5';
  */
 export const CHOSEN = 'border-foreground bg-popover ring-[0.5px] ring-foreground';
 
-/** A button marked `data-last="true"`: the choice that was used last (the layout mode last arranged with), in the `CHOSEN` look. */
-export const LAST_USED = 'data-[last=true]:border-foreground data-[last=true]:bg-popover data-[last=true]:ring-[0.5px] data-[last=true]:ring-foreground';
+/**
+ * A button marked `data-last="true"`: the choice that was used last (the layout mode last
+ * arranged with), in the `CHOSEN` look. The ink border and ring give way to the button's
+ * focus ring while it has keyboard focus: they would otherwise win over it, coming later.
+ */
+export const LAST_USED =
+  'data-[last=true]:bg-popover data-[last=true]:not-focus-visible:border-foreground data-[last=true]:not-focus-visible:ring-[0.5px] data-[last=true]:not-focus-visible:ring-foreground';
 
 /** A button that stays pressed while its panel is open. */
 export const PRESSED = 'border-primary/40 bg-primary/10 text-primary hover:bg-primary/15 hover:text-primary';

@@ -330,10 +330,10 @@ export const canvasTheme: CanvasTheme = {
   shadowColor: '#000000',
   // Tight and darker near the piece, wide and faint further out: together a soft falloff.
   shadowLayers: [
-    { dx: 0.5, dy: 1.5, grow: 0.5, opacity: 0.12 },
-    { dx: 1, dy: 3.5, grow: 1.75, opacity: 0.035 },
-    { dx: 1.5, dy: 6, grow: 3.25, opacity: 0.028 },
-    { dx: 2, dy: 9.5, grow: 5.5, opacity: 0.02 },
+    { dx: 0.5, dy: 1.5, grow: 0.5, opacity: 0.18 },
+    { dx: 1, dy: 3.5, grow: 1.75, opacity: 0.055 },
+    { dx: 1.5, dy: 6, grow: 3.25, opacity: 0.042 },
+    { dx: 2, dy: 9.5, grow: 5.5, opacity: 0.03 },
   ],
   artTints: ['#d5dde6', '#e6dcc8', '#d7dfd0', '#e8d6cf'],
   canvasFill: '#e4e0d7',

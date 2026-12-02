@@ -123,6 +123,7 @@ function UnitToggle() {
   return (
     <Segmented
       type="single"
+      size="bar"
       aria-label="Units"
       value={unit}
       // Radix reports '' when the pressed item is pressed again; one unit is always on.
