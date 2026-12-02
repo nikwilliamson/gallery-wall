@@ -142,15 +142,16 @@ export function Canvas() {
     if (fit !== null && viewport === null) uiStore.getState().setViewport(fit);
   }, [fit, viewport]);
 
-  const { spaceHeld, panning, handlers: panHandlers } = usePanZoom(surface, limits);
+  const { spaceHeld, panning, spaceDown, handlers: panHandlers } = usePanZoom(surface, limits);
   // While space is held the primary button pans, so it does not select or move anything.
   const objectHandlers = useCanvasPointer(view, !spaceHeld);
   // A press on the scale cue slides it along the floor and is nothing else: no selection, no marquee.
   const cueDrag = useScaleCueDrag(wallW);
   const handlers = {
     onPointerDown(e: ReactPointerEvent<HTMLElement>): void {
-      if (!spaceHeld && cueDrag.onPointerDown(e)) return;
-      panHandlers.onPointerDown(e);
+      // With Space down (wherever focus was when it went down) or the middle button, the press pans and is nothing else.
+      if (!spaceDown() && cueDrag.onPointerDown(e)) return;
+      if (panHandlers.onPointerDown(e)) return;
       objectHandlers.onPointerDown(e);
     },
     onPointerMove(e: ReactPointerEvent<HTMLElement>): void {

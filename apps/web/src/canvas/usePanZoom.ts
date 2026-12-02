@@ -3,11 +3,20 @@ import { uiStore } from '../store/useUiStore';
 import { pan, wheelZoomFactor, zoomAt, type ZoomLimits } from './viewport';
 
 export interface PanZoom {
-  /** True while space is held with the canvas (or nothing) focused: a primary drag pans. */
+  /**
+   * True while Space is held and panning is armed: the canvas shows the grab cursor. Not
+   * while the key went down in a text field or on a control, which keep it for themselves.
+   */
   readonly spaceHeld: boolean;
   readonly panning: boolean;
+  /**
+   * Whether the Space key is physically down right now, wherever focus was when it went
+   * down. A primary press on the canvas then pans, armed or not.
+   */
+  spaceDown(): boolean;
   readonly handlers: {
-    onPointerDown(e: ReactPointerEvent<HTMLElement>): void;
+    /** True when the press started a pan, so it is nothing else. */
+    onPointerDown(e: ReactPointerEvent<HTMLElement>): boolean;
     onPointerMove(e: ReactPointerEvent<HTMLElement>): void;
     onPointerUp(e: ReactPointerEvent<HTMLElement>): void;
     onPointerCancel(e: ReactPointerEvent<HTMLElement>): void;
@@ -15,6 +24,21 @@ export interface PanZoom {
 }
 
 const MIDDLE_BUTTON = 1;
+
+/** Where Space types a space: the key is the field's. */
+const TEXT_ENTRY = 'input, textarea, select, [contenteditable=""], [contenteditable="true"], [role="textbox"], [role="combobox"]';
+/** What Space presses, ticks or picks: the key is the control's. So is every key inside a menu or a dialog. */
+const SPACE_CONTROL =
+  'button, a[href], summary, [role="button"], [role="checkbox"], [role="radio"], [role="switch"], [role="option"], [role="tab"], [role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"], [role="slider"], [role="menu"], [role="dialog"], [role="alertdialog"]';
+
+/**
+ * True when a Space keystroke at `target` belongs to what has focus: it types a space in a
+ * text field, and activates a button, checkbox, radio or the like. Such a keydown is left
+ * alone (not cancelled, and it does not arm the grab cursor).
+ */
+export function spaceBelongsTo(target: EventTarget | null): boolean {
+  return target instanceof Element && target.closest(`${TEXT_ENTRY}, ${SPACE_CONTROL}`) !== null;
+}
 
 /**
  * Zoom and pan input for the canvas element:
@@ -24,6 +48,7 @@ const MIDDLE_BUTTON = 1;
  */
 export function usePanZoom(ref: RefObject<HTMLElement | null>, limits: ZoomLimits): PanZoom {
   const [spaceHeld, setSpaceHeld] = useState(false);
+  const spaceDown = useRef(false);
   const [panning, setPanning] = useState(false);
   const drag = useRef<{ pointerId: number; x: number; y: number } | null>(null);
   const limitsRef = useRef(limits);
@@ -47,21 +72,31 @@ export function usePanZoom(ref: RefObject<HTMLElement | null>, limits: ZoomLimit
     return () => el.removeEventListener('wheel', onWheel);
   }, [ref]);
 
-  // Space arms panning only while focus is on the canvas or nowhere, so it still types a
-  // space in a field and still presses a focused button.
+  // Space is followed at the window, wherever focus is (G2): after a click on a zoom button,
+  // a Layers row or a typed position, focus is not on the canvas, and Space + drag must
+  // still pan and never move the piece under the cursor. The keystroke itself is left to a
+  // text field (it types a space) and to a control (it presses the button): there it is not
+  // cancelled and arms nothing. But the key is still known to be down, so a primary press
+  // on the canvas while it is held pans all the same; that press takes focus to the canvas,
+  // so the control is not activated when the key comes up.
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent): void => {
       if (e.code !== 'Space') return;
-      const active = document.activeElement;
-      const el = ref.current;
-      if (active !== null && active !== document.body && active !== el) return;
+      spaceDown.current = true;
+      if (spaceBelongsTo(e.target)) return;
       e.preventDefault();
       setSpaceHeld(true);
     };
     const onKeyUp = (e: KeyboardEvent): void => {
-      if (e.code === 'Space') setSpaceHeld(false);
+      if (e.code !== 'Space') return;
+      spaceDown.current = false;
+      setSpaceHeld(false);
     };
-    const release = (): void => setSpaceHeld(false);
+    // The key may come up while another window has the keyboard: never leave it stuck down.
+    const release = (): void => {
+      spaceDown.current = false;
+      setSpaceHeld(false);
+    };
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
     window.addEventListener('blur', release);
@@ -82,14 +117,22 @@ export function usePanZoom(ref: RefObject<HTMLElement | null>, limits: ZoomLimit
   return {
     spaceHeld,
     panning,
+    spaceDown: () => spaceDown.current,
     handlers: {
       onPointerDown(e) {
-        const wantsPan = e.button === MIDDLE_BUTTON || (e.button === 0 && spaceHeld);
-        if (!wantsPan || drag.current !== null) return;
+        const wantsPan = e.button === MIDDLE_BUTTON || (e.button === 0 && spaceDown.current);
+        if (!wantsPan) return false;
+        // A second pointer during a pan is still not a press on a piece.
+        if (drag.current !== null) return true;
         e.preventDefault();
+        // Cancelling the press also cancels the focus change it would bring, so focus is moved
+        // by hand: a button the Space key went down on must not be pressed when the key comes
+        // up, and a text field the key typed into is left (its draft is settled as on any blur).
+        if (e.button === 0 && document.activeElement !== e.currentTarget) e.currentTarget.focus({ preventScroll: true });
         e.currentTarget.setPointerCapture(e.pointerId);
         drag.current = { pointerId: e.pointerId, x: e.clientX, y: e.clientY };
         setPanning(true);
+        return true;
       },
       onPointerMove(e) {
         const d = drag.current;
