@@ -283,7 +283,9 @@ describe('layoutRow fit failure', () => {
         if (result.ok) return;
         failures++;
         expect(result.reason).toBe('overflow');
-        const { w, h } = result.suggestion.zoneGrowth;
+        const growth = result.suggestion.zoneGrowth;
+        if (growth === null) throw new Error('Row always says how much bigger the zone has to be');
+        const { w, h } = growth;
         expect(w + h).toBeGreaterThan(0);
         const grown = rect(zone.x, zone.y, zone.w + w, zone.h + h);
         const again = expectOk(layoutRow(items, [], grown, opts));
