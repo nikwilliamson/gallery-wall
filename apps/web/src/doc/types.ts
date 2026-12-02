@@ -177,7 +177,7 @@ export interface PositionRef {
 }
 
 export interface WallDoc {
-  schemaVersion: 1;
+  schemaVersion: 2;
   id: DocId;
   name: string;
   /** ISO 8601 UTC timestamps. */

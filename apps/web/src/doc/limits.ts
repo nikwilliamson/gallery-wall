@@ -29,3 +29,40 @@ export const MAX_GROUPS = 200;
 
 /** A piece's or wall feature's label, a group's name, the wall's name: characters. */
 export const MAX_LABEL_LENGTH = 200;
+
+/** The counts `parseDoc` caps. A wall over any of them is saved but will not open again. */
+export interface CountedDoc {
+  readonly items: Readonly<Record<string, unknown>>;
+  readonly fixtures: Readonly<Record<string, unknown>>;
+  readonly groups: Readonly<Record<string, unknown>>;
+}
+
+/** How many more of something may be added on top of what the doc holds. */
+export interface Adding {
+  items?: number;
+  fixtures?: number;
+  groups?: number;
+}
+
+/**
+ * One sentence for each count that `doc`, plus what is about to be added, would take past
+ * what the schema allows; empty when it fits. The sentences are for the user.
+ */
+export function limitProblems(doc: CountedDoc, adding: Adding = {}): string[] {
+  const counts: Array<[number, number, string]> = [
+    [Object.keys(doc.items).length + (adding.items ?? 0), MAX_ITEMS, 'pieces'],
+    [Object.keys(doc.fixtures).length + (adding.fixtures ?? 0), MAX_FIXTURES, 'wall features'],
+    [Object.keys(doc.groups).length + (adding.groups ?? 0), MAX_GROUPS, 'groups'],
+  ];
+  return counts.filter(([n, max]) => n > max).map(([, max, what]) => `A wall holds at most ${max} ${what}.`);
+}
+
+/**
+ * Whether `doc` (plus `adding`, if given) is within the counts the schema will accept when
+ * the wall is next opened. The app must check this before a commit that adds pieces, wall
+ * features or groups: autosave writes whatever the store holds, and a wall saved over a
+ * limit is refused by `parseDoc` on the next load, which the user sees as a damaged wall.
+ */
+export function withinLimits(doc: CountedDoc, adding: Adding = {}): boolean {
+  return limitProblems(doc, adding).length === 0;
+}

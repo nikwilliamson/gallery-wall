@@ -60,6 +60,35 @@ function rig(saved: WallDoc[], wrap: (repo: DocRepository) => DocRepository = (r
   return { repo, store, walls, opened, removed };
 }
 
+/** Like `rig`, but the autosave handle is wired in as the session wires it, and is there to drive. */
+function wiredRig(saved: WallDoc[], wrap: (repo: DocRepository) => DocRepository = (r) => r) {
+  const inner = createMemoryRepository(saved);
+  const repo = wrap(inner);
+  const first = saved[0];
+  if (first === undefined) throw new Error('the rig needs a wall');
+  const store = createDocStore(structuredClone(first), { now: () => NOW });
+  const errors: unknown[] = [];
+  const autosave = startAutosave(store, repo, { schedule: () => () => undefined, onError: (e) => errors.push(e) });
+  const ids = sequentialIds('new');
+  const walls = createWallManager({
+    repo,
+    store,
+    flush: autosave.flush,
+    adopt: autosave.adopt,
+    discard: autosave.discard,
+    now: () => NOW,
+    newId: () => newDocId(ids),
+  });
+  return { inner, repo, store, walls, autosave, errors };
+}
+
+/** A promise and the function that settles it. */
+function gate<T>(): { promise: Promise<T>; open: (value: T) => void } {
+  let open: (value: T) => void = () => undefined;
+  const promise = new Promise<T>((resolve) => (open = resolve));
+  return { promise, open };
+}
+
 const rename = (store: DocStore, name: string): void => {
   store.getState().commit('Rename wall', (draft) => {
     draft.name = name;
@@ -359,3 +388,106 @@ describe('wall manager', () => {
     expect(store.getState().doc).toBe(before);
   });
 });
+
+describe('edits made during a wall switch (m7)', () => {
+  it('an edit made while the next wall is being read is saved to the wall it was made on, and the next wall is untouched', async () => {
+    const a = wall('a', 'Wall A', T2);
+    const b = wall('b', 'Wall B', T1);
+    const loading = gate<void>();
+    const r = wiredRig([a, b], (inner) => ({
+      ...inner,
+      async load(id) {
+        // Reading wall B takes a while.
+        if (id === b.id) await loading.promise;
+        return inner.load(id);
+      },
+    }));
+
+    const opening = r.walls.open(b.id);
+    // Let the switch get as far as the read (its flush has settled), then edit wall A.
+    await Promise.resolve();
+    await Promise.resolve();
+    rename(r.store, 'Wall A, edited mid-switch');
+    loading.open();
+    const result = await opening;
+
+    expect(result.ok).toBe(true);
+    expect(r.store.getState().doc.id).toBe(b.id);
+    expect(r.store.getState().doc.name).toBe('Wall B');
+    await r.autosave.flush();
+    expect((await r.inner.load(a.id))?.name).toBe('Wall A, edited mid-switch');
+    // Wall B: not overwritten with A's doc, not renamed, not even re-saved.
+    expect(await r.inner.load(b.id)).toEqual(b);
+    expect(r.inner.revOf(b.id)).toBe(1);
+    expect(r.errors).toEqual([]);
+  });
+
+  it('an edit made while the outgoing wall is being flushed is saved too', async () => {
+    const a = wall('a', 'Wall A', T2);
+    const b = wall('b', 'Wall B', T1);
+    const saving = gate<void>();
+    let slow = true;
+    const r = wiredRig([a, b], (inner) => ({
+      ...inner,
+      async save(doc, options) {
+        if (slow) await saving.promise;
+        return inner.save(doc, options);
+      },
+    }));
+
+    rename(r.store, 'Wall A, first edit');
+    const opening = r.walls.open(b.id);
+    await Promise.resolve();
+    // The flush of the first edit is in flight. A second edit lands now.
+    rename(r.store, 'Wall A, second edit');
+    slow = false;
+    saving.open();
+    await opening;
+
+    expect(r.store.getState().doc.id).toBe(b.id);
+    await r.autosave.flush();
+    expect((await r.inner.load(a.id))?.name).toBe('Wall A, second edit');
+    expect(await r.inner.load(b.id)).toEqual(b);
+  });
+
+  it('opening a wall does not write it: no new revision for another tab to trip over', async () => {
+    const a = wall('a', 'Wall A', T2);
+    const b = wall('b', 'Wall B', T1);
+    const r = wiredRig([a, b]);
+    const otherTab = r.inner.openTab();
+    const theirs = await otherTab.load(b.id);
+    if (theirs === null) throw new Error('not saved');
+
+    await r.walls.open(b.id);
+    await r.autosave.flush();
+    // The other tab, which loaded B before we opened it, can still save.
+    await otherTab.save({ ...theirs, name: 'Edited in the other tab' });
+    expect((await r.inner.load(b.id))?.name).toBe('Edited in the other tab');
+  });
+
+  it('an edit made to a wall while it is being deleted does not bring it back', async () => {
+    const a = wall('a', 'Wall A', T2);
+    const b = wall('b', 'Wall B', T1);
+    const loading = gate<void>();
+    const r = wiredRig([a, b], (inner) => ({
+      ...inner,
+      async load(id) {
+        if (id === b.id) await loading.promise;
+        return inner.load(id);
+      },
+    }));
+
+    const removing = r.walls.remove(a.id);
+    for (let n = 0; n < 6; n++) await Promise.resolve();
+    rename(r.store, 'Wall A, edited while being deleted');
+    loading.open();
+    const result = await removing;
+
+    expect(result.ok).toBe(true);
+    expect(r.store.getState().doc.id).toBe(b.id);
+    await r.autosave.flush();
+    expect((await r.inner.list()).map((s) => s.id)).toEqual([b.id]);
+    expect(r.errors).toEqual([]);
+  });
+});
+

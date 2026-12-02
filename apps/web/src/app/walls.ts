@@ -92,6 +92,10 @@ export interface WallManagerDeps {
   store: DocStore;
   /** Writes any edit still waiting on autosave, and resolves when it is stored. */
   flush(): Promise<void>;
+  /** Tells autosave that this doc is what the repository holds, so putting it in the store saves nothing. */
+  adopt?: (doc: WallDoc) => void;
+  /** Tells autosave a wall is being deleted: nothing waiting for it may be written afterwards. */
+  discard?: (id: DocId) => void;
   /** Called once another wall is in the store. */
   onOpened?: (doc: WallDoc, how: OpenedHow) => void;
   /** Called once a wall has been deleted. */
@@ -132,8 +136,14 @@ export function createWallManager(deps: WallManagerDeps): WallManager {
   const current = (): WallDoc => store.getState().doc;
   const names = async (): Promise<string[]> => (await repo.list()).map((s) => s.name);
 
-  /** Puts `doc` in the store. The wall that was open has been flushed by the caller. */
+  /**
+   * Puts `doc`, which the repository already holds, in the store. The wall that was open has
+   * been flushed by the caller, but the user may have edited it again while this one was
+   * being read: autosave took a copy of that edit when it was made and saves it to the wall
+   * it was made on, whatever the store holds by then (m7). So nothing here waits for it.
+   */
   const show = (doc: WallDoc, how: OpenedHow): WallResult => {
+    deps.adopt?.(doc);
     store.getState().replaceDoc(doc);
     deps.onOpened?.(doc, how);
     return { ok: true, doc };
@@ -190,6 +200,7 @@ export function createWallManager(deps: WallManagerDeps): WallManager {
         // Nothing may be saved after the delete: settle autosave first.
         await flush();
         if (id !== current().id) {
+          deps.discard?.(id);
           await repo.remove(id);
           deps.onRemoved?.(id);
           return { ok: true, doc: current() };
@@ -213,6 +224,10 @@ export function createWallManager(deps: WallManagerDeps): WallManager {
           how = 'new';
         }
         const result = show(next, how);
+        // An edit made to the doomed wall while the next one was being read must not bring it back:
+        // drop what is waiting, let a save already under way finish, and only then delete.
+        deps.discard?.(id);
+        await flush();
         await repo.remove(id);
         deps.onRemoved?.(id);
         return result;

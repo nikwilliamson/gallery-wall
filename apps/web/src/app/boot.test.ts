@@ -5,6 +5,7 @@ import { newDocId } from '../doc/ids';
 import type { DocId, WallDoc } from '../doc/types';
 import { AUTOSAVE_DELAY_MS } from '../persistence/autosave';
 import { createMemoryRepository } from '../persistence/memoryRepository';
+import { createPendingStore, recoverPending, type PendingStorage } from '../persistence/pending';
 import { DocLoadError, type DocRepository } from '../persistence/repository';
 import { createDocStore, type DocStore } from '../store/docStore';
 import { bootPlanner } from './boot';
@@ -145,29 +146,69 @@ describe('bootPlanner', () => {
     expect((await repo.load(docId('a')))?.name).toBe('Stairs');
   });
 
-  it('starts a fresh wall and reports it when the latest record is damaged', async () => {
-    const inner = createMemoryRepository([wall('good', 'Older but fine', OLD), wall('bad', 'Damaged', NEW)]);
-    const repo: DocRepository = {
-      ...inner,
-      async load(id) {
-        if (id === docId('bad')) throw new DocLoadError(id, ['wall.width: expected an integer']);
-        return inner.load(id);
-      },
-    };
+  /** `inner`, but loading any of `bad` fails the way a damaged record does. */
+  const damaging = (inner: DocRepository, ...bad: string[]): DocRepository => ({
+    ...inner,
+    async load(id) {
+      if (bad.includes(id)) throw new DocLoadError(id, ['wall.width: expected an integer']);
+      return inner.load(id);
+    },
+  });
+
+  it('opens the next most recent wall when the latest is damaged, and names the damaged one (m6)', async () => {
+    const repo = damaging(
+      createMemoryRepository([wall('oldest', 'Oldest', '2026-10-01T10:00:00.000Z'), wall('good', 'Older but fine', OLD), wall('bad', 'Damaged', NEW)]),
+      'bad',
+    );
+    const store = placeholderStore();
+    const saved: WallDoc[] = [];
+
+    const boot = await bootPlanner(repo, store, { onSaved: (doc) => saved.push(doc) });
+
+    expect(boot.source).toBe('loaded');
+    expect(store.getState().doc.id).toBe(docId('good'));
+    expect(boot.error).toContain('“Damaged” could not be opened');
+    expect(boot.error).toContain('“Older but fine”');
+    expect(boot.error).toContain('wall.width: expected an integer');
+    expect(boot.error).not.toContain('new wall');
+    expect(saved).toEqual([store.getState().doc]);
+    // Nothing was created, and the damaged record is left alone, not deleted.
+    expect((await repo.list()).map((s) => s.id)).toEqual(['bad', 'good', 'oldest']);
+    await boot.stop();
+  });
+
+  it('skips every damaged wall on the way to one that opens', async () => {
+    const repo = damaging(
+      createMemoryRepository([wall('good', 'Fine', '2026-10-01T10:00:00.000Z'), wall('bad1', 'Damaged one', OLD), wall('bad2', 'Damaged two', NEW)]),
+      'bad1',
+      'bad2',
+    );
+    const store = placeholderStore();
+    const boot = await bootPlanner(repo, store);
+    expect(boot.source).toBe('loaded');
+    expect(store.getState().doc.id).toBe(docId('good'));
+    expect(boot.error).toContain('“Damaged two”');
+    expect(boot.error).toContain('“Damaged one”');
+    await boot.stop();
+  });
+
+  it('starts a fresh wall, and says so, only when no saved wall opens', async () => {
+    const repo = damaging(createMemoryRepository([wall('bad1', 'Damaged one', OLD), wall('bad2', 'Damaged two', NEW)]), 'bad1', 'bad2');
     const store = placeholderStore();
 
     const boot = await bootPlanner(repo, store);
 
     expect(boot.source).toBe('created');
-    expect(boot.error).toContain('could not be opened');
+    expect(boot.error).toContain('could not be opened, so a new wall was started');
+    expect(boot.error).toContain('“Damaged two”');
     expect(boot.error).toContain('wall.width: expected an integer');
     const { doc } = store.getState();
     expect(doc.name).toBe('Untitled wall');
-    expect(doc.id).not.toBe(docId('bad'));
-    // The fresh wall is saved; the damaged record is left alone, not deleted.
+    // The fresh wall is saved; the damaged records are left alone, not deleted.
     const ids = (await repo.list()).map((s) => s.id);
     expect(ids).toContain(doc.id);
-    expect(ids).toContain(docId('bad'));
+    expect(ids).toContain(docId('bad1'));
+    expect(ids).toContain(docId('bad2'));
     expect(ids).toHaveLength(3);
     await boot.stop();
   });
@@ -185,6 +226,8 @@ describe('bootPlanner', () => {
 
   it('still starts with a fresh wall when storage cannot be read or written', async () => {
     const failing: DocRepository = {
+      session: 'failing',
+      revOf: () => null,
       list: async () => Promise.reject(new Error('storage is blocked')),
       load: async () => null,
       save: async () => Promise.reject(new Error('disk full')),
@@ -223,5 +266,113 @@ describe('bootPlanner', () => {
     });
     expect(store.getState().doc.id).toBe(docId('made'));
     await boot.stop();
+  });
+
+  it('opens the preferred wall instead of the most recent, when it is still there', async () => {
+    const repo = createMemoryRepository([wall('a', 'Older', OLD), wall('b', 'Newer', NEW)]);
+    const store = placeholderStore();
+    const boot = await bootPlanner(repo, store, { prefer: docId('a') });
+    expect(store.getState().doc.name).toBe('Older');
+    await boot.stop();
+
+    const again = placeholderStore();
+    const second = await bootPlanner(repo, again, { prefer: docId('gone') });
+    expect(again.getState().doc.name).toBe('Newer');
+    await second.stop();
+  });
+
+  it('opening the loaded wall saves nothing: no write, no new revision', async () => {
+    const repo = createMemoryRepository([wall('a', 'Hallway', OLD)]);
+    const store = placeholderStore();
+    const boot = await bootPlanner(repo, store);
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS * 2);
+    expect(repo.revOf(docId('a'))).toBe(1);
+    await boot.stop();
+    expect(repo.revOf(docId('a'))).toBe(1);
+  });
+
+  describe('recovering the last edit (B1)', () => {
+    /** A localStorage stand-in. */
+    const memoryStorage = (): PendingStorage & { map: Map<string, string> } => {
+      const map = new Map<string, string>();
+      return {
+        map,
+        get length() {
+          return map.size;
+        },
+        key: (i) => [...map.keys()][i] ?? null,
+        getItem: (k) => map.get(k) ?? null,
+        setItem: (k, v) => void map.set(k, v),
+        removeItem: (k) => void map.delete(k),
+      };
+    };
+
+    it('an edit that only reached the pending copy is there, and stored, on the next boot', async () => {
+      const repo = createMemoryRepository([wall('a', 'Hallway', OLD), wall('b', 'More recent', NEW)]);
+      const storage = memoryStorage();
+      const first = placeholderStore();
+      const boot = await bootPlanner(repo, first, { prefer: docId('a'), autosave: { pending: createPendingStore(storage, repo.session) } });
+
+      // The edit is made and the page goes away before the debounce: no save, only the copy.
+      rename(first, 'Stairs');
+      expect(storage.map.size).toBe(1);
+      expect((await repo.load(docId('a')))?.name).toBe('Hallway');
+
+      // The next page load, in a new tab session. The first one's timer never fires.
+      const next = repo.openTab();
+      const second = placeholderStore();
+      const saved: WallDoc[] = [];
+      const again = await bootPlanner(next, second, {
+        recover: () => recoverPending(next, storage, { isAlive: async () => false }),
+        onSaved: (doc) => saved.push(doc),
+      });
+
+      // Recovered, written to the repository, and (now the most recently changed) the wall that opens.
+      expect(second.getState().doc.name).toBe('Stairs');
+      expect(second.getState().doc).toEqual(first.getState().doc);
+      expect((await next.load(docId('a')))?.name).toBe('Stairs');
+      expect(saved).toEqual([second.getState().doc]);
+      expect(storage.map.size).toBe(0);
+      expect(again.error).toBeNull();
+      await again.stop();
+      void boot;
+    });
+
+    it('shows a recovered edit even when storage will not take it, and reports it as not saved', async () => {
+      const inner = createMemoryRepository([wall('a', 'Hallway', OLD)]);
+      const storage = memoryStorage();
+      const first = placeholderStore();
+      await bootPlanner(inner, first, { autosave: { pending: createPendingStore(storage, inner.session) } });
+      rename(first, 'Stairs');
+
+      const tab = inner.openTab();
+      const broken: DocRepository = { ...tab, save: async () => Promise.reject(new Error('disk full')) };
+      const second = placeholderStore();
+      const saved: WallDoc[] = [];
+      const errors: unknown[] = [];
+      const again = await bootPlanner(broken, second, {
+        recover: () => recoverPending(broken, storage, { isAlive: async () => false }),
+        onSaved: (doc) => saved.push(doc),
+        onSaveError: (e) => errors.push(e),
+      });
+
+      expect(second.getState().doc.name).toBe('Stairs');
+      expect(saved).toEqual([]);
+      expect(errors).toHaveLength(1);
+      // The copy is kept for another try.
+      expect(storage.map.size).toBe(1);
+      await again.stop();
+    });
+
+    it('a recovery that throws does not stop the planner from starting', async () => {
+      const repo = createMemoryRepository([wall('a', 'Hallway', OLD)]);
+      const store = placeholderStore();
+      const quiet = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      const boot = await bootPlanner(repo, store, { recover: () => Promise.reject(new Error('boom')) });
+      expect(store.getState().doc.name).toBe('Hallway');
+      expect(quiet).toHaveBeenCalled();
+      quiet.mockRestore();
+      await boot.stop();
+    });
   });
 });

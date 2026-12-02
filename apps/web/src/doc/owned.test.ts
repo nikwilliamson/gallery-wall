@@ -46,8 +46,8 @@ describe('owned in the schema', () => {
     }
   });
 
-  it('needs no migration: the schema version is still 1', () => {
-    expect(CURRENT_SCHEMA_VERSION).toBe(1);
+  it('is part of schema version 2', () => {
+    expect(CURRENT_SCHEMA_VERSION).toBe(2);
   });
 });
 
@@ -64,7 +64,7 @@ describe('owned through export and import', () => {
     expect(item(result.doc, 'item5').owned).toBe(true);
     expect(item(result.doc, 'item6').owned).toBe(false);
     expect('owned' in item(result.doc, 'item2')).toBe(false);
-    expect(result.doc.schemaVersion).toBe(1);
+    expect(result.doc.schemaVersion).toBe(2);
   });
 
   it('a doc without it exports without it', () => {

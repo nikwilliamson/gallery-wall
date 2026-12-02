@@ -3,6 +3,26 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!--
+      Salon is a static app that talks to nobody: everything it runs, draws or loads comes from
+      its own origin. The exceptions, each for one thing the app does:
+      img-src data: blob:  the favicon below (data:) and the PNG export, which draws the wall
+                           from an SVG data: URL.
+      worker-src blob:     the layout worker is a file of ours ('self'); blob: is for bundlers
+                           that inline a worker.
+      style-src 'unsafe-inline'  only for `pnpm dev`: Vite's dev server delivers CSS as inline
+                           style elements. The built app loads one stylesheet file and passes
+                           with style-src 'self' alone; if the policy is ever applied at build
+                           time only, drop 'unsafe-inline'.
+      connect-src data:    nothing in the app fetches; data: lets a page script decode a data:
+                           URL with fetch(), which the export test does. It reaches no network.
+      No 'unsafe-eval': zod is told not to compile schemas (doc/schema.ts).
+      frame-ancestors cannot be set from a meta tag; it would need a response header.
+    -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' data:; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'none'"
+    />
     <title>Salon</title>
     <!-- A frame with a mat, drawn inline so there is no icon file to fetch (or to 404). -->
     <link

@@ -43,7 +43,9 @@ export interface DocState {
 
   /**
    * Applies `recipe` to a draft of the doc as one undo step. A recipe that changes nothing
-   * is ignored. `doc.updatedAt` is set as part of the same step, so undo restores it too.
+   * is ignored. `doc.updatedAt` is stamped with the time of the change, as it is by `undo`
+   * and `redo`: it says when the doc last changed, however it changed, so it is not part of
+   * the undo step and undo never rewinds it.
    */
   commit(label: string, recipe: (draft: Draft<WallDoc>) => void, options?: CommitOptions): void;
   undo(): void;
@@ -70,6 +72,16 @@ export interface DocStoreDeps {
 export function createDocStore(initial: WallDoc, deps: DocStoreDeps = {}): DocStore {
   const now = deps.now ?? (() => new Date().toISOString());
   const nowMs = deps.nowMs ?? (() => Date.now());
+  /**
+   * `doc` as changed just now. `updatedAt` orders the walls ("most recent" at start-up and
+   * in Open recent), so every change stamps it, an undo or a redo as much as an edit, and it
+   * never goes backwards: not when a step is undone, and not when the clock is set back.
+   * The stamp is put on outside Immer's patches, so the history holds only the edits.
+   */
+  const stamped = (doc: WallDoc): WallDoc => {
+    const at = now();
+    return { ...doc, updatedAt: at > doc.updatedAt ? at : doc.updatedAt };
+  };
   /** The undo entry the next commit with the same key may fold into, and when it was last added to. */
   let open: { key: string; at: number; entry: HistoryEntry } | null = null;
 
@@ -89,9 +101,7 @@ export function createDocStore(initial: WallDoc, deps: DocStoreDeps = {}): DocSt
       });
       if (patches.length === 0) return;
 
-      const [next, stampPatches, stampInverse] = produceWithPatches(changed, (draft) => {
-        draft.updatedAt = now();
-      });
+      const next = stamped(changed);
       const { coalesceKey } = options;
       const at = nowMs();
       const last = undoStack.at(-1);
@@ -102,9 +112,9 @@ export function createDocStore(initial: WallDoc, deps: DocStoreDeps = {}): DocSt
           : null;
       const entry: HistoryEntry = {
         label: fold?.label ?? label,
-        patches: [...(fold?.patches ?? []), ...patches, ...stampPatches],
-        // Inverse patches undo in reverse order: the timestamp first, then the edit.
-        inversePatches: [...stampInverse, ...inversePatches, ...(fold?.inversePatches ?? [])],
+        patches: [...(fold?.patches ?? []), ...patches],
+        // Inverse patches undo in reverse order: the newest edit first.
+        inversePatches: [...inversePatches, ...(fold?.inversePatches ?? [])],
       };
       open = coalesceKey === undefined ? null : { key: coalesceKey, at, entry };
       set({
@@ -123,7 +133,7 @@ export function createDocStore(initial: WallDoc, deps: DocStoreDeps = {}): DocSt
       if (entry === undefined) return;
       const remaining = undoStack.slice(0, -1);
       set({
-        doc: applyPatches(doc, entry.inversePatches),
+        doc: stamped(applyPatches(doc, entry.inversePatches)),
         undoStack: remaining,
         redoStack: [...redoStack, entry],
         revision: revision + 1,
@@ -138,7 +148,7 @@ export function createDocStore(initial: WallDoc, deps: DocStoreDeps = {}): DocSt
       if (entry === undefined) return;
       const remaining = redoStack.slice(0, -1);
       set({
-        doc: applyPatches(doc, entry.patches),
+        doc: stamped(applyPatches(doc, entry.patches)),
         undoStack: [...undoStack, entry],
         redoStack: remaining,
         revision: revision + 1,

@@ -26,6 +26,14 @@ import type {
   WallDoc,
 } from './types';
 
+/**
+ * Zod compiles object schemas with `new Function` when it may, and finds out whether it may
+ * by trying. The page's Content-Security-Policy (index.html) has no 'unsafe-eval', so the
+ * attempt would be refused, and reported as a violation, on every page load. Say so up front:
+ * the interpreted path is the one that runs under the policy anyway.
+ */
+z.config({ jitless: true });
+
 // ── Primitives ────────────────────────────────────────────────────
 
 const isWholeNumber = (v: unknown): boolean => typeof v === 'number' && Number.isSafeInteger(v);
@@ -328,7 +336,7 @@ const positionRefsSchema = z.record(
 // ── Document ──────────────────────────────────────────────────────
 
 const docShape = z.strictObject({
-  schemaVersion: z.literal(1),
+  schemaVersion: z.literal(2),
   id: docIdSchema,
   name: labelSchema,
   createdAt: timestampSchema,

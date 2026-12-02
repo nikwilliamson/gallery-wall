@@ -22,7 +22,7 @@ describe('wall actions', () => {
     store.getState().undo();
     store.getState().undo();
     store.getState().undo();
-    expect(store.getState().doc).toEqual(start);
+    expect(store.getState().doc).toEqual({ ...start, updatedAt: expect.any(String) });
   });
 
   it('adds, changes and removes each piece of trim', () => {
@@ -48,7 +48,7 @@ describe('wall actions', () => {
     const withBaseboard = store.getState().doc;
     setTrim(store, 'baseboard', { height: inches(7), keepOut: true });
     store.getState().undo();
-    expect(store.getState().doc).toEqual(withBaseboard);
+    expect(store.getState().doc).toEqual({ ...withBaseboard, updatedAt: expect.any(String) });
     store.getState().undo();
     expect(store.getState().doc.wall.trim.baseboard).toBeNull();
     expect(store.getState().canUndo).toBe(false);
@@ -83,7 +83,7 @@ describe('wall actions', () => {
     setConstraints(store, { minGap: inches(1), edgeMargin: inches(1) });
     expect(labels(store)).toEqual(['Change spacing']);
     store.getState().undo();
-    expect(store.getState().doc).toEqual(start);
+    expect(store.getState().doc).toEqual({ ...start, updatedAt: expect.any(String) });
 
     setConstraints(store, { minGap: start.constraints.minGap });
     setConstraints(store, {});

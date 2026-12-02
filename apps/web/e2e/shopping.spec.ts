@@ -433,7 +433,7 @@ test('owned survives a reload, and a JSON export and import', async ({ page }) =
   const [download] = await Promise.all([page.waitForEvent('download'), menu.getByRole('menuitem', { name: 'Export JSON', exact: true }).click()]);
   const json = (await readFile(await download.path())).toString('utf8');
   const exported = JSON.parse(json) as { schemaVersion: number; items: Record<string, { label: string; owned?: boolean }> };
-  expect(exported.schemaVersion).toBe(1);
+  expect(exported.schemaVersion).toBe(2);
   expect(
     Object.values(exported.items)
       .map((item) => [item.label, item.owned === true])

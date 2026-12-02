@@ -31,7 +31,7 @@ describe('setOwned', () => {
     expect(labels(store)).toEqual(['Mark Frame as owned']);
     valid(store);
     store.getState().undo();
-    expect(docOf(store)).toEqual(before);
+    expect(docOf(store)).toEqual({ ...before, updatedAt: expect.any(String) });
     expect('owned' in (docOf(store).items[id('item7')] ?? {})).toBe(false);
     store.getState().redo();
     expect(owned(store)).toEqual(['item7']);

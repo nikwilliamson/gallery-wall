@@ -228,7 +228,7 @@ describe('removeItem', () => {
     valid(store);
 
     store.getState().undo();
-    expect(docOf(store)).toEqual(createSampleDoc());
+    expect(docOf(store)).toEqual({ ...createSampleDoc(), updatedAt: expect.any(String) });
   });
 
   it('dissolves a group left with one member (m13): the survivor takes the group’s place in the parent group', () => {
@@ -247,7 +247,7 @@ describe('removeItem', () => {
     valid(store);
 
     for (let i = 0; i < 3; i++) store.getState().undo();
-    expect(docOf(store)).toEqual(createSampleDoc());
+    expect(docOf(store)).toEqual({ ...createSampleDoc(), updatedAt: expect.any(String) });
   });
 
   it('a one-member group from an import is left alone until its member goes, and then goes too', () => {
@@ -279,7 +279,7 @@ describe('removeItem', () => {
     expect(shelf.getState().doc.itemOrder).not.toContain('item5');
     valid(shelf);
     shelf.getState().undo();
-    expect(shelf.getState().doc).toEqual(createSampleDoc());
+    expect(shelf.getState().doc).toEqual({ ...createSampleDoc(), updatedAt: expect.any(String) });
   });
 
   it('cleans up a group that lists the item without the item pointing back', () => {

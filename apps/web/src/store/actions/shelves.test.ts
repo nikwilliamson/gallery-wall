@@ -369,7 +369,7 @@ describe('removing a shelf re-runs the shelf rule (m12)', () => {
     expectOnT(store);
     store.getState().undo();
     store.getState().undo();
-    expect(docOf(store)).toEqual(before);
+    expect(docOf(store)).toEqual({ ...before, updatedAt: expect.any(String) });
   });
 
   it('Delete', () => {

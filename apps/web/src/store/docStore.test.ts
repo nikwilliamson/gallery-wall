@@ -72,8 +72,18 @@ function randomCommit(store: DocStore, random: () => number, ids: () => string, 
 }
 
 describe('docStore undo/redo', () => {
-  it('100 random commits, 100 undos and 100 redos land exactly on the start and end docs', () => {
+  it('100 random commits, 100 undos and 100 redos land exactly on the start and end docs, bar updatedAt, which only goes forward', () => {
     const store = createDocStore(createSampleDoc(), { now: tickingClock() });
+    // `updatedAt` says when the doc last changed, by an edit, an undo or a redo: it is the one field undo does not restore.
+    const snapshot = (doc: WallDoc): Omit<WallDoc, 'updatedAt'> => {
+      const rest: Partial<WallDoc> = structuredClone(doc);
+      delete rest.updatedAt;
+      return rest as Omit<WallDoc, 'updatedAt'>;
+    };
+    const stamps: string[] = [store.getState().doc.updatedAt];
+    const unsubscribe = store.subscribe((state, prev) => {
+      if (state.doc !== prev.doc) stamps.push(state.doc.updatedAt);
+    });
     const initial = snapshot(store.getState().doc);
     const random = prng(20261201);
     const ids = sequentialIds('new');
@@ -93,33 +103,63 @@ describe('docStore undo/redo', () => {
     expect(final).not.toEqual(initial);
 
     for (let n = 0; n < 100; n++) store.getState().undo();
-    expect(store.getState().doc).toEqual(initial);
+    expect(snapshot(store.getState().doc)).toEqual(initial);
     expect(store.getState().canUndo).toBe(false);
     expect(store.getState().redoStack).toHaveLength(100);
 
     for (let n = 0; n < 100; n++) store.getState().redo();
-    expect(store.getState().doc).toEqual(final);
+    expect(snapshot(store.getState().doc)).toEqual(final);
     expect(store.getState().canRedo).toBe(false);
     expect(store.getState().undoStack).toHaveLength(100);
     expect(store.getState().revision).toBe(300);
+
+    // One stamp per change, each later than the one before: 100 commits, 100 undos, 100 redos.
+    unsubscribe();
+    expect(stamps).toHaveLength(301);
+    for (let n = 1; n < stamps.length; n++) expect(stamps[n]! > stamps[n - 1]!, `change ${n}`).toBe(true);
   });
 
-  it('stamps updatedAt in the same step, so undo restores it', () => {
-    const store = createDocStore(createSampleDoc(), { now: () => '2027-01-01T00:00:00.000Z' });
+  it('stamps updatedAt on every change, undo and redo included, and undo does not rewind it', () => {
+    const store = createDocStore(createSampleDoc(), { now: tickingClock() });
+    const stamp = (): string => store.getState().doc.updatedAt;
     store.getState().commit('Rename wall', (draft) => {
       draft.name = 'Hallway';
     });
-    expect(store.getState().doc.updatedAt).toBe('2027-01-01T00:00:00.000Z');
+    const committed = stamp();
+    expect(committed > SAMPLE_TIME).toBe(true);
     expect(store.getState().undoStack).toHaveLength(1);
     expect(store.getState().undoStack[0]?.label).toBe('Rename wall');
 
     store.getState().undo();
-    expect(store.getState().doc.updatedAt).toBe(SAMPLE_TIME);
+    const undone = stamp();
+    expect(undone > committed).toBe(true);
     expect(store.getState().doc.name).toBe('Sample wall');
 
     store.getState().redo();
-    expect(store.getState().doc.updatedAt).toBe('2027-01-01T00:00:00.000Z');
+    expect(stamp() > undone).toBe(true);
     expect(store.getState().doc.name).toBe('Hallway');
+  });
+
+  it('keeps updatedAt out of the patch sets', () => {
+    const store = createDocStore(createSampleDoc(), { now: tickingClock() });
+    store.getState().commit('Rename wall', (draft) => {
+      draft.name = 'Hallway';
+    });
+    const [entry] = store.getState().undoStack;
+    expect(entry?.patches.map((p) => p.path)).toEqual([['name']]);
+    expect(entry?.inversePatches.map((p) => p.path)).toEqual([['name']]);
+  });
+
+  it('never moves updatedAt backwards, even when the clock does', () => {
+    const times = ['2027-01-02T00:00:00.000Z', '2027-01-01T00:00:00.000Z', '2026-06-01T00:00:00.000Z'];
+    const store = createDocStore(createSampleDoc(), { now: () => times.shift() ?? '2020-01-01T00:00:00.000Z' });
+    store.getState().commit('Rename wall', (draft) => {
+      draft.name = 'Hallway';
+    });
+    expect(store.getState().doc.updatedAt).toBe('2027-01-02T00:00:00.000Z');
+    store.getState().undo();
+    store.getState().redo();
+    expect(store.getState().doc.updatedAt).toBe('2027-01-02T00:00:00.000Z');
   });
 
   it('a commit after an undo clears redo', () => {
@@ -278,10 +318,10 @@ describe('docStore coalescing', () => {
     const after = snapshot(store.getState().doc);
 
     store.getState().undo();
-    expect(store.getState().doc).toEqual(before);
+    expect(store.getState().doc).toEqual({ ...before, updatedAt: expect.any(String) });
     expect(store.getState().canUndo).toBe(false);
     store.getState().redo();
-    expect(store.getState().doc).toEqual(after);
+    expect(store.getState().doc).toEqual({ ...after, updatedAt: expect.any(String) });
   });
 
   it('starts a new step once the window has passed', () => {
@@ -344,7 +384,7 @@ describe('docStore coalescing', () => {
     nudge(2);
     expect(store.getState().undoStack).toHaveLength(1);
     store.getState().undo();
-    expect(store.getState().doc).toEqual(createSampleDoc());
+    expect(store.getState().doc).toEqual({ ...createSampleDoc(), updatedAt: expect.any(String) });
   });
 
   it('a folded commit that changes nothing leaves the step as it was', () => {
@@ -391,12 +431,12 @@ describe('mergeLast', () => {
     expect(store.getState().undoStack.map((e) => e.label)).toEqual(['Rename to A', 'B and C']);
 
     store.getState().undo();
-    expect(store.getState().doc).toEqual(afterA);
+    expect(store.getState().doc).toEqual({ ...afterA, updatedAt: expect.any(String) });
     store.getState().redo();
-    expect(store.getState().doc).toEqual(afterC);
+    expect(store.getState().doc).toEqual({ ...afterC, updatedAt: expect.any(String) });
     store.getState().undo();
     store.getState().undo();
-    expect(store.getState().doc).toEqual(start);
+    expect(store.getState().doc).toEqual({ ...start, updatedAt: expect.any(String) });
     expect(store.getState().canUndo).toBe(false);
   });
 

@@ -54,7 +54,7 @@ describe('setPositionRef', () => {
     expect(docOf(store).positionRefs).toEqual({ b: { x: 'right' } });
     store.getState().undo();
     expect(docOf(store).positionRefs).toBeUndefined();
-    expect(docOf(store)).toEqual(before);
+    expect(docOf(store)).toEqual({ ...before, updatedAt: expect.any(String) });
     store.getState().redo();
     expect(docOf(store).positionRefs).toEqual({ b: { x: 'right' } });
   });
@@ -132,7 +132,7 @@ describe('removing', () => {
     expect(labels(store)).toHaveLength(steps + 1);
     valid(store);
     store.getState().undo();
-    expect(docOf(store)).toEqual(before);
+    expect(docOf(store)).toEqual({ ...before, updatedAt: expect.any(String) });
   });
 
   it('prunes a removed fixture\'s reference, and drops the table once it is empty', () => {
@@ -142,7 +142,7 @@ describe('removing', () => {
     removeFixture(store, 'door' as FixtureId);
     expect(Object.hasOwn(docOf(store), 'positionRefs')).toBe(false);
     store.getState().undo();
-    expect(docOf(store)).toEqual(before);
+    expect(docOf(store)).toEqual({ ...before, updatedAt: expect.any(String) });
     expect(docOf(store).positionRefs).toEqual({ door: { x: 'center' } });
   });
 
@@ -157,7 +157,7 @@ describe('removing', () => {
     expect(deleteSelection(store, ui, EDITING_WALL)).toBe(true);
     expect(docOf(store).positionRefs).toEqual({ b: { x: 'center' } });
     store.getState().undo();
-    expect(docOf(store)).toEqual(before);
+    expect(docOf(store)).toEqual({ ...before, updatedAt: expect.any(String) });
   });
 
   it('leaves a wall with no references as it was', () => {
@@ -186,6 +186,6 @@ describe('duplicating', () => {
     expect(positionRefOf(docOf(store), 'a').x).toBe('right');
     store.getState().undo();
     store.getState().undo();
-    expect(docOf(store)).toEqual(before);
+    expect(docOf(store)).toEqual({ ...before, updatedAt: expect.any(String) });
   });
 });

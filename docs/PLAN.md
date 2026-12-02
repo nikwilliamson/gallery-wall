@@ -531,3 +531,18 @@ Still open, and not needed until v1.1:
 - **v1 gate:** the Playwright journey in M1.15 passes on the deployed build, plus the timed manual pass.
 - **v1.1 gate:** the physical test in H3, with measured deltas recorded in `docs/gate-hang.md`.
 - **Deploy:** after each merge, open the Pages URL, confirm the asset paths resolve under the repo base and a hash route survives a reload.
+
+---
+
+## Addendum, 2026-12-02: data safety
+
+Changes to how walls are stored, made after a code review and live-site QA. The code comments hold the detail; this is the map.
+
+- **Schema version 2.** `positionRefs`, a door's `style` and a piece's `owned` were added to version 1 without a bump. Version 2 names them; the 1 → 2 migration changes no data. From here on every addition to the doc, optional or not, takes a new version, so an older build says "saved by a newer version" instead of "damaged" (`doc/migrations.ts`).
+- **The last edit survives the page closing.** Every change is copied synchronously to `localStorage` (a "pending copy") and removed when the IndexedDB save lands; start-up writes any copy left behind into IndexedDB before choosing a wall (`persistence/pending.ts`). "Saved" still means "in IndexedDB".
+- **Two tabs never overwrite each other silently.** Each stored record carries a save stamp (`$salon: { rev, by }`) beside the doc, outside the schema and the export. A save is refused when the stored revision is not the one the tab last saw; the tab then shows "This wall was changed in another tab" with Reload / Keep my version and saves nothing until the user chooses. Tabs tell each other about saves over a BroadcastChannel, or storage events (`persistence/repository.ts`, `idbRepository.ts`, `tabChannel.ts`, `autosave.ts`).
+- **`updatedAt` only goes forward.** It is stamped on every change, undo and redo included, and is not part of an undo step (`store/docStore.ts`).
+- **Start-up opens the most recent wall that loads**, naming any it had to skip, and makes a new wall only when none does (`app/boot.ts`).
+- **Autosave saves the doc it captured, to the wall it was captured from**, never whatever the store holds at save time, so an edit made during a wall switch is neither lost nor written to the other wall (`persistence/autosave.ts`).
+- **Content-Security-Policy** in `index.html`; zod runs without `new Function` (`doc/schema.ts`).
+- **Not done yet:** `withinLimits(doc, adding)` in `doc/limits.ts` exists but the actions that add pieces, wall features and groups do not call it.

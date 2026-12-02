@@ -11,7 +11,7 @@ import { uiStore } from '../store/useUiStore';
 import { useWallEditStore, wallEditStore } from '../wallEdit/useWallEditStore';
 import { FileMenu, WALL_NAME_FIELD_ID } from './FileMenu';
 import { isApplePlatform } from './platform';
-import { useSession } from './useSession';
+import { SaveStatus } from './SaveStatus';
 
 // Read off the keymap, so the tooltips cannot drift from what the keys do.
 const UNDO_KEYS = chordsFor('undo', isApplePlatform())[0]?.text ?? '';
@@ -126,18 +126,6 @@ function UnitToggle() {
         mm
       </ToggleGroupItem>
     </ToggleGroup>
-  );
-}
-
-function SaveStatus() {
-  const doc = useDocStore((s) => s.doc);
-  const savedDoc = useSession((s) => s.savedDoc);
-  const saveFailed = useSession((s) => s.saveFailed);
-  const text = doc === savedDoc ? 'Saved' : saveFailed ? 'Not saved' : 'Saving…';
-  return (
-    <p role="status" data-testid="save-status" className="w-16 text-right text-xs text-muted-foreground">
-      {text}
-    </p>
   );
 }
 

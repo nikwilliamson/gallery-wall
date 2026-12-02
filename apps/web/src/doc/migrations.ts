@@ -6,7 +6,7 @@
  * and add a fixture test (docs/PLAN.md section 3).
  */
 
-export const CURRENT_SCHEMA_VERSION = 1;
+export const CURRENT_SCHEMA_VERSION = 2;
 
 /** A raw, not yet validated document object. */
 export type RawDoc = Record<string, unknown>;
@@ -17,8 +17,19 @@ export interface MigrationStep {
   readonly migrate: (raw: RawDoc) => RawDoc;
 }
 
-/** Ordered by `from`. Empty while version 1 is the only version there has been. */
-export const MIGRATIONS: readonly MigrationStep[] = [];
+/**
+ * Ordered by `from`.
+ *
+ * 1 → 2 changes no data. Three optional fields were added to version 1 without a bump:
+ * `positionRefs` on the doc (which edge a position field measures from), `style` on a door
+ * (hinged, folding, double-folding) and `owned` on a piece (the shopping list). The schema
+ * is strict, so a build from before a field existed called a wall that had it "damaged".
+ * Version 2 is the first that names all three: from here on such a build says "saved by a
+ * newer version of Salon" instead. A version 1 wall may hold any of the three or none of
+ * them, and is valid as version 2 either way, so the step only moves the number.
+ * Any later addition to the doc, optional or not, takes a version of its own.
+ */
+export const MIGRATIONS: readonly MigrationStep[] = [{ from: 1, migrate: (raw) => raw }];
 
 export class MigrationError extends Error {
   override readonly name = 'MigrationError';
