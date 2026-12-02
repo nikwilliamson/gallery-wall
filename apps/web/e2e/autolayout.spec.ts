@@ -423,9 +423,10 @@ test('frames blocked by what is on the wall: the blocked wording, and no gap to 
 });
 
 test('G8 wording: a locked piece in the way is called a locked piece', async ({ page }) => {
-  // No wall features here. A locked piece across the middle leaves 19" above and below it.
+  // No wall features here. A locked piece over most of the wall leaves no clear run that holds the
+  // row: Row looks beside, above and below an obstacle before it gives up.
   const frames: SeedFrame[] = [
-    { x: 46, y: 28, w: 95, h: 44, locked: true },
+    { x: 46, y: 10, w: 95, h: 82, locked: true },
     { x: 4, y: 30, w: 16, h: 20 },
     { x: 24, y: 32, w: 16, h: 20 },
     { x: 4, y: 60, w: 16, h: 20 },
