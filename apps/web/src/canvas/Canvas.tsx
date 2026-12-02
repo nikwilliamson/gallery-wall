@@ -233,6 +233,8 @@ export function Canvas() {
             hoverLockedId={hoverLockedId}
             scaleCue={scaleCue}
             label={label}
+            // The pieces' shadows are redrawn on every frame of a pan, so they are left off until it ends.
+            shadows={!panning}
             overlay={
               <>
                 {offWall.map((f) => (

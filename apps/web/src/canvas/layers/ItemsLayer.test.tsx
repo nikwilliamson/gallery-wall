@@ -1,16 +1,20 @@
+import { inches } from '@salon/geometry';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { canvasAt, frameAt, objectAt, shelfAt, tvAt } from '../../doc/shelfTesting';
+import { createEmptyDoc } from '../../doc/defaults';
+import { itemId } from '../../doc/layoutTesting';
+import { canvasAt, frameAt, objectAt, shelfAt, tvAt, withItems } from '../../doc/shelfTesting';
 import type { GalleryItem } from '../../doc/types';
 import { canvasTheme } from '../theme';
+import { WallSvg } from '../WallSvg';
 import { ItemsLayer } from './ItemsLayer';
 
 const WALL_HEIGHT = 96 * 16;
 
-function render(items: readonly GalleryItem[]): string {
+function render(items: readonly GalleryItem[], { shadows }: { shadows?: boolean } = {}): string {
   return renderToStaticMarkup(
     <svg>
-      <ItemsLayer items={items} collisions={new Map()} wallHeight={WALL_HEIGHT} interactive theme={canvasTheme} pxPerUnit={1} />
+      <ItemsLayer items={items} collisions={new Map()} wallHeight={WALL_HEIGHT} interactive shadows={shadows} theme={canvasTheme} pxPerUnit={1} />
     </svg>,
   );
 }
@@ -55,5 +59,32 @@ describe('ItemsLayer piece shadows', () => {
     const items = [frameAt('f', 10, 10), canvasAt('c', 30, 10), objectAt('o', 50, 10), tvAt('t', 70, 10)];
     const markup = render(items);
     for (const item of items) expect(openingTag(itemGroup(markup, item.id)), item.type).toMatch(/ filter="url\(#salon-piece-shadow[^)]*\)"/);
+  });
+
+  it('casts none with shadows off, a shelf included', () => {
+    const items = [shelfAt('s', 10, 40), frameAt('f', 10, 10), objectAt('o', 50, 10)];
+    expect(render(items, { shadows: false })).not.toContain('filter=');
+  });
+});
+
+describe('shadows during a gesture', () => {
+  const doc = withItems(createEmptyDoc({ width: inches(144), height: inches(96) }), [shelfAt('s', 10, 40), frameAt('f', 10, 10), frameAt('g', 30, 10)]);
+  const filtered = (markup: string): number => (markup.match(/ filter="url\(#salon-piece-shadow/g) ?? []).length;
+
+  it('leaves them off the pieces a drag is moving, and on the rest', () => {
+    const moving = { ids: [itemId('f'), itemId('s')], copy: false, floorBound: [] };
+    const markup = renderToStaticMarkup(<WallSvg doc={doc} mode="edit" moving={moving} />);
+    const layer = markup.indexOf('data-layer="moving"');
+    expect(layer).toBeGreaterThanOrEqual(0);
+    const movingLayer = groupAt(markup, markup.lastIndexOf('<g', layer));
+    expect(movingLayer).toContain(`data-id="${itemId('f')}"`);
+    expect(movingLayer).toContain(`data-id="${itemId('s')}"`);
+    expect(filtered(movingLayer)).toBe(0);
+    expect(openingTag(itemGroup(markup, itemId('g')))).toContain('filter=');
+  });
+
+  it('leaves them off every piece when the canvas asks (a pan)', () => {
+    expect(filtered(renderToStaticMarkup(<WallSvg doc={doc} mode="edit" />))).toBe(3);
+    expect(filtered(renderToStaticMarkup(<WallSvg doc={doc} mode="edit" shadows={false} />))).toBe(0);
   });
 });

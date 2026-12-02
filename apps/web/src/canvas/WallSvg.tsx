@@ -79,6 +79,8 @@ export interface WallSvgProps {
   clean?: boolean;
   /** The image's accessible name. Left out: the wall's name and size. */
   label?: string;
+  /** Whether the gallery pieces cast their shadow. The canvas turns it off while a pan is live. */
+  shadows?: boolean;
   theme?: CanvasTheme;
 }
 
@@ -112,6 +114,7 @@ export const WallSvg = memo(function WallSvg({
   scaleCue = null,
   clean = false,
   label,
+  shadows = true,
   theme = canvasTheme,
 }: WallSvgProps) {
   // Kept the same object from render to render, so the layers under it that have not changed are skipped.
@@ -252,6 +255,7 @@ export const WallSvg = memo(function WallSvg({
         wallHeight={bounds.h}
         interactive={interactive}
         marks={!clean}
+        shadows={shadows}
         pinned={chrome.pinned}
         dimmed={chrome.dimmed}
         theme={theme}

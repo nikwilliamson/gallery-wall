@@ -13,7 +13,7 @@ import { TvView } from '../items/TvView';
 import type { CanvasTheme } from '../theme';
 import { rectToSvg } from '../viewport';
 
-function ItemView({ item, ...view }: ItemViewProps & { item: GalleryItem }) {
+function ItemView({ item, shadow, ...view }: ItemViewProps & { item: GalleryItem; shadow: boolean }) {
   switch (item.type) {
     case 'frame':
       return <FrameView item={item} {...view} />;
@@ -24,7 +24,7 @@ function ItemView({ item, ...view }: ItemViewProps & { item: GalleryItem }) {
     case 'tv':
       return <TvView item={item} {...view} />;
     case 'shelf':
-      return <ShelfView item={item} {...view} />;
+      return <ShelfView item={item} shadow={shadow} {...view} />;
     case 'object':
       return <ObjectView item={item} {...view} />;
   }
@@ -41,10 +41,11 @@ const ItemGroup = memo(function ItemGroup({
   interactive,
   pinned,
   dimmed,
+  shadow,
   wallHeight,
   theme,
   pxPerUnit,
-}: ItemViewProps & { item: GalleryItem; collision: Severity | undefined; interactive: boolean; pinned: boolean; dimmed: boolean }) {
+}: ItemViewProps & { item: GalleryItem; collision: Severity | undefined; interactive: boolean; pinned: boolean; dimmed: boolean; shadow: boolean }) {
   return (
     <g
       data-id={item.id}
@@ -59,11 +60,11 @@ const ItemGroup = memo(function ItemGroup({
       data-rotation={item.rotation}
       opacity={dimmed ? theme.outsideGroupOpacity : undefined}
       // A shelf casts its shadow from inside (ShelfView), so its label stays crisp.
-      filter={item.type === 'shelf' ? undefined : `url(#${pieceShadowId(item.rect)})`}
+      filter={shadow && item.type !== 'shelf' ? `url(#${pieceShadowId(item.rect)})` : undefined}
       cursor={interactive ? (item.locked || pinned ? 'default' : 'move') : undefined}
     >
       <title>{itemName(item)}</title>
-      <ItemView item={item} wallHeight={wallHeight} theme={theme} pxPerUnit={pxPerUnit} />
+      <ItemView item={item} shadow={shadow} wallHeight={wallHeight} theme={theme} pxPerUnit={pxPerUnit} />
     </g>
   );
 });
@@ -81,6 +82,7 @@ export function ItemsLayer({
   wallHeight,
   interactive,
   marks = true,
+  shadows = true,
   pinned,
   dimmed,
   theme,
@@ -98,6 +100,12 @@ export function ItemsLayer({
   interactive: boolean;
   /** Whether colliding items get their outlines. Off for a picture of the wall (PNG export). */
   marks?: boolean;
+  /**
+   * Whether the pieces cast their shadow. Off for the pieces a drag is moving, and for every
+   * piece while a pan is live: a blurred shadow is redrawn on every frame of either, and on a
+   * full wall that costs frames.
+   */
+  shadows?: boolean;
   theme: CanvasTheme;
   pxPerUnit: number;
 }) {
@@ -112,6 +120,7 @@ export function ItemsLayer({
           interactive={interactive}
           pinned={pinned?.has(item.id) === true}
           dimmed={dimmed?.has(item.id) === true}
+          shadow={shadows}
           wallHeight={wallHeight}
           theme={theme}
           pxPerUnit={pxPerUnit}

@@ -13,13 +13,13 @@ const GRIP_PX = 6;
  * bounding box, which is the board alone, and take no clicks: the board is what collides,
  * and it (with a thin strip under it) is what is picked up.
  */
-export function ShelfView({ item, ...view }: ItemViewProps & { item: ShelfItem }) {
+export function ShelfView({ item, shadow = true, ...view }: ItemViewProps & { item: ShelfItem; shadow?: boolean }) {
   const { wallHeight, theme, pxPerUnit } = view;
   const { board, brackets, labelBox } = shelfGeometry(item, theme.shelfBracketWidth, theme.shelfBracketDrop);
   return (
     <>
       {/* The shadow falls from the brackets and the board only: on the label it would blur the text. */}
-      <g filter={`url(#${pieceShadowId(item.rect)})`}>
+      <g filter={shadow ? `url(#${pieceShadowId(item.rect)})` : undefined}>
         <g data-part="brackets" pointerEvents="none">
           {brackets.map((bracket) => (
             <rect key={bracket.x} data-part="bracket" {...rectToSvg(bracket, wallHeight)} fill={theme.shelfBracketFill} />
