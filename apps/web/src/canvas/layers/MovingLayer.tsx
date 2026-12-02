@@ -43,7 +43,7 @@ export function MovingLayer({
   /** Back to front. In a copy drag these are the stand-in copies. */
   items: readonly GalleryItem[];
   fixtures: readonly Fixture[];
-  /** Areas being dragged (one at most: an area is dragged alone). */
+  /** Areas being dragged (one at most: an area is dragged alone, and is selected). */
   areas?: readonly LayoutAreaDoc[];
   /** Which of them overlap another layout area, for their warning look. */
   overlapping?: ReadonlySet<string>;
@@ -69,7 +69,7 @@ export function MovingLayer({
   const outline = (f: Fixture) => ({ id: f.id, rect: fixtureRect(f) });
   return (
     <g data-layer="moving" ref={groupRef}>
-      {areas.length > 0 && <AreasLayer areas={areas} overlapping={overlapping} part="moving-areas" interactive {...shared} />}
+      {areas.length > 0 && <AreasLayer areas={areas} overlapping={overlapping} selected={new Set(areas.map((area) => area.id))} part="moving-areas" interactive {...shared} />}
       {onFloor.length > 0 && (
         <g data-part="floor-bound">
           <FixturesLayer fixtures={onFloor} {...fixtureLayer} />

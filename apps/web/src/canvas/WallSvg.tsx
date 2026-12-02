@@ -222,6 +222,9 @@ export const WallSvg = memo(function WallSvg({
     };
   }, [doc, allItems, allFixtures, allAreas, lifted, moving, selection, keyObjectId, enteredGroupId, hoverLockedId, mode]);
 
+  // The selected areas, whose tabs take the selection blue.
+  const selectedAreas = useMemo(() => new Set<string>(allAreas.filter((area) => selection?.includes(area.id) === true).map((area) => area.id)), [allAreas, selection]);
+
   // Resize handles: on the one selected gallery item, unless a lock holds it or it is being
   // dragged. A group has none: it does not resize. An area has them, whenever it is selected.
   const only = mode === 'edit' && selection?.length === 1 && moving === null ? allItems.find((item) => item.id === selection[0]) : undefined;
@@ -256,7 +259,7 @@ export const WallSvg = memo(function WallSvg({
       <WallLayer bounds={bounds} color={doc.wall.color} theme={theme} />
       <TrimLayer wall={doc.wall} wallHeight={bounds.h} theme={theme} pxPerUnit={scale} />
       <FixturesLayer fixtures={fixtures} interactive={interactive} halos={!clean} {...fixtureLayer} />
-      {!clean && <AreasLayer areas={areas} overlapping={overlapping} interactive={interactive} wallHeight={bounds.h} theme={theme} pxPerUnit={scale} />}
+      {!clean && <AreasLayer areas={areas} overlapping={overlapping} selected={selectedAreas} interactive={interactive} wallHeight={bounds.h} theme={theme} pxPerUnit={scale} />}
       {!clean && <CenterlineLayer bounds={bounds} centerlineHeight={doc.constraints.centerlineHeight} theme={theme} />}
       {!clean && scaleCue !== null && (
         <ScaleCueLayer kind={scaleCue.kind} x={scaleCue.x} wallHeight={bounds.h} interactive={interactive} theme={theme} pxPerUnit={scale} />

@@ -187,10 +187,13 @@ export interface CanvasTheme {
   readonly scaleCueOpacity: number;
 
   /**
-   * Areas (`AreasLayer`): a layout area is a dashed outline over a very faint wash; a
-   * keep-clear area is the keep-out hatch (the `keepOutHatch…` tokens) inside a dashed
-   * neutral outline. Each carries its name on a small tab at its top-left corner. Only the
-   * outline (a wider invisible band, `areaHitPx`) and the tab take the pointer.
+   * Areas (`AreasLayer`): construction marks, quieter than any piece. A layout area is a
+   * thin dashed outline in a warm grey over a barely-there wash; a keep-clear area is the
+   * keep-out hatch (the `keepOutHatch…` tokens) inside a dashed outline in the cooler grey of
+   * the trim. Each carries its name on a small label tab at its top-left corner, in the look
+   * of the gap readouts. Amber is kept for a warning (a layout area that overlaps another);
+   * a selected area's tab takes the selection blue. Only the outline (a wider invisible
+   * band, `areaHitPx`) and the tab take the pointer.
    */
   readonly areaStroke: string;
   readonly areaFill: string;
@@ -205,6 +208,10 @@ export interface CanvasTheme {
   readonly clearAreaTabText: string;
   readonly areaTabFontPx: number;
   readonly areaTabPadPx: number;
+  readonly areaTabRadiusPx: number;
+  readonly areaTabStrokePx: number;
+  /** Space between the tab and the outline: past the selection outline, so a selected area's outline does not cut through its tab. */
+  readonly areaTabGapPx: number;
 
   /** The outline of a library piece being dragged onto the wall. */
   readonly ghostStroke: string;
@@ -362,20 +369,25 @@ export const canvasTheme: CanvasTheme = {
   scaleCueStrokePx: 1,
   scaleCueOpacity: 0.38,
 
-  // Teal: apart from the selection blue, the guide pink and the collision amber, and 5:1 against a pale wall.
-  areaStroke: '#0f766e',
-  areaFill: '#0f766e',
-  areaFillOpacity: 0.05,
-  clearAreaStroke: '#5b6069',
-  areaStrokePx: 1.25,
-  areaDashPx: [7, 4],
+  // A warm grey for a layout area, the trim's cooler grey for a keep-clear one.
+  areaStroke: '#8a8377',
+  areaFill: '#8a8377',
+  areaFillOpacity: 0.03,
+  clearAreaStroke: '#8b9098',
+  areaStrokePx: 1,
+  areaDashPx: [5, 4],
   areaHitPx: 10,
   areaTabFill: '#ffffff',
   areaTabFillOpacity: 0.92,
-  areaTabText: '#115e59',
-  clearAreaTabText: '#3d4148',
-  areaTabFontPx: 11,
+  // Both 4.5:1 or better on the tab.
+  areaTabText: '#5f5a51',
+  clearAreaTabText: '#5b6069',
+  areaTabFontPx: 10,
   areaTabPadPx: 5,
+  areaTabRadiusPx: 3,
+  areaTabStrokePx: 0.75,
+  // The selection outline runs 2.75px out and is 1.5px heavy.
+  areaTabGapPx: 4,
 
   ghostStroke: '#2447d6',
   ghostFill: '#2447d6',

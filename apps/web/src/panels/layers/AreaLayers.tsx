@@ -1,14 +1,15 @@
-import { Ban, SquareDashed } from 'lucide-react';
 import { areaList, overlappingAreas } from '../../doc/areas';
 import { areaClickSelection } from '../../interaction/selection';
 import { useDocStore } from '../../store/useDocStore';
 import { uiStore, useUiStore } from '../../store/useUiStore';
+import { AreaGlyph } from '../../ui/AreaGlyph';
 import { SELECTED_ROW } from '../../ui/states';
 
 /**
  * The layout and keep-clear areas on the wall, in `areaOrder`. Clicking a row selects that
  * area, alone: an area is never selected with anything else (Shift- or Cmd/Ctrl-click on
- * the selected row takes it out). A glyph tells a layout area from a keep-clear one, and a
+ * the selected row takes it out). A glyph in the thumbnail slot tells a layout area (dashed)
+ * from a keep-clear one (hatched), as the canvas draws them, and a
  * layout area that overlaps another carries the amber ring the gallery rows use for
  * "too close", with words for a screen reader.
  */
@@ -24,7 +25,6 @@ export function AreaLayers() {
       {areas.map((area) => {
         const selected = selection.includes(area.id);
         const clear = area.kind === 'clear';
-        const Glyph = clear ? Ban : SquareDashed;
         const overlaps = overlapping.has(area.id);
         return (
           <li key={area.id} data-area-kind={area.kind}>
@@ -44,7 +44,9 @@ export function AreaLayers() {
                 selected ? SELECTED_ROW : ''
               }`}
             >
-              <Glyph aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+              <span aria-hidden className="flex size-5 shrink-0 items-center justify-center text-muted-foreground">
+                <AreaGlyph kind={area.kind} />
+              </span>
               <span className="min-w-0 flex-1 truncate">{area.name}</span>
               <span className="sr-only">{clear ? ', keep-clear area' : ', layout area'}</span>
               {overlaps && (

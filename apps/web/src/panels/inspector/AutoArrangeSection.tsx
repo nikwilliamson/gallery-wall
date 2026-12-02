@@ -1,4 +1,4 @@
-import { Ban, ChevronDown, ChevronRight, Shuffle, Sparkles, SquareDashed } from 'lucide-react';
+import { ChevronDown, ChevronRight, Shuffle, Sparkles } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
@@ -18,6 +18,7 @@ import { uiStore, useUiStore } from '../../store/useUiStore';
 import { CheckField } from './fields';
 import { LAYOUT_MODES, LayoutRunStatus } from './LayoutRunStatus';
 import { FIELD_LABEL, FIELD_ROW, LengthField } from './LengthField';
+import { AreaGlyph } from '../../ui/AreaGlyph';
 import { Segmented, SegmentedItem } from '../../ui/Segmented';
 import { LAST_USED } from '../../ui/states';
 import { SECTION, SECTION_TITLE } from '../../ui/headings';
@@ -88,21 +89,21 @@ function AreaButtons() {
       <p id={`${AUTO_ARRANGE_ID}-areas`} className={FIELD_LABEL}>
         Areas
       </p>
-      <div role="group" aria-labelledby={`${AUTO_ARRANGE_ID}-areas`} className="flex flex-wrap gap-1">
-        <span title={full ?? 'Mark out a part of the wall to arrange on its own'}>
-          <Button variant="outline" size="xs" disabled={full !== null} onClick={() => add('layout')}>
-            <SquareDashed data-icon="inline-start" />
+      <div role="group" aria-labelledby={`${AUTO_ARRANGE_ID}-areas`} className="flex flex-col gap-1">
+        <span title={full ?? 'Mark out a part of the wall to arrange on its own'} className="contents">
+          <Button variant="outline" size="sm" className="justify-start" disabled={full !== null} onClick={() => add('layout')}>
+            <AreaGlyph kind="layout" data-icon="inline-start" />
             Add layout area
           </Button>
         </span>
-        <span title={full ?? 'Mark out a part of the wall that arranging keeps empty'}>
-          <Button variant="outline" size="xs" disabled={full !== null} onClick={() => add('clear')}>
-            <Ban data-icon="inline-start" />
+        <span title={full ?? 'Mark out a part of the wall that arranging keeps empty'} className="contents">
+          <Button variant="outline" size="sm" className="justify-start" disabled={full !== null} onClick={() => add('clear')}>
+            <AreaGlyph kind="clear" data-icon="inline-start" />
             Add keep-clear area
           </Button>
         </span>
-        <span title={nothingToSuggest ?? `Add ${suggested === 1 ? 'the layout area' : `${suggested} layout areas`} the doors and windows leave room for`}>
-          <Button variant="outline" size="xs" disabled={nothingToSuggest !== null} data-blocked={nothingToSuggest ?? undefined} onClick={() => addSuggestedAreas(docStore, uiStore)}>
+        <span title={nothingToSuggest ?? `Add ${suggested === 1 ? 'the layout area' : `${suggested} layout areas`} the doors and windows leave room for`} className="contents">
+          <Button variant="outline" size="sm" className="justify-start" disabled={nothingToSuggest !== null} data-blocked={nothingToSuggest ?? undefined} onClick={() => addSuggestedAreas(docStore, uiStore)}>
             <Sparkles data-icon="inline-start" />
             Suggest areas
           </Button>
