@@ -6,6 +6,18 @@
  * hairlines, dashes and labels stay the same size on screen at every zoom.
  */
 export interface CanvasTheme {
+  /**
+   * The room the wall stands in, on the canvas only: a wood floor from the wall's floor line
+   * down, running `roomReach` wall-widths past the wall each way so it fills the pane at any
+   * zoom, with a seam every `floorSeamSpacing` (wall units) drawn as a hairline.
+   */
+  readonly floorFill: string;
+  readonly floorSeamStroke: string;
+  readonly floorSeamOpacity: number;
+  readonly floorSeamPx: number;
+  readonly floorSeamSpacing: number;
+  readonly roomReach: number;
+
   readonly wallStroke: string;
   readonly wallStrokeWidth: number;
   readonly trimFill: string;
@@ -173,8 +185,16 @@ export interface CanvasTheme {
 }
 
 export const canvasTheme: CanvasTheme = {
-  wallStroke: '#3d4148',
-  wallStrokeWidth: 4,
+  floorFill: '#b9956a',
+  floorSeamStroke: '#8a6b45',
+  floorSeamOpacity: 0.35,
+  floorSeamPx: 1,
+  // 24" in sixteenths.
+  floorSeamSpacing: 384,
+  roomReach: 40,
+
+  wallStroke: '#b9b4a8',
+  wallStrokeWidth: 2,
   trimFill: '#ffffff',
   trimStroke: '#8b9098',
   trimStrokeWidth: 2,
@@ -215,7 +235,7 @@ export const canvasTheme: CanvasTheme = {
   labelFontFamily: "ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif",
   labelMinSizePx: 14,
 
-  selectionStroke: '#2563eb',
+  selectionStroke: '#2447d6',
   selectionStrokePx: 1.5,
   keyObjectStrokePx: 3.5,
   selectionOffsetPx: 3,
@@ -226,11 +246,11 @@ export const canvasTheme: CanvasTheme = {
   handlePx: 8,
   handleFill: '#ffffff',
   sizeTagFill: '#ffffff',
-  sizeTagText: '#1d4ed8',
+  sizeTagText: '#1c3ab0',
   marqueeFillOpacity: 0.08,
   marqueeStrokePx: 1,
   moveBoundsDashPx: [4, 3],
-  readoutFill: '#2563eb',
+  readoutFill: '#2447d6',
   readoutText: '#ffffff',
   readoutFontPx: 11,
   readoutGapPx: 8,
@@ -276,8 +296,8 @@ export const canvasTheme: CanvasTheme = {
   scaleCueStrokePx: 1,
   scaleCueOpacity: 0.38,
 
-  ghostStroke: '#2563eb',
-  ghostFill: '#2563eb',
+  ghostStroke: '#2447d6',
+  ghostFill: '#2447d6',
   ghostFillOpacity: 0.08,
   ghostStrokePx: 1.5,
   ghostDashPx: [5, 4],

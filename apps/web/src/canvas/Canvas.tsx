@@ -28,7 +28,7 @@ import { Segmented, SegmentedItem } from '../ui/Segmented';
 import { CanvasChip } from '../ui/CanvasChip';
 
 /** Clear space around the wall at fit-to-view, in screen pixels. */
-const FIT_PADDING_PX = 56;
+const FIT_PADDING_PX = 32;
 /** Zoom range, as multiples of the fit-to-view zoom (25% to 3200%). */
 const MIN_ZOOM_OF_FIT = 0.25;
 const MAX_ZOOM_OF_FIT = 32;

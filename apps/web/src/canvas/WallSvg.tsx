@@ -14,6 +14,7 @@ import { FixturesLayer } from './layers/FixturesLayer';
 import { GuidesLayer, type SelectionOutline } from './layers/GuidesLayer';
 import { ItemsLayer } from './layers/ItemsLayer';
 import { MovingLayer } from './layers/MovingLayer';
+import { RoomLayer } from './layers/RoomLayer';
 import { ScaleCueLayer } from './layers/ScaleCueLayer';
 import { TrimLayer } from './layers/TrimLayer';
 import { WallLayer } from './layers/WallLayer';
@@ -83,7 +84,8 @@ export interface WallSvgProps {
 /**
  * The wall drawn to scale: one viewBox unit is one sixteenth of an inch. Layers are in PRD
  * order, back to front: wall, trim, fixtures, the centerline, gallery items, guides; and,
- * only while something is being dragged, the moving layer between the last two.
+ * only while something is being dragged, the moving layer between the last two. On the
+ * canvas, the room (its floor) is drawn behind them all; the clean picture leaves it out.
  * Everything is styled with presentation attributes from the theme, never CSS classes (A-29).
  */
 const NO_COLLISIONS: ReadonlyMap<string, Severity> = new Map();
@@ -231,6 +233,7 @@ export const WallSvg = memo(function WallSvg({
       width={width}
       height={height}
     >
+      {!clean && <RoomLayer bounds={bounds} theme={theme} pxPerUnit={scale} />}
       <WallLayer bounds={bounds} color={doc.wall.color} theme={theme} />
       <TrimLayer wall={doc.wall} wallHeight={bounds.h} theme={theme} pxPerUnit={scale} />
       <FixturesLayer fixtures={fixtures} interactive={interactive} halos={!clean} {...fixtureLayer} />
