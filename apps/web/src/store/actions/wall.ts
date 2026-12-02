@@ -1,11 +1,17 @@
 /**
  * Edits to the wall itself: size, colour, trim and spacing rules. Each function is one
- * `commit`, so one undo step. They do not validate; the fields that call them do.
+ * `commit`, so one undo step. They do not validate; the fields that call them do. The one
+ * thing they hold to is the bounds no saved wall may break (`doc/limits.ts`): a size or a
+ * spacing rule outside them is not stored.
  */
+import { MAX_CONSTRAINT, MAX_LENGTH } from '../../doc/limits';
 import type { Constraints, Sx, Wall } from '../../doc/types';
 import type { DocStore } from '../docStore';
 
+const isExtent = (n: number): boolean => n >= 1 && n <= MAX_LENGTH;
+
 export function setWallWidth(store: DocStore, width: Sx): void {
+  if (!isExtent(width)) return;
   store.getState().commit('Set wall width', (draft) => {
     draft.wall.width = width;
   });
@@ -13,6 +19,7 @@ export function setWallWidth(store: DocStore, width: Sx): void {
 
 /** v1 walls have a level ceiling, so one height sets both ends. */
 export function setWallHeight(store: DocStore, height: Sx): void {
+  if (!isExtent(height)) return;
   store.getState().commit('Set wall height', (draft) => {
     draft.wall.heightLeft = height;
     draft.wall.heightRight = height;
@@ -53,9 +60,13 @@ const CONSTRAINT_LABELS: Record<keyof Constraints, string> = {
   centerlineHeight: 'centerline height',
 };
 
-/** Changes one or more of the spacing rules in a single step. */
+/** Changes one or more of the spacing rules in a single step. A value outside 0 to `MAX_CONSTRAINT` is left out. */
 export function setConstraints(store: DocStore, change: Partial<Constraints>): void {
-  const names = (Object.keys(change) as Array<keyof Constraints>).filter((k) => change[k] !== undefined);
+  const names = (Object.keys(change) as Array<keyof Constraints>).filter((k) => {
+    const value = change[k];
+    return value !== undefined && value >= 0 && value <= MAX_CONSTRAINT;
+  });
+  if (names.length === 0) return;
   const label = names.length === 1 && names[0] !== undefined ? `Set ${CONSTRAINT_LABELS[names[0]]}` : 'Change spacing';
   store.getState().commit(label, (draft) => {
     for (const name of names) {

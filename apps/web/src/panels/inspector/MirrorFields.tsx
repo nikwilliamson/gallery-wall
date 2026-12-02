@@ -80,6 +80,7 @@ export function MirrorStyle({ item, unit, change }: ItemFieldsProps<MirrorItem>)
       </FieldRow>
       <LengthField
         label="Frame width"
+        limit="band"
         value={item.frameWidth}
         unit={unit}
         allowZero

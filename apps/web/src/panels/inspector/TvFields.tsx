@@ -219,6 +219,7 @@ export function TvStyle({ item, unit, change }: ItemFieldsProps<TvItem>) {
     <Section title="TV">
       <LengthField
         label="Bezel"
+        limit="band"
         value={bezel}
         unit={unit}
         allowZero

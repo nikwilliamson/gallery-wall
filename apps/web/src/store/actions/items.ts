@@ -3,12 +3,14 @@
  * validate sizes or colours (the fields that call them do), but they do keep the doc's
  * cross-references intact and honour `locked`.
  */
+import { sx } from '@salon/geometry';
 import { castDraft, type Draft } from 'immer';
 import { bulkUpdate, type BulkChange, type BulkResult } from '../../doc/bulk';
 import { sizePresetFor, type Orientation } from '../../doc/framing';
 import { isEffectivelyLocked, selectionLeaves, withEffectiveLocks } from '../../doc/groups';
 import { defaultItemRect, itemName } from '../../doc/items';
 import { createPiece, libraryPiece, pieceSize } from '../../doc/library';
+import { addingProblem, clampPosition, MAX_DIAGONAL_INCHES, rectWithinLimits } from '../../doc/limits';
 import { settleShelves, withItemRect } from '../../doc/shelves';
 import { clampTvUtility, diagonalFromOuter } from '../../doc/tv';
 import type {
@@ -33,28 +35,32 @@ import { editItems } from './commitDoc';
 import { prunePositionRef } from './position';
 
 /**
- * Appends the item to the front of the z-order. Does nothing if its id is already in use.
+ * Appends the item to the front of the z-order. Does nothing if its id is already in use,
+ * or if the wall already holds as many pieces as a wall may (`doc/limits.ts`): false then.
  * A piece that is added sitting on a shelf (dropped there from the library) is that
  * shelf's from the start: the shelf rule is applied in the same commit.
  */
-export function addItem(store: DocStore, item: GalleryItem): void {
-  if (store.getState().doc.items[item.id] !== undefined) return;
+export function addItem(store: DocStore, item: GalleryItem): boolean {
+  const { doc } = store.getState();
+  if (doc.items[item.id] !== undefined || addingProblem(doc, { items: 1 }) !== null) return false;
   store.getState().commit(`Add ${itemName(item)}`, (draft) => {
     draft.items[item.id] = castDraft(item);
     draft.itemOrder.push(item.id);
     editItems(draft, settleShelves);
   });
+  return true;
 }
 
 /**
  * Adds several ready-made items at once, front of the z-order, in the order given: one undo
  * step under `label`. Ids already in use are skipped. The shelf rule is applied in the same
- * commit. Returns the ids that were added.
+ * commit. Returns the ids that were added. All or nothing against the piece limit: when
+ * they would not all fit, none is added (the caller says why: `addingProblem`).
  */
 export function addItems(store: DocStore, items: readonly GalleryItem[], label: string): ItemId[] {
   const { doc } = store.getState();
   const fresh = items.filter((item, i) => doc.items[item.id] === undefined && items.findIndex((other) => other.id === item.id) === i);
-  if (fresh.length === 0) return [];
+  if (fresh.length === 0 || addingProblem(doc, { items: fresh.length }) !== null) return [];
   store.getState().commit(label, (draft) => {
     for (const item of fresh) {
       draft.items[item.id] = castDraft(item);
@@ -176,6 +182,16 @@ function tvFollowUp(current: TvItem, applied: ItemChange, change: ItemChange): T
 }
 
 /**
+ * Whether giving the item this rect leaves it, and everything that goes with it (a shelf
+ * carries what stands on it), at a size and place a saved wall may hold (`doc/limits.ts`).
+ */
+function holdable(doc: WallDoc, id: ItemId, rect: Rect): boolean {
+  if (!rectWithinLimits(rect)) return false;
+  const was: Readonly<Record<string, GalleryItem>> = doc.items;
+  return Object.values(withItemRect(doc, id, rect).items).every((item) => was[item.id] === item || rectWithinLimits(item.rect));
+}
+
+/**
  * Changes one item. Only the fields its type has are applied, and only those that differ.
  * A locked item keeps its position and size (LOCK-1), and so does an item in a locked
  * group (LOCK-2): `rect` is dropped, and the rest of the change (colours, mat, label)
@@ -197,6 +213,8 @@ export function updateItem(store: DocStore, id: ItemId, change: ItemChange): voi
     const value = change[field];
     if (value === undefined) continue;
     if (field === 'rect' && pinned) continue;
+    // A size or position no saved wall may hold (`doc/limits.ts`) is not taken; the fields and the gestures stop short of it.
+    if (field === 'rect' && !holdable(doc, id, change.rect ?? current.rect)) continue;
     if (same(value, Reflect.get(current, field))) continue;
     Object.assign(applied, { [field]: value });
   }
@@ -208,6 +226,8 @@ export function updateItem(store: DocStore, id: ItemId, change: ItemChange): voi
     if (preset !== current.sizePreset) applied.sizePreset = preset;
   }
   if (current.type === 'tv') Object.assign(applied, tvFollowUp(current, applied, change));
+  // A TV whose screen would come to more than the schema's diagonal stays as it is.
+  if ((applied.diagonalInches ?? 0) > MAX_DIAGONAL_INCHES) return;
   if (Object.keys(applied).length === 0) return;
 
   const { rect: nextRect, ...rest } = applied;
@@ -277,14 +297,15 @@ export function setOwned(store: DocStore, ids: readonly string[], owned: boolean
 
 /**
  * Moves the item so its left/bottom corner is at `to`. Nothing on the wall blocks it (A-7).
- * A locked item does not move, nor one in a locked group or on a locked shelf, and a move
- * that changes nothing is not an undo step. A shelf takes its pieces along, and the shelf
+ * A locked item does not move, nor one in a locked group or on a locked shelf, nor is
+ * anything moved further from the wall than a saved wall may hold it; a move that changes
+ * nothing is not an undo step. A shelf takes its pieces along, and the shelf
  * rule is applied in the same commit.
  */
 export function moveItem(store: DocStore, id: ItemId, to: Pt): void {
   const { doc } = store.getState();
   const current = doc.items[id];
-  if (current === undefined || isEffectivelyLocked(doc, id)) return;
+  if (current === undefined || isEffectivelyLocked(doc, id) || !holdable(doc, id, { ...current.rect, x: to.x, y: to.y })) return;
   if (current.rect.x === to.x && current.rect.y === to.y) return;
   store.getState().commit(`Move ${itemName(current)}`, (draft) => {
     editItems(draft, (now) => withItemRect(now, id, { ...current.rect, x: to.x, y: to.y }));
@@ -373,9 +394,19 @@ export function removeItem(store: DocStore, id: ItemId): void {
   store.getState().commit(`Remove ${itemName(current)}`, (draft) => removeItemFromDraft(draft, id));
 }
 
-/** Adds a ready-made item and selects it. */
-function addAndSelect(store: DocStore, ui: UiStore, item: GalleryItem): ItemId {
-  addItem(store, item);
+/**
+ * Makes an item for the wall as it stands, adds it and selects it. On a wall that is full
+ * nothing is added, the selection stays, and the canvas says why (`uiStore.notice`): null then.
+ */
+function addAndSelect(store: DocStore, ui: UiStore, make: (doc: WallDoc) => GalleryItem): ItemId | null {
+  const { doc } = store.getState();
+  const full = addingProblem(doc, { items: 1 });
+  if (full !== null) {
+    ui.getState().setNotice(full);
+    return null;
+  }
+  const item = make(doc);
+  if (!addItem(store, item)) return null;
   ui.getState().setSelection([item.id]);
   return item.id;
 }
@@ -383,20 +414,22 @@ function addAndSelect(store: DocStore, ui: UiStore, item: GalleryItem): ItemId {
 /**
  * Adds a library piece at its default position (on the centerline, clear of fixtures and
  * of a piece already there) and selects it. Returns the new item's id, or null for an
- * unknown piece.
+ * unknown piece or a wall that is full.
  */
 export function addLibraryPiece(store: DocStore, ui: UiStore, pieceId: string, orientation: Orientation): ItemId | null {
   const piece = libraryPiece(pieceId);
   if (piece === null) return null;
-  const { doc } = store.getState();
-  const size = pieceSize(piece, orientation);
-  const at = defaultItemRect(doc, size.w, size.h);
-  return addAndSelect(store, ui, createPiece(doc, piece, orientation, { x: at.x, y: at.y }));
+  return addAndSelect(store, ui, (doc) => {
+    const size = pieceSize(piece, orientation);
+    const at = defaultItemRect(doc, size.w, size.h);
+    return createPiece(doc, piece, orientation, { x: at.x, y: at.y });
+  });
 }
 
 /**
  * Adds a library piece with its left/bottom corner at `corner` (where a drag from the
- * library dropped it) and selects it: one undo step. Null for an unknown piece.
+ * library dropped it) and selects it: one undo step. A corner beyond the position limit is
+ * brought back to it. Null for an unknown piece or a wall that is full.
  */
 export function placeLibraryPiece(
   store: DocStore,
@@ -407,5 +440,6 @@ export function placeLibraryPiece(
 ): ItemId | null {
   const piece = libraryPiece(pieceId);
   if (piece === null) return null;
-  return addAndSelect(store, ui, createPiece(store.getState().doc, piece, orientation, corner));
+  const at: Pt = { x: sx(clampPosition(corner.x)), y: sx(clampPosition(corner.y)) };
+  return addAndSelect(store, ui, (doc) => createPiece(doc, piece, orientation, at));
 }

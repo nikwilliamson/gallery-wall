@@ -5,6 +5,7 @@
 import type { DoorStyle } from '@salon/geometry';
 import type { Draft } from 'immer';
 import { createWallFeature, fixtureOrigin, withOrigin } from '../../doc/fixtures';
+import { addingProblem } from '../../doc/limits';
 import type { WallFeatureId } from '../../doc/presets';
 import type { Fixture, FixtureId, Pt, Rect, Sx, WallDoc } from '../../doc/types';
 import type { DocStore } from '../docStore';
@@ -14,10 +15,13 @@ import { prunePositionRef } from './position';
 /** The record key is the branded id; geometry's `Fixture.id` is the same string unbranded. */
 const keyOf = (fixture: Fixture): FixtureId => fixture.id as FixtureId;
 
-export function addFixture(store: DocStore, fixture: Fixture): void {
+/** Adds the fixture. False, and nothing added, on a wall that already holds as many wall features as a wall may. */
+export function addFixture(store: DocStore, fixture: Fixture): boolean {
+  if (addingProblem(store.getState().doc, { fixtures: 1 }) !== null) return false;
   store.getState().commit(`Add ${fixture.label}`, (draft) => {
     draft.fixtures[keyOf(fixture)] = fixture;
   });
+  return true;
 }
 
 /**
@@ -98,10 +102,17 @@ export function moveFixture(store: DocStore, id: FixtureId, to: Pt): void {
 
 /**
  * Adds a library entry (door, window, preset or custom shape) at its default position and
- * selects it. Returns the new fixture's id.
+ * selects it. Returns the new fixture's id. On a wall that is full of wall features nothing
+ * is added, the selection stays, and the canvas says why: null then.
  */
-export function addWallFeature(store: DocStore, ui: UiStore, feature: WallFeatureId): FixtureId {
-  const fixture = createWallFeature(store.getState().doc, feature);
+export function addWallFeature(store: DocStore, ui: UiStore, feature: WallFeatureId): FixtureId | null {
+  const { doc } = store.getState();
+  const full = addingProblem(doc, { fixtures: 1 });
+  if (full !== null) {
+    ui.getState().setNotice(full);
+    return null;
+  }
+  const fixture = createWallFeature(doc, feature);
   addFixture(store, fixture);
   ui.getState().setSelection([keyOf(fixture)]);
   return keyOf(fixture);

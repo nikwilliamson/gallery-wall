@@ -21,6 +21,7 @@ import { fixtureMovedBy, fixtureOrigin } from '../../doc/fixtures';
 import type { IdGenerator } from '../../doc/ids';
 import { groupChain, groupOf, isEffectivelyLocked, moveUnitToRow, piecesName, reorderUnits, selectionLeaves, selectionUnits, unitOf } from '../../doc/groups';
 import { canRotate, itemName, rotatedItem } from '../../doc/items';
+import { growthProblem, positionWithinLimits, rectWithinLimits, TOO_FAR_NOTICE } from '../../doc/limits';
 import { carriedIds, withItemsMoved } from '../../doc/shelves';
 import type { FixtureId, GroupId, ItemId, WallDoc } from '../../doc/types';
 import { boundsOf, limitDelta, moveLimits } from '../../interaction/move';
@@ -74,6 +75,14 @@ export function movePieces(
   if (named.length === 0) return [];
   // What the moving shelves carry goes too. None of it is locked: a locked piece holds its shelf.
   const moving: Array<ItemId | FixtureId> = [...named, ...carriedIds(doc, named)];
+  // Nothing goes further from the wall than a saved wall may hold it; a drag and a nudge stop well short.
+  const landsInside = (id: string): boolean => {
+    const item = doc.items[id as ItemId];
+    if (item !== undefined) return positionWithinLimits({ x: item.rect.x + delta.x, y: item.rect.y + delta.y });
+    const fixture = doc.fixtures[id as FixtureId];
+    return fixture === undefined || positionWithinLimits(fixtureOrigin(fixtureMovedBy(fixture, delta)));
+  };
+  if (!moving.every(landsInside)) return [];
   const movingItems = moving.filter((id) => doc.items[id as ItemId] !== undefined);
   const { verb = 'Move', ...commitOptions } = options;
   store.getState().commit(
@@ -224,6 +233,9 @@ export function setMountFixed(store: DocStore, id: ItemId, mountFixed: boolean):
  * group) and `offset` becomes the one Cmd/Ctrl+D repeats; when a copy landed outside the
  * group that is entered, that group is left, so the selection is one the canvas can show.
  * Fixtures are not duplicated. Returns the copied items' ids, empty when there was nothing to copy.
+ *
+ * When the copies would take the wall past the pieces or groups it may hold, or would land
+ * beyond the position limit, none is made and the canvas says why (`uiStore.notice`).
  */
 export function duplicatePieces(
   store: DocStore,
@@ -235,6 +247,16 @@ export function duplicatePieces(
   const { doc } = store.getState();
   const { doc: next, copies, units } = duplicateItems(doc, ids, offset, idGen);
   if (copies.length === 0) return [];
+  // All or nothing: a wall saved over a limit would not open again (`doc/limits.ts`).
+  const landed = copies.every((id) => {
+    const copy = next.items[id];
+    return copy !== undefined && rectWithinLimits(copy.rect);
+  });
+  const refused = growthProblem(doc, next) ?? (landed ? null : TOO_FAR_NOTICE);
+  if (refused !== null) {
+    ui.getState().setNotice(refused);
+    return [];
+  }
   const originals = selectionUnits(doc, ids);
   const only = originals.length === 1 ? originals[0] : undefined;
   commitDoc(store, `Duplicate ${only !== undefined ? only.name : `${originals.length} pieces`}`, next);

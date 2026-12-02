@@ -89,6 +89,7 @@ export function SpacingFields() {
     <>
       <LengthField
         label="Minimum gap"
+        limit="spacing"
         value={c.minGap}
         unit={unit}
         allowZero
@@ -97,6 +98,7 @@ export function SpacingFields() {
       />
       <LengthField
         label="Edge margin"
+        limit="spacing"
         value={c.edgeMargin}
         unit={unit}
         allowZero
@@ -105,6 +107,7 @@ export function SpacingFields() {
       />
       <LengthField
         label="Fixture clearance"
+        limit="spacing"
         value={c.fixtureClearance}
         unit={unit}
         allowZero
@@ -113,6 +116,7 @@ export function SpacingFields() {
       />
       <LengthField
         label="Centerline height"
+        limit="spacing"
         value={c.centerlineHeight}
         unit={unit}
         validate={checkCenterline(ctx)}

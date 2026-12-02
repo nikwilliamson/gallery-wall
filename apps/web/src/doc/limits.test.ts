@@ -1,5 +1,18 @@
 import { describe, expect, it } from 'vitest';
-import { limitProblems, MAX_FIXTURES, MAX_GROUPS, MAX_ITEMS, withinLimits } from './limits';
+import {
+  addingProblem,
+  clampPosition,
+  growthProblem,
+  limitProblems,
+  MAX_FIXTURES,
+  MAX_GROUPS,
+  MAX_ITEMS,
+  MAX_LENGTH,
+  MAX_POSITION,
+  positionWithinLimits,
+  rectWithinLimits,
+  withinLimits,
+} from './limits';
 import { parseDoc } from './schema';
 import { createSampleDoc } from './testing';
 import type { ItemId, WallDoc } from './types';
@@ -54,5 +67,49 @@ describe('withinLimits', () => {
       `A wall holds at most ${MAX_FIXTURES} wall features.`,
       `A wall holds at most ${MAX_GROUPS} groups.`,
     ]);
+  });
+});
+
+describe('what the app asks before it adds (L1)', () => {
+  const many = (n: number): Record<string, unknown> => Object.fromEntries(Array.from({ length: n }, (_, i) => [`id${i}`, {}]));
+  const counted = (items: number, fixtures = 0, groups = 0) => ({ items: many(items), fixtures: many(fixtures), groups: many(groups) });
+
+  it('addingProblem is a sentence for the first count that would go over, and null when it all fits', () => {
+    expect(addingProblem(counted(MAX_ITEMS - 1), { items: 1 })).toBeNull();
+    expect(addingProblem(counted(MAX_ITEMS), { items: 1 })).toBe('A wall can hold up to 500 pieces. Remove some before adding more.');
+    expect(addingProblem(counted(0, MAX_FIXTURES), { fixtures: 1 })).toBe('A wall can hold up to 200 wall features. Remove some before adding more.');
+    expect(addingProblem(counted(0, 0, MAX_GROUPS), { items: 2, groups: 1 })).toBe('A wall can hold up to 200 groups. Remove some before adding more.');
+    // Only what is being added is held: a wall full of pieces still takes a group or a wall feature.
+    expect(addingProblem(counted(MAX_ITEMS), { groups: 1, fixtures: 1 })).toBeNull();
+    expect(addingProblem(counted(MAX_ITEMS + 5), {})).toBeNull();
+  });
+
+  it('growthProblem asks the same of a doc that was worked out whole', () => {
+    expect(growthProblem(counted(MAX_ITEMS - 2), counted(MAX_ITEMS))).toBeNull();
+    expect(growthProblem(counted(MAX_ITEMS - 2), counted(MAX_ITEMS + 1))).toBe('A wall can hold up to 500 pieces. Remove some before adding more.');
+    expect(growthProblem(counted(4, 0, MAX_GROUPS), counted(4, 0, MAX_GROUPS + 1))).toBe('A wall can hold up to 200 groups. Remove some before adding more.');
+    // Fewer is never a problem.
+    expect(growthProblem(counted(MAX_ITEMS + 3), counted(MAX_ITEMS + 2))).toBeNull();
+  });
+
+  it('rectWithinLimits and positionWithinLimits agree with the schema at the edges', () => {
+    const doc = withItems(1);
+    const [id] = doc.itemOrder;
+    const item = id === undefined ? undefined : doc.items[id];
+    if (id === undefined || item === undefined) throw new Error('no piece');
+    const cases = [
+      { x: MAX_POSITION, y: -MAX_POSITION, w: MAX_LENGTH, h: 1 },
+      { x: MAX_POSITION + 1, y: 0, w: 16, h: 16 },
+      { x: 0, y: -MAX_POSITION - 1, w: 16, h: 16 },
+      { x: 0, y: 0, w: MAX_LENGTH + 1, h: 16 },
+      { x: 0, y: 0, w: 16, h: 0 },
+    ];
+    for (const r of cases) {
+      const parsed = parseDoc({ ...doc, items: { [id]: { ...item, groupId: null, parentId: null, rect: r } } });
+      expect(rectWithinLimits(r)).toBe(parsed.ok);
+    }
+    expect(positionWithinLimits({ x: MAX_POSITION, y: -MAX_POSITION })).toBe(true);
+    expect(positionWithinLimits({ x: 0, y: MAX_POSITION + 1 })).toBe(false);
+    expect([clampPosition(5), clampPosition(MAX_POSITION + 9), clampPosition(-MAX_POSITION - 9)]).toEqual([5, MAX_POSITION, -MAX_POSITION]);
   });
 });
