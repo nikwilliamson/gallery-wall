@@ -86,7 +86,7 @@ export function Section({ title, children }: { title: string; children: ReactNod
   const id = useId();
   return (
     <section aria-labelledby={id} className="flex flex-col gap-2.5 border-t p-3 first:border-t-0">
-      <h3 id={id} className="text-sm font-medium">
+      <h3 id={id} className="text-sm font-semibold">
         {title}
       </h3>
       {children}

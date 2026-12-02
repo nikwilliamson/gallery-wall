@@ -1,3 +1,4 @@
+import { Check } from 'lucide-react';
 import { useDocStore } from '../store/useDocStore';
 import { StaleTabNotice } from './StaleTabNotice';
 import { useSession } from './useSession';
@@ -15,7 +16,8 @@ export function SaveStatus() {
   const text = stale ? 'Not saved' : doc === savedDoc ? 'Saved' : saveFailed ? 'Not saved' : 'Saving…';
   return (
     <>
-      <p role="status" data-testid="save-status" className="w-16 text-right text-xs text-muted-foreground">
+      <p role="status" data-testid="save-status" className="flex w-20 items-center justify-end gap-1 text-xs text-muted-foreground">
+        {text === 'Saved' && <Check size={14} aria-hidden />}
         {text}
       </p>
       {stale && <StaleTabNotice />}

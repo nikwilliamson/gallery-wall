@@ -1,26 +1,23 @@
 import type { ComponentProps, ReactNode } from 'react';
 import { cn } from 'cn';
 
-const PANEL = 'text-xs font-medium tracking-wide text-muted-foreground';
+const PANEL = 'flex items-baseline justify-between px-3 pt-3.5 pb-2 text-[15px] font-semibold text-foreground';
 
 /**
  * The title of a whole panel. `meta` sits at its right, on the same baseline (a step counter).
  * Other props, a ref and `tabIndex` for a heading that takes focus, go to the `h2`.
  */
 export function PanelHeading({ children, meta, className, ...p }: ComponentProps<'h2'> & { meta?: ReactNode }) {
-  if (meta === undefined) {
-    return (
-      <h2 className={cn('border-b px-3 py-2', PANEL, className)} {...p}>
-        {children}
-      </h2>
-    );
-  }
+  const heading = (
+    <h2 className={cn(meta === undefined ? PANEL : undefined, className)} {...p}>
+      {children}
+    </h2>
+  );
+  if (meta === undefined) return heading;
   return (
-    <div className="flex items-baseline justify-between border-b px-3 py-2">
-      <h2 className={cn(PANEL, className)} {...p}>
-        {children}
-      </h2>
-      {meta}
+    <div className={PANEL}>
+      {heading}
+      <span className="text-xs font-normal text-muted-foreground">{meta}</span>
     </div>
   );
 }

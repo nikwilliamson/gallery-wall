@@ -74,7 +74,7 @@ function History() {
         <TooltipTrigger asChild>
           <Button
             variant="ghost"
-            size="icon-sm"
+            size="icon"
             aria-label="Undo"
             aria-keyshortcuts="Meta+Z Control+Z"
             disabled={!canUndo && undoRefusal === null}
@@ -92,7 +92,7 @@ function History() {
         <TooltipTrigger asChild>
           <Button
             variant="ghost"
-            size="icon-sm"
+            size="icon"
             aria-label="Redo"
             aria-keyshortcuts="Meta+Shift+Z Control+Shift+Z"
             disabled={!canRedo && redoRefusal === null}
@@ -150,7 +150,6 @@ function EditWall() {
     <Button
       id={EDIT_WALL_BUTTON_ID}
       variant="outline"
-      size="sm"
       aria-pressed={open}
       title={open ? 'Close Edit wall' : 'Size, trim, spacing, doors, windows and fixtures'}
       className={open ? PRESSED : undefined}
@@ -179,7 +178,7 @@ function ArrangeButton() {
   };
   return (
     <span title={busy === 'edit' ? 'Close Edit wall first' : busy === 'onboarding' ? 'Finish or skip setup first' : 'Grid, Row or Salon: arrange the pieces in one go'}>
-      <Button variant="outline" size="sm" disabled={busy !== 'planning'} onClick={reveal}>
+      <Button disabled={busy !== 'planning'} onClick={reveal}>
         <LayoutDashboard data-icon="inline-start" />
         Arrange automatically
       </Button>
@@ -189,16 +188,16 @@ function ArrangeButton() {
 
 export function TopBar() {
   return (
-    <header className="flex h-11 shrink-0 items-center gap-3 border-b bg-background px-3">
-      <h1 className="text-sm font-semibold tracking-tight">Salon</h1>
+    <header className="flex h-14 shrink-0 items-center gap-3 border-b bg-background px-4">
+      <h1 className="text-lg font-bold tracking-tight">Salon</h1>
       <FileMenu />
       <WallName />
       <EditWall />
-      <ArrangeButton />
       <div className="ml-auto flex items-center gap-3">
+        <SaveStatus />
         <History />
         <UnitToggle />
-        <SaveStatus />
+        <ArrangeButton />
       </div>
     </header>
   );
