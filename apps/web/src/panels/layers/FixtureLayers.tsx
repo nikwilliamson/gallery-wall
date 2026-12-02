@@ -5,6 +5,7 @@ import { canEditFixtures, clickSelection, resolveClick } from '../../interaction
 import { docStore, useDocStore } from '../../store/useDocStore';
 import { uiStore, useUiStore } from '../../store/useUiStore';
 import { useWallEditStore } from '../../wallEdit/useWallEditStore';
+import { SELECTED_ROW } from '../../ui/states';
 
 /**
  * The fixtures on the wall, by name. Clicking a row selects that fixture; Shift- or
@@ -40,7 +41,7 @@ export function FixtureLayers() {
                 ui.setSelection([click.target]);
               }}
               className={`flex h-7 w-full items-center gap-2 pr-3 pl-3 text-left text-sm outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset ${
-                selected ? 'bg-primary/10 text-primary' : ''
+                selected ? SELECTED_ROW : ''
               }`}
             >
               <span className="min-w-0 flex-1 truncate">{f.label}</span>

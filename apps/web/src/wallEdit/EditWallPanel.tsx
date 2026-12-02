@@ -5,6 +5,7 @@ import { useDocStore } from '../store/useDocStore';
 import { useUiStore } from '../store/useUiStore';
 import { wallEditStore } from './useWallEditStore';
 import { firstInvalidField, WallControls } from './WallControls';
+import { PanelHeading } from '../ui/headings';
 
 /** The top bar's "Edit wall" button, which opened this panel and gets focus back when it closes. */
 export const EDIT_WALL_BUTTON_ID = 'edit-wall-button';
@@ -44,9 +45,9 @@ export function EditWallPanel() {
   };
   return (
     <aside ref={panel} aria-label="Edit wall" className="flex min-h-0 flex-col border-l bg-background">
-      <h2 ref={heading} tabIndex={-1} className="border-b px-3 py-2 text-xs font-medium tracking-wide text-muted-foreground outline-none">
+      <PanelHeading ref={heading} tabIndex={-1} className="outline-none">
         Edit wall
-      </h2>
+      </PanelHeading>
       <div className="min-h-0 flex-1 overflow-y-auto">
         <WallControls />
       </div>

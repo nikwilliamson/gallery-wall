@@ -12,6 +12,7 @@ import { renameGroup } from '../../store/actions/groups';
 import { moveItemToLayerRow, setItemsLocked } from '../../store/actions/selection';
 import { docStore, useDocStore } from '../../store/useDocStore';
 import { uiStore, useUiStore } from '../../store/useUiStore';
+import { SELECTED_ROW } from '../../ui/states';
 
 // Told apart by shape as well as colour: an overlap is a solid dot, too close is a ring.
 const DOT = { red: 'bg-overlap', amber: 'border-2 border-too-close' } as const;
@@ -300,7 +301,7 @@ export function ItemLayers() {
             data-depth={row.depth}
             data-on-shelf={row.shelf}
             data-entered={row.id === entered ? 'true' : undefined}
-            className={`group flex h-7 items-center ${selected ? 'bg-primary/10 text-primary' : 'hover:bg-muted'} ${reorder?.id === row.id ? 'opacity-50' : ''}`}
+            className={`group flex h-7 items-center ${selected ? SELECTED_ROW : 'hover:bg-muted'} ${reorder?.id === row.id ? 'opacity-50' : ''}`}
             // Indented a step per level; a group's fold arrow sits in the step.
             style={{ paddingLeft: `${row.depth * 14}px` }}
           >

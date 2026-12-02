@@ -7,14 +7,10 @@ import { ItemLayers, useHasItems } from './layers/ItemLayers';
 import { useLayerRowKeys } from './layers/useLayerRowKeys';
 import { GalleryPieces, OrientationToggle } from './library/GalleryPieces';
 import { WallFeatures } from './library/WallFeatures';
-import { PanelHeading } from './PanelHeading';
+import { GroupHeading, PanelHeading } from '../ui/headings';
 
 function EmptyState({ children }: { children: string }) {
   return <p className="px-3 py-3 text-sm text-muted-foreground">{children}</p>;
-}
-
-function GroupHeading({ children }: { children: ReactNode }) {
-  return <h3 className="px-3 pt-2.5 pb-0.5 text-xs font-medium text-muted-foreground">{children}</h3>;
 }
 
 /**

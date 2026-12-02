@@ -2,7 +2,6 @@ import { ChevronDown, ChevronRight, Shuffle } from 'lucide-react';
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
-import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { layoutSession } from '../../app/layoutSession';
 import { shownFor, shuffleHints } from '../../doc/layoutMessages';
 import type { LayoutScope, RowAlign } from '../../doc/toLayoutRequest';
@@ -14,10 +13,11 @@ import { uiStore, useUiStore } from '../../store/useUiStore';
 import { CheckField } from './fields';
 import { LAYOUT_MODES, LayoutRunStatus } from './LayoutRunStatus';
 import { FIELD_LABEL, FIELD_ROW, LengthField } from './LengthField';
+import { Segmented, SegmentedItem } from '../../ui/Segmented';
 
 export const AUTO_ARRANGE_ID = 'auto-arrange';
 
-const SEGMENT = 'min-w-0 flex-1 px-1.5 text-xs data-[state=on]:bg-primary/10 data-[state=on]:text-primary';
+const SEGMENT = 'min-w-0 flex-1 px-1.5 text-xs';
 
 /**
  * A one-of-several choice set out like the other inspector rows, its options sharing the
@@ -40,11 +40,8 @@ function Choice<T extends string>({
   return (
     <div className={stacked ? 'flex flex-col gap-1' : FIELD_ROW}>
       <Label className={FIELD_LABEL}>{label}</Label>
-      <ToggleGroup
+      <Segmented
         type="single"
-        size="sm"
-        variant="outline"
-        spacing={0}
         className="w-full"
         aria-label={label}
         value={value}
@@ -57,12 +54,12 @@ function Choice<T extends string>({
         {options.map((o) => (
           // The title sits on a wrapper, so it still shows when the option itself is disabled.
           <span key={o.value} title={o.title} className="contents">
-            <ToggleGroupItem value={o.value} disabled={o.disabled} className={SEGMENT}>
+            <SegmentedItem value={o.value} disabled={o.disabled} className={SEGMENT}>
               {o.text}
-            </ToggleGroupItem>
+            </SegmentedItem>
           </span>
         ))}
-      </ToggleGroup>
+      </Segmented>
     </div>
   );
 }

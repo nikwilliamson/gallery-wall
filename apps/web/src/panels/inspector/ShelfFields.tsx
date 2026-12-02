@@ -11,6 +11,7 @@ import { Section } from './fields';
 import { FieldRow, SELECT_CLASS, type ItemFieldsProps } from './itemFields';
 import { LengthField } from './LengthField';
 import { PositionFields } from './PositionFields';
+import { Callout } from '../../ui/Callout';
 
 const BRACKET_COUNTS = Array.from({ length: MAX_BRACKETS - MIN_BRACKETS + 1 }, (_, i) => MIN_BRACKETS + i);
 
@@ -52,7 +53,7 @@ function ArrangeStatus({ item }: { item: ShelfItem }) {
     const message = describeShelfFit({ reason: failure.reason, overflowW: failure.overflowW, pieces: failure.pieces, gap: failure.gaps.gap, gapThatFits: failure.gapThatFits }, unit);
     const gap = failure.gapThatFits;
     return (
-      <div role="status" data-testid="shelf-arrange-status" data-status="failed" className="flex flex-col gap-1.5 rounded-md bg-warning px-2 py-1.5 text-xs text-warning-foreground">
+      <Callout role="status" data-testid="shelf-arrange-status" data-status="failed" className="flex flex-col gap-1.5 rounded-md px-2 py-1.5 text-xs">
         <p className="font-medium">Nothing was moved.</p>
         <p>{message.text}</p>
         {gap !== null && message.gapAction !== null && (
@@ -61,7 +62,7 @@ function ArrangeStatus({ item }: { item: ShelfItem }) {
             {message.gapAction}
           </Button>
         )}
-      </div>
+      </Callout>
     );
   }
   return (

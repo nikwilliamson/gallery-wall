@@ -66,7 +66,7 @@ export function PaletteField({
                   if (!on) onCommit(c.id);
                 }}
                 style={{ backgroundColor: c.hex }}
-                className={`size-[18px] rounded-full border border-black/25 outline-none focus-visible:ring-3 focus-visible:ring-ring/70 ${
+                className={`size-[18px] rounded-full border border-foreground/25 outline-none focus-visible:ring-3 focus-visible:ring-ring/70 ${
                   on ? 'ring-2 ring-primary ring-offset-1 ring-offset-background' : ''
                 }`}
               />
@@ -78,7 +78,7 @@ export function PaletteField({
             aria-hidden
             data-part="custom-swatch"
             style={{ backgroundColor: custom === '' ? 'transparent' : resolveColor(custom) }}
-            className={`size-5 shrink-0 rounded-full border ${custom === '' ? 'border-dashed border-input' : 'border-black/25 ring-2 ring-primary ring-offset-1 ring-offset-background'}`}
+            className={`size-5 shrink-0 rounded-full border ${custom === '' ? 'border-dashed border-input' : 'border-foreground/25 ring-2 ring-primary ring-offset-1 ring-offset-background'}`}
           />
           <Input
             aria-label={`${label}, custom hex`}

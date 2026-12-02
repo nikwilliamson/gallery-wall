@@ -6,6 +6,7 @@ import type { LayoutMode, UnitSystem } from '../../doc/types';
 import { retryWithGapThatFits, retryWithinWall } from '../../store/actions/layout';
 import type { LayoutRunState } from '../../store/uiStore';
 import { uiStore } from '../../store/useUiStore';
+import { Callout } from '../../ui/Callout';
 
 /** The layouts a run can use, as the buttons that start one: on the wall, and in a group's own inspector. */
 export const LAYOUT_MODES: ReadonlyArray<{ mode: LayoutMode; name: string; Icon: LucideIcon; title: string }> = [
@@ -46,12 +47,12 @@ export function LayoutRunStatus({ layout, revision, unit }: { layout: LayoutRunS
     const { failure } = layout;
     const message = describeFailure(failure, unit);
     return (
-      <div
+      <Callout
         role="status"
         data-testid="layout-status"
         data-status="failed"
         data-reason={failure.reason}
-        className="flex flex-col gap-1.5 rounded-md bg-warning px-2 py-1.5 text-xs text-warning-foreground"
+        className="flex flex-col gap-1.5 rounded-md px-2 py-1.5 text-xs"
       >
         <p className="font-medium">Nothing was moved.</p>
         <p>{message.text}</p>
@@ -66,7 +67,7 @@ export function LayoutRunStatus({ layout, revision, unit }: { layout: LayoutRunS
             {message.gapAction}
           </Button>
         )}
-      </div>
+      </Callout>
     );
   }
 

@@ -21,6 +21,7 @@ import { FramePicker, FramePickerSummary } from './FramePicker';
 import { useWallEditStore, wallEditStore } from './useWallEditStore';
 import { firstInvalidField, WallControls } from './WallControls';
 import type { OnboardingStep, StartingPoint } from './wallEditStore';
+import { PanelHeading } from '../ui/headings';
 
 const STEPS: readonly OnboardingStep[] = ['room', 'frames'];
 
@@ -164,12 +165,15 @@ export function OnboardingPanel() {
   };
   return (
     <aside ref={panel} aria-label="New wall" className="flex min-h-0 flex-col border-l bg-background">
-      <div className="flex items-baseline justify-between border-b px-3 py-2">
-        <h2 className="text-xs font-medium tracking-wide text-muted-foreground">New wall</h2>
-        <p className="text-xs text-muted-foreground tabular-nums">
-          Step {STEPS.indexOf(step) + 1} of {STEPS.length}
-        </p>
-      </div>
+      <PanelHeading
+        meta={
+          <p className="text-xs text-muted-foreground tabular-nums">
+            Step {STEPS.indexOf(step) + 1} of {STEPS.length}
+          </p>
+        }
+      >
+        New wall
+      </PanelHeading>
       <div ref={body} data-step={step} className="flex min-h-0 flex-1 flex-col overflow-y-auto">
         <h3 ref={heading} tabIndex={-1} className="px-3 pt-3 text-base leading-snug font-medium outline-none">
           {TITLES[step]}

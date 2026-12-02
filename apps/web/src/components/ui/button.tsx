@@ -8,8 +8,8 @@ const buttonVariants = cva(
   {
     variants: {
       variant: {
-        // Hover darkens. The lighter wash this had (bg-primary/80) left the white label under 4.5:1.
-        default: "bg-primary text-primary-foreground hover:bg-[color-mix(in_oklch,var(--primary),black_14%)]",
+        // Ink on paper. Hover lifts the ink towards the page, keeping the label above 4.5:1.
+        default: "bg-foreground text-background hover:bg-[color-mix(in_oklch,var(--foreground),white_18%)]",
         outline:
           "border-border bg-background hover:bg-muted hover:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground dark:border-input dark:bg-input/30 dark:hover:bg-input/50",
         secondary:

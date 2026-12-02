@@ -71,7 +71,7 @@ function WallFeatureList() {
                     <span
                       data-part="off-wall"
                       title="This no longer fits on the wall. Move it, make it smaller, remove it, or make the wall bigger."
-                      className="shrink-0 rounded-sm bg-destructive px-1.5 py-0.5 text-[0.6875rem] leading-none font-medium text-white"
+                      className="shrink-0 rounded-sm bg-destructive px-1.5 py-0.5 text-[0.6875rem] leading-none font-medium text-primary-foreground"
                     >
                       Off the wall
                     </span>

@@ -3,7 +3,7 @@ import type { FixtureId, ItemId } from '../../doc/types';
 import { liveSelection } from '../../interaction/selection';
 import { useDocStore } from '../../store/useDocStore';
 import { useUiStore } from '../../store/useUiStore';
-import { PanelHeading } from '../PanelHeading';
+import { PanelHeading } from '../../ui/headings';
 import { AutoArrangeSection } from './AutoArrangeSection';
 import { FixtureInspector } from './FixtureInspector';
 import { GroupInspector } from './GroupInspector';

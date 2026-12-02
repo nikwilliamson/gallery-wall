@@ -16,6 +16,7 @@ import { dismissNotice } from './session';
 import { ShortcutsDialog } from './ShortcutsDialog';
 import { TopBar } from './TopBar';
 import { useSession } from './useSession';
+import { Callout } from '../ui/Callout';
 
 /** True when focus is in a text box holding edits that have not been committed to the doc. */
 function hasUncommittedText(target: EventTarget | null): boolean {
@@ -75,10 +76,7 @@ function useKeyboardShortcuts(): void {
 
 function Notice({ message }: { message: string }) {
   return (
-    <div
-      role="alert"
-      className="flex shrink-0 items-start gap-3 border-b border-warning-border bg-warning px-3 py-2 text-sm text-warning-foreground"
-    >
+    <Callout role="alert" className="flex shrink-0 items-start gap-3 border-x-0 border-t-0 px-3 py-2 text-sm">
       <p className="min-w-0 flex-1 break-words">{message}</p>
       <button
         type="button"
@@ -87,7 +85,7 @@ function Notice({ message }: { message: string }) {
       >
         Dismiss
       </button>
-    </div>
+    </Callout>
   );
 }
 

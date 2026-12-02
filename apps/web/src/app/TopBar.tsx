@@ -1,7 +1,6 @@
 import { LayoutDashboard, Redo2, Undo2 } from 'lucide-react';
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
-import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import type { UnitSystem } from '../doc/types';
 import { chordsFor } from '../interaction/keymap';
@@ -14,6 +13,8 @@ import { EDIT_WALL_BUTTON_ID } from '../wallEdit/EditWallPanel';
 import { FileMenu, WALL_NAME_FIELD_ID } from './FileMenu';
 import { isApplePlatform } from './platform';
 import { SaveStatus } from './SaveStatus';
+import { Segmented, SegmentedItem } from '../ui/Segmented';
+import { PRESSED } from '../ui/states';
 
 // Read off the keymap, so the tooltips cannot drift from what the keys do.
 const UNDO_KEYS = chordsFor('undo', isApplePlatform())[0]?.text ?? '';
@@ -118,11 +119,8 @@ function UnitToggle() {
   };
 
   return (
-    <ToggleGroup
+    <Segmented
       type="single"
-      size="sm"
-      variant="outline"
-      spacing={0}
       aria-label="Units"
       value={unit}
       // Radix reports '' when the pressed item is pressed again; one unit is always on.
@@ -130,13 +128,13 @@ function UnitToggle() {
         if (value === 'imperial' || value === 'metric') setUnit(value);
       }}
     >
-      <ToggleGroupItem value="imperial" aria-label="Imperial" className="data-[state=on]:bg-primary/10 data-[state=on]:text-primary">
+      <SegmentedItem value="imperial" aria-label="Imperial">
         in
-      </ToggleGroupItem>
-      <ToggleGroupItem value="metric" aria-label="Metric" className="data-[state=on]:bg-primary/10 data-[state=on]:text-primary">
+      </SegmentedItem>
+      <SegmentedItem value="metric" aria-label="Metric">
         mm
-      </ToggleGroupItem>
-    </ToggleGroup>
+      </SegmentedItem>
+    </Segmented>
   );
 }
 
@@ -155,7 +153,7 @@ function EditWall() {
       size="sm"
       aria-pressed={open}
       title={open ? 'Close Edit wall' : 'Size, trim, spacing, doors, windows and fixtures'}
-      className={open ? 'border-primary/40 bg-primary/10 text-primary hover:bg-primary/15 hover:text-primary' : undefined}
+      className={open ? PRESSED : undefined}
       onClick={() => (open ? wallEditStore.getState().close() : wallEditStore.getState().openEdit())}
     >
       Edit wall

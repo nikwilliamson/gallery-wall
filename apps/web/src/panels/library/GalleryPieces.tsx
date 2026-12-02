@@ -1,6 +1,4 @@
 import { RectangleHorizontal, RectangleVertical } from 'lucide-react';
-import type { ReactNode } from 'react';
-import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { formatDocLength, formatDocSize } from '../../doc/display';
 import type { Orientation } from '../../doc/framing';
 import {
@@ -18,6 +16,8 @@ import type { UnitSystem } from '../../doc/types';
 import { useDocStore } from '../../store/useDocStore';
 import { uiStore, useUiStore } from '../../store/useUiStore';
 import { useLibraryDrag, type LibraryDragHandlers } from './useLibraryDrag';
+import { Segmented, SegmentedItem } from '../../ui/Segmented';
+import { SubHeading } from '../../ui/headings';
 
 const KIND_NOUN = { frame: 'frame', canvas: 'canvas', mirror: 'mirror', tv: 'TV', object: 'object', shelf: 'shelf' } as const;
 
@@ -30,10 +30,6 @@ function sizeText(piece: LibraryPiece, orientation: Orientation, unit: UnitSyste
 const ENTRY =
   // `touch-pan-y`: a vertical swipe still scrolls the library; a sideways one (towards the wall) drags.
   'touch-pan-y select-none outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset';
-
-function SubHeading({ children }: { children: ReactNode }) {
-  return <h4 className="px-3 pt-1.5 pb-1 text-xs text-muted-foreground">{children}</h4>;
-}
 
 interface PieceListProps {
   label: string;
@@ -97,11 +93,8 @@ function NamedPieces({ label, pieces, orientation, unit, dragging, handlersFor }
 export function OrientationToggle() {
   const orientation = useUiStore((s) => s.libraryOrientation);
   return (
-    <ToggleGroup
+    <Segmented
       type="single"
-      size="sm"
-      variant="outline"
-      spacing={0}
       aria-label="Orientation of new pieces"
       value={orientation}
       // Radix reports '' when the pressed item is pressed again; one orientation is always on.
@@ -109,23 +102,23 @@ export function OrientationToggle() {
         if (value === 'portrait' || value === 'landscape') uiStore.getState().setLibraryOrientation(value);
       }}
     >
-      <ToggleGroupItem
+      <SegmentedItem
         value="portrait"
         aria-label="Portrait"
         title="Portrait"
-        className="h-6 data-[state=on]:bg-primary/10 data-[state=on]:text-primary"
+        className="h-6"
       >
         <RectangleVertical />
-      </ToggleGroupItem>
-      <ToggleGroupItem
+      </SegmentedItem>
+      <SegmentedItem
         value="landscape"
         aria-label="Landscape"
         title="Landscape"
-        className="h-6 data-[state=on]:bg-primary/10 data-[state=on]:text-primary"
+        className="h-6"
       >
         <RectangleHorizontal />
-      </ToggleGroupItem>
-    </ToggleGroup>
+      </SegmentedItem>
+    </Segmented>
   );
 }
 
