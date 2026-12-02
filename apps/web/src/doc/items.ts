@@ -63,25 +63,21 @@ export function resizedAboutCenter(r: Rect, w: Sx, h: Sx): Rect {
 }
 
 /**
- * `r` turned a quarter turn about its centre: width and height swapped, with the corner on
- * the 1/8" grid (A-1). The exact corner is on the grid whenever the two sides differ by a
- * multiple of 1/4". When they don't, the piece cannot keep its centre and stay on the
- * grid, so the corner goes to the nearest grid position, up to 1/16" away. Where two are
- * equally near (the sides differ by an odd number of eighths), the corner goes left and
- * down on the way `to` 90° and right and up on the way back to 0°, so a second rotation
- * puts the piece exactly where it started.
+ * `r` turned a quarter turn about its centre: width and height swapped. The exact corner
+ * is a whole number of sixteenths whenever the two sides differ by an even number of
+ * them, and then it is kept as it is, even where that is off the 1/8" grid (a piece at an
+ * odd sixteenth, or sides 1/8" apart): rounding it to the grid is what used to leave a
+ * piece 1/16" from where it started after two turns. Only when the sides differ by an odd
+ * sixteenth is the exact corner half a sixteenth out, and only then is it rounded: left
+ * and down on the way `to` 90°, right and up on the way back to 0°. So a second rotation
+ * always puts the piece exactly where it started.
  */
 export function rotatedRect(r: Rect, to: 0 | 90): Rect {
   const corner = (pos: number, size: number, turned: number): number => {
     // Twice the exact corner, so half-units stay whole.
     const target2 = 2 * pos + size - turned;
-    const lo = Math.floor(target2 / (2 * POSITION_QUANTUM)) * POSITION_QUANTUM + 0;
-    const below = target2 - 2 * lo;
-    if (below === 0) return lo;
-    const hi = lo + POSITION_QUANTUM;
-    const above = 2 * hi - target2;
-    if (below !== above) return below < above ? lo : hi;
-    return to === 90 ? lo : hi;
+    // `+ 0` turns a -0 into 0.
+    return (to === 90 ? Math.floor(target2 / 2) : Math.ceil(target2 / 2)) + 0;
   };
   return rect(corner(r.x, r.w, r.h), corner(r.y, r.h, r.w), r.h, r.w);
 }
