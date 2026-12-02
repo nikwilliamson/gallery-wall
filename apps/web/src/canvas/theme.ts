@@ -20,7 +20,8 @@ export interface CanvasTheme {
   /**
    * The room the wall stands in, on the canvas only: a wood floor from the wall's floor line
    * down, running `roomReach` wall-widths past the wall each way so it fills the pane at any
-   * zoom, with a seam every `floorSeamSpacing` (wall units) drawn as a hairline.
+   * zoom, with a seam every `floorSeamSpacing` (wall units) drawn as a hairline. Full strength
+   * at the wall, it fades out by `floorFadeDepth` (a fraction of the wall's height) below it.
    */
   readonly floorFill: string;
   readonly floorSeamStroke: string;
@@ -28,6 +29,10 @@ export interface CanvasTheme {
   readonly floorSeamPx: number;
   readonly floorSeamSpacing: number;
   readonly roomReach: number;
+  readonly floorFadeDepth: number;
+  /** Where the wall meets the floor: a strip this deep (wall units) under it, `shadowColor` at this opacity fading to nothing. */
+  readonly wallContactShadowDepth: number;
+  readonly wallContactShadowOpacity: number;
 
   readonly wallStroke: string;
   readonly wallStrokeWidth: number;
@@ -207,13 +212,18 @@ export interface CanvasTheme {
 }
 
 export const canvasTheme: CanvasTheme = {
-  floorFill: '#b9956a',
-  floorSeamStroke: '#8a6b45',
-  floorSeamOpacity: 0.35,
+  // A pale oak, so the floor sets the wall down without outweighing it.
+  floorFill: '#d8c4a3',
+  floorSeamStroke: '#b9a17c',
+  floorSeamOpacity: 0.45,
   floorSeamPx: 1,
   // 24" in sixteenths.
   floorSeamSpacing: 384,
   roomReach: 40,
+  floorFadeDepth: 0.55,
+  // 3/8".
+  wallContactShadowDepth: 6,
+  wallContactShadowOpacity: 0.14,
 
   wallStroke: '#b9b4a8',
   wallStrokeWidth: 2,
@@ -230,7 +240,8 @@ export const canvasTheme: CanvasTheme = {
   defaultPxPerUnit: 0.25,
 
   keepOutHatchStroke: '#6b7079',
-  keepOutHatchOpacity: 0.4,
+  // Construction marks stay lighter than any piece.
+  keepOutHatchOpacity: 0.2,
   keepOutHatchSpacingPx: 5,
   keepOutHatchWidthPx: 1,
 
@@ -248,7 +259,7 @@ export const canvasTheme: CanvasTheme = {
   doorPanelInsetStrokePx: 1,
   doorPanelInsetMinPx: 24,
   haloStroke: '#3d4148',
-  haloOpacity: 0.3,
+  haloOpacity: 0.16,
   haloStrokePx: 1,
   haloDashPx: [3, 3],
   // Fixtures are drawn at 80%: this is still 4.5:1 against the wall and every fixture fill after that.

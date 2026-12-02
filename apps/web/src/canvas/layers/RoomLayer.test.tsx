@@ -49,7 +49,39 @@ describe('RoomLayer', () => {
     expect(floor.y).toBe(1584);
     expect(floor.x).toBeLessThanOrEqual(-4480 * 40);
     expect(floor.x + floor.width).toBeGreaterThanOrEqual(4480 * 41);
-    expect(floor.height).toBeGreaterThanOrEqual(1584 * 40);
+    // It fades out by a little over half the wall's height below it.
+    expect(floor.height).toBeCloseTo(1584 * canvasTheme.floorFadeDepth);
+  });
+
+  it('fades the floor and its seams from full strength at the wall to nothing', () => {
+    const gradient = (url: string) => {
+      const id = /^url\(#(.+)\)$/.exec(url)?.[1];
+      const def = new RegExp(`<linearGradient id="${id}"[^>]*>(.*?)</linearGradient>`).exec(markup);
+      expect(def, `the gradient ${id}`).not.toBeNull();
+      return { tag: def![0], stops: [...def![1]!.matchAll(/stop-opacity="([\d.]+)"/g)].map((m) => Number(m[1])) };
+    };
+    const fill = / fill="([^"]+)"/.exec(tagOf(markup, 'floor'))![1]!;
+    const floor = gradient(fill);
+    expect(floor.tag).toContain(`stop-color="${canvasTheme.floorFill}"`);
+    expect(floor.tag).toContain('gradientUnits="userSpaceOnUse"');
+    expect(floor.stops).toEqual([1, 0]);
+    expect(attr(floor.tag, 'y1')).toBe(1584);
+    expect(attr(floor.tag, 'y2')).toBeCloseTo(1584 * (1 + canvasTheme.floorFadeDepth));
+    const stroke = / stroke="([^"]+)"/.exec(tagOf(markup, 'seams'))![1]!;
+    expect(gradient(stroke).stops).toEqual([canvasTheme.floorSeamOpacity, 0]);
+  });
+
+  it('runs a soft contact shadow along the foot of the wall, and only under it', () => {
+    const strip = rectOf(markup, 'contact-shadow');
+    expect(strip).toEqual({ x: 0, y: 1584, width: 4480, height: canvasTheme.wallContactShadowDepth });
+    const id = /fill="url\(#([^)]+)\)"/.exec(tagOf(markup, 'contact-shadow'))![1];
+    const def = new RegExp(`<linearGradient id="${id}"[^>]*>(.*?)</linearGradient>`).exec(markup)![0];
+    expect(def).toContain(`stop-opacity="${canvasTheme.wallContactShadowOpacity}"`);
+  });
+
+  it('draws with presentation attributes only', () => {
+    expect(markup).not.toContain('class=');
+    expect(markup).not.toContain('style=');
   });
 
   it('never takes a click', () => expect(markup).toContain('data-layer="room" pointer-events="none"'));
@@ -78,5 +110,9 @@ describe('RoomLayer', () => {
     expect(canvas.indexOf('data-layer="room"')).toBeLessThan(canvas.indexOf('data-layer="wall"'));
   });
 
-  it('is left out of the clean picture', () => expect(wallSvgMarkup(doc, size)).not.toContain('data-layer="room"'));
+  it('is left out of the clean picture, gradients and all', () => {
+    const clean = wallSvgMarkup(doc, size);
+    expect(clean).not.toContain('data-layer="room"');
+    expect(clean).not.toContain('linearGradient');
+  });
 });
