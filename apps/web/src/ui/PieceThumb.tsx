@@ -26,6 +26,8 @@ export function PieceThumb({ w, h, scale, shape = 'rect', fill, stroke, strokePx
         background: fill,
         border: `${strokePx}px solid ${stroke}`,
         borderRadius: shape === 'ellipse' ? '50%' : undefined,
+        // A token hairline, so a pale piece (a white frame and mat) still shows on a pale row.
+        boxShadow: '0 0 0 1px var(--border)',
       }}
     />
   );
