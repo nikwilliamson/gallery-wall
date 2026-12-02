@@ -1,3 +1,4 @@
+import { ChevronDown } from 'lucide-react';
 import { useRef, useState } from 'react';
 import {
   AlertDialog,
@@ -124,8 +125,10 @@ export function FileMenu() {
       {/* Not modal: the page behind is not hidden from a screen reader while the menu is open (a modal menu marks it aria-hidden with its controls still focusable). Focus still returns to File on close. */}
       <DropdownMenu modal={false} onOpenChange={(open) => open && refreshRecent()}>
         <DropdownMenuTrigger asChild>
-          <Button ref={trigger} variant="ghost" size="sm">
+          {/* The top bar's own size. The chevron says it opens a menu; the name stays "File". */}
+          <Button ref={trigger} variant="ghost" className="gap-1 has-data-[icon=inline-end]:pr-1.5">
             File
+            <ChevronDown aria-hidden data-icon="inline-end" className="size-3.5 text-muted-foreground" />
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent

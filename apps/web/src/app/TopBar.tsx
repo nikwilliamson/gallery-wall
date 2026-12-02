@@ -44,7 +44,9 @@ function WallName() {
       autoComplete="off"
       spellCheck={false}
       maxLength={120}
-      className="h-7 w-56 min-w-0 rounded-md border border-transparent bg-transparent px-2 text-sm font-medium text-ellipsis outline-none hover:border-input focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/70"
+      // As wide as the name, so Edit wall sits right after it; `size` is the fallback where the box cannot size to its text.
+      size={Math.max(4, (draft ?? name).length)}
+      className="h-7 max-w-72 min-w-16 rounded-md border border-transparent bg-transparent px-2 text-sm font-medium text-ellipsis outline-none field-sizing-content hover:border-input focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/70"
       onChange={(e) => setDraft(e.target.value)}
       onBlur={commit}
       onKeyDown={(e) => {
@@ -191,8 +193,10 @@ export function TopBar() {
     <header className="flex h-14 shrink-0 items-center gap-3 border-b bg-background px-4">
       <h1 className="text-lg font-bold tracking-tight">Salon</h1>
       <FileMenu />
-      <WallName />
-      <EditWall />
+      <div className="flex min-w-0 items-center gap-2">
+        <WallName />
+        <EditWall />
+      </div>
       <div className="ml-auto flex items-center gap-3">
         <SaveStatus />
         <History />
