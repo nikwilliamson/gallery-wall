@@ -6,6 +6,7 @@ import { rect, separation, sx, wallBounds } from '@salon/geometry';
 import { POSITION_QUANTUM, snapToQuantum } from './fixtures';
 import { rotatedPoints } from './objects';
 import { selectKeepOuts, selectLayoutArea } from './selectors';
+import { gapFromTv } from './tv';
 import type { GalleryItem, ItemType, Pt, Rect, Sx, WallDoc } from './types';
 
 /** What each type of item is called, in sentence case. Also the base of its default label. */
@@ -122,7 +123,7 @@ const clampInto = (n: number, min: number, max: number): number => Math.max(min,
  * started. The first spot wins that is
  *   1. outside every door, window and fixture's clearance, the minimum gap away from every
  *      LOCKED piece (a locked piece is one that is already hanging, like a mounted TV: the
- *      new one should not land on it), and not square on top of a piece already there
+ *      new one should not land on it; from a TV, the larger `TV_CLEARANCE`), and not square on top of a piece already there
  *      (same centre or same top-left corner); failing that,
  *   2. at least off every door, window, fixture and locked piece, and not square on a piece.
  * If the whole row is taken, it goes at the starting spot: nothing ever refuses a piece (A-7).
@@ -150,7 +151,7 @@ export function defaultItemRect(doc: WallDoc, w: Sx, h: Sx): Rect {
       .map((o) => ({ rect: o.rect, clearance: o.clearance })),
     ...Object.values(doc.items)
       .filter((item) => item.locked)
-      .map((item) => ({ rect: item.rect, clearance: minGap })),
+      .map((item) => ({ rect: item.rect, clearance: item.type === 'tv' ? gapFromTv(minGap) : minGap })),
   ];
   const offPieces = (r: Rect): boolean => !pieces.some((p) => coincides(r, p));
   const tests: Array<(r: Rect) => boolean> = [

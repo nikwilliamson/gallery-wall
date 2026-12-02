@@ -1,23 +1,27 @@
-import { inches, rect, sx } from '@salon/geometry';
-import { distribute, type LayoutResult, type LayoutSuccess } from '@salon/layout';
+import { contains, inches, rect, sx } from '@salon/geometry';
+import { distribute, type AreasResult, type LayoutResult, type LayoutSuccess } from '@salon/layout';
 import { describe, expect, it } from 'vitest';
+import { createArea, withArea } from '../doc/areas';
 import { selectCollisions } from '../doc/collisions';
 import { groupBounds, groupItems } from '../doc/groups';
 import { newGroupId } from '../doc/ids';
-import { describeFailure } from '../doc/layoutMessages';
+import { createDefaultWall } from '../doc/defaultRoom';
+import { describeFailure, describeSummary } from '../doc/layoutMessages';
 import { addFrames, corners, doorWall, itemId, mixedDozen, pile } from '../doc/layoutTesting';
 import { parseDoc } from '../doc/schema';
-import type { LayoutScope } from '../doc/toLayoutRequest';
-import type { Group, GroupId, ItemId, WallDoc } from '../doc/types';
-import { retryWithinWall } from './actions/layout';
+import { selectArrangeArea } from '../doc/selectors';
+import { buildLayoutRequest, type LayoutScope } from '../doc/toLayoutRequest';
+import type { AreaId, GalleryItem, Group, GroupId, ItemId, WallDoc } from '../doc/types';
+import { retryWithGapThatFits, retryWithinWall } from './actions/layout';
 import { handleRequest } from '../worker/handleRequest';
-import type { LayoutJob, LayoutOutcome } from '../worker/protocol';
+import { isAreasDone, isSuperseded, type LayoutJob, type LayoutOutcome } from '../worker/protocol';
 import { createDocStore, type DocStore } from './docStore';
 import {
   createLayoutSession,
   GROUP_LOCKED,
   INVALID_LAYOUT,
   NO_LAYOUT_AREA,
+  NOTHING_IN_AREA_TO_ARRANGE,
   NOTHING_IN_GROUP_TO_ARRANGE,
   NOTHING_SELECTED_TO_ARRANGE,
   NOTHING_TO_ARRANGE,
@@ -601,7 +605,10 @@ describe('Shuffle and the pool', () => {
   });
 
   it('m8: Shuffle on a selection steps through the selection’s own pool, and starts again for another selection', async () => {
-    const { store, ui, session } = setup(addFrames(doorWall(), pile(6)), apart(() => 3));
+    // The fake engine puts a row at 75" (top 85"): the ceiling margin is set to the edge margin so that stays inside the area.
+    const wall = addFrames(doorWall(), pile(6));
+    wall.constraints = { ...wall.constraints, ceilingMargin: wall.constraints.edgeMargin };
+    const { store, ui, session } = setup(wall, apart(() => 3));
     store.getState().commit('seed', (draft) => {
       draft.zone.lastMode = 'salon';
       draft.zone.seed = 2;
@@ -852,5 +859,443 @@ describe('layout session with groups', () => {
     expect(await members.session.run({ kind: 'group', id: gid('g') }, 'row')).toBe('nothing');
     expect(members.ui.getState().layout).toMatchObject({ status: 'error', message: NOTHING_IN_GROUP_TO_ARRANGE });
     expect(engine.jobs).toHaveLength(0);
+  });
+});
+
+describe('layout session with areas', () => {
+  const aid = (raw: string): AreaId => raw as AreaId;
+  const areaScope = (raw: string) => ({ kind: 'area', id: aid(raw) }) as const;
+  const r = (x: number, y: number, w: number, h: number) => rect(inches(x), inches(y), inches(w), inches(h));
+  const withLayoutArea = (doc: WallDoc, id: string, name: string, at: ReturnType<typeof r>, kind: 'layout' | 'clear' = 'layout'): WallDoc => withArea(doc, createArea(doc, kind, at, name, () => id));
+
+  /** Area `left` (50".."90" x 10".."70") holds `a` and `b`; `right` (100".."140") holds `c`; `out` is in neither. */
+  function twoAreas(): WallDoc {
+    const doc = addFrames(doorWall(), [
+      { id: 'a', x: 55, y: 30, w: 8, h: 10 },
+      { id: 'b', x: 70, y: 45, w: 11, h: 14 },
+      { id: 'c', x: 110, y: 30, w: 8, h: 10 },
+      { id: 'out', x: 92, y: 72, w: 8, h: 10 },
+    ]);
+    return withLayoutArea(withLayoutArea(doc, 'left', 'Left area', r(50, 10, 40, 60)), 'right', 'Right area', r(100, 10, 40, 60));
+  }
+  const rectOf = (doc: WallDoc, name: string) => doc.items[itemId(name)]?.rect ?? rect(0, 0, 0, 0);
+
+  it('arranges the pieces in one area in one undo step, and saves the mode and seed on the area, not the wall', async () => {
+    const { store, ui, session } = setup(twoAreas(), realEngine);
+    const before = store.getState().doc;
+    expect(await session.run(areaScope('left'), 'row')).toBe('committed');
+    const after = store.getState().doc;
+    // Only the area's own pieces moved, and they are inside it.
+    for (const name of ['c', 'out']) expect(rectOf(after, name)).toEqual(rectOf(before, name));
+    for (const name of ['a', 'b']) {
+      expect(rectOf(after, name)).not.toEqual(rectOf(before, name));
+      const piece = rectOf(after, name);
+      expect(piece.x).toBeGreaterThanOrEqual(inches(50));
+      expect(piece.x + piece.w).toBeLessThanOrEqual(inches(90));
+    }
+    expect(selectCollisions(after)).toEqual([]);
+    expect(parseDoc(after)).toMatchObject({ ok: true });
+    // One step, naming the area.
+    expect(labels(store)).toEqual(['Arrange 2 pieces in Left area: Row']);
+    // The area remembers; the wall's saved arrange state is untouched, and so is the other area.
+    expect(after.areas[aid('left')]).toMatchObject({ layoutMode: 'row', layoutSeed: 0 });
+    expect(after.areas[aid('right')]).toMatchObject({ layoutMode: null });
+    expect(after.zone).toEqual(before.zone);
+    expect(after.zone.lastMode).toBeNull();
+    // The status is the area's, for its inspector; the selection is left alone.
+    expect(ui.getState().layout).toMatchObject({ status: 'done', groupId: 'left', summary: { mode: 'row', pieces: 2, areaId: 'left' } });
+    expect(ui.getState().selection).toEqual([]);
+    store.getState().undo();
+    expect(store.getState().doc.areas[aid('left')]).toMatchObject({ layoutMode: null, layoutSeed: 1 });
+    expect(corners(store.getState().doc)).toEqual(corners(before));
+  });
+
+  it('keeps clear of keep-clear areas and of the pieces that stay in other areas', async () => {
+    const doc = withLayoutArea(twoAreas(), 'hole', 'Hole', r(60, 30, 20, 20), 'clear');
+    const { store, session } = setup(doc, realEngine);
+    expect(await session.run(areaScope('left'), 'grid')).toBe('committed');
+    const after = store.getState().doc;
+    for (const name of ['a', 'b']) {
+      const piece = rectOf(after, name);
+      const apart = Math.max(piece.x - inches(80), inches(60) - (piece.x + piece.w), piece.y - inches(50), inches(30) - (piece.y + piece.h));
+      expect(apart).toBeGreaterThanOrEqual(0);
+    }
+    expect(selectCollisions(after).filter((c) => c.kind === 'keep-clear')).toEqual([]);
+  });
+
+  it('a plain re-run repeats the area’s layout; Shuffle steps through its pool and advances the area’s seed only', async () => {
+    const frames = mixedDozen().slice(0, 6).map((f, i) => ({ ...f, x: 30 + i * 3, y: 15 + i * 2 }));
+    const doc = withLayoutArea(addFrames(doorWall(), frames), 'big', 'Big area', r(20, 10, 100, 70));
+    const { store, ui, session } = setup(doc, realEngine);
+    const wallZone = store.getState().doc.zone;
+    expect(await session.run(areaScope('big'), 'salon')).toBe('committed');
+    const first = store.getState().doc;
+    const done = ui.getState().layout;
+    if (done.status !== 'done') throw new Error('expected a result');
+    const count = done.summary.variants?.count ?? 1;
+    expect(first.areas[aid('big')]).toMatchObject({ layoutMode: 'salon', layoutSeed: 0 });
+    // Again, not shuffled: the stored seed is used again.
+    expect(await session.run(areaScope('big'), 'salon')).toBe('committed');
+    expect(store.getState().doc.areas[aid('big')]?.layoutSeed).toBe(0);
+    // Shuffle: the next layout in the area's pool.
+    const arranged = store.getState().doc;
+    expect(await session.run(areaScope('big'), 'salon', { shuffle: true })).toBe('committed');
+    const shuffled = store.getState().doc;
+    expect(count).toBeGreaterThan(1);
+    expect(shuffled.areas[aid('big')]?.layoutSeed).toBe(1 % count);
+    expect(corners(shuffled)).not.toEqual(corners(arranged));
+    expect(shuffled.zone).toEqual(wallZone);
+    expect(labels(store)).toEqual(['Arrange 6 pieces in Big area: Salon', 'Arrange 6 pieces in Big area: Salon', 'Arrange 6 pieces in Big area: Salon']);
+    expect(selectCollisions(shuffled)).toEqual([]);
+  });
+
+  it('a run in another mode starts from the best layout again', async () => {
+    const { store, session } = setup(twoAreas(), realEngine);
+    await session.run(areaScope('left'), 'row');
+    await session.run(areaScope('left'), 'row', { shuffle: true });
+    expect(await session.run(areaScope('left'), 'grid')).toBe('committed');
+    expect(store.getState().doc.areas[aid('left')]).toMatchObject({ layoutMode: 'grid', layoutSeed: 0 });
+  });
+
+  it('reports pieces that do not fit under the area, names it, and moves nothing', async () => {
+    const doc = withLayoutArea(addFrames(doorWall(), [{ id: 'a', x: 52, y: 20, w: 8, h: 10 }, { id: 'b', x: 52, y: 40, w: 8, h: 10 }, { id: 'c', x: 52, y: 55, w: 8, h: 10 }]), 'tight', 'Tight spot', r(50, 10, 14, 60));
+    const { store, ui, session } = setup(doc, realEngine);
+    const before = store.getState().doc;
+    expect(await session.run(areaScope('tight'), 'row')).toBe('failed');
+    expect(store.getState().doc).toBe(before);
+    expect(store.getState().undoStack).toHaveLength(0);
+    const state = ui.getState().layout;
+    if (state.status !== 'failed') throw new Error('expected a failure');
+    expect(state.groupId).toBe('tight');
+    expect(state.failure).toMatchObject({ scope: { kind: 'area', id: 'tight' }, areaName: 'Tight spot', pieces: 3 });
+    expect(describeFailure(state.failure, 'imperial').text).toMatch(/ than Tight spot has\.$/);
+    // There is no "within the whole wall" for an area.
+    expect(retryWithinWall(session, ui, state.failure)).toBeNull();
+    expect(describeFailure(state.failure, 'imperial').wallAction).toBeNull();
+  });
+
+  it('says so when there is nothing in the area to arrange, and for an area that is gone or keeps clear', async () => {
+    const doc = withLayoutArea(withLayoutArea(twoAreas(), 'empty', 'Empty area', r(10, 10, 20, 20)), 'hole', 'Hole', r(60, 30, 20, 20), 'clear');
+    const { store, ui, session } = setup(doc, realEngine);
+    for (const id of ['empty', 'hole', 'gone']) {
+      expect(await session.run(areaScope(id), 'grid')).toBe('nothing');
+      expect(ui.getState().layout).toMatchObject({ status: 'error', message: NOTHING_IN_AREA_TO_ARRANGE, groupId: id });
+    }
+    expect(store.getState().undoStack).toHaveLength(0);
+  });
+
+  it('a locked piece in the area stays, and is counted', async () => {
+    const doc = twoAreas();
+    const locked = { ...doc, items: { ...doc.items, [itemId('a')]: { ...(doc.items[itemId('a')] as GalleryItem), locked: true } } };
+    const { store, ui, session } = setup(locked, realEngine);
+    expect(await session.run(areaScope('left'), 'row')).toBe('committed');
+    expect(rectOf(store.getState().doc, 'a')).toEqual(rectOf(locked, 'a'));
+    expect(ui.getState().layout).toMatchObject({ status: 'done', summary: { pieces: 1, lockedLeft: 1 } });
+  });
+
+  it('is dropped when the doc changed while the engine worked', async () => {
+    const engine = manualEngine();
+    const { store, ui, session } = setup(twoAreas(), engine.runLayout);
+    const run = session.run(areaScope('left'), 'row');
+    store.getState().commit('Edit', (draft) => {
+      draft.name = 'Renamed';
+    });
+    engine.answerForReal(0);
+    expect(await run).toBe('stale');
+    expect(ui.getState().layout).toEqual({ status: 'idle' });
+    expect(store.getState().doc.areas[aid('left')]).toMatchObject({ layoutMode: null });
+  });
+});
+
+describe('layout session: the whole wall over layout areas', () => {
+  const r = (x: number, y: number, w: number, h: number) => rect(inches(x), inches(y), inches(w), inches(h));
+  const withLayoutArea = (doc: WallDoc, id: string, name: string, at: ReturnType<typeof r>): WallDoc => withArea(doc, createArea(doc, 'layout', at, name, () => id));
+  const BETWEEN = 'Between the doors';
+  const RIGHT = 'Right of the door';
+
+  /** The default room (two layout areas, a locked TV) with twelve mixed frames piled up on it. */
+  const room = (): WallDoc => addFrames(createDefaultWall(), mixedDozen());
+  const areasOf = (doc: WallDoc) => doc.areaOrder.map((id) => doc.areas[id] as WallDoc['areas'][AreaId]);
+  const frames = (doc: WallDoc) => doc.itemOrder.map((id) => doc.items[id] as GalleryItem).filter((item) => item.type === 'frame');
+  const tvOf = (doc: WallDoc) => doc.itemOrder.map((id) => doc.items[id] as GalleryItem).find((item) => item.type === 'tv') as GalleryItem;
+  const summaryOf = (ui: UiStore) => {
+    const { layout } = ui.getState();
+    if (layout.status !== 'done') throw new Error(`expected a result, got ${layout.status}`);
+    return layout.summary;
+  };
+  /** Which area (by name) holds each frame, or null for one in none. */
+  const homes = (doc: WallDoc): Array<string | null> =>
+    frames(doc).map((frame) => areasOf(doc).find((area) => contains(area.rect, frame.rect))?.name ?? null);
+  /**
+   * The frames' rectangles, sorted: the layout, without saying which of two equal frames is where
+   * (a re-run reads the pieces in the order they now sit in, so equal ones may swap places).
+   */
+  const layoutOf = (doc: WallDoc): string[] => frames(doc).map((frame) => JSON.stringify(frame.rect)).sort();
+  /** A real engine that remembers the jobs it was given. */
+  function recording() {
+    const jobs: LayoutJob[] = [];
+    return {
+      jobs,
+      runLayout: (job: LayoutJob): Promise<LayoutOutcome> => {
+        jobs.push(job);
+        return realEngine(job);
+      },
+    };
+  }
+
+  it('Salon on the default room with twelve mixed frames: both areas used, the TV where it was, one undo step', async () => {
+    const engine = recording();
+    const { store, session, invalid } = setup(room(), engine.runLayout);
+    const before = store.getState().doc;
+    expect(await session.run(WALL, 'salon')).toBe('committed');
+    expect(invalid).toEqual([]);
+
+    const after = store.getState().doc;
+    // One job, over both areas.
+    expect(engine.jobs).toHaveLength(1);
+    expect(engine.jobs[0]?.areas?.map((area) => area.id)).toEqual(after.areaOrder);
+    expect(engine.jobs[0]?.zone).toBeUndefined();
+    // Every frame is wholly inside one of the two areas, and each area has some.
+    const where = homes(after);
+    expect(where.every((name) => name === BETWEEN || name === RIGHT)).toBe(true);
+    expect(new Set(where)).toEqual(new Set([BETWEEN, RIGHT]));
+    // The locked TV did not move, and nothing is marked as colliding.
+    expect(tvOf(after).rect).toEqual(tvOf(before).rect);
+    expect(selectCollisions(after)).toEqual([]);
+    // One undo step puts everything back.
+    expect(labels(store)).toEqual(['Arrange 12 pieces: Salon']);
+    store.getState().undo();
+    expect(corners(store.getState().doc)).toEqual(corners(before));
+  });
+
+  it('writes each area’s seed (the layout it is at in its own pool) and the wall’s mode, seed and gaps', async () => {
+    const { store, ui, session } = setup(room(), realEngine);
+    expect(await session.run(WALL, 'salon')).toBe('committed');
+    const summary = summaryOf(ui);
+    const doc = store.getState().doc;
+    expect(summary.areas?.map((area) => area.name)).toEqual([BETWEEN, RIGHT]);
+    for (const entry of summary.areas ?? []) {
+      expect(entry.pieces).toBeGreaterThan(0);
+      expect(entry.variants).toBeDefined();
+      expect(doc.areas[entry.id]?.layoutSeed).toBe(entry.variants?.index);
+    }
+    // The areas keep following the run's mode: nothing is written to layoutMode.
+    expect(areasOf(doc).map((area) => area.layoutMode)).toEqual([null, null]);
+    expect(doc.zone).toMatchObject({ lastMode: 'salon', gridGap: null });
+    // The summary says where the pieces went, and has no "Layout N of M" of its own.
+    expect(summary.variants).toBeUndefined();
+    expect(summary.pieces).toBe(12);
+    const lines = describeSummary(summary, 'imperial');
+    expect(lines[0]).toBe('Arranged 12 pieces.');
+    const placed = (summary.areas ?? []).map((area) => `${area.pieces} in ${area.name}`).join(', ');
+    expect(lines).toContain(`${placed}.`);
+    expect(placed).toContain(BETWEEN);
+    expect(placed).toContain(RIGHT);
+    expect(summary.areas?.reduce((n, area) => n + area.pieces, 0)).toBe(12);
+  });
+
+  it('a plain re-run repeats each area’s layout; Shuffle changes at least one placement and moves every area’s seed on', async () => {
+    const { store, ui, session } = setup(room(), realEngine);
+    expect(await session.run(WALL, 'salon')).toBe('committed');
+    const first = layoutOf(store.getState().doc);
+    const pools = Object.fromEntries((summaryOf(ui).areas ?? []).map((area) => [area.id, area.variants?.count ?? 0]));
+    const seeds = (): number[] => areasOf(store.getState().doc).map((area) => area.layoutSeed);
+    const seeded = seeds();
+
+    expect(await session.run(WALL, 'salon')).toBe('committed');
+    expect(layoutOf(store.getState().doc)).toEqual(first);
+    expect(seeds()).toEqual(seeded);
+
+    expect(await session.run(WALL, 'salon', { shuffle: true })).toBe('committed');
+    expect(layoutOf(store.getState().doc)).not.toEqual(first);
+    const shuffled = areasOf(store.getState().doc);
+    shuffled.forEach((area, i) => {
+      const pool = pools[area.id] ?? 0;
+      expect(pool).toBeGreaterThan(1);
+      expect(area.layoutSeed).toBe(((seeded[i] ?? 0) + 1) % pool);
+    });
+    // One undo step for the first run and one for Shuffle; the repeat changed nothing, so it left none.
+    expect(labels(store)).toEqual(['Arrange 12 pieces: Salon', 'Arrange 12 pieces: Salon']);
+    expect(store.getState().doc.zone.lastMode).toBe('salon');
+    // Every frame is still in an area.
+    expect(homes(store.getState().doc).every((name) => name !== null)).toBe(true);
+  });
+
+  it('another mode starts every area from its first layout again', async () => {
+    const { store, session } = setup(room(), realEngine);
+    await session.run(WALL, 'salon');
+    await session.run(WALL, 'salon', { shuffle: true });
+    expect(await session.run(WALL, 'grid')).toBe('committed');
+    expect(areasOf(store.getState().doc).map((area) => area.layoutSeed)).toEqual([0, 0]);
+    expect(store.getState().doc.zone).toMatchObject({ lastMode: 'grid', seed: 0 });
+  });
+
+  it('an area with its own mode and gap is arranged that way, and keeps its mode', async () => {
+    const engine = recording();
+    const base = room();
+    const [first] = base.areaOrder;
+    const doc = { ...base, areas: { ...base.areas, [first as AreaId]: { ...(base.areas[first as AreaId] as WallDoc['areas'][AreaId]), layoutMode: 'grid' as const, gap: inches(3) } } };
+    const { store, ui, session } = setup(doc, engine.runLayout);
+    expect(await session.run(WALL, 'salon')).toBe('committed');
+    expect(engine.jobs[0]?.areas?.map((area) => [area.mode, area.gap])).toEqual([
+      ['grid', inches(3)],
+      ['salon', undefined],
+    ]);
+    expect(store.getState().doc.areas[first as AreaId]?.layoutMode).toBe('grid');
+    expect(summaryOf(ui).gap).toBeLessThanOrEqual(inches(3));
+    expect(selectCollisions(store.getState().doc)).toEqual([]);
+  });
+
+  it('a piece too big for any area: failed with the no-area message, nothing moved, nothing to undo', async () => {
+    const doc = addFrames(room(), [{ id: 'huge', x: 60, y: 20, w: 120, h: 70 }]);
+    const { store, ui, session } = setup(doc, realEngine);
+    const before = corners(store.getState().doc);
+    expect(await session.run(WALL, 'salon')).toBe('failed');
+    expect(corners(store.getState().doc)).toEqual(before);
+    expect(store.getState().undoStack).toHaveLength(0);
+    const state = ui.getState().layout;
+    if (state.status !== 'failed') throw new Error('expected a failure');
+    expect(state.failure).toMatchObject({ scope: { kind: 'wall' }, tooBigForAnyArea: 1 });
+    expect(describeFailure(state.failure, 'imperial')).toEqual({
+      text: '1 piece is too big for any layout area.',
+      advice: 'Enlarge an area, or remove the areas to arrange across the whole wall.',
+      gapAction: null,
+      wallAction: null,
+    });
+  });
+
+  it('an area that cannot be arranged is named, and the gap that fits re-runs the whole wall at that gap', async () => {
+    const jobs: LayoutJob[] = [];
+    const failing: AreasResult = {
+      ok: false,
+      reason: 'overflow',
+      overflowW: sx(inches(10)),
+      overflowH: sx(0),
+      unplaced: ['m1', 'm2'],
+      suggestion: { gapThatFits: sx(inches(1)), zoneGrowth: null },
+      areaId: null,
+    };
+    const named = (id: string | null): AreasResult => ({ ...failing, areaId: id });
+    let answer: AreasResult = named('x');
+    const doc = room();
+    const rightId = doc.areaOrder[1] as string;
+    answer = named(rightId);
+    const engine = (job: LayoutJob): Promise<LayoutOutcome> => {
+      jobs.push(job);
+      return jobs.length === 1 ? Promise.resolve({ jobId: 1, ok: true, areas: answer, ms: 1 }) : realEngine(job);
+    };
+    const { store, ui, session } = setup(doc, engine);
+    expect(await session.run(WALL, 'salon')).toBe('failed');
+    const state = ui.getState().layout;
+    if (state.status !== 'failed') throw new Error('expected a failure');
+    expect(state.failure).toMatchObject({ areaName: RIGHT, pieces: 2, scope: { kind: 'wall' } });
+    expect(describeFailure(state.failure, 'imperial').text).toMatch(/than Right of the door has\.$/);
+    expect(describeFailure(state.failure, 'imperial').wallAction).toBeNull();
+    expect(store.getState().undoStack).toHaveLength(0);
+
+    await retryWithGapThatFits(session, ui, state.failure);
+    expect(jobs[1]?.opts.gap).toBe(inches(1));
+    expect(jobs[1]?.areas).toHaveLength(2);
+    expect(labels(store)).toEqual(['Arrange 12 pieces: Salon']);
+  });
+
+  it('a gap that fits is not offered when the failing area has a gap of its own, which would overrule it', async () => {
+    const base = room();
+    const [, second] = base.areaOrder;
+    const doc = { ...base, areas: { ...base.areas, [second as AreaId]: { ...(base.areas[second as AreaId] as WallDoc['areas'][AreaId]), gap: inches(2) } } };
+    const failing: AreasResult = { ok: false, reason: 'overflow', overflowW: sx(8), overflowH: sx(0), unplaced: ['m1'], suggestion: { gapThatFits: sx(inches(1)), zoneGrowth: null }, areaId: second as string };
+    const { ui, session } = setup(doc, () => Promise.resolve({ jobId: 1, ok: true, areas: failing, ms: 1 }));
+    expect(await session.run(WALL, 'salon')).toBe('failed');
+    const state = ui.getState().layout;
+    if (state.status !== 'failed') throw new Error('expected a failure');
+    expect(state.failure.gapThatFits).toBeNull();
+  });
+
+  it('refuses a result with a piece outside its area, and moves nothing', async () => {
+    const { store, ui, session, invalid } = setup(room(), (job) =>
+      realEngine(job).then((outcome) => {
+        if (isSuperseded(outcome) || !isAreasDone(outcome) || !outcome.areas.ok) return outcome;
+        const [first, ...rest] = outcome.areas.placements;
+        if (first === undefined) return outcome;
+        return { ...outcome, areas: { ...outcome.areas, placements: [{ ...first, x: sx(first.x + inches(300)) }, ...rest] } };
+      }),
+    );
+    const before = corners(store.getState().doc);
+    expect(await session.run(WALL, 'salon')).toBe('invalid');
+    expect(invalid).toHaveLength(1);
+    expect(ui.getState().layout).toMatchObject({ status: 'error', message: INVALID_LAYOUT });
+    expect(corners(store.getState().doc)).toEqual(before);
+    expect(store.getState().undoStack).toHaveLength(0);
+  });
+
+  it('a worker that answers an areas job with a zone result is an error', async () => {
+    const { store, ui, session } = setup(room(), () => Promise.resolve({ jobId: 1, ok: true, result: { ok: true, placements: [], warnings: [] }, ms: 1 }));
+    expect(await session.run(WALL, 'salon')).toBe('error');
+    expect(ui.getState().layout).toMatchObject({ status: 'error' });
+    expect(store.getState().undoStack).toHaveLength(0);
+  });
+
+  it('overlapping layout areas are skipped, the rest are used, and the summary says so', async () => {
+    const base = room();
+    // A third area on top of "Between the doors": both are left out, "Right of the door" is used.
+    const doc = withLayoutArea(base, 'over', 'Overlap', r(80, 12, 40, 40));
+    const engine = recording();
+    const { store, ui, session } = setup(doc, engine.runLayout);
+    expect(await session.run(WALL, 'salon')).toBe('committed');
+    expect(engine.jobs[0]?.areas?.map((area) => area.id)).toEqual([base.areaOrder[1]]);
+    const summary = summaryOf(ui);
+    expect(summary.skippedAreas).toBe(true);
+    expect(summary.areas?.map((area) => area.name)).toEqual([RIGHT]);
+    const lines = describeSummary(summary, 'imperial');
+    expect(lines).toContain('Overlapping areas were skipped.');
+    expect(lines).toContain('12 in Right of the door.');
+    expect(homes(store.getState().doc).every((name) => name === RIGHT)).toBe(true);
+  });
+
+  it('with every layout area overlapped it is the single-zone run, with the warning line', async () => {
+    const doc = withLayoutArea(withLayoutArea(addFrames(doorWall(), mixedDozen()), 'one', 'One', r(20, 10, 60, 60)), 'two', 'Two', r(60, 10, 60, 60));
+    const engine = recording();
+    const { store, ui, session } = setup(doc, engine.runLayout);
+    expect(await session.run(WALL, 'salon')).toBe('committed');
+    expect(engine.jobs[0]?.areas).toBeUndefined();
+    expect(engine.jobs[0]?.zone).toEqual(selectArrangeArea(doc));
+    const summary = summaryOf(ui);
+    expect(summary.areas).toBeUndefined();
+    expect(summary.variants).toBeDefined();
+    expect(describeSummary(summary, 'imperial')).toContain('Overlapping areas were skipped.');
+    // The areas' own seeds are not touched, and the wall's are written as ever.
+    expect(areasOf(store.getState().doc).map((area) => area.layoutSeed)).toEqual(areasOf(doc).map((area) => area.layoutSeed));
+    expect(store.getState().doc.zone).toMatchObject({ lastMode: 'salon', seed: summary.variants?.index });
+  });
+
+  it('a wall with no layout areas is arranged exactly as before: one zone, the wall’s own seed, no areas in the summary', async () => {
+    const doc = addFrames(doorWall(), mixedDozen());
+    const engine = recording();
+    const { store, ui, session } = setup(doc, engine.runLayout);
+    expect(await session.run(WALL, 'salon')).toBe('committed');
+    expect(engine.jobs[0]).toMatchObject({ zone: selectArrangeArea(doc) });
+    expect(engine.jobs[0]?.areas).toBeUndefined();
+    const summary = summaryOf(ui);
+    expect(summary.areas).toBeUndefined();
+    expect(summary.skippedAreas).toBeUndefined();
+    expect(summary.variants).toEqual({ index: 0, count: expect.any(Number) });
+    expect(describeSummary(summary, 'imperial')).toEqual(['Arranged 12 pieces.']);
+    expect(labels(store)).toEqual(['Arrange 12 pieces: Salon']);
+    // The same pieces, the same engine call by hand, the same places.
+    const built = buildLayoutRequest(doc, WALL, { mode: 'salon', seed: 0 });
+    if (!built.ok) throw new Error('expected a request');
+    const direct = distribute(built.items, built.obstacles, built.zone, built.opts);
+    if (!direct.ok) throw new Error('expected a layout');
+    const moved = corners(store.getState().doc);
+    for (const p of direct.placements) expect(moved[p.id]).toEqual([p.x / 16, p.y / 16]);
+  });
+
+  it('a selection run on a wall with layout areas is one zone and leaves the areas’ seeds alone', async () => {
+    const engine = recording();
+    const start = room();
+    const { store, session } = setup(start, engine.runLayout);
+    expect(await session.run({ kind: 'selection', ids: [itemId('m1'), itemId('m2'), itemId('m3')] }, 'salon')).toBe('committed');
+    expect(engine.jobs[0]?.areas).toBeUndefined();
+    expect(areasOf(store.getState().doc).map((area) => area.layoutSeed)).toEqual(areasOf(start).map((area) => area.layoutSeed));
   });
 });

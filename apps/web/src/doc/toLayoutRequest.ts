@@ -31,15 +31,42 @@
  *    shelf's own gap. The band's bottom is the shelf's top and the row is anchored there,
  *    so the engine puts every bottom edge on the shelf. The shelf itself is not an
  *    obstacle (the pieces touch it); everything else on the wall is.
+ *
+ * Areas (`doc/areas.ts`). Two kinds, and they work differently.
+ *  - A KEEP-CLEAR area is an obstacle in every request, whatever the scope: its rectangle
+ *    with no clearance and the role 'void' (an empty stretch to keep empty, not an object
+ *    to build an arrangement round). Nothing the engine places lands in it. Pieces that
+ *    stay where they are may overlap it; they are not moved, and `doc/collisions.ts` warns.
+ *  - A LAYOUT area is a scope of its own (`scope.kind === 'area'`): the movable pieces are
+ *    the units whose center is in the area (`itemsInArea`: a shelf's pieces go with the
+ *    shelf, a group's with the group), taken as blocks exactly as a whole-wall run takes
+ *    them: groups and shelves whole, locks respected, `lockedInScope` counted. The zone is
+ *    the area's rectangle cut down to the layout area (nothing is placed in the margins or
+ *    trim), the anchor height is the centerline clamped into that zone, and the gap is the
+ *    area's own where it has one, else the run's, else the wall's minimum. Everything on
+ *    the wall that is not moving, pieces outside the area included, is an obstacle as
+ *    always, so an arrangement stops where a neighbouring area's pieces begin.
+ *  - A WHOLE-WALL run on a wall with usable layout areas (`doc/toAreasRequest.ts`) moves the
+ *    same pieces as ever, wherever they sit, and lets the engine send each to the area it
+ *    fits best: the request carries one spec per area (`areas`) instead of one zone. With
+ *    none usable it is the single-zone request, unchanged.
+ *
+ * The arrange zone. Where automatic arranging may put pieces is `selectArrangeArea`: the
+ * layout area held `ceilingMargin` below the ceiling. Every zone here (the wall's, a
+ * selection's, a group's `within: 'wall'`, an area's, the shelf band's top) is cut from it.
+ * The layout area itself (`selectLayoutArea`) is still where a piece may go by hand.
  */
 
 import { sx, union, wallBounds } from '@salon/geometry';
 import { validatePlacements, type LayoutItem, type LayoutOptions, type Obstacle, type Placement } from '@salon/layout';
 import { groupOf, isGroupLocked, lockingGroup, memberUnits, selectionUnits, unitOf, wallUnits, type Unit } from './groups';
 import { itemList } from './items';
-import { selectKeepOuts, selectLayoutArea } from './selectors';
+import { areaOf, itemsInArea } from './areas';
+import { areaRuns, intersection, skippedOverlapping, usableAreas, type AreaRun } from './toAreasRequest';
+import { selectArrangeArea, selectClearAreas, selectKeepOuts } from './selectors';
 import { shelfChildren, shelfOf, withCarried } from './shelves';
-import type { GroupId, ItemId, LayoutMode, Rect, Sx, WallDoc } from './types';
+import { gapFromTv } from './tv';
+import type { AreaId, GroupId, ItemId, LayoutMode, Rect, Sx, WallDoc } from './types';
 
 export type LayoutScope =
   | { readonly kind: 'wall' }
@@ -52,7 +79,9 @@ export type LayoutScope =
    */
   | { readonly kind: 'group'; readonly id: GroupId; readonly within?: 'box' | 'wall' }
   /** The pieces on one shelf, along it (LAYOUT-12). Always Row, bottoms on the shelf. */
-  | { readonly kind: 'shelf'; readonly id: ItemId };
+  | { readonly kind: 'shelf'; readonly id: ItemId }
+  /** The pieces whose center is in one layout area, arranged inside it. A keep-clear area has none. */
+  | { readonly kind: 'area'; readonly id: AreaId };
 
 export type RowAlign = 'top' | 'center' | 'bottom';
 
@@ -66,6 +95,16 @@ export interface LayoutRequestOptions {
   readonly gapY?: Sx;
   /** Row only. */
   readonly rowAlign?: RowAlign;
+  /**
+   * An area run only: the gap to use in place of the area's own (the fit failure's "Use a
+   * N gap", which the session then saves as the area's own). Ignored by other runs.
+   */
+  readonly areaGap?: Sx;
+  /**
+   * A whole-wall run over layout areas: the seed each area uses, by area id. An area not
+   * listed uses `seed`. Ignored when the wall has no usable layout area.
+   */
+  readonly areaSeeds?: Readonly<Record<string, number>>;
 }
 
 /** One thing the engine moves: a piece, or a group as a rigid rectangle. */
@@ -81,7 +120,7 @@ export interface LayoutBlock {
 export interface BuiltLayoutRequest {
   readonly ok: true;
   readonly scope: LayoutScope;
-  /** The movable blocks in reading order: top row first, each row left to right. */
+  /** The movable blocks in reading order: top row first, each row left to right (by id for an areas run in Salon or Symmetric). */
   readonly items: LayoutItem[];
   readonly obstacles: Obstacle[];
   readonly zone: Rect;
@@ -96,6 +135,14 @@ export interface BuiltLayoutRequest {
   readonly lockedInScope: number;
   /** A group run: the group's bounding box before the run, which the result is centered on. */
   readonly groupBox: Rect | null;
+  /**
+   * A whole-wall run over the wall's usable layout areas: one per area, in `areaOrder`. The
+   * job then carries their specs instead of `zone` (which is the arrange area, for reference)
+   * and the engine says where each block went. Left out when the run is one zone.
+   */
+  readonly areas?: readonly AreaRun[];
+  /** A whole-wall run that left out this many layout areas because they overlap another. Left out when none. */
+  readonly skippedAreas?: number;
 }
 
 export type LayoutRequestProblem =
@@ -137,6 +184,15 @@ export function readingOrder<T extends { readonly id: string; readonly rect: Rec
 }
 
 /**
+ * The units at wall level whose center is in layout area `id`: a group, or a shelf with
+ * what is on it, counts by its own box (`areaOfItem`), the others by the piece. Back to front.
+ */
+export function areaUnits(doc: WallDoc, id: string): Unit[] {
+  const held = new Set<string>(itemsInArea(doc, id));
+  return wallUnits(doc).filter((unit) => unit.leaves.some((leaf) => held.has(leaf.id)));
+}
+
+/**
  * The blocks a run over `scope` may move, and how many pieces in scope a lock holds. A
  * block is a unit that no lock holds; a pinned unit's pieces are counted and left alone.
  */
@@ -146,7 +202,14 @@ export function movablePieces(doc: WallDoc, scope: LayoutScope): { movable: Unit
     const children = shelfChildren(doc, scope.id).flatMap((child) => unitOf(doc, child.id) ?? []);
     return { movable: children.filter((unit) => !unit.locked), lockedInScope: children.filter((unit) => unit.locked).length };
   }
-  const all = scope.kind === 'wall' ? wallUnits(doc) : scope.kind === 'selection' ? selectionUnits(doc, scope.ids) : memberUnits(doc, scope.id);
+  const all =
+    scope.kind === 'wall'
+      ? wallUnits(doc)
+      : scope.kind === 'selection'
+        ? selectionUnits(doc, scope.ids)
+        : scope.kind === 'area'
+          ? areaUnits(doc, scope.id)
+          : memberUnits(doc, scope.id);
   const inScope = withoutCarried(doc, all);
   const movable = inScope.filter((unit) => !unit.pinned);
   const lockedInScope = inScope.filter((unit) => unit.pinned).reduce((n, unit) => n + blockOf(doc, unit).members.length, 0);
@@ -168,6 +231,13 @@ export function blockOf(doc: WallDoc, unit: Unit): LayoutBlock {
   return { id: unit.id, rect: union(members.map((member) => member.rect)) ?? unit.rect, members: members.map((member) => member.id) };
 }
 
+/** The keep-outs (doors, windows, fixtures, trim) and the keep-clear areas: what is on the wall whichever way a run is scoped. */
+function wallObstacles(doc: WallDoc): Obstacle[] {
+  const obstacles: Obstacle[] = selectKeepOuts(doc).map((o) => ({ id: o.id, rect: o.rect, clearance: o.clearance }));
+  for (const area of selectClearAreas(doc)) obstacles.push({ id: area.id, rect: area.rect, clearance: sx(0), role: 'void' });
+  return obstacles;
+}
+
 function buildShelfRequest(doc: WallDoc, shelfId: ItemId, options: LayoutRequestOptions): LayoutRequestResult {
   const shelf = shelfOf(doc, shelfId);
   if (shelf === undefined) return { ok: false, reason: 'nothing-to-arrange', lockedInScope: 0 };
@@ -181,7 +251,7 @@ function buildShelfRequest(doc: WallDoc, shelfId: ItemId, options: LayoutRequest
   // From the shelf's top up to the top of the layout area; of the wall, if the shelf is above that.
   const top = shelf.rect.y + shelf.rect.h;
   const wall = wallBounds(doc.wall);
-  const area = selectLayoutArea(doc);
+  const area = selectArrangeArea(doc);
   const areaTop = area === null ? 0 : area.y + area.h;
   const ceiling = areaTop > top ? areaTop : wall.y + wall.h;
   if (ceiling <= top) return { ok: false, reason: 'no-layout-area' };
@@ -189,11 +259,12 @@ function buildShelfRequest(doc: WallDoc, shelfId: ItemId, options: LayoutRequest
 
   const gap = options.gap ?? shelf.childGap;
   const moving = new Set<string>(movable.map((unit) => unit.id));
-  const obstacles: Obstacle[] = selectKeepOuts(doc).map((o) => ({ id: o.id, rect: o.rect, clearance: o.clearance }));
+  const obstacles = wallObstacles(doc);
   for (const item of itemList(doc)) {
     if (moving.has(item.id) || item.id === shelf.id) continue;
     // A locked piece on the same shelf keeps the shelf's gap; anything else, the wall's too.
-    const clearance = item.parentId === shelf.id ? gap : sx(Math.max(gap, doc.constraints.minGap));
+    const base = item.parentId === shelf.id ? gap : sx(Math.max(gap, doc.constraints.minGap));
+    const clearance = item.type === 'tv' ? gapFromTv(base) : base;
     obstacles.push({ id: item.id, rect: item.rect, clearance });
   }
   const opts: LayoutOptions = {
@@ -226,39 +297,57 @@ export function buildLayoutRequest(doc: WallDoc, scope: LayoutScope, options: La
   if (scope.kind === 'group' && (groupOf(doc, scope.id) === undefined || isGroupLocked(doc, scope.id))) {
     return groupOf(doc, scope.id) === undefined ? { ok: false, reason: 'nothing-to-arrange', lockedInScope: 0 } : { ok: false, reason: 'group-locked' };
   }
+  const layoutArea = scope.kind === 'area' ? areaOf(doc, scope.id) : undefined;
+  const usable = scope.kind === 'wall' ? usableAreas(doc) : [];
+  const skipped = scope.kind === 'wall' ? skippedOverlapping(doc) : 0;
+  if (scope.kind === 'area' && layoutArea?.kind !== 'layout') return { ok: false, reason: 'nothing-to-arrange', lockedInScope: 0 };
   const { movable: unordered, lockedInScope } = movablePieces(doc, scope);
   if (unordered.length === 0) return { ok: false, reason: 'nothing-to-arrange', lockedInScope };
-  const area = selectLayoutArea(doc);
+  const area = selectArrangeArea(doc);
   // A group run keeps to the group's own box: the pieces in it now, held or not.
   const groupBox = scope.kind === 'group' ? union(memberUnits(doc, scope.id).map((unit) => blockOf(doc, unit).rect)) : null;
-  const zone = scope.kind === 'group' && scope.within !== 'wall' ? groupBox : area;
+  // An area run keeps to the area, and to the layout area inside it: not into the margins or the trim.
+  const zone = scope.kind === 'group' && scope.within !== 'wall' ? groupBox : scope.kind === 'area' ? (area === null || layoutArea === undefined ? null : intersection(layoutArea.rect, area)) : area;
   if (zone === null) return { ok: false, reason: 'no-layout-area' };
 
-  const gap = options.gap ?? doc.constraints.minGap;
+  const gap = (layoutArea === undefined ? undefined : options.areaGap) ?? layoutArea?.gap ?? options.gap ?? doc.constraints.minGap;
   const perAxis = options.mode === 'grid' && (options.gapX !== undefined || options.gapY !== undefined);
   const gapX = perAxis ? (options.gapX ?? gap) : gap;
   const gapY = perAxis ? (options.gapY ?? gap) : gap;
+  // With layout areas, an area's own gap holds in that area; a staying piece has one clearance, the largest.
+  const ownGaps = usable.flatMap(({ area }) => (area.gap === null ? [] : [area.gap]));
   // Between two pieces the engine keeps at least the smaller of the two; from a piece that
   // is staying put, which may be beside or above, the larger.
-  const minItemGap = sx(Math.min(gapX, gapY));
-  const stayGap = sx(Math.max(gapX, gapY));
+  const runMinGap = sx(Math.min(gapX, gapY));
+  const areas =
+    usable.length === 0
+      ? undefined
+      : areaRuns(usable, { mode: options.mode, seed: options.seed, ...(options.areaSeeds === undefined ? {} : { seeds: options.areaSeeds }), runMinGap, centerline: doc.constraints.centerlineHeight });
+  const minItemGap = sx(Math.min(runMinGap, ...ownGaps));
+  const stayGap = sx(Math.max(gapX, gapY, ...ownGaps));
 
   // A shelf is one block with what is on it: the box around them all.
-  const movable = readingOrder(unordered.map((unit) => blockOf(doc, unit)));
+  const blocksNow = unordered.map((unit) => blockOf(doc, unit));
+  // Over areas in a size-driven mode, which block goes where is settled by size, with ties (equal frames) by the order they
+  // are handed over. In reading order that would follow where the pieces happen to sit, so a re-run of the layout just made
+  // would split them differently. Sorted by id instead, the same pieces give the same job whatever they were doing before.
+  // Grid and Row keep reading order: it is how they decide the order of what they lay out.
+  const byId = areas?.some((run) => run.spec.mode === 'salon' || run.spec.mode === 'symmetric') === true;
+  const movable = byId ? [...blocksNow].sort((p, q) => (p.id < q.id ? -1 : p.id > q.id ? 1 : 0)) : readingOrder(blocksNow);
   const moving = new Set<string>(movable.flatMap((block) => block.members));
-  const obstacles: Obstacle[] = selectKeepOuts(doc).map((o) => ({ id: o.id, rect: o.rect, clearance: o.clearance }));
+  const obstacles = wallObstacles(doc);
   for (const item of itemList(doc)) {
-    if (!moving.has(item.id)) obstacles.push({ id: item.id, rect: item.rect, clearance: stayGap });
+    if (!moving.has(item.id)) obstacles.push({ id: item.id, rect: item.rect, clearance: item.type === 'tv' ? gapFromTv(stayGap) : stayGap });
   }
 
   const opts: LayoutOptions = {
     mode: options.mode,
     // With per-axis gaps the engine's own check uses `gap`, so it is the smaller of the two.
-    gap: perAxis ? minItemGap : gap,
+    gap: perAxis ? runMinGap : gap,
     ...(perAxis ? { gapX, gapY } : {}),
     ...(options.mode === 'row' && options.rowAlign !== undefined ? { rowAlign: options.rowAlign } : {}),
-    // The wall's pieces gather round the centerline; a group's members stay at the group's own height.
-    anchorY: groupBox === null ? doc.constraints.centerlineHeight : sx(groupBox.y + Math.floor(groupBox.h / 2)),
+    // The wall's pieces gather round the centerline, held inside the area for an area run; a group's members stay at the group's own height.
+    anchorY: groupBox !== null ? sx(groupBox.y + Math.floor(groupBox.h / 2)) : scope.kind === 'area' ? sx(Math.min(Math.max(doc.constraints.centerlineHeight, zone.y), zone.y + zone.h)) : doc.constraints.centerlineHeight,
     seed: options.seed,
     quantum: LAYOUT_QUANTUM,
   };
@@ -275,6 +364,8 @@ export function buildLayoutRequest(doc: WallDoc, scope: LayoutScope, options: La
     minItemGap,
     lockedInScope,
     groupBox,
+    ...(areas === undefined ? {} : { areas }),
+    ...(skipped === 0 ? {} : { skippedAreas: skipped }),
   };
 }
 

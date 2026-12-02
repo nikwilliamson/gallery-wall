@@ -6,7 +6,7 @@
 import type { LayoutWarning } from '@salon/layout';
 import { formatDocLength } from './display';
 import type { LayoutScope, RowAlign } from './toLayoutRequest';
-import type { GroupId, LayoutMode, Sx, UnitSystem } from './types';
+import type { AreaId, GroupId, LayoutMode, Sx, UnitSystem } from './types';
 
 export const LAYOUT_MODE_NAMES: Record<LayoutMode, string> = {
   grid: 'Grid',
@@ -45,6 +45,21 @@ export interface LayoutSummary {
   readonly variants?: { readonly index: number; readonly count: number };
   /** A group run: the group whose members were arranged. Left out for a run on the wall. */
   readonly groupId?: GroupId;
+  /** An area run: the layout area whose pieces were arranged. Left out for a run on the wall. */
+  readonly areaId?: AreaId;
+  /**
+   * A whole-wall run over layout areas: what each got, in `areaOrder`. Then `warnings` is empty
+   * (each area's own are here) and `variants` is left out: each area has its own pool.
+   */
+  readonly areas?: ReadonlyArray<{
+    readonly id: AreaId;
+    readonly name: string;
+    readonly pieces: number;
+    readonly warnings: readonly LayoutWarning[];
+    readonly variants?: { readonly index: number; readonly count: number };
+  }>;
+  /** A whole-wall run that left out layout areas because they overlap another layout area. */
+  readonly skippedAreas?: boolean;
 }
 
 /** A run whose pieces did not fit. Nothing was moved. */
@@ -58,13 +73,25 @@ export interface LayoutFitFailure {
   readonly overflowH: Sx;
   /** The largest gap at which the same pieces fit, if there is one. */
   readonly gapThatFits: Sx | null;
+  /**
+   * The area's name, which the message names: an area run's, or the area a whole-wall run
+   * over layout areas could not arrange.
+   */
+  readonly areaName?: string;
+  /** A whole-wall run over layout areas in which this many pieces fit no area at all. */
+  readonly tooBigForAnyArea?: number;
 }
 
 const count = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
+const capital = (text: string): string => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
 
-/** "Arrange 12 pieces: Grid", or "Arrange Group 1: Row" for a group run: the undo step's label. */
-export function layoutCommitLabel(pieces: number, mode: LayoutMode, groupName?: string): string {
-  return `Arrange ${groupName ?? count(pieces, 'piece', 'pieces')}: ${LAYOUT_MODE_NAMES[mode]}`;
+/**
+ * "Arrange 12 pieces: Grid", "Arrange Group 1: Row" for a group run, or "Arrange 6 pieces in
+ * Between the doors: Salon" for an area run: the undo step's label.
+ */
+export function layoutCommitLabel(pieces: number, mode: LayoutMode, groupName?: string, areaName?: string): string {
+  const what = groupName ?? (areaName === undefined ? count(pieces, 'piece', 'pieces') : `${count(pieces, 'piece', 'pieces')} in ${areaName}`);
+  return `Arrange ${what}: ${LAYOUT_MODE_NAMES[mode]}`;
 }
 
 /** One engine warning in plain words. */
@@ -96,7 +123,14 @@ export function describeWarning(warning: LayoutWarning, summary: Pick<LayoutSumm
  */
 export function describeSummary(summary: LayoutSummary, unit: UnitSystem): string[] {
   const lines = [`Arranged ${count(summary.pieces, 'piece', 'pieces')}.`];
+  // Over layout areas: where the pieces went (an area with none is left out), then each area's own warnings under its name.
+  const placed = (summary.areas ?? []).filter((area) => area.pieces > 0);
+  if (placed.length > 0) lines.push(`${placed.map((area) => `${area.pieces} in ${area.name}`).join(', ')}.`);
+  for (const area of summary.areas ?? []) {
+    for (const warning of area.warnings) lines.push(`${area.name}: ${describeWarning(warning, summary, unit)}`);
+  }
   for (const warning of summary.warnings) lines.push(describeWarning(warning, summary, unit));
+  if (summary.skippedAreas === true) lines.push('Overlapping areas were skipped.');
   if (summary.lockedLeft > 0) lines.push(`${count(summary.lockedLeft, 'locked piece', 'locked pieces')} stayed put.`);
   if (summary.gap < summary.minGap) {
     lines.push(
@@ -133,12 +167,42 @@ export const ARRANGE_WITHIN_WALL = 'Arrange within the whole wall instead';
 /**
  * A fit failure in plain words. It never suggests a bigger layout area: there is none to
  * grow. A group run that was held to the group's own box says so, and offers the whole wall.
+ * An area run names the area and offers no wall retry: the pieces belong to that area.
  */
 export function describeFailure(failure: LayoutFitFailure, unit: UnitSystem): FailureMessage {
   const these = failure.pieces === 1 ? 'This piece' : 'These pieces';
   const gapAction = failure.gapThatFits === null ? null : `Use a ${formatDocLength(failure.gapThatFits, unit)} gap`;
   const inBox = failure.scope.kind === 'group' && failure.scope.within !== 'wall';
   const wallAction = inBox ? ARRANGE_WITHIN_WALL : null;
+  const area = failure.scope.kind === 'area' ? (failure.areaName ?? 'this area') : (failure.areaName ?? null);
+  if (failure.tooBigForAnyArea !== undefined) {
+    const n = failure.tooBigForAnyArea;
+    return {
+      text: `${count(n, 'piece', 'pieces')} ${n === 1 ? 'is' : 'are'} too big for any layout area.`,
+      advice: 'Enlarge an area, or remove the areas to arrange across the whole wall.',
+      gapAction: null,
+      wallAction: null,
+    };
+  }
+  if (area !== null) {
+    // A whole-wall run chose the pieces for this area itself, so there is no moving them by hand.
+    const elsewhere = failure.scope.kind === 'area' ? 'move some pieces to another area' : 'select fewer pieces';
+    if (failure.reason === 'blocked') {
+      return {
+        text: `${failure.pieces === 1 ? 'It’d' : 'They’d'} fit ${area} if it were empty, but what else is there leaves too little clear space.`,
+        advice: gapAction === null ? `${capital(elsewhere)}, or enlarge the area.` : `Use a smaller gap, ${elsewhere}, or enlarge the area.`,
+        gapAction,
+        wallAction: null,
+      };
+    }
+    const need = failure.pieces === 1 ? 'needs' : 'need';
+    return {
+      text: `${these} ${need} ${formatDocLength(failure.overflowW, unit)} more width and ${formatDocLength(failure.overflowH, unit)} more height ${atGap(failure.gaps, unit)} than ${area} has.`,
+      advice: gapAction === null ? `${capital(elsewhere)}, or enlarge the area.` : `Use a smaller gap, ${elsewhere}, or enlarge the area.`,
+      gapAction,
+      wallAction: null,
+    };
+  }
   if (failure.reason === 'blocked') {
     if (inBox) {
       return {
@@ -195,6 +259,9 @@ export function describeSymmetricSeed(seed: number, variants?: { readonly index:
   if (variants !== undefined && variants.count > 0) return `Layout ${variants.index + 1} of ${variants.count}`;
   return `Layout ${Math.max(0, seed) + 1}`;
 }
+
+/** What the hint beside Shuffle says after a whole-wall run over layout areas: there is no single "Layout N of M" then. */
+export const SHUFFLE_STEPS_AREAS = 'Shuffle steps each area to its next layout.';
 
 export const SHUFFLE_ONE_LAYOUT = 'These pieces have one mirrored layout, so there is nothing to shuffle.';
 

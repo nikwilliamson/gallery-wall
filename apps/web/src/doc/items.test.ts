@@ -1,7 +1,7 @@
 import { inches, rect, separation } from '@salon/geometry';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { createCanvas, createEmptyDoc, createFrame } from './defaults';
+import { createCanvas, createEmptyDoc, createFrame, createTv } from './defaults';
 import {
   defaultItemRect,
   gridCornerForCenter,
@@ -16,6 +16,7 @@ import {
 } from './items';
 import { createDoor, createFixtureFromPreset } from './presets';
 import { createSampleDoc } from './testing';
+import { TV_CLEARANCE } from './tv';
 import type { Fixture, FixtureId, GalleryItem, ItemId, WallDoc } from './types';
 
 function withItems(doc: WallDoc, items: GalleryItem[]): WallDoc {
@@ -193,6 +194,15 @@ describe('defaultItemRect', () => {
     const loose = createEmptyDoc();
     withItems(loose, [createFrame(first)]);
     expect(defaultItemRect(loose, W, H).x).toBe(first.x + PLACEMENT_STEP);
+  });
+
+  it('keeps the TV clearance, not just the minimum gap, from a locked TV', () => {
+    const doc = createEmptyDoc();
+    const first = defaultItemRect(doc, W, H);
+    withItems(doc, [createTv(first, { locked: true })]);
+    const at = defaultItemRect(doc, W, H);
+    expect(at).toEqual(rect(first.x + W + TV_CLEARANCE, first.y, W, H));
+    expect(separation(at, first)).toBe(TV_CLEARANCE);
   });
 
   it('wraps to the left of the area when everything to the right is taken', () => {

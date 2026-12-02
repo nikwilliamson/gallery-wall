@@ -15,14 +15,14 @@
  * column of a given width on each side. It is as tall as the obstacle, so the
  * columns line up with a TV's top and bottom; if that is more than the frames
  * need (a door), it is only as tall as they need, centered on the anchor
- * height. When the two columns cannot hold every frame, a second box is added:
- * a band above the obstacle, as wide as the obstacle and as tall as the tallest
- * left-over frame that fits there. Nothing is planned below a centerpiece:
+ * height. When the two columns cannot hold every frame and the obstacle is short
+ * (not a door), a second box is added: a band above the obstacle, as wide as the
+ * obstacle and as tall as the tallest left-over frame that fits there. Nothing is planned below a centerpiece:
  * under a TV there is furniture.
  */
 import type { LayoutItem } from '../types';
 import { ceilQ, clamp, floorQ, grow, right, roundQ, top, type Box } from './box';
-import type { Env, Fixture, Plan } from './plan';
+import { isShortCenter, type Env, type Fixture, type Plan } from './plan';
 
 /** The area the frames need, each with half a gap around it. */
 export function haloArea(items: readonly LayoutItem[], gap: number): number {
@@ -84,13 +84,15 @@ export function centerTargets(
     y1 = cy + h / 2;
   } else {
     // The columns take the largest frames that fit them; the rest go in a row above.
+    // Only a short obstacle (a TV) has a band above it; above a door the wall is left bare.
+    const bandAllowed = isShortCenter(env, center, bySize);
     let used = 0;
     let tallest = 0;
     const roomAbove = top(zone) - top(keepOut);
     for (const it of bySize) {
       const a = (it.w + gap) * (it.h + gap);
       if (used + a <= columns && it.w <= s) used += a;
-      else if (it.h <= roomAbove) tallest = Math.max(tallest, it.h);
+      else if (bandAllowed && it.h <= roomAbove) tallest = Math.max(tallest, it.h);
     }
     if (tallest > 0) band = { x: ceilQ(o.x, q), y: ceilQ(top(keepOut), q), w: Math.max(q, floorQ(o.w, q)), h: tallest };
   }

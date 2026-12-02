@@ -8,11 +8,12 @@ import type { Point, Viewport } from '../canvas/viewport';
 import type { Orientation } from '../doc/framing';
 import type { LayoutFitFailure, LayoutSummary } from '../doc/layoutMessages';
 import type { RowAlign } from '../doc/toLayoutRequest';
-import type { FixtureId, GroupId, ItemId, LayoutMode, Sx } from '../doc/types';
+import type { AreaId, FixtureId, GroupId, ItemId, LayoutMode, Sx } from '../doc/types';
 import type { AlignTarget, DistributeBy } from '../interaction/arrange';
 import { NO_SCALE_CUE, sameScaleCue, type ScaleCuePrefs } from './scaleCuePrefs';
 
-export type SelectableId = ItemId | FixtureId | GroupId;
+/** What can be selected: a gallery item, a wall feature, a group, or a layout or keep-clear area (always alone). */
+export type SelectableId = ItemId | FixtureId | GroupId | AreaId;
 
 export type { AlignTarget, DistributeBy } from '../interaction/arrange';
 
@@ -22,7 +23,7 @@ export type { AlignTarget, DistributeBy } from '../interaction/arrange';
  * and the panel stops showing it. `groupId` is set on a group run (A-15): its outcome
  * shows in that group's inspector, and a run on the wall shows in "Arrange automatically".
  * A run along a shelf (LAYOUT-12) carries the shelf's id there in the same way, and shows
- * in the shelf's inspector.
+ * in the shelf's inspector, and one inside a layout area carries the area's id, for the area's.
  */
 export type LayoutRunState =
   | { readonly status: 'idle' }
@@ -31,8 +32,8 @@ export type LayoutRunState =
   | { readonly status: 'failed'; readonly failure: LayoutFitFailure; readonly revision: number; readonly groupId?: LayoutRunOwner }
   | { readonly status: 'error'; readonly mode: LayoutMode | null; readonly message: string; readonly revision: number; readonly groupId?: LayoutRunOwner };
 
-/** Whose inspector a run's outcome shows in: a group, or a shelf. */
-export type LayoutRunOwner = GroupId | ItemId;
+/** Whose inspector a run's outcome shows in: a group, a shelf or a layout area. */
+export type LayoutRunOwner = GroupId | ItemId | AreaId;
 
 export const LAYOUT_IDLE: LayoutRunState = { status: 'idle' };
 
@@ -40,8 +41,8 @@ export interface UiState {
   /** Null until the canvas has been measured and the wall fitted to it. */
   readonly viewport: Viewport | null;
   /**
-   * Selected items, fixtures and groups in the order they were picked: plain ids, told
-   * apart by which part of the doc has them (see `interaction/selection.ts`).
+   * Selected items, fixtures and groups in the order they were picked, or one area on its
+   * own: plain ids, told apart by which part of the doc has them (see `interaction/selection.ts`).
    */
   readonly selection: readonly SelectableId[];
   /**

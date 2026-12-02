@@ -1,5 +1,6 @@
 import { inches, rect, snapLines } from '@salon/geometry';
 import { describe, expect, it } from 'vitest';
+import { createArea, withArea } from '../doc/areas';
 import { createEmptyDoc, createFrame } from '../doc/defaults';
 import { newFixtureId, newItemId } from '../doc/ids';
 import type { ItemId, WallDoc } from '../doc/types';
@@ -107,6 +108,43 @@ describe('snapSourceOf and snapContext', () => {
 
   it('is null for a scene with nothing to snap to', () => {
     expect(snapContext({ pieces: [], wall: { x: 0, y: 0, w: 100, h: 100 }, quantum: 2 }, [], false)).toBeNull();
+  });
+});
+
+describe('snapping with areas', () => {
+  /** The wall above with a layout area `la` (30".."70" x 30".."60") and a keep-clear area `kc` (80".."92" x 10".."30"). */
+  function withAreas(): WallDoc {
+    const base = wall();
+    const one = withArea(base, createArea(base, 'layout', rect(inches(30), inches(30), inches(40), inches(30)), 'LA', () => 'la'));
+    return withArea(one, createArea(one, 'clear', rect(inches(80), inches(10), inches(12), inches(20)), 'KC', () => 'kc'));
+  }
+  const xLines = (ctx: ReturnType<typeof context>, kind: string) =>
+    snapLines(ctx.index)
+      .filter((l) => l.axis === 'x' && l.kind === kind)
+      .map((l) => `${l.pos2 / 32}${l.sourceId === undefined ? '' : `:${l.sourceId}`}`);
+
+  it('gives the doc’s areas, of both kinds, to the snap source', () => {
+    expect(snapSourceOf(withAreas()).areas).toEqual([
+      { id: 'la', rect: rect(inches(30), inches(30), inches(40), inches(30)), kind: 'layout' },
+      { id: 'kc', rect: rect(inches(80), inches(10), inches(12), inches(20)), kind: 'clear' },
+    ]);
+  });
+
+  it('a moving piece snaps to a layout area’s edges and center, not to a keep-clear area', () => {
+    const ctx = context(sceneOf(withAreas()), ['a']);
+    expect(xLines(ctx, 'area-edge')).toEqual(['3', '30:la', '70:la', '141']);
+    expect(xLines(ctx, 'area-center')).toEqual(['50:la', '72']);
+    expect(snapLines(ctx.index).some((l) => l.sourceId === 'kc')).toBe(false);
+  });
+
+  it('a moving area snaps to the wall’s edges, the features’ edges and the other areas, and never to a piece', () => {
+    const ctx = context(sceneOf(withAreas()), ['la']);
+    expect(xLines(ctx, 'fixture-edge')).toEqual(['0:wall', '100:switch', expect.stringMatching(/^102\.75/), '144:wall']);
+    expect(xLines(ctx, 'area-edge')).toEqual(['3', '80:kc', '92:kc', '141']);
+    expect(snapLines(ctx.index).some((l) => l.sourceId === 'a' || l.sourceId === 'b' || l.sourceId === 'la' || l.kind === 'gap' || l.kind === 'edge')).toBe(false);
+    // Its readouts measure to the wall alone, and are judged by no rule.
+    expect(ctx.statics).toEqual([]);
+    expect(readoutsFor({ x: inches(30), y: inches(30), w: inches(40), h: inches(30) }, ctx).left).toMatchObject({ distance: inches(30), toKind: 'wall', mark: 'plain' });
   });
 });
 

@@ -1,4 +1,4 @@
-import { inches, wallBounds } from '@salon/geometry';
+import { contains, inches, wallBounds } from '@salon/geometry';
 import { distribute } from '@salon/layout';
 import { describe, expect, it } from 'vitest';
 import { selectCollisions } from '../../doc/collisions';
@@ -7,7 +7,7 @@ import { createEmptyDoc } from '../../doc/defaults';
 import { addCustomRow, EMPTY_PICKER, setOrientation, setQuantity, type PickerState } from '../../doc/framePicker';
 import { newDocId } from '../../doc/ids';
 import { parseDoc } from '../../doc/schema';
-import type { WallDoc } from '../../doc/types';
+import type { AreaId, WallDoc } from '../../doc/types';
 import { createWallEditStore } from '../../wallEdit/wallEditStore';
 import { handleRequest } from '../../worker/handleRequest';
 import type { LayoutJob, LayoutOutcome } from '../../worker/protocol';
@@ -132,6 +132,49 @@ describe('addPickedPieces', () => {
     stores.doc.getState().redo();
     expect(stores.doc.getState().doc.items).toEqual(after.items);
     expect(stores.doc.getState().doc.zone.lastMode).toBe('salon');
+  });
+
+  it('arranging on the example room splits the pieces across its two layout areas, as ONE undo step', async () => {
+    const stores = rig(createDefaultWall());
+    const before = stores.doc.getState().doc;
+    const picked = [
+      ['frame:16x20', 2],
+      ['frame:11x14', 4],
+      ['frame:8x10', 6],
+      ['frame:5x7', 4],
+    ].reduce((p, [id, n]) => setQuantity(p, id as string, n as number), EMPTY_PICKER);
+    stores.wallEdit.getState().setPicker(picked);
+
+    const result = await addPickedPieces(stores);
+    const after = stores.doc.getState().doc;
+    expect(result.arranged).toBe('committed');
+    expect(frames(after)).toHaveLength(16);
+    // Every frame is wholly inside one layout area, and both areas have some.
+    const areas = after.areaOrder.map((id) => after.areas[id] as WallDoc['areas'][AreaId]);
+    expect(areas.map((area) => area.name)).toEqual(['Between the doors', 'Right of the door']);
+    const inArea = frames(after).map((frame) => areas.findIndex((area) => contains(area.rect, frame.rect)));
+    expect(inArea.every((i) => i >= 0)).toBe(true);
+    expect(new Set(inArea)).toEqual(new Set([0, 1]));
+    expect(selectCollisions(after)).toEqual([]);
+    expect(tvOf(after)).toEqual(tvOf(before));
+    expect(after.zone.lastMode).toBe('salon');
+    // Each area's seed is written, and the summary says where the pieces went.
+    const layout = stores.ui.getState().layout;
+    if (layout.status !== 'done') throw new Error('expected a result');
+    expect(layout.summary.areas?.map((a) => a.name)).toEqual(['Between the doors', 'Right of the door']);
+    expect(layout.summary.areas?.reduce((n, a) => n + a.pieces, 0)).toBe(16);
+    for (const entry of layout.summary.areas ?? []) expect(after.areas[entry.id]?.layoutSeed).toBe(entry.variants?.index);
+
+    // One step: undo takes the pieces and the arrangement away together (areas and their seeds included), redo puts both back.
+    expect(labels(stores)).toEqual(['Add and arrange 16 pieces']);
+    stores.doc.getState().undo();
+    expect(stores.doc.getState().doc.items).toEqual(before.items);
+    expect(stores.doc.getState().doc.areas).toEqual(before.areas);
+    expect(stores.doc.getState().doc.zone).toEqual(before.zone);
+    expect(stores.doc.getState().canUndo).toBe(false);
+    stores.doc.getState().redo();
+    expect(stores.doc.getState().doc.items).toEqual(after.items);
+    expect(stores.doc.getState().doc.areas).toEqual(after.areas);
   });
 
   it('with arranging off: adds them by the default placement, selected, as one step, and runs nothing', async () => {

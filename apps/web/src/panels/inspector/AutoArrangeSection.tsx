@@ -1,14 +1,19 @@
-import { ChevronDown, ChevronRight, Shuffle } from 'lucide-react';
-import { useState } from 'react';
+import { Ban, ChevronDown, ChevronRight, Shuffle, Sparkles, SquareDashed } from 'lucide-react';
+import { useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { layoutSession } from '../../app/layoutSession';
-import { describeSalonSeed, describeSymmetricSeed, shuffleBlockedReason } from '../../doc/layoutMessages';
+import { layoutAreas } from '../../doc/areas';
+import { describeSalonSeed, describeSymmetricSeed, SHUFFLE_STEPS_AREAS, shuffleBlockedReason } from '../../doc/layoutMessages';
+import { usableAreas } from '../../doc/toAreasRequest';
 import type { LayoutScope, RowAlign } from '../../doc/toLayoutRequest';
+import { MAX_AREAS } from '../../doc/limits';
+import { suggestAreas } from '../../doc/suggestAreas';
 import type { LayoutMode } from '../../doc/types';
+import { addAreaAndSelect, addSuggestedAreas } from '../../store/actions/areas';
 import { runAutoLayout, scopeChoice } from '../../store/actions/layout';
-import { useDocStore } from '../../store/useDocStore';
+import { docStore, useDocStore } from '../../store/useDocStore';
 import { uiStore, useUiStore } from '../../store/useUiStore';
 import { CheckField } from './fields';
 import { LAYOUT_MODES, LayoutRunStatus } from './LayoutRunStatus';
@@ -66,6 +71,48 @@ function Choice<T extends string>({
   );
 }
 
+/**
+ * Marking out the wall: a layout area, a keep-clear area (each added where a new one goes,
+ * and selected, so its handles and inspector are there to place it), or the layout areas
+ * the wall's openings suggest, all at once.
+ */
+function AreaButtons() {
+  const doc = useDocStore((s) => s.doc);
+  const suggested = useMemo(() => suggestAreas(doc).length, [doc]);
+  const full = doc.areaOrder.length >= MAX_AREAS ? `A wall holds up to ${MAX_AREAS} areas. Remove one to add another.` : null;
+  const nothingToSuggest = full ?? (suggested === 0 ? 'Nothing to suggest: every clear stretch of wall that is big enough already has a layout area.' : null);
+  const add = (kind: 'layout' | 'clear'): void => {
+    addAreaAndSelect(docStore, uiStore, kind);
+  };
+  return (
+    <div className="flex flex-col gap-1">
+      <p id={`${AUTO_ARRANGE_ID}-areas`} className={FIELD_LABEL}>
+        Areas
+      </p>
+      <div role="group" aria-labelledby={`${AUTO_ARRANGE_ID}-areas`} className="flex flex-wrap gap-1">
+        <span title={full ?? 'Mark out a part of the wall to arrange on its own'}>
+          <Button variant="outline" size="xs" disabled={full !== null} onClick={() => add('layout')}>
+            <SquareDashed data-icon="inline-start" />
+            Add layout area
+          </Button>
+        </span>
+        <span title={full ?? 'Mark out a part of the wall that arranging keeps empty'}>
+          <Button variant="outline" size="xs" disabled={full !== null} onClick={() => add('clear')}>
+            <Ban data-icon="inline-start" />
+            Add keep-clear area
+          </Button>
+        </span>
+        <span title={nothingToSuggest ?? `Add ${suggested === 1 ? 'the layout area' : `${suggested} layout areas`} the doors and windows leave room for`}>
+          <Button variant="outline" size="xs" disabled={nothingToSuggest !== null} data-blocked={nothingToSuggest ?? undefined} onClick={() => addSuggestedAreas(docStore)}>
+            <Sparkles data-icon="inline-start" />
+            Suggest areas
+          </Button>
+        </span>
+      </div>
+    </div>
+  );
+}
+
 const ROW_ALIGNS: ReadonlyArray<{ value: RowAlign; text: string }> = [
   { value: 'top', text: 'Top' },
   { value: 'center', text: 'Center' },
@@ -100,6 +147,9 @@ export function AutoArrangeSection({ collapsible }: { collapsible: boolean }) {
   const gap = layoutGap ?? doc.constraints.minGap;
   const { lastMode, seed } = doc.zone;
   const open = !collapsible || panelOpen;
+  const hasLayoutAreas = layoutAreas(doc).length > 0;
+  // A whole-wall run over layout areas steps each area through its own pool: there is no one "Layout N of M".
+  const areasRun = useMemo(() => usableAreas(doc).length > 0, [doc]) && scopeKind === 'wall';
   const nothing = pieces === 0 ? (Object.keys(doc.items).length === 0 ? 'Add some pieces to the wall first.' : 'Every piece is locked, so there is nothing to arrange.') : null;
 
   const run = (mode: LayoutMode, shuffle = false): void => {
@@ -110,8 +160,10 @@ export function AutoArrangeSection({ collapsible }: { collapsible: boolean }) {
   // A group's own run reports in that group's inspector, not here.
   const wallLayout = layout.status !== 'idle' && layout.groupId !== undefined ? ({ status: 'idle' } as const) : layout;
   // The engine's own count belongs to the run that is still on screen; after that, the seed is all there is.
-  const variants =
-    wallLayout.status === 'done' && wallLayout.revision === revision && wallLayout.summary.mode === lastMode ? wallLayout.summary.variants : undefined;
+  const shown = wallLayout.status === 'done' && wallLayout.revision === revision && wallLayout.summary.mode === lastMode ? wallLayout.summary : undefined;
+  // Over areas the most layouts any area has says whether Shuffle has anything to show.
+  const areaPools = (shown?.areas ?? []).flatMap((area) => (area.pieces > 0 && area.variants !== undefined ? [area.variants.count] : []));
+  const variants = areasRun ? (areaPools.length === 0 ? undefined : { index: 0, count: Math.max(...areaPools) }) : shown?.variants;
   // Shuffle shows the next layout of the mode last used: Salon's, or Symmetric's when it has more than one.
   const shuffleBlocked = nothing ?? shuffleBlockedReason(lastMode, variants, 'Arrange with Salon or Symmetric first, then shuffle for another layout.');
   const shuffleMode: LayoutMode = lastMode === 'symmetric' ? 'symmetric' : 'salon';
@@ -151,6 +203,12 @@ export function AutoArrangeSection({ collapsible }: { collapsible: boolean }) {
             ]}
             onChange={(kind) => setPicked({ key: selectionKey, kind })}
           />
+          {scopeKind === 'wall' && hasLayoutAreas && (
+            <p data-testid="areas-hint" className="-mt-1 text-xs text-muted-foreground">
+              Pieces go to the area they fit best.
+            </p>
+          )}
+          <AreaButtons />
           <LengthField
             label="Gap"
             value={gap}
@@ -210,11 +268,13 @@ export function AutoArrangeSection({ collapsible }: { collapsible: boolean }) {
             </span>
             <p data-testid="layout-hint" className="min-w-0 text-xs text-muted-foreground">
               {nothing ??
-                (lastMode === 'salon'
-                  ? describeSalonSeed(seed, variants)
-                  : lastMode === 'symmetric'
-                    ? describeSymmetricSeed(seed, variants)
-                    : `${pieces} ${pieces === 1 ? 'piece' : 'pieces'} to arrange`)}
+                (lastMode === 'salon' || lastMode === 'symmetric'
+                  ? areasRun
+                    ? SHUFFLE_STEPS_AREAS
+                    : lastMode === 'salon'
+                      ? describeSalonSeed(seed, variants)
+                      : describeSymmetricSeed(seed, variants)
+                  : `${pieces} ${pieces === 1 ? 'piece' : 'pieces'} to arrange`)}
             </p>
           </div>
           <LayoutRunStatus layout={wallLayout} revision={revision} unit={unit} />

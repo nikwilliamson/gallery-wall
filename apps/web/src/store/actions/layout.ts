@@ -5,7 +5,7 @@
  */
 import type { LayoutFitFailure } from '../../doc/layoutMessages';
 import { movablePieces, type LayoutScope } from '../../doc/toLayoutRequest';
-import type { LayoutMode, WallDoc } from '../../doc/types';
+import type { LayoutMode, Sx, WallDoc } from '../../doc/types';
 import { selectAllIds } from '../../interaction/selection';
 import type { LayoutSession, RunOptions, RunOutcome } from '../layoutSession';
 import type { UiState, UiStore } from '../uiStore';
@@ -22,15 +22,22 @@ export function panelOptions(ui: Pick<UiState, 'layoutGap' | 'layoutGridGaps' | 
   };
 }
 
-/** Runs `mode` over `scope` with the panel's settings. Shuffle shows Salon's next layout. */
+/**
+ * Runs `mode` over `scope` with the panel's settings. Shuffle shows Salon's next layout.
+ * `areaGap` (an area run) is a gap to use and keep as the area's own.
+ */
 export function runAutoLayout(
   session: LayoutSession,
   ui: UiStore,
   scope: LayoutScope,
   mode: LayoutMode,
-  options: { shuffle?: boolean } = {},
+  options: { shuffle?: boolean; areaGap?: Sx } = {},
 ): Promise<RunOutcome> {
-  return session.run(scope, mode, { ...panelOptions(ui.getState(), mode), ...(options.shuffle === true ? { shuffle: true } : {}) });
+  return session.run(scope, mode, {
+    ...panelOptions(ui.getState(), mode),
+    ...(options.shuffle === true ? { shuffle: true } : {}),
+    ...(options.areaGap === undefined ? {} : { areaGap: options.areaGap }),
+  });
 }
 
 /**
@@ -48,11 +55,16 @@ export function retryWithinWall(session: LayoutSession, ui: UiStore, failure: La
  * The fit failure's "Use a 1 1/4" gap" button: makes that the panel's gap (one gap, so a
  * grid's two are dropped) and runs the same mode over the same pieces again. The wall's
  * own minimum gap is not touched.
+ *
+ * A run in a layout area goes by the area's own gap when it has one, so the panel's would
+ * change nothing there: that retry sets the AREA's gap instead, saved with the result as
+ * one undo step, and leaves the panel's gap as it was.
  */
 export function retryWithGapThatFits(session: LayoutSession, ui: UiStore, failure: LayoutFitFailure): Promise<RunOutcome> | null {
   if (failure.gapThatFits === null) return null;
-  ui.getState().setLayoutGap(failure.gapThatFits);
   ui.getState().setLayoutGridGaps(null);
+  if (failure.scope.kind === 'area') return runAutoLayout(session, ui, failure.scope, failure.mode, { areaGap: failure.gapThatFits });
+  ui.getState().setLayoutGap(failure.gapThatFits);
   return runAutoLayout(session, ui, failure.scope, failure.mode);
 }
 

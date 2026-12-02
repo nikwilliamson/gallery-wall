@@ -1,6 +1,7 @@
 import { inches, rect } from '@salon/geometry';
 import { describe, expect, it } from 'vitest';
 import {
+  checkAreaSide,
   checkBandFits,
   checkCasing,
   checkCenterline,
@@ -66,6 +67,20 @@ describe('field checks', () => {
     expect(checkSpacing(ctx)(inches(0))).toBeNull();
     expect(checkSpacing(ctx)(inches(96))).toBeNull();
     expect(checkSpacing(ctx)(inches(97))).toBe('That is bigger than the wall (144" × 96")');
+  });
+
+  it('keeps an area at least 12" each way and no bigger than the wall', () => {
+    expect(checkAreaSide('w', ctx)(inches(12))).toBeNull();
+    expect(checkAreaSide('w', ctx)(inches(144))).toBeNull();
+    expect(checkAreaSide('w', ctx)(inches(11))).toBe('An area is at least 12" each way');
+    expect(checkAreaSide('w', ctx)(inches(145))).toBe('An area can\'t be wider than the wall (144")');
+    expect(checkAreaSide('h', ctx)(inches(96))).toBeNull();
+    expect(checkAreaSide('h', ctx)(inches(97))).toBe('An area can\'t be taller than the wall (96")');
+  });
+
+  it('holds the ceiling margin to the same limit: it is a margin, set like the edge margin', () => {
+    expect(checkSpacing(ctx)(inches(12))).toBeNull();
+    expect(checkSpacing(ctx)(inches(97))).not.toBeNull();
   });
 });
 

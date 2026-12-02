@@ -10,7 +10,7 @@ import { settleShelves } from '../../doc/shelves';
 import type { GalleryItem, ItemId, WallDoc } from '../../doc/types';
 import type { CommitOptions, DocStore } from '../docStore';
 
-/** Makes `next` the store's doc as one commit. Only items, the z-order, groups and position references are carried over. */
+/** Makes `next` the store's doc as one commit. Only items, the z-order, groups, areas and position references are carried over. */
 export function commitDoc(store: DocStore, label: string, next: WallDoc, options?: CommitOptions): void {
   const { doc } = store.getState();
   if (next === doc) return;
@@ -19,6 +19,8 @@ export function commitDoc(store: DocStore, label: string, next: WallDoc, options
     (draft) => {
       if (next.items !== doc.items) draft.items = castDraft(next.items);
       if (next.groups !== doc.groups) draft.groups = castDraft(next.groups);
+      if (next.areas !== doc.areas) draft.areas = castDraft(next.areas);
+      if (next.areaOrder !== doc.areaOrder) draft.areaOrder = [...next.areaOrder];
       if (next.itemOrder !== doc.itemOrder) draft.itemOrder = [...next.itemOrder];
       if (next.positionRefs !== doc.positionRefs) {
         if (next.positionRefs === undefined) delete draft.positionRefs;

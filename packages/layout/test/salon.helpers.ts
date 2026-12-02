@@ -21,6 +21,8 @@ export const salonOpts = (seed = 0, extra: Partial<LayoutOptions> = {}): LayoutO
 
 export const item = (id: string, w: number, h: number): LayoutItem => ({ id, w: sx(w), h: sx(h) });
 export const obstacle = (id: string, r: Rect, clearance = 0): Obstacle => ({ id, rect: r, clearance: sx(clearance) });
+/** An empty stretch of wall to keep clear: an obstacle with the 'void' role. */
+export const voidArea = (id: string, r: Rect, clearance = 0): Obstacle => ({ ...obstacle(id, r, clearance), role: 'void' });
 
 /** A 100" x 100" zone at the origin: round numbers for hand-checked cases. */
 export const SQUARE = rect(0, 0, 100 * IN, 100 * IN);

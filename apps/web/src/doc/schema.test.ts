@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { inches, rect } from '@salon/geometry';
 import { createEmptyDoc, createFrame } from './defaults';
 import { newItemId } from './ids';
-import { MAX_BAND, MAX_CONSTRAINT, MAX_DIAGONAL_INCHES, MAX_FIXTURES, MAX_GROUPS, MAX_ITEMS, MAX_LABEL_LENGTH, MAX_LENGTH, MAX_POSITION } from './limits';
+import { MAX_AREAS, MAX_BAND, MAX_CONSTRAINT, MAX_DIAGONAL_INCHES, MAX_FIXTURES, MAX_GROUPS, MAX_ITEMS, MAX_LABEL_LENGTH, MAX_LENGTH, MAX_POSITION } from './limits';
 import { parseDoc } from './schema';
 import { createSampleDoc } from './testing';
 
@@ -368,7 +368,7 @@ describe('bounds (M5): accepted at the limit, rejected just past it', () => {
     },
   );
 
-  it.each(['constraints.minGap', 'constraints.edgeMargin', 'constraints.fixtureClearance', 'constraints.centerlineHeight'])('%s: zero to 20 ft', (path) => {
+  it.each(['constraints.minGap', 'constraints.edgeMargin', 'constraints.ceilingMargin', 'constraints.fixtureClearance', 'constraints.centerlineHeight'])('%s: zero to 20 ft', (path) => {
     check(path, MAX_CONSTRAINT, MAX_CONSTRAINT + 1, /at most 3840 sixteenths \(20 ft\)/);
     check(path, 0, -1, NOT_NEGATIVE);
   });
@@ -476,7 +476,7 @@ describe('integrity (M5)', () => {
     const doc = raw();
     const fixtures = doc['fixtures'] as Json;
     fixtures['item1'] = { ...(fixtures['fixture1'] as Json), id: 'item1' };
-    expect(errorsOf(doc)).toEqual(['fixtures.item1.id: "item1" is also the id of a piece; ids must be unique across pieces, wall features and groups']);
+    expect(errorsOf(doc)).toEqual(['fixtures.item1.id: "item1" is also the id of a piece; ids must be unique across pieces, wall features, groups and areas']);
 
     const grouped = raw();
     const groups = grouped['groups'] as Json;
@@ -484,7 +484,7 @@ describe('integrity (M5)', () => {
     // A group whose id is a piece's id: `memberIds` and `positionRefs` could not tell them apart.
     groups['item7'] = { id: 'item7', name: 'Clash', memberIds: ['item7'], parentGroupId: null, locked: false, layoutMode: null, layoutSeed: 0 };
     (items['item7'] as Json)['groupId'] = 'item7';
-    expect(errorsOf(grouped)).toContain('groups.item7.id: "item7" is also the id of a piece; ids must be unique across pieces, wall features and groups');
+    expect(errorsOf(grouped)).toContain('groups.item7.id: "item7" is also the id of a piece; ids must be unique across pieces, wall features, groups and areas');
   });
 
   it('rejects a group with no members', () => {
@@ -512,5 +512,78 @@ describe('integrity (M5)', () => {
     put(doc, 'wall.heightLeft', 32);
     put(doc, 'wall.heightRight', 32);
     expect(parseDoc(doc).ok).toBe(true);
+  });
+});
+
+describe('areas', () => {
+  const sampleArea = (): Json => ({ ...((raw()['areas'] as Json)['area1'] as Json) });
+
+  it('accepts the sample wall’s layout and keep-clear areas', () => {
+    expect(parseDoc(createSampleDoc()).ok).toBe(true);
+  });
+
+  it('requires areas, areaOrder and ceilingMargin', () => {
+    for (const path of ['areas', 'areaOrder', 'constraints.ceilingMargin']) {
+      const doc = raw();
+      drop(doc, path);
+      expect(parseDoc(doc).ok, path).toBe(false);
+    }
+  });
+
+  it('holds an area to the same bounds as a piece’s rect, a name, a gap and a seed', () => {
+    const bad = (path: string, value: unknown): string[] => {
+      const doc = raw();
+      put(doc, `areas.area1.${path}`, value);
+      return errorsOf(doc);
+    };
+    expect(bad('rect.w', 0)).toHaveLength(1);
+    expect(bad('rect.x', 1.5)).toEqual(['areas.area1.rect.x: expected a whole number of sixteenths']);
+    expect(bad('name', 'x'.repeat(MAX_LABEL_LENGTH + 1))).toHaveLength(1);
+    expect(bad('gap', MAX_CONSTRAINT + 1)).toHaveLength(1);
+    expect(bad('kind', 'zone')).toHaveLength(1);
+    expect(bad('layoutMode', 'masonry')).toHaveLength(1);
+    expect(bad('layoutSeed', 1.5)).toHaveLength(1);
+    expect(parseDoc((() => { const d = raw(); put(d, 'areas.area1.gap', null); put(d, 'areas.area1.layoutMode', null); return d; })()).ok).toBe(true);
+  });
+
+  it('refuses an area key that is not the area’s id', () => {
+    const doc = raw();
+    put(doc, 'areas.area1.id', 'other');
+    expect(errorsOf(doc)).toEqual(['areas.area1.id: id "other" does not match its key "area1"']);
+  });
+
+  it('refuses an area id that is also a piece, a wall feature or a group', () => {
+    for (const [kind, taken, plural] of [['a piece', 'item1', 'items'], ['a wall feature', 'fixture1', 'fixtures'], ['a group', 'group1', 'groups']] as const) {
+      const doc = raw();
+      const areas = doc['areas'] as Json;
+      areas[taken] = { ...sampleArea(), id: taken };
+      (doc['areaOrder'] as unknown[]).push(taken);
+      expect(errorsOf(doc), plural).toEqual([`areas.${taken}.id: "${taken}" is also the id of ${kind}; ids must be unique across pieces, wall features, groups and areas`]);
+    }
+  });
+
+  it('requires areaOrder to list the areas exactly once each', () => {
+    const missing = raw();
+    put(missing, 'areaOrder', ['area1']);
+    expect(errorsOf(missing)).toEqual(['areaOrder: is missing area "area2"']);
+    const repeated = raw();
+    put(repeated, 'areaOrder', ['area1', 'area2', 'area1']);
+    expect(errorsOf(repeated)).toEqual(['areaOrder: lists area "area1" more than once']);
+    const stray = raw();
+    put(stray, 'areaOrder', ['area1', 'area2', 'nope']);
+    expect(errorsOf(stray)).toEqual(['areaOrder[2]: refers to "nope", which is not an area']);
+  });
+
+  it('allows at most 20 areas, in the app’s words', () => {
+    const doc = raw();
+    const areas: Json = {};
+    const order: string[] = [];
+    for (let i = 0; i < MAX_AREAS + 1; i++) {
+      areas[`a${i}`] = { ...sampleArea(), id: `a${i}` };
+      order.push(`a${i}`);
+    }
+    put(doc, 'areas', areas);
+    put(doc, 'areaOrder', order);
+    expect(errorsOf(doc)).toEqual(['areas: has 21 areas; a wall holds at most 20']);
   });
 });

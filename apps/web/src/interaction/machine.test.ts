@@ -885,3 +885,105 @@ describe('groups in the reducer (GROUP-2, GROUP-4)', () => {
     expect(reduce(IDLE, { ...event, scene: entered }).state).toMatchObject({ mode: 'resizing', id: 'a' });
   });
 });
+
+describe('interaction machine: areas', () => {
+  /** The scene above with two areas: `left` round `a` and `b`, and `right` out on its own. Neither is ever locked. */
+  const area = (id: string, x: number, y: number, w: number, h: number): ScenePiece => ({ id, kind: 'area', rect: { x, y, w, h }, locked: false, axes: 'xy' });
+  const withAreas: Scene = {
+    ...scene,
+    pieces: [...scene.pieces, area('left', 80, 160, 440, 200), area('right', 1700, 160, 240, 400)],
+    snap: {
+      fixtures: [],
+      layoutArea: null,
+      centerlineHeight: sx(912),
+      minGap: sx(32),
+      fixtureClearance: sx(48),
+      areas: [
+        { id: 'left', rect: rect(80, 160, 440, 200), kind: 'layout' },
+        { id: 'right', rect: rect(1700, 160, 240, 400), kind: 'clear' },
+      ],
+    },
+  };
+  const on = (target: string | null, selection: readonly string[] = [], m: Partial<Mods> = {}): InteractionEvent => down(target, selection, m, withAreas);
+
+  it('a click on an area selects it alone, replacing pieces, with or without Shift', () => {
+    expect(selectionAfter([on('left', ['a', 'switch']), up], ['a', 'switch'])).toEqual(['left']);
+    expect(selectionAfter([on('left', ['a', 'b'], { shift: true }), up], ['a', 'b'])).toEqual(['left']);
+    expect(selectionAfter([on('right', ['left'], { toggle: true }), up], ['left'])).toEqual(['right']);
+    // A Shift-click on the selected area takes it out; a plain click leaves it, and it is never the key object.
+    expect(selectionAfter([on('left', ['left'], { shift: true }), up], ['left'])).toEqual([]);
+    expect(run([on('left', ['left']), up])).toEqual({ state: IDLE, effects: [] });
+  });
+
+  it('a Shift-click on a piece while an area is selected replaces the area', () => {
+    expect(selectionAfter([on('a', ['left'], { shift: true }), up], ['left'])).toEqual(['a']);
+    // On a wall feature the scene has locked, too.
+    const planning: Scene = { ...withAreas, pieces: withAreas.pieces.map((p) => (p.kind === 'fixture' ? { ...p, locked: true } : p)) };
+    expect(run([down('switch', ['left'], { shift: true }, planning), up]).effects).toEqual([{ type: 'select', ids: ['switch'] }]);
+  });
+
+  it('a marquee never picks up an area, and a Shift-marquee that picks up pieces lets a selected area go', () => {
+    const band = (selection: readonly string[], m: Partial<Mods> = {}): InteractionEvent[] => [
+      { type: 'down', screen: { x: 50, y: -240 }, wall: { x: 50, y: 240 }, target: { kind: 'empty' }, mods: mods(m), selection, scene: withAreas },
+      { type: 'move', screen: { x: 2000, y: -260 }, wall: { x: 2000, y: 260 } },
+    ];
+    expect(run(band([])).state).toMatchObject({ selected: ['a', 'b', 'c'] });
+    expect(run(band(['left'], { shift: true })).state).toMatchObject({ selected: ['a', 'b', 'c'] });
+  });
+
+  it('drags an area alone, leaving the pieces inside it where they are, as one move', () => {
+    const { state, effects } = run([on('left', ['a', 'b']), moveBy(80, -40), up]);
+    expect(state).toEqual(IDLE);
+    expect(effects).toEqual([
+      { type: 'select', ids: ['left'] },
+      { type: 'move', ids: ['left'], delta: { x: 20, y: 10 } },
+    ]);
+  });
+
+  it('keeps a dragged area wholly on the wall', () => {
+    // `left` is 440 x 200 at (80, 160) on a 2000 x 1500 wall.
+    expect(run([on('left'), moveBy(-40000, 40000)]).state).toMatchObject({ mode: 'moving', delta: { x: -80, y: -160 } });
+    expect(run([on('left'), moveBy(40000, -40000)]).state).toMatchObject({ delta: { x: 1480, y: 1140 } });
+  });
+
+  it('an Alt-drag of an area copies nothing and does not move it', () => {
+    expect(run([on('left', [], { alt: true }), moveBy(80, 0), up]).effects).toEqual([{ type: 'select', ids: ['left'] }]);
+  });
+
+  it('snaps a dragged area to another area’s edge and to the wall’s, but not to the pieces', () => {
+    const moveSnap = (dx: number, dy: number): InteractionEvent => ({ type: 'move', screen: { x: 50 + dx, y: 50 + dy }, wall: { x: 110 + dx / 4, y: 210 - dy / 4 }, snap: 6 });
+    // `left`'s right edge (520) dragged 1176 right: 4 short of `right`'s left edge (1700).
+    const toArea = run([on('left'), moveSnap(4704, 0)]).state;
+    expect(toArea).toMatchObject({ mode: 'moving', delta: { x: 1180, y: 0 } });
+    if (toArea.mode !== 'moving') throw new Error('not moving');
+    expect(toArea.guides.some((g) => g.kind === 'area-edge' && g.axis === 'x' && g.pos2 === 3400)).toBe(true);
+    // 76 left: its left edge 4 short of the wall's (0).
+    expect(run([on('left'), moveSnap(-304, 0)]).state).toMatchObject({ delta: { x: -80, y: 0 } });
+    // `a`'s left edge is at 100: 20 right puts the area's left edge 4 short of it, and nothing pulls.
+    expect(run([on('left'), moveSnap(64, 0)]).state).toMatchObject({ delta: { x: 16, y: 0 } });
+  });
+
+  it('a dragged piece snaps to a layout area’s edge, and not to a keep-clear area’s', () => {
+    const moveSnap = (dx: number, dy: number): InteractionEvent => ({ type: 'move', screen: { x: 50 + dx, y: 50 + dy }, wall: { x: 110 + dx / 4, y: 210 - dy / 4 }, snap: 6 });
+    // `c` (500..600) 4 short of `left`'s right edge (520) at its left edge: 16 right.
+    const toLayout = run([on('c'), moveSnap(64, 0)]).state;
+    if (toLayout.mode !== 'moving') throw new Error('not moving');
+    expect(toLayout).toMatchObject({ delta: { x: 20, y: 0 } });
+    expect(toLayout.guides.some((g) => g.kind === 'area-edge' && g.axis === 'x' && g.pos2 === 1040)).toBe(true);
+    // `c` 1096 right: its left edge 4 short of `right`'s (1700), a keep-clear area: no pull from it.
+    const toClear = run([on('c'), moveSnap(4384, 0)]).state;
+    if (toClear.mode !== 'moving') throw new Error('not moving');
+    expect(toClear).toMatchObject({ delta: { x: 1096, y: 0 } });
+    expect(toClear.guides.some((g) => g.axis === 'x' && g.pos2 === 3400)).toBe(false);
+  });
+
+  it('resizes an area by a handle, with free proportions and no standard sizes, and commits once', () => {
+    const piece: ResizePiece = { rect: rect(80, 160, 440, 200), lockByDefault: false, uniform: false, min: { w: 192, h: 192 }, standardSizes: false, within: withAreas.wall };
+    const grab = (handle: Handle): InteractionEvent => ({ type: 'down', screen: { x: 50, y: 50 }, wall: { x: 520, y: 360 }, target: { kind: 'handle', id: 'left', handle, piece }, selection: ['left'], scene: withAreas });
+    const drag = (dx: number, dy: number): InteractionEvent => ({ type: 'move', screen: { x: 50 + dx * 4, y: 50 - dy * 4 }, wall: { x: 520 + dx, y: 360 + dy } });
+    expect(run([grab('ne'), drag(40, 10), up]).effects).toEqual([{ type: 'resize', id: 'left', rect: rect(80, 160, 480, 210) }]);
+    // Never under the minimum side, and never past the wall.
+    expect(run([grab('ne'), drag(-1000, -1000)]).state).toMatchObject({ rect: rect(80, 160, 192, 192) });
+    expect(run([grab('ne'), drag(5000, 5000)]).state).toMatchObject({ rect: rect(80, 160, 1920, 1340) });
+  });
+});

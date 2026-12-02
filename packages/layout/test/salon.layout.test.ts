@@ -3,7 +3,7 @@ import { rect, sx } from '@salon/geometry';
 import { describe, expect, it } from 'vitest';
 import { distribute, salonClear, salonDoorLeft, validatePlacements, type LayoutItem, type LayoutResult } from '../src';
 import { layoutSalon, variantIndex } from '../src/salon/layout';
-import { GAP, IN, item, obstacle, salonOpts } from './salon.helpers';
+import { GAP, IN, item, obstacle, salonOpts, voidArea } from './salon.helpers';
 
 const run = (seed: number): LayoutResult =>
   distribute(salonDoorLeft.items, salonDoorLeft.obstacles, salonDoorLeft.zone, salonOpts(seed));
@@ -56,6 +56,15 @@ describe('layoutSalon', () => {
     expect(result.placements.map((p) => p.id)).toEqual(salonDoorLeft.items.map((it) => it.id));
     expect(result.warnings).toEqual([]);
     expect(validatePlacements(salonDoorLeft.items, result.placements, salonDoorLeft.obstacles, salonDoorLeft.zone, GAP)).toEqual([]);
+  });
+
+  it('keeps out of a keep-clear void in mid-wall and still gives a valid layout', () => {
+    const { items, zone } = salonClear;
+    const keep = voidArea('keep', rect(zone.x + zone.w / 2 - 20 * IN, zone.y + zone.h / 2 - 20 * IN, 40 * IN, 40 * IN), 0);
+    const result = distribute(items, [keep], zone, salonOpts(0));
+    if (!result.ok) throw new Error('expected a Salon success');
+    expect(result.placements).toHaveLength(items.length);
+    expect(validatePlacements(items, result.placements, [keep], zone, GAP)).toEqual([]);
   });
 
   it('seed picks from the ranked pool and wraps at its size', () => {

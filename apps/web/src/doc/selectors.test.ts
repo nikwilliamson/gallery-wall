@@ -2,7 +2,7 @@ import { inches, rect } from '@salon/geometry';
 import { describe, expect, it } from 'vitest';
 import { createEmptyDoc } from './defaults';
 import { createDoor, createFixtureFromPreset } from './presets';
-import { selectKeepOuts, selectLayoutArea, trimBands, trimIsKeepOut } from './selectors';
+import { selectArrangeArea, selectKeepOuts, selectLayoutArea, trimBands, trimIsKeepOut } from './selectors';
 import type { Fixture, FixtureId, Wall, WallDoc } from './types';
 
 const bare = createEmptyDoc().wall; // 144" x 96"
@@ -158,6 +158,12 @@ describe('selectLayoutArea', () => {
     expect(selectLayoutArea(doc)).toEqual(rect(inches(6), inches(6), inches(132), inches(84)));
   });
 
+  it('is not affected by the ceiling margin, which binds auto-arrange only (selectArrangeArea)', () => {
+    const doc = createEmptyDoc();
+    doc.constraints = { ...doc.constraints, ceilingMargin: inches(30) };
+    expect(selectLayoutArea(doc)).toEqual(rect(inches(3), inches(3), inches(138), inches(90)));
+  });
+
   it('is null when the margins leave nothing', () => {
     expect(selectLayoutArea(createEmptyDoc({ width: inches(5), height: inches(5) }))).toBeNull();
     const low = createEmptyDoc({ height: inches(12) });
@@ -172,5 +178,55 @@ describe('selectLayoutArea', () => {
     const moved = { ...doc, fixtures: { ...doc.fixtures } };
     expect(selectLayoutArea(moved)).toEqual(first);
     expect(selectLayoutArea(moved)).not.toBe(first);
+  });
+});
+
+describe('selectArrangeArea', () => {
+  it('is the layout area with its top held the ceiling margin below the ceiling', () => {
+    const doc = createEmptyDoc();
+    doc.constraints = { ...doc.constraints, ceilingMargin: inches(12) };
+    // 96" less 12": 84", so 81" tall from the 3" bottom.
+    expect(selectArrangeArea(doc)).toEqual(rect(inches(3), inches(3), inches(138), inches(81)));
+    doc.constraints = { ...doc.constraints, ceilingMargin: inches(20) };
+    expect(selectArrangeArea(doc)).toEqual(rect(inches(3), inches(3), inches(138), inches(73)));
+  });
+
+  it('does not narrow the sides or lift the bottom', () => {
+    const doc = doorWall();
+    doc.constraints = { ...doc.constraints, ceilingMargin: inches(30) };
+    const arrange = selectArrangeArea(doc);
+    const layout = selectLayoutArea(doc);
+    expect(arrange).toEqual(rect(layout?.x ?? 0, layout?.y ?? 0, layout?.w ?? 0, inches(66) - (layout?.y ?? 0)));
+  });
+
+  it('is the layout area itself when the ceiling margin is no more than the edge margin', () => {
+    const doc = createEmptyDoc();
+    doc.constraints = { ...doc.constraints, ceilingMargin: inches(3) };
+    expect(selectArrangeArea(doc)).toEqual(selectLayoutArea(doc));
+    doc.constraints = { ...doc.constraints, edgeMargin: inches(6), ceilingMargin: inches(2) };
+    expect(selectArrangeArea(doc)).toEqual(rect(inches(6), inches(6), inches(132), inches(84)));
+  });
+
+  it('never rises above a crown keep-out that already holds the layout area lower', () => {
+    const doc = createEmptyDoc();
+    doc.wall = withTrim({ crown: { depth: inches(20), keepOut: true } });
+    // The crown's underside is 76", less the 3" clearance: 73". The 12" ceiling margin would allow 84".
+    expect(selectArrangeArea(doc)).toEqual(selectLayoutArea(doc));
+    expect(selectArrangeArea(doc)).toEqual(rect(inches(3), inches(3), inches(138), inches(70)));
+  });
+
+  it('is null when the margin leaves nothing, or the layout area is null already', () => {
+    const doc = createEmptyDoc();
+    doc.constraints = { ...doc.constraints, ceilingMargin: inches(95) };
+    expect(selectArrangeArea(doc)).toBeNull();
+    expect(selectArrangeArea(createEmptyDoc({ width: inches(5), height: inches(5) }))).toBeNull();
+  });
+
+  it('is memoized on the parts it reads', () => {
+    const doc = doorWall();
+    const first = selectArrangeArea(doc);
+    expect(selectArrangeArea({ ...doc, name: 'Renamed' })).toBe(first);
+    const margin = { ...doc, constraints: { ...doc.constraints, ceilingMargin: inches(20) } };
+    expect(selectArrangeArea(margin)).not.toBe(first);
   });
 });

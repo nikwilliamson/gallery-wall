@@ -90,15 +90,28 @@ describe('centerTargets', () => {
     expect(Math.abs(2 * column * side.h - need)).toBeLessThanOrEqual(2 * column * 4);
     expect(side.w).toBe(door.box.w + 2 * door.clearance + 2 * column);
 
-    // One 16" column per side is not enough, so a band goes above the door: 6.5" of room, a 5" frame.
+    // One 16" column per side is not enough, but a door is door-height: no band above it, side columns only.
     const single = centerTargets(env, door, plan.anchorY, need, 16 * IN, salonDoorMid.items);
-    expect(single).toHaveLength(2);
-    expect(single[1]).toMatchObject({ h: 5 * IN, w: door.box.w });
+    expect(single).toHaveLength(1);
+    expect(single[0]!.w).toBe(door.box.w + 2 * door.clearance + 2 * 16 * IN);
+  });
+
+  it('a short obstacle gets a band above it when the columns cannot hold every frame; a tall one does not', () => {
+    const frames = [item('a', 20 * IN, 20 * IN), item('b', 20 * IN, 20 * IN), item('c', 20 * IN, 20 * IN), item('d', 8 * IN, 8 * IN)];
+    const bySize = [...frames].sort((a, b) => b.w * b.h - a.w * a.h);
+    const targetsFor = (h: number): number => {
+      const box = rect(40 * IN, 10 * IN, 20 * IN, h * IN);
+      const center: Fixture = { id: 'c', box, clearance: 0, large: true, void: false };
+      return centerTargets(envOf([obstacle('c', box)]), center, 50 * IN, 1e9, 20 * IN, bySize).length;
+    };
+    // A huge `need` takes the "columns cannot hold every frame" branch: two 22" frames fit a column, the third is left over.
+    expect(targetsFor(30)).toBe(2);
+    expect(targetsFor(60)).toBe(1);
   });
 
   it('clamps the column width to the room beside the obstacle', () => {
     const box = rect(40 * IN, 40 * IN, 50 * IN, 20 * IN);
-    const center: Fixture = { id: 'c', box, clearance: 0, large: true };
+    const center: Fixture = { id: 'c', box, clearance: 0, large: true, void: false };
     const env = envOf([obstacle('c', box)]);
     const [side] = centerTargets(env, center, 50 * IN, 1e9, 30 * IN, [item('a', 5 * IN, 5 * IN)]);
     // Only 10" on the right, so 10" columns on both sides.
@@ -107,7 +120,7 @@ describe('centerTargets', () => {
 
   it('adds no band when nothing fits above', () => {
     const box = rect(40 * IN, 40 * IN, 20 * IN, 58 * IN);
-    const center: Fixture = { id: 'c', box, clearance: 0, large: true };
+    const center: Fixture = { id: 'c', box, clearance: 0, large: true, void: false };
     const env = envOf([obstacle('c', box)]);
     const frames = [item('a', 30 * IN, 30 * IN), item('b', 30 * IN, 30 * IN), item('c', 30 * IN, 30 * IN)];
     // 10" columns hold none of the 30" frames, and only 2" is free above the obstacle.

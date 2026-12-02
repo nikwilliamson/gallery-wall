@@ -1,0 +1,157 @@
+import { memo, useId } from 'react';
+import type { LayoutAreaDoc } from '../../doc/types';
+import type { CanvasTheme } from '../theme';
+import { rectToSvg } from '../viewport';
+
+/** A rough width for a line of the tab's text, in screen pixels: there is no measuring SVG text before it is drawn. */
+const textWidthPx = (text: string, fontPx: number): number => text.length * fontPx * 0.56;
+
+/** What the tab says: the area's name, after a warning sign when it overlaps another layout area. */
+export function areaTabText(area: Pick<LayoutAreaDoc, 'name'>, overlaps: boolean): string {
+  return overlaps ? `⚠︎ ${area.name}` : area.name;
+}
+
+interface Shared {
+  wallHeight: number;
+  theme: CanvasTheme;
+  pxPerUnit: number;
+  /** Edit mode: the outline and the tab take the pointer and show the move cursor. */
+  interactive: boolean;
+}
+
+function AreaShape({
+  area,
+  overlaps,
+  hatchId,
+  wallHeight,
+  theme,
+  pxPerUnit,
+  interactive,
+}: Shared & {
+  area: LayoutAreaDoc;
+  /** A layout area that overlaps another: drawn in amber, with a warning sign on its tab. */
+  overlaps: boolean;
+  /** The keep-clear hatch pattern, for a keep-clear area. */
+  hatchId: string;
+}) {
+  const box = rectToSvg(area.rect, wallHeight);
+  const px = 1 / pxPerUnit;
+  const clear = area.kind === 'clear';
+  const stroke = overlaps ? theme.collisionAmber : clear ? theme.clearAreaStroke : theme.areaStroke;
+  const text = areaTabText(area, overlaps);
+  const font = theme.areaTabFontPx * px;
+  const pad = theme.areaTabPadPx * px;
+  const tabW = textWidthPx(text, theme.areaTabFontPx) * px + 2 * pad;
+  const tabH = (theme.areaTabFontPx + 7) * px;
+  const kindName = clear ? 'Keep-clear area' : 'Layout area';
+  return (
+    <g
+      data-kind="area"
+      data-id={area.id}
+      data-area-kind={area.kind}
+      data-overlaps={overlaps ? 'true' : undefined}
+      cursor={interactive ? 'move' : undefined}
+    >
+      <title>{`${area.name} (${kindName}${overlaps ? ', overlaps another layout area' : ''})`}</title>
+      {/* The inside is never a target: pieces in the area, and empty wall there, are pressed as if it were not drawn. */}
+      <rect
+        data-part="area-fill"
+        {...box}
+        fill={clear ? `url(#${hatchId})` : theme.areaFill}
+        fillOpacity={clear ? 1 : theme.areaFillOpacity}
+        pointerEvents="none"
+      />
+      <rect
+        data-part="area-outline"
+        {...box}
+        fill="none"
+        stroke={stroke}
+        strokeWidth={theme.areaStrokePx * px}
+        strokeDasharray={theme.areaDashPx.map((n) => n * px).join(' ')}
+        pointerEvents="none"
+      />
+      {/* A band along the outline, wider than it looks, so the edge is easy to catch. */}
+      <rect
+        data-part="area-hit"
+        {...box}
+        fill="none"
+        stroke="transparent"
+        strokeWidth={theme.areaHitPx * px}
+        pointerEvents={interactive ? 'stroke' : 'none'}
+      />
+      <g data-part="area-tab" pointerEvents={interactive ? 'all' : 'none'}>
+        <rect
+          x={box.x}
+          y={box.y}
+          width={tabW}
+          height={tabH}
+          fill={theme.areaTabFill}
+          fillOpacity={theme.areaTabFillOpacity}
+          stroke={stroke}
+          strokeWidth={theme.areaStrokePx * px}
+        />
+        <text
+          x={box.x + pad}
+          y={box.y + tabH / 2}
+          dominantBaseline="central"
+          fontSize={font}
+          fontFamily={theme.labelFontFamily}
+          fontWeight={500}
+          fill={overlaps ? theme.collisionAmber : clear ? theme.clearAreaTabText : theme.areaTabText}
+        >
+          {text}
+        </text>
+      </g>
+    </g>
+  );
+}
+
+/**
+ * The layout and keep-clear areas (`doc.areas`), drawn over the wall features and under
+ * the centerline and the gallery pieces. Planning marks, not part of the wall: the canvas
+ * leaves them out of a picture of the wall (PNG export). Each carries `data-kind="area"`,
+ * `data-id` and `data-area-kind` for hit-testing; only its outline and its name tab take
+ * the pointer, so everything inside it is pressed and marquee-selected as before.
+ *
+ * `part` names the group instead of `data-layer` when these are drawn inside another
+ * layer: the moving layer, while an area is dragged.
+ */
+export const AreasLayer = memo(function AreasLayer({
+  areas,
+  overlapping,
+  part,
+  ...shared
+}: Shared & {
+  /** In `areaOrder`. */
+  areas: readonly LayoutAreaDoc[];
+  /** Ids of the layout areas that overlap another (`overlappingAreas`). */
+  overlapping: ReadonlySet<string>;
+  part?: string;
+}) {
+  // An id safe to use in `url(#…)`.
+  const hatchId = `area-hatch-${useId().replace(/[^a-zA-Z0-9]/g, '')}`;
+  const spacing = shared.theme.keepOutHatchSpacingPx / shared.pxPerUnit;
+  const { theme, pxPerUnit } = shared;
+  return (
+    <g {...(part === undefined ? { 'data-layer': 'areas' } : { 'data-part': part })}>
+      {areas.some((area) => area.kind === 'clear') && (
+        <defs>
+          <pattern id={hatchId} patternUnits="userSpaceOnUse" width={spacing} height={spacing} patternTransform="rotate(45)">
+            <line
+              x1={0}
+              x2={0}
+              y1={0}
+              y2={spacing}
+              stroke={theme.keepOutHatchStroke}
+              strokeOpacity={theme.keepOutHatchOpacity}
+              strokeWidth={(theme.keepOutHatchWidthPx * 2) / pxPerUnit}
+            />
+          </pattern>
+        </defs>
+      )}
+      {areas.map((area) => (
+        <AreaShape key={area.id} area={area} overlaps={overlapping.has(area.id)} hatchId={hatchId} {...shared} />
+      ))}
+    </g>
+  );
+});

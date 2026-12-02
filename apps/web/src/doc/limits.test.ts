@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { limitProblems, MAX_FIXTURES, MAX_GROUPS, MAX_ITEMS, withinLimits } from './limits';
+import { limitProblems, MAX_AREAS, MAX_FIXTURES, MAX_GROUPS, MAX_ITEMS, withinLimits } from './limits';
 import { parseDoc } from './schema';
 import { createSampleDoc } from './testing';
-import type { ItemId, WallDoc } from './types';
+import type { AreaId, ItemId, WallDoc } from './types';
 
 /** The sample wall with `n` pieces: copies of its first one. */
 function withItems(n: number): WallDoc {
@@ -50,9 +50,38 @@ describe('withinLimits', () => {
 
   it('names every count that is over', () => {
     const many = (n: number): Record<string, unknown> => Object.fromEntries(Array.from({ length: n }, (_, i) => [`k${i}`, {}]));
-    expect(limitProblems({ items: many(MAX_ITEMS), fixtures: many(MAX_FIXTURES + 1), groups: many(MAX_GROUPS) }, { groups: 1 })).toEqual([
+    expect(limitProblems({ items: many(MAX_ITEMS), fixtures: many(MAX_FIXTURES + 1), groups: many(MAX_GROUPS), areas: many(MAX_AREAS) }, { groups: 1, areas: 1 })).toEqual([
       `A wall holds at most ${MAX_FIXTURES} wall features.`,
       `A wall holds at most ${MAX_GROUPS} groups.`,
+      `A wall holds at most ${MAX_AREAS} areas.`,
     ]);
+  });
+});
+
+describe('areas', () => {
+  it('agrees with the schema at the edge: 20 areas open, 21 do not', () => {
+    const withAreas = (n: number): WallDoc => {
+      const doc = createSampleDoc();
+      const template = Object.values(doc.areas)[0];
+      if (template === undefined) throw new Error('sample doc changed');
+      doc.areas = {};
+      doc.areaOrder = [];
+      for (let i = 0; i < n; i++) {
+        const id = `a${i}` as AreaId;
+        doc.areas[id] = { ...template, id };
+        doc.areaOrder.push(id);
+      }
+      return doc;
+    };
+    const countErrors = (doc: WallDoc): string[] => {
+      const result = parseDoc(doc);
+      return result.ok ? [] : result.errors.filter((e) => e.includes('at most'));
+    };
+    expect(withinLimits(withAreas(MAX_AREAS))).toBe(true);
+    expect(countErrors(withAreas(MAX_AREAS))).toEqual([]);
+    expect(withinLimits(withAreas(MAX_AREAS), { areas: 1 })).toBe(false);
+    expect(withinLimits(withAreas(MAX_AREAS + 1))).toBe(false);
+    expect(countErrors(withAreas(MAX_AREAS + 1))).toEqual(['areas: has 21 areas; a wall holds at most 20']);
+    expect(limitProblems(withAreas(MAX_AREAS + 1))).toEqual(['A wall holds at most 20 areas.']);
   });
 });

@@ -244,7 +244,8 @@ describe('recoverPending', () => {
     const copy = copyOf(storage, key);
     storage.map.set(key, JSON.stringify({ ...copy, doc: { ...edited, schemaVersion: 1 } }));
     await recoverPending(tab2, storage, dead);
-    expect(await tab2.load(doc.id)).toEqual(edited);
+    // Version 2 → 3 gives the wall a ceiling margin equal to its own edge margin.
+    expect(await tab2.load(doc.id)).toEqual({ ...edited, constraints: { ...edited.constraints, ceilingMargin: edited.constraints.edgeMargin } });
   });
 
   it('leaves a copy alone while the tab that wrote it is open', async () => {

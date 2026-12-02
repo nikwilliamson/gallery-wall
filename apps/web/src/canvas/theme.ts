@@ -143,6 +143,26 @@ export interface CanvasTheme {
   readonly scaleCueStrokePx: number;
   readonly scaleCueOpacity: number;
 
+  /**
+   * Areas (`AreasLayer`): a layout area is a dashed outline over a very faint wash; a
+   * keep-clear area is the keep-out hatch (the `keepOutHatch…` tokens) inside a dashed
+   * neutral outline. Each carries its name on a small tab at its top-left corner. Only the
+   * outline (a wider invisible band, `areaHitPx`) and the tab take the pointer.
+   */
+  readonly areaStroke: string;
+  readonly areaFill: string;
+  readonly areaFillOpacity: number;
+  readonly clearAreaStroke: string;
+  readonly areaStrokePx: number;
+  readonly areaDashPx: readonly [number, number];
+  readonly areaHitPx: number;
+  readonly areaTabFill: string;
+  readonly areaTabFillOpacity: number;
+  readonly areaTabText: string;
+  readonly clearAreaTabText: string;
+  readonly areaTabFontPx: number;
+  readonly areaTabPadPx: number;
+
   /** The outline of a library piece being dragged onto the wall. */
   readonly ghostStroke: string;
   readonly ghostFill: string;
@@ -275,6 +295,21 @@ export const canvasTheme: CanvasTheme = {
   scaleCueStroke: '#3d4148',
   scaleCueStrokePx: 1,
   scaleCueOpacity: 0.38,
+
+  // Teal: apart from the selection blue, the guide pink and the collision amber, and 5:1 against a pale wall.
+  areaStroke: '#0f766e',
+  areaFill: '#0f766e',
+  areaFillOpacity: 0.05,
+  clearAreaStroke: '#5b6069',
+  areaStrokePx: 1.25,
+  areaDashPx: [7, 4],
+  areaHitPx: 10,
+  areaTabFill: '#ffffff',
+  areaTabFillOpacity: 0.92,
+  areaTabText: '#115e59',
+  clearAreaTabText: '#3d4148',
+  areaTabFontPx: 11,
+  areaTabPadPx: 5,
 
   ghostStroke: '#2563eb',
   ghostFill: '#2563eb',

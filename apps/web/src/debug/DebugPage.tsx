@@ -2,7 +2,7 @@ import { fixtures, validatePlacements, type LayoutFixture } from '@salon/layout'
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { errorMessage } from '../worker/handleRequest';
 import { runLayout, runLayoutMany } from '../worker/layoutClient';
-import { isSuperseded, type LayoutJob, type LayoutOutcome } from '../worker/protocol';
+import { isSuperseded, type ZoneJob, type ZoneOutcome } from '../worker/protocol';
 import { Controls, type RunnableMode } from './Controls';
 import './debug.css';
 import { parseFixtureJson, serializeFixture } from './fixtureJson';
@@ -37,19 +37,19 @@ export function DebugPage() {
     const { items, obstacles, zone } = fixture;
     const seedList = Array.from({ length: seeds }, (_, i) => seed + i);
     const jobs = seedList.map(
-      (s): LayoutJob => ({ items, obstacles, zone, opts: { mode, gap, anchorY, rowAlign, seed: s } }),
+      (s): ZoneJob => ({ items, obstacles, zone, opts: { mode, gap, anchorY, rowAlign, seed: s } }),
     );
 
     const mine = ++generation.current;
     setRunning(true);
 
-    const start = (): Promise<LayoutOutcome[]> => {
+    const start = (): Promise<ZoneOutcome[]> => {
       const only = jobs.length === 1 ? jobs[0] : undefined;
       return only !== undefined ? runLayout(only).then((outcome) => [outcome]) : runLayoutMany(jobs);
     };
     // Creating the worker can throw (e.g. blocked by a CSP); show that like any other engine error.
-    const outcomes = new Promise<LayoutOutcome[]>((resolve) => resolve(start())).catch((e: unknown) =>
-      jobs.map((_, i): LayoutOutcome => ({ jobId: -1 - i, ok: false, error: errorMessage(e) })),
+    const outcomes = new Promise<ZoneOutcome[]>((resolve) => resolve(start())).catch((e: unknown) =>
+      jobs.map((_, i): ZoneOutcome => ({ jobId: -1 - i, ok: false, error: errorMessage(e) })),
     );
 
     void outcomes.then((list) => {

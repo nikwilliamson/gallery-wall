@@ -14,6 +14,17 @@ export const TV_ASPECT = 16 / 9;
 /** The diagonals the library offers, in inches. */
 export const TV_PRESETS = [43, 50, 55, 65, 75, 85] as const;
 
+/**
+ * How far art keeps from a TV's outline: 6". A screen needs more air than the 2" between
+ * frames, or a piece beside it reads as crowding it; larger than that is wasted wall.
+ * Auto-arrange, the collision warnings and a newly added piece all use it, so a layout the
+ * engine accepts shows no warning.
+ */
+export const TV_CLEARANCE: Sx = inches(6);
+
+/** The gap to keep from a TV where `gap` is what is kept from any other piece: the larger of the two. */
+export const gapFromTv = (gap: number): Sx => sx(Math.max(gap, TV_CLEARANCE));
+
 export const DEFAULT_TV_BEZEL: Sx = inches(0.5);
 
 /** The largest diagonal the inspector takes, in inches. */

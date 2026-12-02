@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { salonWalls, salonWindow, salonSofa } from '../src';
 import { choosePlan, makeEnv } from '../src/salon/plan';
 import { LARGE_OBSTACLE_AREA } from '../src/salon/tuning';
-import { envOf, IN, item, obstacle, planOf, SQUARE } from './salon.helpers';
+import { envOf, IN, item, obstacle, planOf, SQUARE, voidArea } from './salon.helpers';
 
 describe('makeEnv', () => {
   it('normalizes the options once', () => {
@@ -19,6 +19,11 @@ describe('makeEnv', () => {
     expect(makeEnv([], SQUARE, { gap: sx(0), anchorY: sx(-50) }).anchorY).toBe(0);
     expect(makeEnv([], SQUARE, { gap: sx(0), anchorY: sx(5000) }).anchorY).toBe(100 * IN);
     expect(makeEnv([], SQUARE, { gap: sx(0), anchorY: sx(300) }).anchorY).toBe(300);
+  });
+
+  it('carries the void role onto the fixture', () => {
+    const env = envOf([obstacle('door', rect(0, 0, 192, 192)), voidArea('keep', rect(0, 0, 192, 192))]);
+    expect(env.fixtures.map((f) => f.void)).toEqual([false, true]);
   });
 
   it('marks obstacles of a square foot or more as large', () => {
@@ -115,6 +120,24 @@ describe('choosePlan rules', () => {
     expect(p.center?.id).toBe('big');
     const q = plan(['big', rect(60 * IN, 45 * IN, 24 * IN, 24 * IN), 0], ['small', rect(66 * IN, 51 * IN, 12 * IN, 12 * IN), 0]);
     expect(q.center?.id).toBe('big');
+  });
+
+  it('a large void on the anchor is not a centerpiece, but the same rectangle as an obstacle is', () => {
+    const tv = rect(56 * IN, 40 * IN, 32 * IN, 30 * IN);
+    expect(plan(['tv', tv, 48]).mode).toBe('centerpiece');
+    const keepClear = choosePlan(makeEnv([voidArea('keep', tv, 48)], zone, { gap: sx(32), anchorY: sx(57 * IN) }), frames);
+    expect(keepClear.mode).toBe('region');
+    expect(keepClear.center).toBeNull();
+    // It still cuts the region: the cluster lives to one side of it.
+    expect(keepClear.region.x === 88 * IN + 48 || keepClear.region.x + keepClear.region.w === 56 * IN - 48).toBe(true);
+  });
+
+  it('a wide void under the region does not set the axis the way furniture does', () => {
+    const rectUnder = rect(10 * IN, 0, 80 * IN, 30 * IN);
+    expect(plan(['sofa', rectUnder, 48]).axisX).toBe(50 * IN);
+    const p = choosePlan(makeEnv([voidArea('keep', rectUnder, 48)], zone, { gap: sx(32), anchorY: sx(57 * IN) }), frames);
+    expect(p.region.y).toBe(30 * IN + 48);
+    expect(p.axisX).toBe(72 * IN);
   });
 
   it('a small obstacle on the anchor never steers the plan', () => {

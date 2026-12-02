@@ -16,6 +16,11 @@ export interface Obstacle {
   readonly id: string;
   readonly rect: Rect;
   readonly clearance: Sx;
+  /**
+   * 'void': an empty stretch of wall the user wants kept clear. It blocks placement like any obstacle
+   * but is not an object: the arrangement is never built around it and it never counts as filled.
+   */
+  readonly role?: 'void';
 }
 
 export interface LayoutOptions {

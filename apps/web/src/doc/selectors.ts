@@ -1,6 +1,6 @@
 /** Read-only views of a doc. Pure functions; nothing here changes the doc. */
 import { keepOuts, rect, wallBounds, type Obstacle } from '@salon/geometry';
-import type { Rect, Wall, WallDoc } from './types';
+import type { LayoutAreaDoc, Rect, Wall, WallDoc } from './types';
 
 export type TrimKind = 'baseboard' | 'chairRail' | 'wainscot' | 'crown';
 
@@ -97,4 +97,36 @@ export const selectLayoutArea: (doc: WallDoc) => Rect | null = memoByParts(
     const w = wall.w - 2 * edgeMargin;
     return w > 0 && top > bottom ? rect(wall.x + edgeMargin, bottom, w, top - bottom) : null;
   },
+);
+
+/**
+ * Where automatic arranging may put pieces: the layout area with its top lowered to at most
+ * `ceilingMargin` below the ceiling (never raised above the layout area's own top, which a
+ * crown keep-out may already have lowered). The ceiling margin binds auto-arrange only;
+ * default placement, snapping, readouts and the margin warning still use `selectLayoutArea`.
+ * Null when nothing is left.
+ */
+export const selectArrangeArea: (doc: WallDoc) => Rect | null = memoByParts(
+  (doc) => [doc.wall, doc.fixtures, doc.constraints] as const,
+  (doc) => {
+    const area = selectLayoutArea(doc);
+    if (area === null) return null;
+    const wall = wallBounds(doc.wall);
+    const top = Math.min(area.y + area.h, wall.y + wall.h - doc.constraints.ceilingMargin);
+    return top > area.y ? rect(area.x, area.y, area.w, top - area.y) : null;
+  },
+);
+
+/**
+ * The keep-clear areas, in `areaOrder`. Every auto-arrange request carries them as obstacles
+ * (`doc/toLayoutRequest.ts`), so nothing is arranged into them. Remembered for as long as
+ * the doc's areas are the same objects.
+ */
+export const selectClearAreas: (doc: WallDoc) => readonly LayoutAreaDoc[] = memoByParts(
+  (doc) => [doc.areas, doc.areaOrder] as const,
+  (doc) =>
+    doc.areaOrder.flatMap((id) => {
+      const area = Object.hasOwn(doc.areas, id) ? doc.areas[id] : undefined;
+      return area !== undefined && area.kind === 'clear' ? [area] : [];
+    }),
 );

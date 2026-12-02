@@ -26,6 +26,7 @@ export const MAX_DIAGONAL_INCHES = 200;
 export const MAX_ITEMS = 500;
 export const MAX_FIXTURES = 200;
 export const MAX_GROUPS = 200;
+export const MAX_AREAS = 20;
 
 /** A piece's or wall feature's label, a group's name, the wall's name: characters. */
 export const MAX_LABEL_LENGTH = 200;
@@ -35,6 +36,7 @@ export interface CountedDoc {
   readonly items: Readonly<Record<string, unknown>>;
   readonly fixtures: Readonly<Record<string, unknown>>;
   readonly groups: Readonly<Record<string, unknown>>;
+  readonly areas: Readonly<Record<string, unknown>>;
 }
 
 /** How many more of something may be added on top of what the doc holds. */
@@ -42,6 +44,7 @@ export interface Adding {
   items?: number;
   fixtures?: number;
   groups?: number;
+  areas?: number;
 }
 
 /**
@@ -53,6 +56,7 @@ export function limitProblems(doc: CountedDoc, adding: Adding = {}): string[] {
     [Object.keys(doc.items).length + (adding.items ?? 0), MAX_ITEMS, 'pieces'],
     [Object.keys(doc.fixtures).length + (adding.fixtures ?? 0), MAX_FIXTURES, 'wall features'],
     [Object.keys(doc.groups).length + (adding.groups ?? 0), MAX_GROUPS, 'groups'],
+    [Object.keys(doc.areas).length + (adding.areas ?? 0), MAX_AREAS, 'areas'],
   ];
   return counts.filter(([n, max]) => n > max).map(([, max, what]) => `A wall holds at most ${max} ${what}.`);
 }

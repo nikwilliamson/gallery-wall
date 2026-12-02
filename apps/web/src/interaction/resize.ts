@@ -17,12 +17,15 @@
  * - A TV is its screen plus a bezel that does not scale. Its proportions are the screen's, so
  *   all of the above is worked out on the screen and the bezel put back round the result. It
  *   snaps to the TV presets in place of the frame sizes.
+ * - An area (`resizePieceOfArea`) has free proportions, is never under `MIN_AREA_SIDE` a
+ *   side, has no standard sizes, and its dragged edges stop at the wall's.
  */
 import { guidesAt, rect, snapEdges, sx, type DraggedEdges, type Rect, type SnapGuide, type Sx } from '@salon/geometry';
 import type { Box, Point } from '../canvas/viewport';
 import { FLOATER_GAP, frameSize, frameSizeName, nearestFrameSize, openingFor, sizePresetFor } from '../doc/framing';
+import { MIN_AREA_SIDE } from '../doc/areas';
 import { tvPresetSizes, tvScreenOf } from '../doc/tv';
-import type { GalleryItem, ItemType } from '../doc/types';
+import type { GalleryItem, ItemType, LayoutAreaDoc } from '../doc/types';
 import type { SnapContext } from './snap';
 
 export type Handle = 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w';
@@ -214,6 +217,8 @@ export interface ResizePiece {
   readonly inset?: number;
   /** Sizes of its own the piece snaps to and is named by (the TV presets), as outer sizes. */
   readonly presets?: readonly NamedSize[];
+  /** A box the dragged edges stop at (an area's wall). Left out: none. */
+  readonly within?: Box;
 }
 
 export interface NamedSize {
@@ -274,6 +279,35 @@ export function resizePieceOf(item: GalleryItem, quantum: number): ResizePiece {
     standardSizes: item.type === 'frame' || item.type === 'canvas',
     ...(item.type === 'tv' ? tvResize(item) : {}),
   };
+}
+
+/**
+ * How an area resizes: free proportions with every handle, at least `MIN_AREA_SIDE` each
+ * way (or its own size, if it is already smaller), no standard sizes, and kept to `wall`.
+ */
+export function resizePieceOfArea(area: Pick<LayoutAreaDoc, 'rect'>, wall: Box): ResizePiece {
+  return {
+    rect: area.rect,
+    lockByDefault: false,
+    uniform: false,
+    min: { w: Math.min(MIN_AREA_SIDE, area.rect.w), h: Math.min(MIN_AREA_SIDE, area.rect.h) },
+    standardSizes: false,
+    within: wall,
+  };
+}
+
+/**
+ * `r` with the edges that are past `within` brought back to it. Only an edge that moved can
+ * be out (the piece starts inside), so this never takes a side under its minimum.
+ */
+function keptWithin(r: Rect, within: Box | undefined): Rect {
+  if (within === undefined) return r;
+  const x0 = Math.max(r.x, within.x);
+  const y0 = Math.max(r.y, within.y);
+  const x1 = Math.min(r.x + r.w, within.x + within.w);
+  const y1 = Math.min(r.y + r.h, within.y + within.h);
+  if (x0 === r.x && y0 === r.y && x1 === r.x + r.w && y1 === r.y + r.h) return r;
+  return rect(x0, y0, Math.max(0, x1 - x0), Math.max(0, y1 - y0));
 }
 
 /** A TV scales its screen inside a fixed bezel (when it has a screen at all) and snaps to the TV presets. */
@@ -408,7 +442,10 @@ export function resizeDrag(held: ResizePiece, handle: Handle, travel: Point, mod
     return piece.presets?.find((p) => p.w === r.w && p.h === r.h)?.name ?? null;
   };
   /** `r` is the rect inside the inset. */
-  const done = (r: Rect, guides: readonly SnapGuide[]): Resized => ({ rect: outer(r), guides, sizeName: nameOf(outer(r)) });
+  const done = (r: Rect, guides: readonly SnapGuide[]): Resized => {
+    const kept = keptWithin(outer(r), held.within);
+    return { rect: kept, guides, sizeName: nameOf(kept) };
+  };
   const { context, threshold } = snap;
   if (threshold === null) return done(base, NO_GUIDES);
   const guidesOn = (r: Rect): readonly SnapGuide[] => (context === null ? NO_GUIDES : guidesAt(outer(r), context.index, draggedEdges(handle)));

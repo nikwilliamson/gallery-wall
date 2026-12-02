@@ -40,7 +40,7 @@ export interface MoveLimits {
  * How far `movers` may go together. Nothing on the wall blocks a move (A-7); the wall is
  * the only limit:
  * - at least `MIN_ON_WALL` of the set's bounding box stays on the wall, so it can be found again;
- * - every fixture in the set stays wholly on the wall, as it does when dragged alone;
+ * - every fixture and every area in the set stays wholly on the wall, as it does when dragged alone;
  * - a set made only of doors does not move up or down at all.
  * A set already past a limit (typed there) is never pushed further out, and can always stay put.
  */
@@ -54,7 +54,7 @@ export function moveLimits(movers: readonly ScenePiece[], wall: Box): MoveLimits
   let minY = wall.y - bounds.h + keepY - bounds.y;
   let maxY = wall.y + wall.h - keepY - bounds.y;
   for (const m of movers) {
-    if (m.kind !== 'fixture') continue;
+    if (m.kind === 'item') continue;
     minX = Math.max(minX, wall.x - m.rect.x);
     maxX = Math.min(maxX, wall.x + wall.w - m.rect.w - m.rect.x);
     if (m.axes === 'x') continue;

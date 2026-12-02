@@ -1,9 +1,9 @@
 import { rect, sx } from '@salon/geometry';
-import type { LayoutFn, LayoutResult } from '@salon/layout';
+import { distribute, type AreasResult, type LayoutFn, type LayoutResult } from '@salon/layout';
 import { describe, expect, it } from 'vitest';
-import { handleRequest } from './handleRequest';
+import { handleRequest, type AreasFn } from './handleRequest';
 import { JobTracker } from './jobTracker';
-import { isSuperseded, type LayoutJob, type LayoutRequest } from './protocol';
+import { isAreasDone, isSuperseded, type AreasJob, type LayoutJob, type LayoutRequest } from './protocol';
 
 const job = (seed: number): LayoutJob => ({
   items: [{ id: 'a', w: sx(160), h: sx(160) }],
@@ -153,5 +153,79 @@ describe('handleRequest', () => {
       throw 'boom';
     };
     expect(handleRequest(request, engine)).toMatchObject({ ok: false, error: 'boom' });
+  });
+});
+
+describe('areas jobs', () => {
+  const areasJob = (seed: number): AreasJob => ({
+    items: [{ id: 'a', w: sx(160), h: sx(160) }],
+    obstacles: [],
+    areas: [
+      { id: 'left', rect: rect(0, 0, 800, 1600), seed },
+      { id: 'right', rect: rect(800, 0, 800, 1600) },
+    ],
+    opts: { mode: 'salon', gap: sx(32), seed },
+  });
+  const areasSuccess: AreasResult = {
+    ok: true,
+    placements: [{ id: 'a', x: sx(0), y: sx(0) }],
+    assignment: { a: 'left' },
+    areas: [
+      { id: 'left', itemIds: ['a'], warnings: [] },
+      { id: 'right', itemIds: [], warnings: [] },
+    ],
+  };
+
+  it('posts the job with its areas and no zone, and keeps latest-wins', async () => {
+    const { posted, tracker } = setup();
+    const stale = tracker.runLatest(areasJob(1));
+    const fresh = tracker.runLatest(areasJob(2));
+    expect(posted[1]).toEqual({ jobId: 2, ...areasJob(2) });
+    expect('zone' in (posted[1] ?? {})).toBe(false);
+    expect(await stale).toEqual({ jobId: 1, superseded: true });
+    expect(tracker.handleResponse({ jobId: 1, ok: true, areas: areasSuccess, ms: 1 })).toBe(false);
+    expect(tracker.handleResponse({ jobId: 2, ok: true, areas: areasSuccess, ms: 2 })).toBe(true);
+    expect(await fresh).toEqual({ jobId: 2, ok: true, areas: areasSuccess, ms: 2 });
+  });
+
+  it('a zone job after an areas job supersedes it, and the other way round', async () => {
+    const { tracker } = setup();
+    const first = tracker.runLatest(areasJob(1));
+    void tracker.runLatest(job(1));
+    expect(await first).toEqual({ jobId: 1, superseded: true });
+    const second = tracker.runLatest(job(2));
+    void tracker.runLatest(areasJob(3));
+    expect(await second).toEqual({ jobId: 3, superseded: true });
+  });
+
+  it('handleRequest sends an areas job to the areas engine, and a zone job to the zone engine', () => {
+    const seen: unknown[] = [];
+    const areasEngine: AreasFn = (...args) => {
+      seen.push(args);
+      return areasSuccess;
+    };
+    const request: LayoutRequest = { jobId: 3, ...areasJob(4) };
+    const response = handleRequest(request, () => success(0), () => 10, areasEngine);
+    expect(response).toEqual({ jobId: 3, ok: true, areas: areasSuccess, ms: 0 });
+    expect(seen).toEqual([[request.items, request.obstacles, request.areas, request.opts]]);
+    if (!isAreasDone(response)) throw new Error('expected an areas answer');
+    const zone = handleRequest({ jobId: 4, ...job(1) }, () => success(1), () => 10, areasEngine);
+    expect(isAreasDone(zone)).toBe(false);
+    expect(zone).toMatchObject({ ok: true, result: success(1) });
+    expect(seen).toHaveLength(1);
+  });
+
+  it('runs the real multi-area engine by default', () => {
+    const response = handleRequest({ jobId: 5, ...areasJob(0) }, distribute);
+    if (!isAreasDone(response)) throw new Error('expected an areas answer');
+    expect(response.areas.ok).toBe(true);
+  });
+
+  it('turns an areas-engine exception into an error response', () => {
+    const throwing: AreasFn = () => {
+      throw new RangeError('distributeAreas needs at least one area');
+    };
+    expect(handleRequest({ jobId: 6, ...areasJob(0) }, () => success(0), () => 0, throwing)).toEqual({ jobId: 6, ok: false, error: 'distributeAreas needs at least one area' });
+    expect(isAreasDone({ jobId: 6, ok: false, error: 'x' })).toBe(false);
   });
 });

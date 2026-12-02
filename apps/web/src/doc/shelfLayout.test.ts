@@ -131,8 +131,8 @@ describe('row along the shelf (LAYOUT-12)', () => {
     if (!request.ok) throw new Error('expected a request');
     expect(request.movable).toEqual(['a', 'b', 'c']);
     expect(request.items).toEqual(['a', 'b', 'c'].map((id) => ({ id, w: inches(5), h: inches(7) })));
-    // From the shelf's top (40") to the top of the layout area (96" less the 3" margin), as long as the shelf.
-    expect(request.zone).toEqual(rect(inches(50), inches(40), inches(36), inches(53)));
+    // From the shelf's top (40") to the top of the arrange area (96" less the 12" ceiling margin), as long as the shelf.
+    expect(request.zone).toEqual(rect(inches(50), inches(40), inches(36), inches(44)));
     expect(request.opts).toEqual({ mode: 'row', gap: inches(2), rowAlign: 'bottom', anchorY: inches(40), seed: 0, quantum: 2 });
     expect(request.minItemGap).toBe(inches(2));
     // The shelf is not in the way of its own pieces; the loose frame is, at the wall's gap.

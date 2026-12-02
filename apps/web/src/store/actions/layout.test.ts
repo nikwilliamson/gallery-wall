@@ -1,6 +1,7 @@
-import { inches } from '@salon/geometry';
+import { inches, rect } from '@salon/geometry';
 import { distribute } from '@salon/layout';
 import { describe, expect, it } from 'vitest';
+import { createArea, withArea } from '../../doc/areas';
 import { groupItems } from '../../doc/groups';
 import { addFrames, doorWall, itemId, pile } from '../../doc/layoutTesting';
 import { handleRequest } from '../../worker/handleRequest';
@@ -73,6 +74,35 @@ describe('runAutoLayout and the gap that fits', () => {
     expect(ui.getState().layoutGridGaps).toBeNull();
     expect(store.getState().doc.constraints.minGap).toBe(inches(2));
     expect(store.getState().undoStack.map((e) => e.label)).toEqual(['Arrange 5 pieces: Row']);
+  });
+
+  it('in a layout area with a gap of its own, the retry sets the area’s gap, not the panel’s, in the same undo step', async () => {
+    const base = addFrames(doorWall(), [
+      { id: 'a', x: 55, y: 30, w: 16, h: 20 },
+      { id: 'b', x: 70, y: 45, w: 16, h: 20 },
+    ]);
+    const area = { ...createArea(base, 'layout', rect(inches(50), inches(10), inches(40), inches(60)), 'Left area', () => 'left'), gap: inches(12) };
+    const store = createDocStore(withArea(base, area));
+    const ui = createUiStore();
+    const session = createLayoutSession({ doc: store, ui, runLayout: realEngine });
+    const scope = { kind: 'area', id: area.id } as const;
+
+    // 16" + 12" + 16" is wider than the 40" area.
+    expect(await runAutoLayout(session, ui, scope, 'row')).toBe('failed');
+    const { layout } = ui.getState();
+    if (layout.status !== 'failed') throw new Error('expected a failure');
+    expect(layout.groupId).toBe(area.id);
+    const fits = layout.failure.gapThatFits;
+    if (fits === null) throw new Error('expected a gap that fits');
+    expect(fits).toBeLessThanOrEqual(inches(8));
+
+    expect(await retryWithGapThatFits(session, ui, layout.failure)).toBe('committed');
+    expect(store.getState().doc.areas[area.id]).toMatchObject({ gap: fits, layoutMode: 'row' });
+    expect(ui.getState().layoutGap).toBeNull();
+    expect(store.getState().undoStack.map((e) => e.label)).toEqual(['Arrange 2 pieces in Left area: Row']);
+    // Undo takes the gap back with the arrangement.
+    store.getState().undo();
+    expect(store.getState().doc.areas[area.id]?.gap).toBe(inches(12));
   });
 
   it('there is nothing to retry without a gap that fits', () => {

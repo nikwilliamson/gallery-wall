@@ -33,6 +33,8 @@ export interface Fixture {
   readonly clearance: number;
   /** Large enough to shape the arrangement. */
   readonly large: boolean;
+  /** An empty stretch to keep clear, not an object: never a centerpiece or the furniture, never filled. */
+  readonly void: boolean;
 }
 
 /** The wall as Salon sees it: everything about a call except the frames. */
@@ -71,6 +73,7 @@ export function makeEnv(
       box: o.rect,
       clearance: o.clearance,
       large: o.rect.w * o.rect.h >= LARGE_OBSTACLE_AREA,
+      void: o.role === 'void',
     })),
     gap: Math.max(0, opts.gap),
     q: Math.max(1, opts.quantum ?? DEFAULT_QUANTUM),
@@ -87,6 +90,17 @@ export function regionValue(r: Box, anchorY: number, maxW: number, maxH: number)
   const spansAnchor = anchorY >= r.y && anchorY <= top(r);
   const holdsLargest = r.w >= maxW && r.h >= maxH;
   return r.w * r.h * (spansAnchor ? 1 : REGION_OFF_ANCHOR) * (holdsLargest ? 1 : REGION_TOO_SMALL);
+}
+
+/**
+ * Whether the centerpiece is short enough to hang frames above: under half the zone's height, with
+ * room above its keep-out for the shortest frame. A TV is; a door is not. Decides both the side-column
+ * widths to try and whether a band of frames is planned above it.
+ */
+export function isShortCenter(env: Env, center: Fixture, items: readonly LayoutItem[]): boolean {
+  const roomAbove = env.zone.y + env.zone.h - (center.box.y + center.box.h + center.clearance);
+  const shortest = items.reduce((m, it) => Math.min(m, it.h), Infinity);
+  return center.box.h < env.zone.h / 2 && roomAbove >= shortest;
 }
 
 export function choosePlan(env: Env, items: readonly LayoutItem[]): Plan {
@@ -110,7 +124,7 @@ export function choosePlan(env: Env, items: readonly LayoutItem[]): Plan {
     const k = keepOuts[i]!;
     const covers = naturalX >= k.x && naturalX <= right(k) && anchorY >= k.y && anchorY <= top(k);
     const roomBeside = Math.min(k.x - zone.x, right(zone) - right(k));
-    if (!covers || roomBeside < minW) continue;
+    if (f.void || !covers || roomBeside < minW) continue;
     if (center === null || f.box.w * f.box.h > center.box.w * center.box.h) center = f;
   }
   if (center !== null) {
@@ -132,7 +146,7 @@ export function choosePlan(env: Env, items: readonly LayoutItem[]): Plan {
   let widest = 0;
   for (let i = 0; i < large.length; i++) {
     const f = large[i]!;
-    if (top(keepOuts[i]!) !== region.y) continue;
+    if (f.void || top(keepOuts[i]!) !== region.y) continue;
     const under = Math.min(right(f.box), right(region)) - Math.max(f.box.x, region.x);
     if (under >= FURNITURE_SPAN * region.w && under > widest) {
       widest = under;

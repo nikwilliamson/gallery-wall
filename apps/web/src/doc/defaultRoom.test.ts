@@ -1,5 +1,6 @@
 import { DEFAULT_CONSTRAINTS, fixtureRect, inches, rect, wallBounds } from '@salon/geometry';
 import { describe, expect, it } from 'vitest';
+import { areaList, areaOfItem, layoutAreas } from './areas';
 import { selectCollisions } from './collisions';
 import { createDefaultWall } from './defaultRoom';
 import { createEmptyDoc, DEFAULT_DOC_NAME, DEFAULT_WALL_COLOR } from './defaults';
@@ -7,7 +8,7 @@ import { fixtureBody } from './fixtures';
 import { newDocId } from './ids';
 import { parseDoc } from './schema';
 import { exportDoc, importDoc } from './serialize';
-import { selectLayoutArea } from './selectors';
+import { selectArrangeArea, selectLayoutArea } from './selectors';
 import type { Fixture, WallDoc } from './types';
 
 const byLabel = (doc: WallDoc, label: string): Fixture => {
@@ -25,7 +26,7 @@ describe('createDefaultWall', () => {
     expect(wallBounds(doc.wall)).toEqual(rect(0, 0, inches(280), inches(99)));
     expect(doc.wall.color).toBe(DEFAULT_WALL_COLOR);
     expect(doc.wall.trim).toEqual({ baseboard: { height: inches(6), keepOut: true }, crown: null, chairRail: null });
-    expect(doc.constraints).toEqual({ minGap: inches(2), edgeMargin: inches(3), fixtureClearance: inches(3), centerlineHeight: inches(58) });
+    expect(doc.constraints).toEqual({ minGap: inches(2), edgeMargin: inches(3), ceilingMargin: inches(12), fixtureClearance: inches(3), centerlineHeight: inches(58) });
     expect(doc.constraints).toEqual(DEFAULT_CONSTRAINTS);
     expect(doc.displayUnit).toBe('imperial');
   });
@@ -72,11 +73,33 @@ describe('createDefaultWall', () => {
     expect(doc.groups).toEqual({});
   });
 
+  it('ships with its two suggested layout areas: between the doors, and right of the door', () => {
+    const doc = createDefaultWall();
+    expect(areaList(doc).map((a) => ({ name: a.name, kind: a.kind, rect: a.rect, layoutMode: a.layoutMode, gap: a.gap }))).toEqual([
+      // 73 3/4" to 140 1/2" across, from the layout area's bottom (9") to its top (87").
+      { name: 'Between the doors', kind: 'layout', rect: { x: 1180, y: 144, w: 1068, h: 1248 }, layoutMode: null, gap: null },
+      // 182 1/2" to 277".
+      { name: 'Right of the door', kind: 'layout', rect: { x: 2920, y: 144, w: 1512, h: 1248 }, layoutMode: null, gap: null },
+    ]);
+    const [between, right] = areaList(doc);
+    expect(between?.rect).toEqual(rect(inches(73.75), inches(9), inches(66.75), inches(78)));
+    expect(right?.rect).toEqual(rect(inches(182.5), inches(9), inches(94.5), inches(78)));
+    // Both run the arrange area's height, which is 9" to 87" (12" below the ceiling; the layout area itself runs to 96").
+    const area = selectArrangeArea(doc);
+    for (const a of [between, right]) expect([a?.rect.y, (a?.rect.y ?? 0) + (a?.rect.h ?? 0)]).toEqual([area?.y, (area?.y ?? 0) + (area?.h ?? 0)]);
+    expect(doc.areaOrder).toEqual([between?.id, right?.id]);
+    for (const [id, a] of Object.entries(doc.areas)) expect(a.id).toBe(id);
+    // The TV is inside the second one, not a cut in it.
+    expect(layoutAreas(doc)).toHaveLength(2);
+    expect(areaOfItem(doc, doc.itemOrder[0] ?? '')).toBe(right?.id);
+  });
+
   it('starts with nothing in collision, and room to hang in', () => {
     const doc = createDefaultWall();
     expect(selectCollisions(doc)).toEqual([]);
-    // 3" in from each side and the ceiling, and 3" above the 6" baseboard.
+    // 3" in from each side and the ceiling, and 3" above the 6" baseboard; auto-arrange stops 12" below the ceiling.
     expect(selectLayoutArea(doc)).toEqual(rect(inches(3), inches(9), inches(274), inches(87)));
+    expect(selectArrangeArea(doc)).toEqual(rect(inches(3), inches(9), inches(274), inches(78)));
   });
 
   it('carries nothing over from the wall it was drawn from: no position references, no layout history', () => {
@@ -100,9 +123,11 @@ describe('createDefaultWall', () => {
     expect(a.constraints).not.toBe(b.constraints);
     // The shared default is not handed out.
     expect(a.constraints).not.toBe(DEFAULT_CONSTRAINTS);
+    expect(Object.keys(a.areas)).toHaveLength(2);
+    for (const id of Object.keys(a.areas)) expect(Object.keys(b.areas)).not.toContain(id);
     // The same room otherwise.
     const noId = <T extends { id: string }>(thing: T): Omit<T, 'id'> & { id: null } => ({ ...thing, id: null });
-    const shape = (doc: WallDoc) => ({ wall: doc.wall, constraints: doc.constraints, fixtures: Object.values(doc.fixtures).map(noId), items: Object.values(doc.items).map(noId) });
+    const shape = (doc: WallDoc) => ({ wall: doc.wall, constraints: doc.constraints, fixtures: Object.values(doc.fixtures).map(noId), items: Object.values(doc.items).map(noId), areas: Object.values(doc.areas).map(noId) });
     expect(shape(a)).toEqual(shape(b));
   });
 
@@ -124,6 +149,8 @@ describe('createEmptyDoc', () => {
     expect(wallBounds(doc.wall)).toEqual(rect(0, 0, inches(144), inches(96)));
     expect(doc.fixtures).toEqual({});
     expect(doc.items).toEqual({});
+    expect(doc.areas).toEqual({});
+    expect(doc.areaOrder).toEqual([]);
     expect(doc.constraints.centerlineHeight).toBe(inches(58));
   });
 });

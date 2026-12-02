@@ -1,5 +1,6 @@
 import { inches, rect } from '@salon/geometry';
 import { describe, expect, it } from 'vitest';
+import { createArea, withArea } from '../doc/areas';
 import { createEmptyDoc, createFrame } from '../doc/defaults';
 import { newFixtureId, newItemId } from '../doc/ids';
 import type { ItemId, WallDoc } from '../doc/types';
@@ -161,5 +162,35 @@ describe('resizeCollisionPreviewer', () => {
   it('gives the doc’s own collisions for an id it does not have', () => {
     const doc = wall();
     expect(resizeCollisionPreviewer(doc, 'ghost')(rect(0, 0, 16, 16))).toEqual(previewCollisions(doc, null, { x: 0, y: 0 }));
+  });
+});
+
+describe('collision previews while an area is dragged or resized', () => {
+  /** The wall above with a keep-clear area `kc` (40".."60" x 40".."60") and a layout area `la` round `a`; nothing in either yet. */
+  function withAreas(): WallDoc {
+    const base = wall();
+    const clear = withArea(base, createArea(base, 'clear', rect(inches(40), inches(40), inches(20), inches(20)), 'KC', () => 'kc'));
+    return withArea(clear, createArea(clear, 'layout', rect(inches(10), inches(30), inches(30), inches(40)), 'LA', () => 'la'));
+  }
+
+  it('a keep-clear area dragged over a piece marks it amber on that frame, before anything is committed', () => {
+    const doc = withAreas();
+    const at = collisionPreviewer(doc, { ids: ['kc'], copy: false });
+    expect(at({ x: 0, y: 0 }).get('a')).toBeUndefined();
+    // 25" left: the area (15".."35") now covers `a` (20".."28").
+    expect(at({ x: -inches(25), y: 0 }).get('a')).toBe('amber');
+  });
+
+  it('a layout area changes no warning when dragged or resized', () => {
+    const doc = withAreas();
+    expect(collisionPreviewer(doc, { ids: ['la'], copy: false })({ x: inches(60), y: 0 })).toEqual(previewCollisions(doc, null, { x: 0, y: 0 }));
+    expect(resizeCollisionPreviewer(doc, 'la')(rect(0, 0, inches(140), inches(90)))).toEqual(previewCollisions(doc, null, { x: 0, y: 0 }));
+  });
+
+  it('a keep-clear area resized over a piece marks it', () => {
+    const doc = withAreas();
+    const at = resizeCollisionPreviewer(doc, 'kc');
+    expect(at(rect(inches(40), inches(40), inches(20), inches(20))).get('a')).toBeUndefined();
+    expect(at(rect(inches(25), inches(40), inches(35), inches(20))).get('a')).toBe('amber');
   });
 });

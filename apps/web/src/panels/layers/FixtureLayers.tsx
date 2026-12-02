@@ -1,7 +1,7 @@
 import { Lock } from 'lucide-react';
 import { fixtureList } from '../../doc/fixtures';
 import type { FixtureId } from '../../doc/types';
-import { canEditFixtures, clickSelection, resolveClick } from '../../interaction/selection';
+import { canEditFixtures, clickSelection, resolveClick, withoutAreaIds } from '../../interaction/selection';
 import { docStore, useDocStore } from '../../store/useDocStore';
 import { uiStore, useUiStore } from '../../store/useUiStore';
 import { useWallEditStore } from '../../wallEdit/useWallEditStore';
@@ -35,7 +35,8 @@ export function FixtureLayers() {
                 // A wall feature is never in a group: picking one leaves whatever group was entered, and what was picked in it.
                 const within = ui.enteredGroupId !== null;
                 ui.setEnteredGroup(click.enteredGroupId);
-                ui.setSelection(clickSelection(within ? [] : ui.selection, click.target, e.shiftKey || e.metaKey || e.ctrlKey));
+                const doc = docStore.getState().doc;
+                ui.setSelection(clickSelection(within ? [] : withoutAreaIds(doc, ui.selection), click.target, e.shiftKey || e.metaKey || e.ctrlKey));
               }}
               className={`flex h-7 w-full items-center gap-2 pr-3 pl-3 text-left text-sm outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset ${
                 selected ? 'bg-primary/10 text-primary' : ''

@@ -7,10 +7,16 @@
  *
  * `createEmptyDoc` (`defaults.ts`) is still the blank 12' × 8' wall, for "Start from a blank
  * wall" and for tests.
+ *
+ * The room ships with its suggested layout areas (`suggestAreas`) as real areas: "Between
+ * the doors" and "Right of the door", the two stretches of wall that are good for a
+ * cluster of frames. The TV does not split the second one; the arrangement goes round it.
  */
 import { DEFAULT_CONSTRAINTS, rect, sx } from '@salon/geometry';
 import { createEmptyDoc, createTv, DEFAULT_WALL_COLOR, type EmptyDocOptions } from './defaults';
+import { createArea, withArea } from './areas';
 import { newFixtureId } from './ids';
+import { suggestAreas } from './suggestAreas';
 import type { Fixture, Sx, WallDoc } from './types';
 
 /** 280" (23' 4") wide. */
@@ -39,6 +45,7 @@ function roomFixtures(): Fixture[] {
 /**
  * A new wall document holding the default room: the wall, its trim and spacing, the five
  * wall features, and the TV as the only gallery piece, locked where it hangs. No frames.
+ * Its two suggested layout areas are in `areas`.
  * `opts` gives the id, name, timestamp and display unit, as for `createEmptyDoc`; the size
  * is the room's own.
  */
@@ -47,7 +54,7 @@ export function createDefaultWall(opts: Omit<EmptyDocOptions, 'width' | 'height'
   // A 54.7" TV, 48 5/8" × 27 7/8" with a 1/2" bezel, flat on the wall: left edge 183 1/2", bottom edge 28 7/8" up.
   const tv = createTv(rect(2936, 462, 778, 446), { label: 'TV 1', diagonalInches: 54.7, bezel: sx(8), mount: 'flat', depth: sx(32), locked: true });
   const fixtures = roomFixtures();
-  return {
+  const room: WallDoc = {
     ...doc,
     wall: {
       ...doc.wall,
@@ -59,4 +66,6 @@ export function createDefaultWall(opts: Omit<EmptyDocOptions, 'width' | 'height'
     items: { [tv.id]: tv },
     itemOrder: [tv.id],
   };
+  // The suggestions are worked out from the room as it now stands: its openings and margins.
+  return suggestAreas(room).reduce((next, { rect: area, name }) => withArea(next, createArea(next, 'layout', area, name)), room);
 }

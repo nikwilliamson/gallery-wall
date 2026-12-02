@@ -4,7 +4,7 @@ import type { Box } from '../src/salon/box';
 import { choosePlan, type Plan } from '../src/salon/plan';
 import { SCORE_TERMS, scoreLayout } from '../src/salon/score';
 import { SCORE_WEIGHTS } from '../src/salon/tuning';
-import { envOf, IN, item, obstacle, SQUARE } from './salon.helpers';
+import { envOf, IN, item, obstacle, SQUARE, voidArea } from './salon.helpers';
 
 const box = (x: number, y: number, w: number, h: number): Box => ({ x, y, w, h });
 const env = envOf([], SQUARE, { anchorY: 800 });
@@ -101,6 +101,18 @@ describe('scoreLayout', () => {
     // An obstacle outside the cluster changes nothing.
     const far = envOf([obstacle('vent', rect(0, 0, 50, 50), 10)], SQUARE, { anchorY: 800 });
     expect(scoreLayout(u, far, plan)).toEqual(open);
+  });
+
+  it('does not raise fill or edge for a void inside the cluster, as it does for an obstacle', () => {
+    const u = [box(500, 500, 200, 432), box(964, 500, 200, 432), box(732, 500, 200, 200)];
+    const hole = rect(780, 780, 104, 104);
+    const open = scoreLayout(u, env, plan);
+    const asVoid = scoreLayout(u, envOf([voidArea('keep', hole, 48)], SQUARE, { anchorY: 800 }), plan);
+    const asObstacle = scoreLayout(u, envOf([obstacle('switch', hole, 48)], SQUARE, { anchorY: 800 }), plan);
+    expect(asObstacle.fill).toBeGreaterThan(open.fill);
+    expect(asVoid.fill).toBe(open.fill);
+    expect(asVoid.edge).toBe(open.edge);
+    expect(asVoid).toEqual(open);
   });
 
   it('counts an obstacle on each side of the outline', () => {

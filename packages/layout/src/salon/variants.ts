@@ -30,7 +30,7 @@ import type { LayoutItem } from '../types';
 import { createRng, type Rng } from '../rng';
 import { toPieces, type Pairing, type Piece } from './blocks';
 import type { Box } from './box';
-import type { Env, Plan } from './plan';
+import { isShortCenter, type Env, type Plan } from './plan';
 import { centerTargets, haloArea, regionTarget } from './targets';
 import {
   ASPECT_JITTER,
@@ -90,10 +90,7 @@ function sideWidths(env: Env, plan: Plan, items: readonly LayoutItem[]): number[
   if (c === null) return [0];
   const widths = [...new Set(items.map((it) => it.w))].sort((a, b) => b - a);
   const widest = widths[0]!;
-  const roomAbove = env.zone.y + env.zone.h - (c.box.y + c.box.h + c.clearance);
-  const shortest = items.reduce((m, it) => Math.min(m, it.h), Infinity);
-  const short = c.box.h < env.zone.h / 2 && roomAbove >= shortest;
-  return short
+  return isShortCenter(env, c, items)
     ? [...new Set([widest, widest + env.gap + widths[widths.length - 1]!])]
     : [...new Set([widest, widest + env.gap + widths[Math.min(2, widths.length - 1)]!, 2 * widest + env.gap])];
 }

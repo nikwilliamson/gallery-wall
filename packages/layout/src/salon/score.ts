@@ -94,7 +94,8 @@ export function scoreLayout(frames: readonly Box[], env: Env, plan: Plan): Score
   for (const f of env.fixtures) {
     const k = grow(f.box, f.clearance);
     const shared = overlapArea(k, bb);
-    if (shared === 0) continue;
+    // A void is a hole the user asked for: it is neither filled nor part of the outline.
+    if (shared === 0 || f.void) continue;
     swallowed += shared;
     const spanX = Math.min(bx1, right(k)) - Math.max(bb.x, k.x);
     const spanY = Math.min(by1, top(k)) - Math.max(bb.y, k.y);

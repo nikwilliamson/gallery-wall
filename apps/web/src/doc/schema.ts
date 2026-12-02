@@ -13,8 +13,9 @@
  */
 import { z } from 'zod';
 import { FRAME_COLORS, MAT_COLORS } from './framing';
-import { MAX_BAND, MAX_CONSTRAINT, MAX_DIAGONAL_INCHES, MAX_FIXTURES, MAX_GROUPS, MAX_ITEMS, MAX_LABEL_LENGTH, MAX_LENGTH, MAX_POSITION } from './limits';
+import { MAX_BAND, MAX_CONSTRAINT, MAX_DIAGONAL_INCHES, MAX_AREAS, MAX_FIXTURES, MAX_GROUPS, MAX_ITEMS, MAX_LABEL_LENGTH, MAX_LENGTH, MAX_POSITION } from './limits';
 import type {
+  AreaId,
   DocId,
   FixtureId,
   GalleryItem,
@@ -100,6 +101,7 @@ const docIdSchema = idSchema<DocId>();
 const itemIdSchema = idSchema<ItemId>();
 const fixtureIdSchema = idSchema<FixtureId>();
 const groupIdSchema = idSchema<GroupId>();
+const areaIdSchema = idSchema<AreaId>();
 
 /** Where a piece or a wall feature is, and its size: it has one. */
 const rectSchema = z.strictObject({ x: sxSchema, y: sxSchema, w: extentSchema, h: extentSchema });
@@ -134,6 +136,7 @@ const wallSchema = z.strictObject({
 const constraintsSchema = z.strictObject({
   minGap: constraintSchema,
   edgeMargin: constraintSchema,
+  ceilingMargin: constraintSchema,
   fixtureClearance: constraintSchema,
   centerlineHeight: constraintSchema,
 });
@@ -304,6 +307,16 @@ const groupSchema = z.strictObject({
   layoutSeed: seedSchema,
 });
 
+const areaSchema = z.strictObject({
+  id: areaIdSchema,
+  name: labelSchema,
+  rect: rectSchema,
+  kind: z.enum(['layout', 'clear']),
+  layoutMode: layoutModeSchema.nullable(),
+  layoutSeed: seedSchema,
+  gap: constraintSchema.nullable(),
+});
+
 const zoneSchema = z.strictObject({
   source: z.enum(['auto', 'manual']),
   rect: looseRectSchema.nullable(),
@@ -336,7 +349,7 @@ const positionRefsSchema = z.record(
 // ── Document ──────────────────────────────────────────────────────
 
 const docShape = z.strictObject({
-  schemaVersion: z.literal(2),
+  schemaVersion: z.literal(3),
   id: docIdSchema,
   name: labelSchema,
   createdAt: timestampSchema,
@@ -348,6 +361,8 @@ const docShape = z.strictObject({
   items: z.record(itemIdSchema, itemSchema).superRefine(atMost(MAX_ITEMS, 'pieces')),
   itemOrder: z.array(itemIdSchema),
   groups: z.record(groupIdSchema, groupSchema).superRefine(atMost(MAX_GROUPS, 'groups')),
+  areas: z.record(areaIdSchema, areaSchema).superRefine(atMost(MAX_AREAS, 'areas')),
+  areaOrder: z.array(areaIdSchema),
   zone: zoneSchema,
   hangGuide: hangGuideSchema,
   positionRefs: z.optional(positionRefsSchema),
@@ -397,7 +412,7 @@ export function integrityIssues(doc: WallDoc): IntegrityIssue[] {
   const groups: Readonly<Record<string, Group>> = doc.groups;
 
   // Record keys repeat each entry's id.
-  for (const name of ['fixtures', 'items', 'groups'] as const) {
+  for (const name of ['fixtures', 'items', 'groups', 'areas'] as const) {
     for (const [key, entry] of Object.entries(doc[name])) {
       if (entry.id !== key) {
         add([name, key, 'id'], `id "${entry.id}" does not match its key "${key}"`);
@@ -408,10 +423,11 @@ export function integrityIssues(doc: WallDoc): IntegrityIssue[] {
   // One id names one thing: `positionRefs` and a group's `memberIds` are keyed by an id of
   // any kind, and could not tell a piece from a wall feature or a group that shared one.
   const KINDS = { items: 'a piece', fixtures: 'a wall feature', groups: 'a group' } as const;
-  for (const name of ['fixtures', 'groups'] as const) {
+  for (const name of ['fixtures', 'groups', 'areas'] as const) {
     for (const key of Object.keys(doc[name])) {
-      const clash = (['items', 'fixtures'] as const).find((other) => other !== name && Object.hasOwn(doc[other], key));
-      if (clash !== undefined) add([name, key, 'id'], `"${key}" is also the id of ${KINDS[clash]}; ids must be unique across pieces, wall features and groups`);
+      const others = name === 'areas' ? (['items', 'fixtures', 'groups'] as const) : (['items', 'fixtures'] as const);
+      const clash = others.find((other) => other !== name && Object.hasOwn(doc[other], key));
+      if (clash !== undefined) add([name, key, 'id'], `"${key}" is also the id of ${KINDS[clash]}; ids must be unique across pieces, wall features, groups and areas`);
     }
   }
 
@@ -424,6 +440,16 @@ export function integrityIssues(doc: WallDoc): IntegrityIssue[] {
   for (const id of repeated) add(['itemOrder'], `lists item "${id}" more than once`);
   for (const id of Object.keys(items)) {
     if (!inOrder.has(id)) add(['itemOrder'], `is missing item "${id}"`);
+  }
+
+  // areaOrder is exactly the area ids, once each.
+  const areaIds = new Set<string>(doc.areaOrder);
+  doc.areaOrder.forEach((id, i) => {
+    if (!Object.hasOwn(doc.areas, id)) add(['areaOrder', i], `refers to "${id}", which is not an area`);
+  });
+  for (const id of duplicates(doc.areaOrder)) add(['areaOrder'], `lists area "${id}" more than once`);
+  for (const id of Object.keys(doc.areas)) {
+    if (!areaIds.has(id)) add(['areaOrder'], `is missing area "${id}"`);
   }
 
   // Groups: members exist, appear once, point back at the group, and nest one level at most.

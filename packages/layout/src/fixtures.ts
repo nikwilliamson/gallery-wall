@@ -1,4 +1,4 @@
-import { rect, sx, type Rect } from '@salon/geometry';
+import { rect, sx, type Rect, type Sx } from '@salon/geometry';
 import type { LayoutItem, Obstacle } from './types';
 
 export interface LayoutFixture {
@@ -338,3 +338,30 @@ export const fixtures: LayoutFixture[] = [
   ...symmetricWalls,
   ...realisticWalls,
 ];
+
+/**
+ * Layout areas: the example room (`realisticOwnerRoom`) as the app's default room ships it, with its
+ * two suggested areas, "between the doors" and "right of the door", and the TV at its 6" clearance.
+ * Not in `fixtures`: it has areas instead of one zone. Its pieces are chosen by each test.
+ */
+export interface AreasFixture {
+  readonly name: string;
+  readonly wall: Rect;
+  readonly obstacles: Obstacle[];
+  readonly areas: ReadonlyArray<{ readonly id: string; readonly rect: Rect }>;
+  readonly anchorY: Sx;
+}
+
+export const defaultRoomAreas: AreasFixture = {
+  name: 'Areas: the default room, two layout areas',
+  wall: realisticOwnerRoom.wall,
+  obstacles: [
+    ...realisticOwnerRoom.obstacles.filter((o) => o.id !== 'tv'),
+    { id: 'tv', rect: rect(2936, 462, 778, 446), clearance: sx(6 * IN) },
+  ],
+  areas: [
+    { id: 'between-doors', rect: rect(73.75 * IN, 9 * IN, 66.75 * IN, 78 * IN) },
+    { id: 'right-of-door', rect: rect(182.5 * IN, 9 * IN, 94.5 * IN, 78 * IN) },
+  ],
+  anchorY: sx(58 * IN),
+};
