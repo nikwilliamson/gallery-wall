@@ -1,5 +1,6 @@
 import { inches, rect } from '@salon/geometry';
 import { describe, expect, it } from 'vitest';
+import { createArea, withArea } from '../doc/areas';
 import { createEmptyDoc, createFrame } from '../doc/defaults';
 import { newFixtureId, newGroupId, newItemId } from '../doc/ids';
 import type { ItemId, WallDoc } from '../doc/types';
@@ -202,5 +203,18 @@ describe('hoverMeasure', () => {
     if (a === undefined) throw new Error('no a');
     a.rect = rect(inches(55), inches(45), inches(16), inches(20));
     expect(hoverMeasure(doc, ['a'], 'b')?.lines).toBeNull();
+  });
+
+  it('an area is never measured to, nor from: it is not a thing on the wall', () => {
+    const base = wall();
+    const one = withArea(base, createArea(base, 'clear', rect(inches(40), inches(40), inches(10), inches(20)), 'KC', () => 'kc'));
+    const doc = withArea(one, createArea(one, 'layout', rect(inches(0), inches(0), inches(80), inches(30)), 'LA', () => 'la'));
+    // Hovering an area (its outline or its name tab) while a piece is selected.
+    expect(hoverMeasure(doc, ['a'], 'kc')).toBeNull();
+    expect(hoverMeasure(doc, ['a'], 'la')).toBeNull();
+    // An area selected (it is always selected alone) and a piece hovered.
+    expect(hoverMeasure(doc, ['kc'], 'a')).toBeNull();
+    // A piece to a piece is measured as ever, the area between them notwithstanding.
+    expect(hoverMeasure(doc, ['a'], 'b')?.lines?.[0]).toMatchObject({ distance: inches(24) });
   });
 });

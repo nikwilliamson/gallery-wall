@@ -2,6 +2,7 @@ import { ChevronDown, ChevronRight } from 'lucide-react';
 import { useId, useRef, useState, type ReactNode } from 'react';
 import { canEditFixtures } from '../interaction/selection';
 import { useWallEditStore } from '../wallEdit/useWallEditStore';
+import { AreaLayers, useHasAreas } from './layers/AreaLayers';
 import { FixtureLayers, useHasFixtures } from './layers/FixtureLayers';
 import { ItemLayers, useHasItems } from './layers/ItemLayers';
 import { useLayerRowKeys } from './layers/useLayerRowKeys';
@@ -64,14 +65,15 @@ function LibraryGroup({
  * pieces (frames, canvases, mirrors) and nothing else. In Edit wall it also has the wall
  * features (doors, windows, fixtures), first, since they are what that state is for: it is
  * the one place they are added from. The gallery pieces start folded then, to give that list
- * the room; one click unfolds them. Layers always lists both, so a wall feature can be found
- * and selected at any time. The library takes what it needs up to three fifths of
+ * the room; one click unfolds them. Layers always lists both, and the wall's areas when it
+ * has any, so a wall feature or an area can be found and selected at any time. The library takes what it needs up to three fifths of
  * the height, and layers get the rest.
  */
 export function LeftPanel() {
   const wallSetup = useWallEditStore(canEditFixtures);
   const hasFixtures = useHasFixtures();
   const hasItems = useHasItems();
+  const hasAreas = useHasAreas();
   const layers = useRef<HTMLElement>(null);
   const rowKeys = useLayerRowKeys(layers);
   return (
@@ -88,10 +90,10 @@ export function LeftPanel() {
           <GalleryPieces />
         </LibraryGroup>
       </section>
-      {/* The keyboard's way to the pieces on the wall: see `layers/rowKeys.ts`. The handler is on the section because it serves both lists. */}
+      {/* The keyboard's way to the pieces on the wall: see `layers/rowKeys.ts`. The handler is on the section because it serves every list. */}
       <section ref={layers} aria-label="Layers" className="min-h-0 flex-1 overflow-y-auto border-t" onKeyDown={rowKeys.onKeyDown}>
         <PanelHeading>Layers</PanelHeading>
-        {(hasItems || hasFixtures) && (
+        {(hasItems || hasFixtures || hasAreas) && (
           <p className="sr-only">
             Up and Down move between rows. Enter selects a row; the arrow keys then move that piece, and Escape lets go of it.
           </p>
@@ -102,13 +104,19 @@ export function LeftPanel() {
             <ItemLayers />
           </>
         )}
+        {hasAreas && (
+          <>
+            <GroupHeading>Areas</GroupHeading>
+            <AreaLayers />
+          </>
+        )}
         {hasFixtures && (
           <>
             <GroupHeading>Wall features</GroupHeading>
             <FixtureLayers />
           </>
         )}
-        {!hasItems && !hasFixtures && <EmptyState>Nothing is on this wall yet.</EmptyState>}
+        {!hasItems && !hasFixtures && !hasAreas && <EmptyState>Nothing is on this wall yet.</EmptyState>}
       </section>
     </aside>
   );

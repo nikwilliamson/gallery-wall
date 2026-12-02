@@ -6,7 +6,7 @@
  * and add a fixture test (docs/PLAN.md section 3).
  */
 
-export const CURRENT_SCHEMA_VERSION = 2;
+export const CURRENT_SCHEMA_VERSION = 3;
 
 /** A raw, not yet validated document object. */
 export type RawDoc = Record<string, unknown>;
@@ -27,9 +27,24 @@ export interface MigrationStep {
  * Version 2 is the first that names all three: from here on such a build says "saved by a
  * newer version of Salon" instead. A version 1 wall may hold any of the three or none of
  * them, and is valid as version 2 either way, so the step only moves the number.
+ *
+ * 2 → 3 adds layout areas: `areas` and `areaOrder` on the doc, both empty, and
+ * `constraints.ceilingMargin` (how far auto-arrange keeps clear of the ceiling), set to the
+ * wall's own `edgeMargin` so a saved wall is arranged exactly as it was before.
  * Any later addition to the doc, optional or not, takes a version of its own.
  */
-export const MIGRATIONS: readonly MigrationStep[] = [{ from: 1, migrate: (raw) => raw }];
+export const MIGRATIONS: readonly MigrationStep[] = [
+  { from: 1, migrate: (raw) => raw },
+  { from: 2, migrate: addAreas },
+];
+
+/** A constraints value that is not an object is left for the schema to refuse. */
+function addAreas(raw: RawDoc): RawDoc {
+  const constraints = raw['constraints'];
+  const next: RawDoc = { ...raw, areas: {}, areaOrder: [] };
+  if (isRawDoc(constraints)) next['constraints'] = { ...constraints, ceilingMargin: constraints['edgeMargin'] };
+  return next;
+}
 
 export class MigrationError extends Error {
   override readonly name = 'MigrationError';

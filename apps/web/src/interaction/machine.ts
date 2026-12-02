@@ -19,7 +19,12 @@
  * - drag a piece out of the library onto the wall (`placingFromLibrary`);
  * - drag one of the eight handles of the one selected, unlocked gallery item to resize it
  *   (`resizing`): Shift flips the aspect lock, Alt resizes about the centre, and the size
- *   snaps to the standard sizes and the dragged edges to the smart guides.
+ *   snaps to the standard sizes and the dragged edges to the smart guides;
+ * - an area (a scene piece of kind `'area'`, pressed on its outline or name tab) is
+ *   selected only by itself: a press on one replaces the selection, Shift or Cmd/Ctrl
+ *   neither adds it to pieces nor pieces to it, and a marquee never picks it up. It drags
+ *   and resizes like a gallery item (one handle set, free proportions, no standard sizes),
+ *   and an Alt-drag of one copies nothing.
  *
  * A move or a library drag snaps to smart guides (SNAP-1), wall features included while the
  * wall is open for editing: the snap index is built when the drag starts, and each `move` event says how far a line
@@ -59,7 +64,7 @@ export type PointerTarget =
   | { readonly kind: 'piece'; readonly id: string }
   /** A press on a library entry. The piece is placed centred on the pointer, on `quantum`. */
   | { readonly kind: 'library'; readonly pieceId: string; readonly size: PieceSize; readonly quantum: number }
-  /** A resize handle of the gallery item `id`. `piece` says how that item resizes (`resizePieceOf`). */
+  /** A resize handle of the gallery item or area `id`. `piece` says how it resizes (`resizePieceOf`, `resizePieceOfArea`). */
   | { readonly kind: 'handle'; readonly id: string; readonly handle: Handle; readonly piece: ResizePiece }
   | { readonly kind: 'empty' };
 
@@ -219,7 +224,7 @@ export type InteractionEffect =
   | { readonly type: 'place'; readonly pieceId: string; readonly to: Point }
   /** A plain click on a gallery item that is one of several selected: it becomes the key object, or stops being it. */
   | { readonly type: 'key'; readonly id: string }
-  /** Commit a finished resize: the item `id` takes `rect`, as one undo step. */
+  /** Commit a finished resize: the item or area `id` takes `rect`, as one undo step. */
   | { readonly type: 'resize'; readonly id: string; readonly rect: Rect }
   /** Enter the group `id`, so its members are picked one at a time; null leaves whatever group is entered. */
   | { readonly type: 'enter'; readonly id: string | null };
@@ -256,6 +261,12 @@ type Pressing = Extract<InteractionState, { mode: 'pressing' }>;
 type Moving = Extract<InteractionState, { mode: 'moving' }>;
 
 const NO_GUIDES: readonly SnapGuide[] = [];
+
+/** Whether the scene has `id` as an area. */
+const isAreaIn = (scene: Scene, id: string): boolean => scene.pieces.some((p) => p.id === id && p.kind === 'area');
+
+/** `ids` without the areas among them: what is kept when pieces are added to a selection, since an area is only ever selected alone. */
+const withoutAreas = (scene: Scene, ids: readonly string[]): string[] => ids.filter((id) => !isAreaIn(scene, id));
 
 /** The drag's offset and guides with the pointer `travel` from where it went down. */
 function dragTo(drag: Pick<Moving, 'limits' | 'anchor' | 'scene' | 'snap' | 'snapAxes' | 'box'>, travel: Point, threshold: number | null | undefined): Pick<Moving, 'delta' | 'guides'> {
@@ -336,7 +347,8 @@ function drawMarquee(
   const { base, additive, scene, startWall } = from;
   const rect = boxBetween(startWall, wall);
   const hits = marqueeIds(scene, rect);
-  const selected = additive ? addIds(base, hits) : hits;
+  // An area that was selected gives way to the pieces a Shift-marquee picks up.
+  const selected = additive ? addIds(hits.length > 0 ? withoutAreas(scene, base) : base, hits) : hits;
   return {
     state: { mode: 'marquee', base, additive, scene, startWall, rect, selected },
     effects: sameIds(before, selected) ? [] : [{ type: 'select', ids: selected }],
@@ -362,10 +374,10 @@ export function reduce(state: InteractionState, event: InteractionEvent): Reduct
         });
       }
       if (target.kind === 'handle') {
-        // Handles are only drawn on an unlocked gallery item; a press that claims otherwise is ignored.
+        // Handles are only drawn on an unlocked gallery item or an area; a press that claims otherwise is ignored.
         // Nor on a piece that stands for its group: a group has no handles.
         const owner = scene.pieces.find((p) => p.id === target.id);
-        if (owner === undefined || owner.kind !== 'item' || owner.locked || (owner.unit ?? owner.id) !== owner.id) return stay(state);
+        if (owner === undefined || owner.kind === 'fixture' || owner.locked || (owner.unit ?? owner.id) !== owner.id) return stay(state);
         return stay({
           mode: 'resizing',
           id: target.id,
@@ -412,8 +424,13 @@ export function reduce(state: InteractionState, event: InteractionEvent): Reduct
       }
       // An unselected piece is selected on the press, so a drag that follows moves it.
       // A selected one keeps the selection as it is until the release shows this was a click.
+      // An area is selected alone, and a piece Shift-clicked while an area is selected replaces it.
       const wasSelected = selection.includes(target.id);
-      const next = wasSelected ? selection : additive ? [...selection, target.id] : [target.id];
+      const next = wasSelected
+        ? selection
+        : additive && !isAreaIn(scene, target.id)
+          ? [...withoutAreas(scene, selection), target.id]
+          : [target.id];
       return {
         state: {
           mode: 'pressing',
@@ -500,7 +517,7 @@ export function reduce(state: InteractionState, event: InteractionEvent): Reduct
             // A click on a locked fixture: it is selected alone, or with Shift toggled in or
             // out. One that is already selected stays as it is (a fixture is never the key object).
             const selected = base.includes(clicked);
-            if (additive) return { state: IDLE, effects: [{ type: 'select', ids: selected ? base.filter((id) => id !== clicked) : [...base, clicked] }] };
+            if (additive) return { state: IDLE, effects: [{ type: 'select', ids: selected ? base.filter((id) => id !== clicked) : [...withoutAreas(scene, base), clicked] }] };
             return { state: IDLE, effects: selected ? [] : [{ type: 'select', ids: [clicked] }] };
           }
           // A click on empty wall clears the selection, and leaves the group that is entered

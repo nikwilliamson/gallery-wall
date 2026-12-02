@@ -67,11 +67,14 @@ function asFixture(v: unknown): LayoutFixture {
   const obstacles = asArray(o.obstacles, 'obstacles').map((raw, i): Obstacle => {
     const path = `obstacles[${i}]`;
     const obstacle = asObject(raw, path);
-    return {
+    const base = {
       id: asString(obstacle.id, `${path}.id`),
       rect: asRect(obstacle.rect, `${path}.rect`),
       clearance: asInt(obstacle.clearance, `${path}.clearance`, 0),
     };
+    if (obstacle.role === undefined) return base;
+    if (obstacle.role !== 'void' && obstacle.role !== 'piece') fail(`${path}.role`, '"void" or "piece"', obstacle.role);
+    return { ...base, role: obstacle.role };
   });
   uniqueIds(items, 'items');
   uniqueIds(obstacles, 'obstacles');

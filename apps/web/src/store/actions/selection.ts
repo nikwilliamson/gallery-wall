@@ -15,7 +15,12 @@
  * it does not move at all (`isEffectivelyLocked`). Every move ends by applying the
  * shelf rule, so a piece dropped on a shelf is adopted and one moved off is released in
  * that same undo step. Deleting a shelf leaves what was on it on the wall.
+ *
+ * Areas: a selected area (always selected alone) is moved, nudged and deleted by the same
+ * commands, through `store/actions/areas.ts`; the pieces inside it are never touched. Every
+ * other command here (lock, rotate, duplicate, reorder) passes an area by.
  */
+import { areaOf, removeArea as areaRemoved } from '../../doc/areas';
 import { duplicateItems, type Offset } from '../../doc/duplicate';
 import { fixtureMovedBy, fixtureOrigin } from '../../doc/fixtures';
 import type { IdGenerator } from '../../doc/ids';
@@ -23,12 +28,13 @@ import { groupChain, groupOf, isEffectivelyLocked, moveUnitToRow, piecesName, re
 import { canRotate, itemName, rotatedItem } from '../../doc/items';
 import { growthProblem, positionWithinLimits, rectWithinLimits, TOO_FAR_NOTICE } from '../../doc/limits';
 import { carriedIds, withItemsMoved } from '../../doc/shelves';
-import type { FixtureId, GroupId, ItemId, WallDoc } from '../../doc/types';
+import type { AreaId, FixtureId, GroupId, ItemId, WallDoc } from '../../doc/types';
 import { boundsOf, limitDelta, moveLimits } from '../../interaction/move';
 import { sceneOf } from '../../interaction/scene';
-import { liveSelection, movableIds, removableIds, selectAllIds, selectedItems, type WallEditAccess } from '../../interaction/selection';
+import { liveSelection, movableIds, removableIds, selectAllIds, selectedAreaIds, selectedItems, type WallEditAccess } from '../../interaction/selection';
 import type { CommitOptions, DocStore } from '../docStore';
 import type { UiStore } from '../uiStore';
+import { moveAreasBy } from './areas';
 import { removeFixtureFromDraft } from './fixtures';
 import { commitDoc, editItems, settleDraft } from './commitDoc';
 import { removeItemFromDraft } from './items';
@@ -54,6 +60,9 @@ function describePieces(doc: WallDoc, ids: readonly string[]): string {
  * once, however the selection named them. Nothing on the wall blocks a move (A-7). The
  * shelf rule is applied in the same commit. Returns the ids of the items and fixtures
  * that moved.
+ *
+ * Ids that name areas move those areas instead (`moveAreasBy`), and nothing else: an area
+ * is only ever selected, and so dragged, alone.
  */
 export function movePieces(
   store: DocStore,
@@ -61,9 +70,10 @@ export function movePieces(
   delta: Offset,
   setup: WallEditAccess,
   options: CommitOptions & { verb?: string } = {},
-): Array<ItemId | FixtureId> {
+): Array<ItemId | FixtureId | AreaId> {
   const { doc } = store.getState();
   if (delta.x === 0 && delta.y === 0) return [];
+  if (ids.some((id) => areaOf(doc, id) !== undefined)) return moveAreasBy(store, ids, delta, options);
   const named = movableIds(doc, ids, setup).filter((id) => {
     const fixture = doc.fixtures[id as FixtureId];
     if (fixture === undefined) return true;
@@ -105,10 +115,13 @@ export function movePieces(
  * Nudges the movable part of the selection by `delta` (SNAP-5). The selection keeps at
  * least 1" of itself on the wall, as a drag does. Presses that follow each other within
  * the store's coalescing window are one undo step. Outside Edit wall a selected fixture
- * stays where it is. False when nothing moved.
+ * stays where it is. A selected area is nudged the same way, and stays wholly on the
+ * wall. False when nothing moved.
  */
 export function nudgeSelection(store: DocStore, ui: UiStore, delta: Offset, setup: WallEditAccess): boolean {
   const { doc } = store.getState();
+  const areas = selectedAreaIds(doc, ui.getState().selection);
+  if (areas.length > 0) return moveAreasBy(store, areas, delta, { verb: 'Nudge', coalesceKey: `nudge:${areas.join(',')}` }).length > 0;
   const ids = movableIds(doc, ui.getState().selection, setup);
   if (ids.length === 0) return false;
   const scene = sceneOf(doc, setup);
@@ -302,11 +315,19 @@ export function duplicateSelection(store: DocStore, ui: UiStore, idGen?: IdGener
  * one undo step. A locked item is not deleted by a keystroke, nor is a group with a
  * locked piece in it, and outside Edit wall neither is a fixture: they stay, and stay
  * selected. (The inspector's Remove button is the way to remove a locked piece without
- * unlocking it.) False when nothing was removed.
+ * unlocking it.) A selected area is removed too; the pieces in it stay. False when
+ * nothing was removed.
  */
 export function deleteSelection(store: DocStore, ui: UiStore, setup: WallEditAccess): boolean {
   const { doc } = store.getState();
   const selection = ui.getState().selection;
+  const areas = selectedAreaIds(doc, selection);
+  if (areas.length > 0) {
+    const only = areas.length === 1 ? areaOf(doc, areas[0] ?? '') : undefined;
+    commitDoc(store, `Remove ${only !== undefined ? only.name : `${areas.length} areas`}`, areas.reduce(areaRemoved, doc));
+    ui.getState().setSelection(liveSelection(store.getState().doc, selection));
+    return true;
+  }
   const removing = removableIds(doc, selection, setup);
   if (removing.length === 0) return false;
   store.getState().commit(`Remove ${describePieces(doc, removing)}`, (draft) => {

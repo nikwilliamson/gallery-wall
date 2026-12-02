@@ -137,6 +137,28 @@ export const SIDE_COLUMNS: ReadonlyArray<readonly [number, number]> = [[1, 1], [
 /** Trial moves all banded variants of one call may make between them. Bounds their cost for any input. */
 export const BAND_EVALUATIONS = 60_000;
 
+// --- Beside a staying piece (docs/spikes/salon-locked.md) ---------------------
+
+/**
+ * Columns tried on the open side of a piece the cluster stands beside, sized to the piece's height
+ * (with a row above a TV), as many as fit beside it. The blocks set beside the piece are the region
+ * plan's own banded clusters, so they need no list here.
+ */
+export const BESIDE_COLUMNS: readonly number[] = [1, 2, 3, 4, 5];
+
+/**
+ * Past `BAND_SHAPES_UNTIL` frames only the column counts whose columns would come out between these
+ * multiples of the piece's height are tried (all frames in the columns, each column the mean frame's
+ * width). The others make towers or slivers, and cost a third of a 30-frame call between them.
+ */
+export const BESIDE_REACH: readonly [number, number] = [0.5, 2];
+
+/**
+ * How a block beside a piece is set against it: its bottom on the piece's bottom line (-1), its
+ * middle on the piece's (0), its top on the piece's top line (1). Each block is tried at each.
+ */
+export const BESIDE_LEVELS: ReadonlyArray<-1 | 0 | 1> = [-1, 0, 1];
+
 // --- Greedy cost (lower is better) -------------------------------------------
 
 /** Cost per sixteenth a frame sticks out of the target box. Higher keeps the outline; too high leaves frames unplaced inside. */
@@ -241,6 +263,35 @@ export const SCORE_WEIGHTS = {
   /** Share of facing neighbours at exactly the gap. */
   gaps: 2,
 } as const;
+
+/**
+ * The weights beside a staying piece (plan mode 'beside'). The shape terms are measured on the
+ * piece and the frames together, so the same weights ask for one composition with a clean outline.
+ * Two terms only this mode has: `relation`, the frames beside the piece stand against it at its
+ * clearance and share its top, bottom or middle line, and `together`, they are one group.
+ */
+export const BESIDE_WEIGHTS = {
+  ...SCORE_WEIGHTS,
+  /**
+   * The piece's and the frames' center against the anchor height: half the weight it has elsewhere. The piece
+   * already sets the composition's height; at full weight a low TV drew every frame above it, towers included.
+   */
+  height: 3,
+  /** The frames beside the piece stand against it at its clearance and share its top, bottom or middle line. */
+  relation: 4,
+  /** Share of the frame area in one group, the frames within a held distance of each other (not through the piece). */
+  together: 10,
+} as const;
+
+/**
+ * `outline` beside a piece: a notch deeper than this share of the composition's size counts no more
+ * than one this deep. Deeper than `OUTLINE_DEPTH`: the space a tall block leaves above a wide TV is
+ * the composition's outline, and a deep one reads as two things side by side.
+ */
+export const BESIDE_OUTLINE_DEPTH = 0.5;
+
+/** `relation`: a block beside the piece that misses its line by this many gaps, or stands this many gaps too far off, scores nothing. */
+export const RELATION_REACH = 2;
 
 /** `outline`: a notch deeper than this share of the cluster's size counts no more than one this deep. */
 export const OUTLINE_DEPTH = 0.2;

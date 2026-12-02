@@ -80,7 +80,7 @@ test('shows three panes and the wall drawn to scale', async ({ page }) => {
 
   // Layers are in PRD order, back to front, and the wall takes its colour as an attribute.
   const layers = await page.locator('svg [data-layer]').evaluateAll((els) => els.map((el) => el.getAttribute('data-layer')));
-  expect(layers).toEqual(['room', 'wall', 'trim', 'fixtures', 'centerline', 'items', 'guides']);
+  expect(layers).toEqual(['room', 'wall', 'trim', 'fixtures', 'areas', 'centerline', 'items', 'guides']);
   await expect(wallRect(page)).toHaveAttribute('fill', '#f4f1ea');
   await expect(page.locator('svg [data-guide="centerline"]')).toHaveCount(1);
 

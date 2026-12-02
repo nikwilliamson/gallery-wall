@@ -468,7 +468,7 @@ export interface Ungrouping {
 }
 
 /** `positionRefs` without `id`, and gone altogether once it is empty. */
-function withoutPositionRef(doc: WallDoc, id: string): WallDoc {
+export function withoutPositionRef(doc: WallDoc, id: string): WallDoc {
   if (doc.positionRefs === undefined || !Object.hasOwn(doc.positionRefs, id)) return doc;
   const rest = Object.fromEntries(Object.entries(doc.positionRefs).filter(([key]) => key !== id));
   const next: WallDoc = { ...doc, positionRefs: rest };

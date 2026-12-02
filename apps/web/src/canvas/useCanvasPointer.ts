@@ -1,18 +1,22 @@
+import { wallBounds } from '@salon/geometry';
 import { useEffect, useRef, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
+import { areaOf } from '../doc/areas';
 import { POSITION_QUANTUM } from '../doc/fixtures';
 import { isEffectivelyLocked } from '../doc/groups';
-import type { FixtureId, GroupId, ItemId, WallDoc } from '../doc/types';
+import type { GroupId, ItemId, WallDoc } from '../doc/types';
 import { beginGesture } from '../interaction/gesture';
 import { IDLE, reduce, type InteractionEvent, type InteractionState, type PointerTarget } from '../interaction/machine';
 import { collisionPreviewer, resizeCollisionPreviewer } from '../interaction/preview';
-import { HANDLES, resizePieceOf, type Handle } from '../interaction/resize';
+import { HANDLES, resizePieceOf, resizePieceOfArea, type Handle } from '../interaction/resize';
 import { sceneOf } from '../interaction/scene';
 import { liveEnteredGroup, resolveClick } from '../interaction/selection';
 import { readoutsFor, snapThreshold } from '../interaction/snap';
+import { resizeArea } from '../store/actions/areas';
 import { updateItem } from '../store/actions/items';
 import { duplicatePieces, movePieces } from '../store/actions/selection';
 import { docStore } from '../store/useDocStore';
 import { transientStore } from '../store/useTransientStore';
+import type { SelectableId } from '../store/uiStore';
 import { uiStore } from '../store/useUiStore';
 import { wallEditStore } from '../wallEdit/useWallEditStore';
 import { heldKeys, watchHeldKeys, type HeldKeys } from './snapModifier';
@@ -27,9 +31,13 @@ export interface CanvasPointerHandlers {
   onDoubleClick(e: ReactMouseEvent<HTMLElement>): void;
 }
 
-/** The id of the item or fixture under the pointer, read from the `data-kind` / `data-id` the layers render. */
+/**
+ * The id of the item, fixture or area under the pointer, read from the `data-kind` /
+ * `data-id` the layers render. Only an area's outline and name tab take the pointer, so a
+ * press inside an area finds what is under it there, as if the area were not drawn.
+ */
 function idAt(e: ReactPointerEvent<HTMLElement>): string | null {
-  const hit = e.target instanceof Element ? e.target.closest('[data-kind="item"], [data-kind="fixture"]') : null;
+  const hit = e.target instanceof Element ? e.target.closest('[data-kind="item"], [data-kind="fixture"], [data-kind="area"]') : null;
   return hit?.getAttribute('data-id') ?? null;
 }
 
@@ -43,14 +51,16 @@ function idUnder(e: ReactMouseEvent<HTMLElement>): string | null {
   return hit?.getAttribute('data-id') ?? null;
 }
 
-/** The resize handle under the pointer, if it belongs to an unlocked gallery item. */
+/** The resize handle under the pointer, if it belongs to an unlocked gallery item or to an area. */
 function handleAt(e: ReactPointerEvent<HTMLElement>): PointerTarget | null {
   const hit = e.target instanceof Element ? e.target.closest('[data-handle]') : null;
   const handle = hit?.getAttribute('data-handle') as Handle | null | undefined;
   const id = hit?.getAttribute('data-handle-for');
   if (handle === null || handle === undefined || id === null || id === undefined || !HANDLES.includes(handle)) return null;
   const { doc } = docStore.getState();
-  const item = doc.items[id as ItemId];
+  const area = areaOf(doc, id);
+  if (area !== undefined) return { kind: 'handle', id: area.id, handle, piece: resizePieceOfArea(area, wallBounds(doc.wall)) };
+  const item = Object.hasOwn(doc.items, id) ? doc.items[id as ItemId] : undefined;
   // A lock on the piece or on a group around it pins its size too (LOCK-1, LOCK-2).
   if (item === undefined || isEffectivelyLocked(doc, item.id)) return null;
   return { kind: 'handle', id: item.id, handle, piece: resizePieceOf(item, POSITION_QUANTUM) };
@@ -138,14 +148,19 @@ export function useCanvasPointer(view: Size | null, enabled: boolean): CanvasPoi
     const { state: next, effects } = reduce(state.current, event);
     state.current = next;
     for (const effect of effects) {
-      if (effect.type === 'select') uiStore.getState().setSelection(effect.ids as Array<ItemId | FixtureId | GroupId>);
+      if (effect.type === 'select') uiStore.getState().setSelection(effect.ids as SelectableId[]);
       else if (effect.type === 'key') uiStore.getState().toggleKeyObject(effect.id as ItemId | GroupId);
       else if (effect.type === 'enter') uiStore.getState().setEnteredGroup(effect.id as GroupId | null);
       // The scene already left wall features out unless the wall is open for editing; the action checks again.
+      // An area moves on its own, through the same action.
       else if (effect.type === 'move') movePieces(docStore, effect.ids, effect.delta, wallEditStore.getState());
       else if (effect.type === 'duplicate') duplicatePieces(docStore, uiStore, effect.ids, effect.delta);
       // One commit, labelled "Resize Frame 3"; a frame's size preset follows the new size.
-      else if (effect.type === 'resize') updateItem(docStore, effect.id as ItemId, { rect: effect.rect });
+      else if (effect.type === 'resize') {
+        const area = areaOf(docStore.getState().doc, effect.id);
+        if (area !== undefined) resizeArea(docStore, area.id, effect.rect);
+        else updateItem(docStore, effect.id as ItemId, { rect: effect.rect });
+      }
     }
     const transient = transientStore.getState();
     if (next.mode === 'moving') {

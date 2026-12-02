@@ -13,10 +13,16 @@
  * group, and fixtures. With a group entered (`enteredGroupId`, GROUP-2): that group's
  * direct members, which are items and, one level down, nested groups. `resolveClick`
  * decides which of those a click on a piece means.
+ *
+ * AREAS (`doc.areas`: layout and keep-clear areas) are selected only by themselves: an
+ * area in the selection is the whole selection. A click on one replaces whatever was
+ * selected, Shift does not add one to pieces nor pieces to one, and a marquee and Select
+ * all never pick one up. An area is never in a group, and every command made for pieces
+ * (align, group, lock, rotate, duplicate, reorder) passes it by.
  */
 import type { Box } from '../canvas/viewport';
 import { groupChain, groupOf, isEffectivelyLocked, memberUnits, parentGroupId, selectionLeaves, selectionUnits, unitOf, wallUnits } from '../doc/groups';
-import type { FixtureId, GalleryItem, GroupId, ItemId, WallDoc } from '../doc/types';
+import type { AreaId, FixtureId, GalleryItem, GroupId, ItemId, WallDoc } from '../doc/types';
 import type { Scene } from './scene';
 
 /** The entered group, if the doc still has it (an undo can take it away). */
@@ -26,7 +32,7 @@ export function liveEnteredGroup(doc: WallDoc, enteredGroupId: string | null): G
 
 export interface ClickResolution {
   /** What the click selects. */
-  readonly target: ItemId | FixtureId | GroupId;
+  readonly target: ItemId | FixtureId | GroupId | AreaId;
   /** The group that is entered once the click has landed. */
   readonly enteredGroupId: GroupId | null;
 }
@@ -35,7 +41,7 @@ export interface ClickResolution {
  * What a click on the object `id` (an item or a fixture) selects, and which group is
  * entered afterwards (GROUP-2).
  *
- * - A fixture selects itself and leaves any entered group.
+ * - A fixture selects itself and leaves any entered group; so does an area.
  * - An item inside the entered group selects the entered group's direct member that
  *   holds it: the item itself, or the nested group it is in.
  * - An item outside the entered group leaves it: one level, if the item is in the group
@@ -49,6 +55,7 @@ export interface ClickResolution {
  */
 export function resolveClick(doc: WallDoc, ui: { readonly enteredGroupId: string | null }, id: string): ClickResolution | null {
   if (Object.hasOwn(doc.fixtures, id)) return { target: id as FixtureId, enteredGroupId: null };
+  if (Object.hasOwn(doc.areas, id)) return { target: id as AreaId, enteredGroupId: null };
   if (!Object.hasOwn(doc.items, id)) return null;
   const chain = groupChain(doc, id);
   const entered = liveEnteredGroup(doc, ui.enteredGroupId);
@@ -62,7 +69,7 @@ export function resolveClick(doc: WallDoc, ui: { readonly enteredGroupId: string
 }
 
 /** `resolveClick`'s target alone: what a click on `id` selects. */
-export function resolveClickTarget(doc: WallDoc, ui: { readonly enteredGroupId: string | null }, id: string): ItemId | FixtureId | GroupId | null {
+export function resolveClickTarget(doc: WallDoc, ui: { readonly enteredGroupId: string | null }, id: string): ItemId | FixtureId | GroupId | AreaId | null {
   return resolveClick(doc, ui, id)?.target ?? null;
 }
 
@@ -82,7 +89,7 @@ export function resolveDoubleClick(doc: WallDoc, ui: { readonly enteredGroupId: 
  * click selects that and enters the group the row is inside (none for a top-level row):
  * a member's row selects the member and enters its group. With Shift or Cmd/Ctrl it
  * toggles the row in or out of a selection made at the same level; from another level it
- * starts a new selection.
+ * starts a new selection. A selected area gives way: it is never selected with pieces.
  */
 export function layerClick(
   doc: WallDoc,
@@ -93,7 +100,7 @@ export function layerClick(
   if (unitOf(doc, id) === null) return null;
   const enteredGroupId = parentGroupId(doc, id);
   const sameLevel = enteredGroupId === liveEnteredGroup(doc, ui.enteredGroupId);
-  return { selection: clickSelection(ui.selection, id, additive && sameLevel), enteredGroupId };
+  return { selection: clickSelection(withoutAreaIds(doc, ui.selection), id, additive && sameLevel), enteredGroupId };
 }
 
 /** `id` taken out of the selection if it is in it, added at the end if it is not. */
@@ -127,7 +134,7 @@ export function touches(a: Box, b: Box): boolean {
  * What a marquee selects: every unit with a gallery item whose bounding box it touches,
  * back to front. A group is selected whole when the marquee touches any one member; with
  * a group entered, only that group's members can be picked. It never has to contain what
- * it selects, and it never picks up a fixture (FIX-4).
+ * it selects, and it never picks up a fixture (FIX-4) or an area.
  */
 export function marqueeIds(scene: Scene, marquee: Box): string[] {
   const out: string[] = [];
@@ -140,7 +147,7 @@ export function marqueeIds(scene: Scene, marquee: Box): string[] {
 }
 
 /**
- * Select all (SEL-3, FIX-3): every unit that can move, back to front, and no fixtures. At
+ * Select all (SEL-3, FIX-3): every unit that can move, back to front, and no fixtures or areas. At
  * wall level those are the outermost groups and the items in no group; with a group
  * entered, that group's direct members. A locked item is left out, and so is a group
  * that a lock holds in place.
@@ -164,6 +171,31 @@ export function selectedItems(doc: WallDoc, selection: readonly string[]): Galle
 /** Every gallery item the selection stands for: the selected items and the leaves of the selected groups. */
 export function selectedLeafItems(doc: WallDoc, selection: readonly string[]): GalleryItem[] {
   return selectionLeaves(doc, selection);
+}
+
+/** The selection without the areas in it: what is kept when a piece is added, since an area is only ever selected alone. */
+export function withoutAreaIds<T extends string>(doc: WallDoc, selection: readonly T[]): T[] {
+  return selection.filter((id) => !isAreaId(doc, id));
+}
+
+/** Whether `id` names a layout or keep-clear area (own properties only). */
+export function isAreaId(doc: WallDoc, id: string): id is AreaId {
+  return Object.hasOwn(doc.areas, id);
+}
+
+/** The ids in the selection that name areas, in selection order. At most one, as the rules above keep it. */
+export function selectedAreaIds(doc: WallDoc, selection: readonly string[]): AreaId[] {
+  return selection.filter((id): id is AreaId => isAreaId(doc, id));
+}
+
+/**
+ * The selection after a click on the area `id` (a Layers row; the canvas decides the same
+ * way in the state machine): the area alone. With Shift or Cmd/Ctrl, an area that is
+ * selected already is taken out; one that is not still replaces the selection, since an
+ * area is never selected with anything else.
+ */
+export function areaClickSelection<T extends string>(selection: readonly T[], id: T, additive: boolean): T[] {
+  return additive && selection.includes(id) ? selection.filter((other) => other !== id) : [id];
 }
 
 /** The ids in the selection that name fixtures, in selection order. */
@@ -253,10 +285,10 @@ export function lockedFixtureIds(doc: WallDoc, selection: readonly string[], set
 
 /** The selection without ids the doc no longer has (after an undo, say). */
 export function liveSelection<T extends string>(doc: WallDoc, selection: readonly T[]): T[] {
-  return selection.filter((id) => Object.hasOwn(doc.items, id) || Object.hasOwn(doc.fixtures, id) || Object.hasOwn(doc.groups, id));
+  return selection.filter((id) => Object.hasOwn(doc.items, id) || Object.hasOwn(doc.fixtures, id) || Object.hasOwn(doc.groups, id) || Object.hasOwn(doc.areas, id));
 }
 
-/** How many things a selection is, as a person counts them: each item, fixture and group once. */
+/** How many things a selection is, as a person counts them: each item, fixture, group and area once. */
 export function selectionCount(doc: WallDoc, selection: readonly string[]): number {
-  return selectionUnits(doc, selection).length + selectedFixtureIds(doc, selection).length;
+  return selectionUnits(doc, selection).length + selectedFixtureIds(doc, selection).length + selectedAreaIds(doc, selection).length;
 }

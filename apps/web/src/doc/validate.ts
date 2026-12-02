@@ -3,6 +3,7 @@
  * for the user, or null when the value is fine. Sign checks happen earlier, when the text
  * is parsed (`parseSize`, `parseDistance`); these are the checks that need the wall.
  */
+import { MIN_AREA_SIDE } from './areas';
 import { formatDocLength } from './display';
 import { normalizeHex, openingFor, type Rotation, type Size } from './framing';
 import { maxCornerRadius } from './objects';
@@ -132,6 +133,16 @@ export function checkDiameterFits(name: string, ctx: CheckContext): Check {
 export function checkCasing(openingWidth: Sx, unit: UnitSystem): Check {
   return (value) =>
     value > openingWidth ? `Casing can't be wider than the opening (${formatDocLength(openingWidth, unit)})` : null;
+}
+
+/** An area's width (`'w'`) or height (`'h'`): at least `MIN_AREA_SIDE`, and no bigger than the wall that way. */
+export function checkAreaSide(axis: 'w' | 'h', ctx: CheckContext): Check {
+  return (value) => {
+    if (value < MIN_AREA_SIDE) return `An area is at least ${formatDocLength(MIN_AREA_SIDE, ctx.unit)} each way`;
+    if (axis === 'w' && value > ctx.wall.w) return `An area can't be wider than the wall (${wide(ctx)})`;
+    if (axis === 'h' && value > ctx.wall.h) return `An area can't be taller than the wall (${high(ctx)})`;
+    return null;
+  };
 }
 
 /** The centerline has to be on the wall. */

@@ -9,7 +9,7 @@ import {
   createShelf,
   createTv,
 } from './defaults';
-import { newDocId, newFixtureId, newGroupId, newItemId, sequentialIds } from './ids';
+import { newAreaId, newDocId, newFixtureId, newGroupId, newItemId, sequentialIds } from './ids';
 import type { GalleryItem, WallDoc } from './types';
 
 export const SAMPLE_TIME = '2026-12-01T09:00:00.000Z';
@@ -20,12 +20,14 @@ export const SAMPLE_TIME = '2026-12-01T09:00:00.000Z';
  *
  * Ids are `item1`…, `group1`…, `fixture1`…, so tests can refer to them by name:
  * item1 frame, item2 canvas, item3 mirror, item4 tv, item5 shelf, item6 object (on the shelf),
- * item7 frame; group1 outer = [item1, group2], group2 inner = [item2, item3].
+ * item7 frame; group1 outer = [item1, group2], group2 inner = [item2, item3];
+ * area1 a layout area ("Area 1") and area2 a keep-clear area ("Keep clear 1").
  */
 export function createSampleDoc(): WallDoc {
   const itemIds = sequentialIds('item');
   const groupIds = sequentialIds('group');
   const fixtureIds = sequentialIds('fixture');
+  const areaIds = sequentialIds('area');
 
   const doc = createEmptyDoc({
     id: newDocId(() => 'doc1'),
@@ -140,6 +142,28 @@ export function createSampleDoc(): WallDoc {
     shape: 'rect',
     rect: rect(inches(40), inches(46), 44, 72),
   };
+
+  const layoutArea = newAreaId(areaIds);
+  const clearArea = newAreaId(areaIds);
+  doc.areas[layoutArea] = {
+    id: layoutArea,
+    name: 'Area 1',
+    rect: rect(inches(30), inches(24), inches(80), inches(60)),
+    kind: 'layout',
+    layoutMode: 'grid',
+    layoutSeed: 4,
+    gap: inches(2),
+  };
+  doc.areas[clearArea] = {
+    id: clearArea,
+    name: 'Keep clear 1',
+    rect: rect(inches(120), inches(20), inches(24), inches(30)),
+    kind: 'clear',
+    layoutMode: null,
+    layoutSeed: 1,
+    gap: null,
+  };
+  doc.areaOrder = [layoutArea, clearArea];
 
   doc.zone = {
     source: 'manual',

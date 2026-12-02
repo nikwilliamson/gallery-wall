@@ -1,8 +1,9 @@
 import { inches, rect } from '@salon/geometry';
 import { describe, expect, it, vi } from 'vitest';
+import { createArea, withArea } from '../doc/areas';
 import { createEmptyDoc, createFrame } from '../doc/defaults';
 import { newFixtureId, newItemId } from '../doc/ids';
-import type { ItemId } from '../doc/types';
+import type { AreaId, ItemId } from '../doc/types';
 import { beginGesture } from '../interaction/gesture';
 import { KEYMAP, type Command } from '../interaction/keymap';
 import { runCommand, type CommandStores } from './commands';
@@ -226,6 +227,62 @@ describe('runCommand', () => {
     expect(runCommand('escape', stores)).toBe(true);
     expect(stores.ui.getState().selection).toEqual([]);
     expect(runCommand('escape', stores)).toBe(false);
+  });
+});
+
+describe('commands with an area selected', () => {
+  /** The frames and switch above, with a layout area `left` round `a` (12"..48" x 30"..70"). */
+  function withAnArea(): CommandStores {
+    const stores = setup();
+    const { doc } = stores.doc.getState();
+    stores.doc.setState({ doc: withArea(doc, createArea(doc, 'layout', rect(inches(12), inches(30), inches(36), inches(40)), 'Left', () => 'left')) });
+    stores.ui.getState().setSelection(['left' as AreaId]);
+    return stores;
+  }
+  const areaRect = (stores: CommandStores) => stores.doc.getState().doc.areas['left' as AreaId]?.rect;
+
+  it('the arrows nudge the area and nothing in it, presses in a row being one step, and keep it on the wall', () => {
+    const stores = withAnArea();
+    expect(runCommand('nudgeRightFar', stores)).toBe(true);
+    runCommand('nudgeUp', stores);
+    expect(areaRect(stores)).toMatchObject({ x: inches(13), y: inches(30) + 2 });
+    expect(x(stores, 'a')).toBe(inches(20));
+    expect(stores.doc.getState().undoStack.map((e) => e.label)).toEqual(['Nudge Left']);
+    for (let i = 0; i < 20; i++) runCommand('nudgeLeftFar', stores);
+    expect(areaRect(stores)).toMatchObject({ x: 0 });
+  });
+
+  it('Delete removes the area and leaves its pieces; Escape lets go of it', () => {
+    const stores = withAnArea();
+    expect(runCommand('delete', stores)).toBe(true);
+    expect(stores.doc.getState().doc.areaOrder).toEqual([]);
+    expect(Object.keys(stores.doc.getState().doc.items)).toEqual(['a', 'b', 'c']);
+    expect(stores.ui.getState().selection).toEqual([]);
+    expect(stores.doc.getState().undoStack.map((e) => e.label)).toEqual(['Remove Left']);
+    const again = withAnArea();
+    expect(runCommand('escape', again)).toBe(true);
+    expect(again.ui.getState().selection).toEqual([]);
+  });
+
+  it('every command made for pieces passes the area by, and none of them throws', () => {
+    const stores = withAnArea();
+    const before = stores.doc.getState().doc;
+    const pieceCommands: Command[] = ['duplicate', 'group', 'ungroup', 'toggleLock', 'rotate', 'bringToFront', 'sendToBack', 'alignLeft', 'alignCenter', 'alignRight', 'alignTop', 'alignMiddle', 'alignBottom'];
+    for (const command of pieceCommands) {
+      stores.ui.getState().setSelection(['left' as AreaId]);
+      expect(() => runCommand(command, stores)).not.toThrow();
+    }
+    expect(stores.doc.getState().doc).toBe(before);
+    expect(stores.doc.getState().canUndo).toBe(false);
+    // R and the align chords are left to the browser: nothing here is a gallery piece.
+    expect(runCommand('rotate', stores)).toBe(false);
+    expect(runCommand('alignLeft', stores)).toBe(false);
+  });
+
+  it('Select all picks the pieces and never the area', () => {
+    const stores = withAnArea();
+    runCommand('selectAll', stores);
+    expect(stores.ui.getState().selection).toEqual(['a', 'c']);
   });
 });
 

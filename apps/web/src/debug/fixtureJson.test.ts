@@ -37,6 +37,18 @@ describe('fixture JSON', () => {
     expect(result.ok && result.fixture.items[0]).toEqual({ id: 'a', w: 16, h: 16, pairKey: 'p' });
   });
 
+  it('keeps an obstacle’s role, and refuses one it does not know', () => {
+    const roles = [
+      { id: 'tv', rect: { x: 0, y: 0, w: 32, h: 32 }, clearance: 96, role: 'piece' },
+      { id: 'hole', rect: { x: 64, y: 0, w: 32, h: 32 }, clearance: 0, role: 'void' },
+    ];
+    const result = parseFixtureJson(JSON.stringify({ ...minimal, obstacles: roles }));
+    expect(result.ok && result.fixture.obstacles).toEqual(roles);
+    expect(errorOf({ ...minimal, obstacles: [{ ...roles[0], role: 'sofa' }] })).toBe(
+      'Invalid fixture: obstacles[0].role: expected "void" or "piece", got "sofa"',
+    );
+  });
+
   it('accepts empty obstacle and item lists', () => {
     const fixture = { name: 'Empty', ...minimal, obstacles: [], items: [] };
     const parsed = parseFixtureJson(JSON.stringify(fixture));

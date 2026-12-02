@@ -8,7 +8,8 @@ import {
   severityByItem,
   type Collision,
 } from './collisions';
-import { createCanvas, createEmptyDoc, createFrame } from './defaults';
+import { createArea, withArea } from './areas';
+import { createCanvas, createEmptyDoc, createFrame, createShelf, createTv } from './defaults';
 import { newItemId } from './ids';
 import { createDoor, createFixtureFromPreset } from './presets';
 import type { FixtureId, GalleryItem, ItemId, Rect, WallDoc } from './types';
@@ -165,5 +166,102 @@ describe('describeCollision', () => {
     expect(say({ kind: 'trim-overlap', otherId: 'trim:chair-rail' }, panelled)).toBe('Overlaps the wainscot');
     expect(say({ kind: 'fixture-overlap', otherId: 'gone' })).toBe('Overlaps a fixture');
     expect(say({ kind: 'item-overlap' })).toBe('Overlaps the wall');
+  });
+});
+
+describe('a TV keeps 6" clear of art (TV_CLEARANCE)', () => {
+  const frameRect = (x: number): Rect => rect(inches(x), inches(40), inches(16), inches(20));
+  const tv = (raw: string, x: number): GalleryItem => createTv(frameRect(x), { id: id(raw) });
+
+  it('flags a frame 4" from a TV amber, though 2" is enough between frames', () => {
+    const doc = wall([tv('tv', 20), frame('a', frameRect(40))]);
+    expect(kinds(selectCollisions(doc))).toEqual(['a:item-gap:tv', 'tv:item-gap:a']);
+    const [first] = collisionsForItem(selectCollisions(doc), 'a');
+    expect(describeCollision(doc, first!)).toBe('Closer than 6" to TV');
+    const frames = wall([frame('a', frameRect(20)), frame('b', frameRect(40))]);
+    expect(selectCollisions(frames)).toEqual([]);
+  });
+
+  it('accepts exactly 6" and keeps overlap red', () => {
+    expect(selectCollisions(wall([tv('tv', 20), frame('a', frameRect(42))]))).toEqual([]);
+    expect(severityByItem(selectCollisions(wall([tv('tv', 20), frame('a', frameRect(30))]))).get('a')).toBe('red');
+  });
+
+  it('holds for two TVs side by side', () => {
+    expect(kinds(selectCollisions(wall([tv('t1', 20), tv('t2', 40)])))).toEqual(['t1:item-gap:t2', 't2:item-gap:t1']);
+    expect(selectCollisions(wall([tv('t1', 20), tv('t2', 42)]))).toEqual([]);
+  });
+});
+
+describe('keep-clear areas', () => {
+  /** A keep-clear area "Hall" at 90".."130" across and 30".."70" up, clear of the switch. */
+  function withHole(items: GalleryItem[]): WallDoc {
+    const doc = wall(items);
+    return withArea(doc, createArea(doc, 'clear', rect(inches(90), inches(30), inches(40), inches(40)), 'Hall', () => 'hall'));
+  }
+  const at = (x: number, y: number, w = 16, h = 20): Rect => rect(inches(x), inches(y), inches(w), inches(h));
+
+  it('flags a piece that overlaps one with ONE amber keep-clear entry naming the area', () => {
+    const doc = withHole([frame('a', at(80, 40))]);
+    expect(selectCollisions(doc)).toEqual([{ itemId: 'a', severity: 'amber', kind: 'keep-clear', otherId: 'hall', separation: -inches(6) }]);
+    // Covering the whole area is still one entry.
+    expect(kinds(selectCollisions(withHole([frame('big', at(77, 20, 62, 60))])))).toEqual(['big:keep-clear:hall']);
+  });
+
+  it('is never red, and keeps no gap round the area', () => {
+    const doc = withHole([frame('a', at(100, 40)), frame('near', at(131, 40, 8, 20)), frame('above', at(100, 71))]);
+    expect(severityByItem(selectCollisions(doc)).get('a')).toBe('amber');
+    // 1" from the area is clear: an area is a place to keep empty, not an object.
+    expect(collisionsForItem(selectCollisions(doc), 'near')).toEqual([]);
+    expect(collisionsForItem(selectCollisions(doc), 'above')).toEqual([]);
+  });
+
+  it('touching an edge, or a corner, is clear', () => {
+    const doc = withHole([
+      frame('left', at(74, 56, 16, 14)),
+      frame('right', at(130, 40, 8, 20)),
+      frame('above', at(100, 70)),
+      frame('below', at(100, 10)),
+      frame('corner', at(130, 70, 8, 20)),
+    ]);
+    expect(selectCollisions(doc)).toEqual([]);
+    // One sixteenth in is an overlap.
+    const inside = withHole([frame('in', rect(inches(130) - 1, inches(40), inches(8), inches(20)))]);
+    expect(kinds(selectCollisions(inside))).toEqual(['in:keep-clear:hall']);
+  });
+
+  it('judges a piece on a shelf by itself, like any piece', () => {
+    // A shelf from 70" to 106" across, its top at 40": it reaches into the area, its child does not.
+    const shelf = createShelf(rect(inches(70), inches(40) - 12, inches(36), 12), { id: id('s'), label: 'Shelf' });
+    const doc = withHole([shelf, frame('child', rect(inches(80), inches(40), inches(5), inches(7)))]);
+    expect(kinds(selectCollisions(doc)).filter((k) => k.includes('keep-clear'))).toEqual(['s:keep-clear:hall']);
+    // Moved into the area, the child has its own entry too.
+    const moved = withHole([shelf, frame('child', rect(inches(94), inches(40), inches(5), inches(7)))]);
+    expect(kinds(selectCollisions(moved)).filter((k) => k.includes('keep-clear'))).toEqual(['child:keep-clear:hall', 's:keep-clear:hall']);
+  });
+
+  it('is found with a piece held at a preview position, and sits with the other collisions in order', () => {
+    const doc = withHole([frame('a', at(20, 40)), frame('b', at(50, 40))]);
+    expect(selectCollisions(doc)).toEqual([]);
+    const held = collisionsWith(doc, { items: [frame('a', at(100, 40)), frame('b', at(50, 40))] });
+    expect(kinds(held)).toEqual(['a:keep-clear:hall']);
+    // 1" apart, both reaching into the area.
+    const mixed = withHole([frame('a', at(77, 40)), frame('b', at(94, 40))]);
+    expect(kinds(selectCollisions(mixed))).toEqual(['a:item-gap:b', 'a:keep-clear:hall', 'b:item-gap:a', 'b:keep-clear:hall']);
+  });
+
+  it('is recomputed when areas change, and a layout area is not a keep-clear area', () => {
+    const before = wall([frame('a', at(100, 40))]);
+    expect(selectCollisions(before)).toEqual([]);
+    const layout = withArea(before, createArea(before, 'layout', at(90, 30, 40, 40), 'Mine', () => 'mine'));
+    expect(selectCollisions(layout)).toEqual([]);
+    expect(kinds(selectCollisions(withHole([frame('a', at(100, 40))])))).toEqual(['a:keep-clear:hall']);
+  });
+
+  it('says so in words, with the area’s name', () => {
+    const doc = withHole([frame('a', at(100, 40))]);
+    const [c] = selectCollisions(doc);
+    expect(describeCollision(doc, c!)).toBe('In Hall, which is kept clear');
+    expect(describeCollision(doc, { itemId: 'a', severity: 'amber', kind: 'keep-clear', otherId: 'gone' })).toBe('In a fixture, which is kept clear');
   });
 });

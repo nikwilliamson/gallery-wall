@@ -11,16 +11,23 @@
  *    `minGap`: overlapping is red, closer than the shelf's gap is amber;
  *  - a piece that pokes past the end of its shelf is amber: 'shelf-overhang'.
  * A piece on a shelf still collides with everything else in the usual way.
+ *
+ * Keep-clear areas (`doc/areas.ts`): a piece that overlaps one, by any amount, gets ONE
+ * amber 'keep-clear' entry for it, with the area as `otherId`. Touching the edge is clear.
+ * The area is a wish, not an object, so it is never red and keeps no gap round it. Pieces
+ * on a shelf are judged one by one, like any other piece.
  */
-import { findCollisions, keepOuts, wallBounds, type Collision as GeometryCollision } from '@salon/geometry';
+import { findCollisions, keepOuts, separation, wallBounds, type Collision as GeometryCollision } from '@salon/geometry';
+import { areaOf } from './areas';
 import { formatDocLength } from './display';
 import { itemList, itemName } from './items';
-import { memoByParts, selectKeepOuts } from './selectors';
+import { memoByParts, selectClearAreas, selectKeepOuts } from './selectors';
 import { restingShelf, shelfOverhang, shelvesOf } from './shelves';
+import { gapFromTv } from './tv';
 import type { Fixture, GalleryItem, ItemId, ShelfItem, UnitSystem, WallDoc } from './types';
 
-/** A collision as the app reports it: geometry's kinds, and a piece overhanging the end of its shelf. */
-export type Collision = Omit<GeometryCollision, 'kind'> & { kind: GeometryCollision['kind'] | 'shelf-overhang' };
+/** A collision as the app reports it: geometry's kinds, a piece overhanging the end of its shelf, and a piece in a keep-clear area. */
+export type Collision = Omit<GeometryCollision, 'kind'> & { kind: GeometryCollision['kind'] | 'shelf-overhang' | 'keep-clear' };
 export type Severity = Collision['severity'];
 
 /** Code-unit order, as `findCollisions` sorts. */
@@ -51,23 +58,35 @@ export function collisionsWith(
     override.fixtures === undefined ? selectKeepOuts(doc) : keepOuts(doc.wall, override.fixtures, doc.constraints);
   const wall = wallBounds(doc.wall);
   const on = restingShelves(items);
-  if (on.size === 0) return findCollisions(items, obstacles, doc.constraints, wall);
-
-  const found: Collision[] = findCollisions(items, obstacles, doc.constraints, wall, {
-    pairGap: (a, b) => {
-      const shelfA = on.get(a);
-      const shelfB = on.get(b);
-      // A piece touches the shelf it is on.
-      if (shelfA?.id === b || shelfB?.id === a) return null;
-      // Neighbours on one shelf go by that shelf's gap.
-      return shelfA !== undefined && shelfA.id === shelfB?.id ? shelfA.childGap : undefined;
-    },
-  });
+  const tvs = new Set<string>(items.filter((item) => item.type === 'tv').map((item) => item.id));
+  const clear = selectClearAreas(doc);
+  const found: Collision[] =
+    on.size === 0 && tvs.size === 0
+      ? findCollisions(items, obstacles, doc.constraints, wall)
+      : findCollisions(items, obstacles, doc.constraints, wall, {
+          pairGap: (a, b) => {
+            const shelfA = on.get(a);
+            const shelfB = on.get(b);
+            // A piece touches the shelf it is on.
+            if (shelfA?.id === b || shelfB?.id === a) return null;
+            // Neighbours on one shelf go by that shelf's gap.
+            if (shelfA !== undefined && shelfA.id === shelfB?.id) return shelfA.childGap;
+            // Anything beside a TV keeps the TV's clearance, as auto-arrange does.
+            return tvs.has(a) || tvs.has(b) ? gapFromTv(doc.constraints.minGap) : undefined;
+          },
+        });
+  if (on.size === 0 && clear.length === 0) return found;
   for (const item of items) {
     const shelf = on.get(item.id);
     if (shelf === undefined) continue;
     const over = shelfOverhang(item.rect, shelf.rect);
     if (over > 0) found.push({ itemId: item.id, severity: 'amber', kind: 'shelf-overhang', otherId: shelf.id, separation: over });
+  }
+  for (const item of items) {
+    for (const area of clear) {
+      const apart = separation(item.rect, area.rect);
+      if (apart < 0) found.push({ itemId: item.id, severity: 'amber', kind: 'keep-clear', otherId: area.id, separation: apart });
+    }
   }
   return found.sort((p, q) => compare(p.itemId, q.itemId) || compare(p.kind, q.kind) || compare(p.otherId ?? '', q.otherId ?? ''));
 }
@@ -77,7 +96,7 @@ export function collisionsWith(
  * it reads are the same objects, so renaming the wall or moving the zone recomputes nothing.
  */
 export const selectCollisions: (doc: WallDoc) => readonly Collision[] = memoByParts(
-  (doc) => [doc.items, doc.itemOrder, doc.wall, doc.fixtures, doc.constraints] as const,
+  (doc) => [doc.items, doc.itemOrder, doc.wall, doc.fixtures, doc.constraints, doc.areas, doc.areaOrder] as const,
   (doc) => collisionsWith(doc, {}),
 );
 
@@ -111,13 +130,15 @@ function otherName(doc: WallDoc, otherId: string | undefined): string {
   if (trim !== undefined) return trim;
   const item = doc.items[otherId as ItemId];
   if (item !== undefined) return itemName(item);
+  const area = areaOf(doc, otherId);
+  if (area !== undefined) return area.name;
   const fixture = Object.values(doc.fixtures).find((f) => f.id === otherId);
   return fixture === undefined || fixture.label === '' ? 'a fixture' : fixture.label;
 }
 
 /**
  * A collision in plain words, for the inspector: `Overlaps Single switch`,
- * `Closer than 2" to Frame 3`, `Overhangs Shelf 1`. Distances are the doc's own rules
+ * `Closer than 2" to Frame 3`, `Overhangs Shelf 1`, `In Keep clear 1, which is kept clear`. Distances are the doc's own rules
  * (the shelf's own gap between two pieces on it), in its display unit.
  */
 export function describeCollision(doc: WallDoc, c: Collision, unit: UnitSystem = doc.displayUnit): string {
@@ -134,10 +155,13 @@ export function describeCollision(doc: WallDoc, c: Collision, unit: UnitSystem =
       const on = restingShelves(itemList(doc));
       const shelf = on.get(c.itemId);
       const shared = shelf !== undefined && c.otherId !== undefined && on.get(c.otherId)?.id === shelf.id;
-      return closer(shared ? shelf.childGap : minGap, other);
+      const involvesTv = [c.itemId, c.otherId].some((id) => id !== undefined && doc.items[id as ItemId]?.type === 'tv');
+      return closer(shared ? shelf.childGap : involvesTv ? gapFromTv(minGap) : minGap, other);
     }
     case 'shelf-overhang':
       return `Overhangs ${other}`;
+    case 'keep-clear':
+      return `In ${other}, which is kept clear`;
     case 'fixture-clearance':
       return closer(fixtureClearance, other);
     case 'edge-margin':

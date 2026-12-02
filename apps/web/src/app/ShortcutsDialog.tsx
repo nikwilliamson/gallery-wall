@@ -21,7 +21,7 @@ const other = (mac: boolean): ReadonlyArray<{ title: string; rows: ReadonlyArray
     rows: [
       ['Move between rows', '↑ ↓ Home End'],
       ['Select the row in focus', 'Enter or Space'],
-      ['Move the selected piece', 'Arrow keys, as above'],
+      ['Move the selected piece or area', 'Arrow keys, as above'],
       ['Let go, so the arrows move between rows again', 'Esc'],
     ],
   },

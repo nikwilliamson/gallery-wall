@@ -1,6 +1,7 @@
 import { inches, sx } from '@salon/geometry';
 import { describe, expect, it } from 'vitest';
 import { newGroupId } from './ids';
+import type { AreaId } from './types';
 import {
   ARRANGE_WITHIN_WALL,
   describeEngineError,
@@ -11,6 +12,7 @@ import {
   describeWarning,
   layoutCommitLabel,
   SHUFFLE_ONE_LAYOUT,
+  SHUFFLE_STEPS_AREAS,
   shownFor,
   shuffleBlockedReason,
   shuffleHints,
@@ -46,6 +48,22 @@ describe('layoutCommitLabel', () => {
     expect(layoutCommitLabel(12, 'grid')).toBe('Arrange 12 pieces: Grid');
     expect(layoutCommitLabel(1, 'salon')).toBe('Arrange 1 piece: Salon');
   });
+
+  it('names the group of a group run, and the area of an area run', () => {
+    expect(layoutCommitLabel(3, 'row', 'Group 1')).toBe('Arrange Group 1: Row');
+    expect(layoutCommitLabel(6, 'salon', undefined, 'Between the doors')).toBe('Arrange 6 pieces in Between the doors: Salon');
+    expect(layoutCommitLabel(1, 'grid', undefined, 'Wall')).toBe('Arrange 1 piece in Wall: Grid');
+  });
+});
+
+describe('layoutCommitLabel over areas in several modes', () => {
+  it('names each mode the areas that got pieces were arranged in', () => {
+    expect(layoutCommitLabel(14, 'salon', undefined, undefined, ['salon', 'grid'])).toBe('Arrange 14 pieces: Salon and Grid');
+    expect(layoutCommitLabel(14, 'salon', undefined, undefined, ['grid', 'row', 'salon'])).toBe('Arrange 14 pieces: Grid, Row and Salon');
+    // The one area that got pieces has a mode of its own: it, not the run's, is named.
+    expect(layoutCommitLabel(6, 'salon', undefined, undefined, ['grid'])).toBe('Arrange 6 pieces: Grid');
+    expect(layoutCommitLabel(6, 'salon', undefined, undefined, [])).toBe('Arrange 6 pieces: Salon');
+  });
 });
 
 describe('describeSummary', () => {
@@ -68,6 +86,63 @@ describe('describeSummary', () => {
     );
     expect(lines).toEqual(['Arranged 12 pieces.', 'Skipped 2 grid positions blocked by fixtures.', 'Couldn\'t center on 57"; moved to fit.', '2 locked pieces stayed put.']);
     expect(describeSummary({ ...summary, lockedLeft: 1 }, 'imperial')[1]).toBe('1 locked piece stayed put.');
+  });
+
+  it('over layout areas says where the pieces went, leaving out an area with none, and names each area’s warnings', () => {
+    const areas = {
+      ...summary,
+      pieces: 14,
+      areas: [
+        { id: 'a' as AreaId, name: 'Between the doors', pieces: 8, warnings: [{ code: 'off-centerline' as const, detail: 'moved' }] },
+        { id: 'b' as AreaId, name: 'Right of the door', pieces: 6, warnings: [] },
+        { id: 'c' as AreaId, name: 'Hall', pieces: 0, warnings: [{ code: 'cells-skipped' as const, detail: '2 cells' }] },
+      ],
+    };
+    expect(describeSummary(areas, 'imperial')).toEqual([
+      'Arranged 14 pieces.',
+      '8 in Between the doors, 6 in Right of the door.',
+      "Between the doors: Couldn't center on 57\"; moved to fit.",
+      'Hall: Skipped 2 grid positions blocked by fixtures.',
+    ]);
+  });
+
+  it('names the mode of an area that was arranged in another one than the run’s, and only there', () => {
+    const mixed = {
+      ...summary,
+      mode: 'salon' as const,
+      pieces: 14,
+      areas: [
+        { id: 'a' as AreaId, name: 'Between the doors', mode: 'salon' as const, pieces: 8, warnings: [] },
+        { id: 'b' as AreaId, name: 'Right of the door', mode: 'grid' as const, pieces: 6, warnings: [] },
+      ],
+    };
+    expect(describeSummary(mixed, 'imperial')).toEqual(['Arranged 14 pieces.', '8 in Between the doors, 6 in Right of the door (Grid).']);
+    expect(describeSummary({ ...mixed, mode: 'grid' }, 'imperial')[1]).toBe('8 in Between the doors (Salon), 6 in Right of the door.');
+    // Areas that all follow the run say nothing of modes.
+    expect(describeSummary({ ...mixed, areas: mixed.areas.map((area) => ({ ...area, mode: 'salon' as const })) }, 'imperial')[1]).toBe('8 in Between the doors, 6 in Right of the door.');
+  });
+
+  it('says which areas above the ceiling margin were left out', () => {
+    expect(describeSummary({ ...summary, skippedAboveCeiling: ['Ceiling strip'] }, 'imperial')).toEqual(['Arranged 12 pieces.', 'Skipped Ceiling strip: it is above the ceiling margin.']);
+    expect(describeSummary({ ...summary, skippedAboveCeiling: ['Area 2', 'Area 3'] }, 'imperial')[1]).toBe('Skipped Area 2 and Area 3: they are above the ceiling margin.');
+    expect(describeSummary({ ...summary, skippedAboveCeiling: [] }, 'imperial')).toEqual(['Arranged 12 pieces.']);
+  });
+
+  it('counts a TV that stayed put apart from the locked pieces', () => {
+    expect(describeSummary({ ...summary, tvsLeft: 1 }, 'imperial')).toEqual(['Arranged 12 pieces.', '1 TV stayed put.']);
+    expect(describeSummary({ ...summary, tvsLeft: 2 }, 'imperial')[1]).toBe('2 TVs stayed put.');
+    expect(describeSummary({ ...summary, lockedLeft: 2, tvsLeft: 1 }, 'imperial')).toEqual(['Arranged 12 pieces.', '2 locked pieces stayed put.', '1 TV stayed put.']);
+  });
+
+  it('over one area that got everything, still names it', () => {
+    const one = { ...summary, pieces: 4, areas: [{ id: 'a' as AreaId, name: 'Wall', pieces: 4, warnings: [] }] };
+    expect(describeSummary(one, 'imperial')).toEqual(['Arranged 4 pieces.', '4 in Wall.']);
+  });
+
+  it('says when overlapping areas were skipped, with or without areas used', () => {
+    expect(describeSummary({ ...summary, skippedAreas: true }, 'imperial')).toEqual(['Arranged 12 pieces.', 'Overlapping areas were skipped.']);
+    const used = { ...summary, skippedAreas: true, areas: [{ id: 'a' as AreaId, name: 'Left', pieces: 12, warnings: [] }] };
+    expect(describeSummary(used, 'imperial')).toEqual(['Arranged 12 pieces.', '12 in Left.', 'Overlapping areas were skipped.']);
   });
 
   it('uses the display unit', () => {
@@ -200,6 +275,15 @@ describe('describeFailure', () => {
     expect(describeFailure({ ...blocked, pieces: 1, blockers: 'features' }, 'imperial').advice).toBe('Clear some space for it, or place it by hand.');
   });
 
+  it('blocked: names a keep-clear area in the way beside the rest, never as a wall feature', () => {
+    const blocked = { ...failure, reason: 'blocked', overflowW: inches(0), gapThatFits: null, keepClear: true } as const;
+    const text = (extra: Partial<LayoutFitFailure>): string => describeFailure({ ...blocked, ...extra }, 'imperial').text;
+    expect(text({})).toBe('They’d fit an empty wall, but keep-clear areas leave too little clear space.');
+    expect(text({ blockers: 'features' })).toBe('They’d fit an empty wall, but wall features and keep-clear areas leave too little clear space.');
+    expect(text({ blockers: 'pieces' })).toBe('They’d fit an empty wall, but locked pieces and keep-clear areas leave too little clear space.');
+    expect(text({ blockers: 'both' })).toBe('They’d fit an empty wall, but wall features, keep-clear areas and locked pieces leave too little clear space.');
+  });
+
   it('blocked: something is in the way, and it never offers to grow anything', () => {
     const message = describeFailure({ ...failure, reason: 'blocked', overflowW: inches(0), gapThatFits: null, blockers: 'features' }, 'imperial');
     expect(message).toEqual({
@@ -214,6 +298,56 @@ describe('describeFailure', () => {
       gapAction: 'Use a 1 1/4" gap',
     });
     for (const m of [message, describeFailure(failure, 'imperial')]) expect(`${m.text} ${m.advice} ${m.gapAction}`).not.toMatch(/zone|grow|bigger/i);
+  });
+
+  it('an area run names the area, never offers the whole wall, and says where else the pieces can go', () => {
+    const scope = { kind: 'area', id: 'area1' } as LayoutFitFailure['scope'];
+    const inArea = { ...failure, scope, areaName: 'Between the doors' };
+    expect(describeFailure(inArea, 'imperial')).toEqual({
+      text: 'These pieces need 14" more width at a 2" gap than Between the doors has.',
+      advice: 'Use a smaller gap, move some pieces to another area, or enlarge the area.',
+      gapAction: 'Use a 1 1/4" gap',
+      wallAction: null,
+    });
+    expect(describeFailure({ ...inArea, gapThatFits: null, pieces: 1 }, 'imperial')).toMatchObject({
+      text: 'This piece needs 14" more width at a 2" gap than Between the doors has.',
+      advice: 'Move some pieces to another area, or enlarge the area.',
+      gapAction: null,
+    });
+    expect(describeFailure({ ...inArea, reason: 'blocked', overflowW: inches(0), gapThatFits: null }, 'imperial')).toEqual({
+      text: 'They’d fit Between the doors if it were empty, but what else is there leaves too little clear space.',
+      advice: 'Move some pieces to another area, or enlarge the area.',
+      gapAction: null,
+      wallAction: null,
+    });
+    expect(describeFailure({ ...inArea, areaName: undefined }, 'imperial').text).toMatch(/than this area has\.$/);
+  });
+
+  it('a whole-wall run over layout areas names the area it could not arrange, and offers the gap but not the wall', () => {
+    const wholeWall = { ...failure, areaName: 'Right of the door', pieces: 5 };
+    expect(describeFailure(wholeWall, 'imperial')).toEqual({
+      text: 'These pieces need 14" more width at a 2" gap than Right of the door has.',
+      advice: 'Use a smaller gap, select fewer pieces, or enlarge the area.',
+      gapAction: 'Use a 1 1/4" gap',
+      wallAction: null,
+    });
+    expect(describeFailure({ ...wholeWall, gapThatFits: null }, 'imperial').advice).toBe('Select fewer pieces, or enlarge the area.');
+    expect(describeFailure({ ...wholeWall, reason: 'blocked', gapThatFits: null }, 'imperial')).toEqual({
+      text: 'They’d fit Right of the door if it were empty, but what else is there leaves too little clear space.',
+      advice: 'Select fewer pieces, or enlarge the area.',
+      gapAction: null,
+      wallAction: null,
+    });
+  });
+
+  it('a piece that fits no layout area says so plainly, and offers neither a gap nor the wall', () => {
+    expect(describeFailure({ ...failure, tooBigForAnyArea: 3, gapThatFits: null }, 'imperial')).toEqual({
+      text: '3 pieces are too big for any layout area.',
+      advice: 'Enlarge an area, or remove the areas to arrange across the whole wall.',
+      gapAction: null,
+      wallAction: null,
+    });
+    expect(describeFailure({ ...failure, tooBigForAnyArea: 1, gapThatFits: null }, 'imperial').text).toBe('1 piece is too big for any layout area.');
   });
 
   it('speaks of one piece as one', () => {
@@ -253,6 +387,10 @@ describe('describeSymmetricSeed', () => {
 });
 
 describe('shuffleBlockedReason', () => {
+  it('the hint after a run over layout areas makes no "Layout N of M" claim', () => {
+    expect(SHUFFLE_STEPS_AREAS).toBe('Shuffle steps each area to its next layout.');
+  });
+
   const never = 'Arrange first.';
 
   it('Salon always has another layout; nothing arranged yet has none', () => {
@@ -354,6 +492,25 @@ describe('shuffleHints (G7)', () => {
     expect(shuffleHints('selection', null, { mode: 'symmetric', seed: 1 }, NEVER).layoutHint).toBe('Layout 2');
     expect(shuffleHints('wall', { lastMode: 'salon', seed: 4 }, { mode: 'salon', seed: 4 }, NEVER).layoutHint).toBeNull();
     expect(shuffleHints('wall', { lastMode: 'salon', seed: 4 }, { mode: 'salon', seed: 4, variants: { index: 0, count: 0 } }, NEVER).layoutHint).toBeNull();
+  });
+
+  it('an area run is like a group run: its own stored mode, a count only from its own result', () => {
+    expect(shuffleHints('area', { lastMode: 'salon', seed: 3 }, null, NEVER)).toEqual({ lastMode: 'salon', shuffleMode: 'salon', shuffleBlocked: null, layoutHint: null });
+    expect(shuffleHints('area', { lastMode: 'salon', seed: 1 }, { mode: 'salon', seed: 1, variants: { index: 1, count: 4 } }, NEVER).layoutHint).toBe('Layout 2 of 4');
+    expect(shuffleHints('area', { lastMode: 'grid', seed: 0 }, null, NEVER).shuffleBlocked).not.toBeNull();
+  });
+
+  it('the wall over layout areas: never one "Layout N of M", Shuffle steps each area, blocked only when no area has another layout', () => {
+    const area = (count: number, pieces = 3) => ({ id: 'a' as AreaId, name: 'A', pieces, warnings: [], variants: { index: 0, count } });
+    // Stored Salon, nothing on show (after a reload): the hint still says what Shuffle does, with no count.
+    expect(shuffleHints('wall', { lastMode: 'salon', seed: 2 }, null, NEVER, true)).toEqual({ lastMode: 'salon', shuffleMode: 'salon', shuffleBlocked: null, layoutHint: SHUFFLE_STEPS_AREAS });
+    // A Symmetric run in which every area that got pieces has one layout: nothing to shuffle. An area with no pieces does not count.
+    const oneEach = { mode: 'symmetric', seed: 0, areas: [area(1), area(9, 0)] } as const;
+    expect(shuffleHints('wall', { lastMode: 'symmetric', seed: 0 }, oneEach, NEVER, true)).toMatchObject({ shuffleBlocked: SHUFFLE_ONE_LAYOUT, layoutHint: SHUFFLE_STEPS_AREAS });
+    expect(shuffleHints('wall', { lastMode: 'symmetric', seed: 0 }, { ...oneEach, areas: [area(1), area(3)] }, NEVER, true).shuffleBlocked).toBeNull();
+    // Nothing arranged, or Grid last: no hint, and Shuffle is blocked as on any wall.
+    expect(shuffleHints('wall', { lastMode: null, seed: 0 }, null, NEVER, true)).toMatchObject({ layoutHint: null, shuffleBlocked: NEVER });
+    expect(shuffleHints('wall', { lastMode: 'grid', seed: 0 }, null, NEVER, true).layoutHint).toBeNull();
   });
 });
 

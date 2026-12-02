@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { partition, shelfOrder, shelve, wasteOf, type BinRole, type Measure, type Problem, type Size } from '../src/salon/bands';
+import { besideWaste, partition, shelfOrder, shelve, wasteOf, type BinRole, type Measure, type Problem, type Size } from '../src/salon/bands';
 import { OVERFLOW_COST, SIDE_SHORT_COST, SLACK_COST, TOP_SPAN_COST, TWIN_COST } from '../src/salon/tuning';
 
 const GAP = 32;
@@ -141,6 +141,42 @@ describe('wasteOf', () => {
     expect(wasteOf(p, [...sides, measure(100, 500)], [0])).toBe(TOP_SPAN_COST * 32 * p.rowH);
     expect(wasteOf(p, [...sides, measure(170, 732)], [0])).toBe(OVERFLOW_COST * 20);
     expect(wasteOf(p, [...sides, measure(100, 732, 132 * 764 - 500)], [0])).toBe(SLACK_COST * 500);
+  });
+});
+
+describe('besideWaste (columns on one side of a staying piece)', () => {
+  const sizes = [size(100, 100)];
+  // A 400 x 300 piece with a 96 clearance: columns are measured against 300 + 96 less a gap (over) or plus the row (beside).
+  const over = problem(sizes, [1, 1, 'top'], { centerW: 400 + 96, centerH: 300, roomAbove: 300, beside: { over: true, clearance: 96 } });
+  const beside = problem(sizes, [1, 1, 'top'], { centerW: 400 + 96, centerH: 300, roomAbove: 300, beside: { over: false, clearance: 96 } });
+
+  it('is what wasteOf returns for a problem beside a piece', () => {
+    const bands = [measure(100, 364), measure(100, 364), measure(100, 760)];
+    expect(wasteOf(over, bands, [0])).toBe(besideWaste(over, over.beside!, bands));
+  });
+
+  it('over: columns end a gap under the row, and the row runs over the piece and the columns alike', () => {
+    // Columns 300 + 96 - 32 = 364 long; across the piece, its clearance and two 132-wide columns, less a gap: 496 + 264 - 32 = 728.
+    expect(besideWaste(over, over.beside!, [measure(100, 364), measure(100, 364), measure(100, 728)])).toBe(0);
+    // A column 64 short: SIDE_SHORT_COST times the shortfall times the mean band width, counting the piece as a column.
+    expect(besideWaste(over, over.beside!, [measure(100, 300), measure(100, 364), measure(100, 728)])).toBe((SIDE_SHORT_COST * 64 * 264) / 3);
+    // A row 32 short of everything under it.
+    expect(besideWaste(over, over.beside!, [measure(100, 364), measure(100, 364), measure(100, 696)])).toBe(TOP_SPAN_COST * 32 * over.rowH);
+  });
+
+  it('beside: columns end level with the row\'s top, and the row runs from the piece\'s far edge to a gap short of them', () => {
+    // A 100-tall row: columns 300 + 96 + 100 = 496; the row 400 + 96 - 32 = 464 long.
+    expect(besideWaste(beside, beside.beside!, [measure(100, 496), measure(100, 496), measure(100, 464)])).toBe(0);
+    expect(besideWaste(beside, beside.beside!, [measure(100, 496), measure(100, 496), measure(100, 728)])).toBe(TOP_SPAN_COST * 264 * beside.rowH);
+  });
+
+  it('without a row the columns are as long as the piece; overflow is charged as everywhere', () => {
+    const plain = problem(sizes, [1, 1], { centerW: 496, centerH: 300, beside: { over: false, clearance: 96 } });
+    expect(besideWaste(plain, plain.beside!, [measure(100, 300), measure(100, 300)])).toBe(0);
+    // Across: 496 + 264 - 32 = 728, 28 more than the room beside the piece.
+    expect(besideWaste({ ...plain, maxW: 700 }, plain.beside!, [measure(100, 300), measure(100, 300)])).toBe(OVERFLOW_COST * 28);
+    // A row taller than the room above.
+    expect(besideWaste({ ...over, roomAbove: 80 }, over.beside!, [measure(100, 364), measure(100, 364), measure(100, 728)])).toBe(OVERFLOW_COST * 20);
   });
 });
 

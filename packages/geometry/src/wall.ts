@@ -40,6 +40,11 @@ export interface Constraints {
   readonly minGap: Sx;
   /** Minimum distance from items to the wall sides, ceiling and trim (A-10). */
   readonly edgeMargin: Sx;
+  /**
+   * How far auto-arrange keeps the top of an arrangement below the ceiling. Manual
+   * placement is not held to it: only `edgeMargin` is.
+   */
+  readonly ceilingMargin: Sx;
   /** Minimum distance from items to doors, windows and fixtures. */
   readonly fixtureClearance: Sx;
   /** Preferred height of the arrangement's vertical center above the floor. */
@@ -49,6 +54,7 @@ export interface Constraints {
 export const DEFAULT_CONSTRAINTS: Constraints = {
   minGap: inches(2),
   edgeMargin: inches(3),
+  ceilingMargin: inches(12),
   fixtureClearance: inches(3),
   centerlineHeight: inches(58),
 };

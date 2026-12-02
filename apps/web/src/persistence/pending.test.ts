@@ -244,7 +244,35 @@ describe('recoverPending', () => {
     const copy = copyOf(storage, key);
     storage.map.set(key, JSON.stringify({ ...copy, doc: { ...edited, schemaVersion: 1 } }));
     await recoverPending(tab2, storage, dead);
-    expect(await tab2.load(doc.id)).toEqual(edited);
+    // Version 2 → 3 gives the wall a ceiling margin equal to its own edge margin.
+    expect(await tab2.load(doc.id)).toEqual({ ...edited, constraints: { ...edited.constraints, ceilingMargin: edited.constraints.edgeMargin } });
+  });
+
+  it('migrates a version 2 copy (no areas, no ceiling margin) through migrate + parse', async () => {
+    const { tab2, storage, doc, edited } = scene();
+    const key = [...storage.map.keys()][0] ?? '';
+    const copy = copyOf(storage, key);
+    // As version 2 wrote it: no areas, no area order, no ceiling margin.
+    const v2: Record<string, unknown> = { ...edited, schemaVersion: 2, constraints: { ...edited.constraints } };
+    delete v2['areas'];
+    delete v2['areaOrder'];
+    delete (v2['constraints'] as Record<string, unknown>)['ceilingMargin'];
+    storage.map.set(key, JSON.stringify({ ...copy, doc: v2 }));
+    const result = await recoverPending(tab2, storage, dead);
+    expect(result.recovered).toEqual([doc.id]);
+    expect(await tab2.load(doc.id)).toEqual({ ...edited, areas: {}, areaOrder: [], constraints: { ...edited.constraints, ceilingMargin: edited.constraints.edgeMargin } });
+  });
+
+  it('recovers a version 3 copy with areas and its own ceiling margin as it is', async () => {
+    const { tab2, storage, doc, edited } = scene();
+    const key = [...storage.map.keys()][0] ?? '';
+    const copy = copyOf(storage, key);
+    const sample = createSampleDoc();
+    const withAreas: WallDoc = { ...edited, areas: sample.areas, areaOrder: sample.areaOrder, constraints: { ...edited.constraints, ceilingMargin: 96 as WallDoc['constraints']['ceilingMargin'] } };
+    expect(withAreas.areaOrder.length).toBeGreaterThan(0);
+    storage.map.set(key, JSON.stringify({ ...copy, doc: withAreas }));
+    expect((await recoverPending(tab2, storage, dead)).recovered).toEqual([doc.id]);
+    expect(await tab2.load(doc.id)).toEqual(withAreas);
   });
 
   it('leaves a copy alone while the tab that wrote it is open', async () => {

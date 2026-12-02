@@ -12,14 +12,15 @@ import { MAX_CONSTRAINT, MAX_DIAGONAL_INCHES, MAX_FIXTURES, MAX_GROUPS, MAX_ITEM
 import type { ParseDocResult } from '../../doc/schema';
 import { exportDoc, importDoc } from '../../doc/serialize';
 import { createSampleDoc } from '../../doc/testing';
-import type { FixtureId, Group, GroupId, ItemId, Sx, WallDoc } from '../../doc/types';
+import type { AreaId, FixtureId, Group, GroupId, ItemId, LayoutAreaDoc, Sx, WallDoc } from '../../doc/types';
 import { checkLimit, type LengthKind } from '../../doc/validate';
-import { resizeDrag, resizePieceOf, HANDLES } from '../../interaction/resize';
+import { resizeDrag, resizePieceOf, resizePieceOfArea, HANDLES } from '../../interaction/resize';
 import { PLANNING } from '../../interaction/selection';
 import { createWallEditStore } from '../../wallEdit/wallEditStore';
 import { createDocStore, type DocStore } from '../docStore';
 import { createLayoutSession } from '../layoutSession';
 import { createUiStore, type UiStore } from '../uiStore';
+import { addAreaAndSelect, addSuggestedAreas, moveArea, moveAreasBy, resizeArea, updateArea } from './areas';
 import { addFixture, addWallFeature } from './fixtures';
 import { groupSelection } from './groups';
 import { addItem, addItems, addLibraryPiece, moveItem, placeLibraryPiece, updateItem } from './items';
@@ -250,17 +251,17 @@ describe('the length limits: no action stores a number the schema refuses', () =
     setWallWidth(store, sx(MAX_LENGTH + 1));
     setWallHeight(store, sx(MAX_LENGTH + 1));
     setWallWidth(store, sx(0));
-    setConstraints(store, { minGap: sx(MAX_CONSTRAINT + 1), centerlineHeight: sx(MAX_CONSTRAINT + 1), edgeMargin: sx(-1) });
+    setConstraints(store, { minGap: sx(MAX_CONSTRAINT + 1), centerlineHeight: sx(MAX_CONSTRAINT + 1), edgeMargin: sx(-1), ceilingMargin: sx(MAX_CONSTRAINT + 1) });
     expect(wallBounds(store.getState().doc.wall)).toEqual(wall);
     expect(store.getState().doc.constraints).toEqual(rules);
     expect(store.getState().canUndo).toBe(false);
 
     setWallWidth(store, sx(MAX_LENGTH));
     setWallHeight(store, sx(MAX_LENGTH));
-    setConstraints(store, { minGap: sx(MAX_CONSTRAINT), edgeMargin: sx(-1) });
+    setConstraints(store, { minGap: sx(MAX_CONSTRAINT), edgeMargin: sx(-1), ceilingMargin: sx(MAX_CONSTRAINT) });
     expect(wallBounds(store.getState().doc.wall)).toMatchObject({ w: MAX_LENGTH, h: MAX_LENGTH });
     // The part of a change that is in range still goes through.
-    expect(store.getState().doc.constraints).toEqual({ ...rules, minGap: MAX_CONSTRAINT });
+    expect(store.getState().doc.constraints).toEqual({ ...rules, minGap: MAX_CONSTRAINT, ceilingMargin: MAX_CONSTRAINT });
     opens(store);
   });
 });
@@ -288,7 +289,12 @@ type Step =
   | { kind: 'typedRect'; which: number; field: 'x' | 'y' | 'w' | 'h'; value: number }
   | { kind: 'typedBand'; which: number; value: number }
   | { kind: 'typedWall'; field: 'width' | 'height'; value: number }
-  | { kind: 'typedSpacing'; field: 'minGap' | 'edgeMargin' | 'fixtureClearance' | 'centerlineHeight'; value: number };
+  | { kind: 'typedSpacing'; field: 'minGap' | 'edgeMargin' | 'ceilingMargin' | 'fixtureClearance' | 'centerlineHeight'; value: number }
+  | { kind: 'area'; clear: boolean }
+  | { kind: 'suggestAreas' }
+  | { kind: 'areaMove'; which: number; x: number; y: number }
+  | { kind: 'areaResize'; which: number; handle: number; x: number; y: number }
+  | { kind: 'areaTyped'; which: number; field: 'x' | 'y' | 'w' | 'h' | 'gap'; value: number };
 
 const stepArb: fc.Arbitrary<Step> = fc.oneof(
   fc.record({ kind: fc.constant('add' as const), piece: fc.constantFrom('frame:8x10', 'frame:24x36', 'tv:65', 'tv:85', 'mirror:round', 'shelf:36', 'canvas:16x20') }),
@@ -305,9 +311,14 @@ const stepArb: fc.Arbitrary<Step> = fc.oneof(
   fc.record({ kind: fc.constant('typedWall' as const), field: fc.constantFrom('width' as const, 'height' as const), value: lengthArb }),
   fc.record({
     kind: fc.constant('typedSpacing' as const),
-    field: fc.constantFrom('minGap' as const, 'edgeMargin' as const, 'fixtureClearance' as const, 'centerlineHeight' as const),
+    field: fc.constantFrom('minGap' as const, 'edgeMargin' as const, 'ceilingMargin' as const, 'fixtureClearance' as const, 'centerlineHeight' as const),
     value: lengthArb,
   }),
+  fc.record({ kind: fc.constant('area' as const), clear: fc.boolean() }),
+  fc.record({ kind: fc.constant('suggestAreas' as const) }),
+  fc.record({ kind: fc.constant('areaMove' as const), which: pick, x: lengthArb, y: lengthArb }),
+  fc.record({ kind: fc.constant('areaResize' as const), which: pick, handle: fc.nat({ max: 7 }), x: lengthArb, y: lengthArb }),
+  fc.record({ kind: fc.constant('areaTyped' as const), which: pick, field: fc.constantFrom('x' as const, 'y' as const, 'w' as const, 'h' as const, 'gap' as const), value: lengthArb }),
 );
 
 /** What a `LengthField` does with a typed value before it commits: the sign, then the bound for its kind. */
@@ -321,6 +332,7 @@ function apply(store: DocStore, ui: UiStore, step: Step): void {
   const doc = store.getState().doc;
   const ids = doc.itemOrder;
   const at = (n: number): ItemId | undefined => ids[n % Math.max(1, ids.length)];
+  const areaAt = (n: number): LayoutAreaDoc | undefined => doc.areas[doc.areaOrder[n % Math.max(1, doc.areaOrder.length)] ?? ('' as AreaId)];
   switch (step.kind) {
     case 'add':
       addLibraryPiece(store, ui, step.piece, 'portrait');
@@ -398,6 +410,41 @@ function apply(store: DocStore, ui: UiStore, step: Step): void {
       if (value !== null) setConstraints(store, { [step.field]: value });
       return;
     }
+    case 'area':
+      addAreaAndSelect(store, ui, step.clear ? 'clear' : 'layout');
+      return;
+    case 'suggestAreas':
+      addSuggestedAreas(store, ui);
+      return;
+    case 'areaMove': {
+      const area = areaAt(step.which);
+      if (area !== undefined) moveAreasBy(store, [area.id], { x: step.x, y: step.y });
+      return;
+    }
+    case 'areaResize': {
+      const area = areaAt(step.which);
+      const handle = HANDLES[step.handle];
+      if (area === undefined || handle === undefined) return;
+      const resized = resizeDrag(resizePieceOfArea(area, wallBounds(doc.wall)), handle, { x: step.x, y: step.y }, { shift: false, alt: false }, { context: null, threshold: null }, 2);
+      resizeArea(store, area.id, resized.rect);
+      return;
+    }
+    case 'areaTyped': {
+      // As the area's inspector types them: its position, its size, its own gap.
+      const area = areaAt(step.which);
+      if (area === undefined) return;
+      if (step.field === 'gap') {
+        const value = typed('spacing', step.value, 'distance');
+        if (value !== null) updateArea(store, area.id, { gap: value });
+      } else if (step.field === 'x' || step.field === 'y') {
+        const value = typed('position', step.value, 'position');
+        if (value !== null) moveArea(store, area.id, { ...area.rect, [step.field]: value });
+      } else {
+        const value = typed('length', step.value, 'size');
+        if (value !== null) resizeArea(store, area.id, { ...area.rect, [step.field]: value });
+      }
+      return;
+    }
   }
 }
 
@@ -410,7 +457,7 @@ describe('whatever the app does to a wall, the wall still opens', () => {
     return withGroups(wallWith(2 * MAX_GROUPS + 4), MAX_GROUPS - 1);
   };
 
-  it('parseDoc(exportDoc(doc)) succeeds after any sequence of add, duplicate, group, move, resize and typed-edit actions', () => {
+  it('parseDoc(exportDoc(doc)) succeeds after any sequence of add, duplicate, group, move, resize and typed-edit actions, areas included', () => {
     fc.assert(
       fc.property(startArb, fc.array(stepArb, { minLength: 1, maxLength: 25 }), (name, steps) => {
         const { store, ui } = rig(start(name));

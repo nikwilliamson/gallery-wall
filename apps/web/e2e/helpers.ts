@@ -333,3 +333,37 @@ export async function pieceRects(page: Page): Promise<PieceRect[]> {
     });
   });
 }
+
+export interface AreaRect {
+  id: string;
+  name: string;
+  /** `layout` or `clear` (a keep-clear area). */
+  kind: string;
+  /** Inches: the left and bottom edges from the wall's bottom-left corner, then the size. */
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/** Every area drawn on the wall, in drawing order, as its outline rectangle in inches (y up from the floor) with its name from the tab. */
+export async function areaRects(page: Page): Promise<AreaRect[]> {
+  return page.locator('svg[data-mode="edit"]').evaluate((svg) => {
+    const sx = 16;
+    const wall = svg.querySelector('[data-layer="wall"] [data-part="surface"]');
+    const wallH = Number(wall?.getAttribute('height'));
+    return [...svg.querySelectorAll('[data-layer="areas"] > [data-kind="area"]')].map((el) => {
+      const o = el.querySelector('[data-part="area-outline"]');
+      const n = (name: string): number => Number(o?.getAttribute(name));
+      return {
+        id: el.getAttribute('data-id') ?? '',
+        name: (el.querySelector('[data-part="area-tab"] text')?.textContent ?? '').replace(/^⚠︎ /, ''),
+        kind: el.getAttribute('data-area-kind') ?? '',
+        x: n('x') / sx,
+        y: (wallH - (n('y') + n('height'))) / sx,
+        w: n('width') / sx,
+        h: n('height') / sx,
+      };
+    });
+  });
+}

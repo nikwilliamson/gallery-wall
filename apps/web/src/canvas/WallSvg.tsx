@@ -1,14 +1,16 @@
 import { fixtureRect, formatLength, union, wallBounds } from '@salon/geometry';
 import { memo, useMemo, type ReactNode, type Ref } from 'react';
+import { areaList, overlappingAreas } from '../doc/areas';
 import { selectCollisions, severityByItem, type Severity } from '../doc/collisions';
 import { fixtureList } from '../doc/fixtures';
 import { groupOf, isEffectivelyLocked, leafItemIds, lockingGroup, lockingShelf, selectionUnits } from '../doc/groups';
 import { itemList } from '../doc/items';
 import { withItemRect } from '../doc/shelves';
-import type { GalleryItem, Rect, WallDoc } from '../doc/types';
+import type { GalleryItem, LayoutAreaDoc, Rect, WallDoc } from '../doc/types';
 import { previewCopyId } from '../interaction/preview';
 import { liveEnteredGroup } from '../interaction/selection';
 import type { MoveSet, PlacingPreview, Resizing } from '../store/transientStore';
+import { AreasLayer } from './layers/AreasLayer';
 import { CenterlineLayer } from './layers/CenterlineLayer';
 import { FixturesLayer } from './layers/FixturesLayer';
 import { GuidesLayer, type SelectionOutline } from './layers/GuidesLayer';
@@ -58,7 +60,7 @@ export interface WallSvgProps {
   moving?: MoveSet | null;
   /** Goes on the moving layer's group, whose `transform` the caller drives. */
   movingRef?: Ref<SVGGElement>;
-  /** A resize in progress: that item is drawn at this rect in place of its own. */
+  /** A resize in progress: that item, or area, is drawn at this rect in place of its own. */
   resizing?: Pick<Resizing, 'id' | 'rect'> | null;
   /** Collisions as the drag would leave them, in place of the doc's own. */
   collisions?: ReadonlyMap<string, Severity> | null;
@@ -72,8 +74,8 @@ export interface WallSvgProps {
   scaleCue?: { readonly kind: ScaleCueKind; readonly x: number } | null;
   /**
    * A picture of the wall and nothing else (PNG export): the wall, its trim and features,
-   * and the gallery pieces, with no centerline, clearance halos, collision marks, selection
-   * outlines, handles, lock badges, cursors or scale cue.
+   * and the gallery pieces, with no areas, centerline, clearance halos, collision marks,
+   * selection outlines, handles, lock badges, cursors or scale cue.
    */
   clean?: boolean;
   /** The image's accessible name. Left out: the wall's name and size. */
@@ -83,10 +85,10 @@ export interface WallSvgProps {
 
 /**
  * The wall drawn to scale: one viewBox unit is one sixteenth of an inch. Layers are in PRD
- * order, back to front: wall, trim, fixtures, the centerline, gallery items, guides; and,
- * only while something is being dragged, the moving layer between the last two. On the
- * canvas, the room (its floor) is drawn behind them all; the clean picture leaves it out.
- * Both forms draw the shadow each gallery piece casts, so the picture carries it too.
+ * order, back to front: wall, trim, fixtures, the areas, the centerline, gallery items, guides;
+ * and, only while something is being dragged, the moving layer between the last two. On the
+ * canvas, the room (its floor) is drawn behind them all; the clean picture leaves it and the
+ * areas out. Both forms draw the shadow each gallery piece casts, so the picture carries it too.
  * Everything is styled with presentation attributes from the theme, never CSS classes (A-29).
  */
 const NO_COLLISIONS: ReadonlyMap<string, Severity> = new Map();
@@ -122,8 +124,9 @@ export const WallSvg = memo(function WallSvg({
 
   // What is drawn in which layer changes with the doc and when a drag starts or ends, not
   // as the drag goes on: a re-render for new collision colours reuses all of this.
-  const { allFixtures, allItems, lifted, fixtures, items, movingFixtures, movingItems } = useMemo(() => {
+  const { allFixtures, allItems, allAreas, lifted, fixtures, items, areas, movingFixtures, movingItems, movingAreas, overlapping } = useMemo(() => {
     const allFixtures = fixtureList(doc);
+    const allAreas = areaList(doc).map((area): LayoutAreaDoc => (resizing !== null && area.id === resizing.id ? { ...area, rect: resizing.rect } : area));
     // A shelf being resized shows what is on it riding its top edge, as a release will leave it.
     const resizingShelf = resizing !== null && doc.items[resizing.id as GalleryItem['id']]?.type === 'shelf';
     const shown = resizing !== null && resizingShelf ? withItemRect(doc, resizing.id, resizing.rect) : doc;
@@ -135,9 +138,14 @@ export const WallSvg = memo(function WallSvg({
     return {
       allFixtures,
       allItems,
+      allAreas,
       lifted,
       fixtures: leaves ? allFixtures : allFixtures.filter((f) => !lifted.has(f.id)),
       items: leaves ? allItems : allItems.filter((item) => !lifted.has(item.id)),
+      // An area is never copied: an Alt-drag of one does not start.
+      areas: leaves ? allAreas : allAreas.filter((area) => !lifted.has(area.id)),
+      movingAreas: moving === null || moving.copy ? [] : allAreas.filter((area) => lifted.has(area.id)),
+      overlapping: new Set<string>(overlappingAreas(doc)),
       movingFixtures: moving === null || moving.copy ? [] : allFixtures.filter((f) => lifted.has(f.id)),
       movingItems: allItems
         .filter((item) => lifted.has(item.id))
@@ -163,6 +171,10 @@ export const WallSvg = memo(function WallSvg({
     const copying = moving?.copy === true;
     const staying: SelectionOutline[] = allFixtures.filter((f) => selection?.includes(f.id) === true && !lifted.has(f.id)).map((f) => ({ id: f.id, rect: fixtureRect(f) }));
     const travelling: SelectionOutline[] = [];
+    // A selected area has a plain outline, as a piece does; a dragged one carries its own along.
+    for (const area of allAreas) {
+      if (selection?.includes(area.id) === true) (lifted.has(area.id) ? travelling : staying).push({ id: area.id, rect: area.rect });
+    }
     const locks: SelectionOutline[] = [];
     const locked = new Set<string>();
     for (const unit of selectionUnits(doc, selection ?? [])) {
@@ -208,12 +220,18 @@ export const WallSvg = memo(function WallSvg({
       dimmed: enteredId === null ? undefined : new Set(allItems.filter((item) => !inside.has(item.id)).map((item) => item.id)),
       pinned: new Set(allItems.filter((item) => !item.locked && isEffectivelyLocked(doc, item.id)).map((item) => item.id)),
     };
-  }, [doc, allItems, allFixtures, lifted, moving, selection, keyObjectId, enteredGroupId, hoverLockedId, mode]);
+  }, [doc, allItems, allFixtures, allAreas, lifted, moving, selection, keyObjectId, enteredGroupId, hoverLockedId, mode]);
 
   // Resize handles: on the one selected gallery item, unless a lock holds it or it is being
-  // dragged. A group has none: it does not resize.
+  // dragged. A group has none: it does not resize. An area has them, whenever it is selected.
   const only = mode === 'edit' && selection?.length === 1 && moving === null ? allItems.find((item) => item.id === selection[0]) : undefined;
-  const handles = only === undefined || groupOf(doc, only.id) !== undefined || isEffectivelyLocked(doc, only.id) ? null : { id: only.id, rect: only.rect };
+  const onlyArea = mode === 'edit' && !clean && selection?.length === 1 && moving === null ? allAreas.find((area) => area.id === selection[0]) : undefined;
+  const handles =
+    onlyArea !== undefined
+      ? { id: onlyArea.id, rect: onlyArea.rect }
+      : only === undefined || groupOf(doc, only.id) !== undefined || isEffectivelyLocked(doc, only.id)
+        ? null
+        : { id: only.id, rect: only.rect };
 
   const fixtureLayer = {
     bounds,
@@ -238,6 +256,7 @@ export const WallSvg = memo(function WallSvg({
       <WallLayer bounds={bounds} color={doc.wall.color} theme={theme} />
       <TrimLayer wall={doc.wall} wallHeight={bounds.h} theme={theme} pxPerUnit={scale} />
       <FixturesLayer fixtures={fixtures} interactive={interactive} halos={!clean} {...fixtureLayer} />
+      {!clean && <AreasLayer areas={areas} overlapping={overlapping} interactive={interactive} wallHeight={bounds.h} theme={theme} pxPerUnit={scale} />}
       {!clean && <CenterlineLayer bounds={bounds} centerlineHeight={doc.constraints.centerlineHeight} theme={theme} />}
       {!clean && scaleCue !== null && (
         <ScaleCueLayer kind={scaleCue.kind} x={scaleCue.x} wallHeight={bounds.h} interactive={interactive} theme={theme} pxPerUnit={scale} />
@@ -258,6 +277,8 @@ export const WallSvg = memo(function WallSvg({
           groupRef={movingRef}
           items={movingItems}
           fixtures={movingFixtures}
+          areas={movingAreas}
+          overlapping={overlapping}
           floorBound={moving.floorBound}
           outlines={chrome.travelling}
           collisions={collisions}

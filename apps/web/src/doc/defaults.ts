@@ -54,7 +54,7 @@ export function createEmptyDoc(opts: EmptyDocOptions = {}): WallDoc {
   const now = opts.now ?? new Date().toISOString();
   const height = opts.height ?? DEFAULT_WALL_HEIGHT;
   return {
-    schemaVersion: 2,
+    schemaVersion: 3,
     id: opts.id ?? newDocId(),
     name: opts.name ?? DEFAULT_DOC_NAME,
     createdAt: now,
@@ -72,6 +72,8 @@ export function createEmptyDoc(opts: EmptyDocOptions = {}): WallDoc {
     items: {},
     itemOrder: [],
     groups: {},
+    areas: {},
+    areaOrder: [],
     zone: { ...DEFAULT_ZONE },
     hangGuide: { ...DEFAULT_HANG_GUIDE, overrides: {} },
   };

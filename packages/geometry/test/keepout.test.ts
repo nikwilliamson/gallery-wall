@@ -47,10 +47,11 @@ const switchPlate: Fixture = {
 };
 
 describe('DEFAULT_CONSTRAINTS', () => {
-  it('is 2", 3", 3", 58"', () => {
+  it('is 2", 3", 12", 3", 58"', () => {
     expect(DEFAULT_CONSTRAINTS).toEqual({
       minGap: 32,
       edgeMargin: 48,
+      ceilingMargin: 192,
       fixtureClearance: 48,
       centerlineHeight: 928,
     });

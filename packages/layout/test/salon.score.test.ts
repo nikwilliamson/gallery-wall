@@ -2,9 +2,9 @@ import { rect } from '@salon/geometry';
 import { describe, expect, it } from 'vitest';
 import type { Box } from '../src/salon/box';
 import { choosePlan, type Plan } from '../src/salon/plan';
-import { SCORE_TERMS, scoreLayout } from '../src/salon/score';
-import { HEIGHT_REACH, SCORE_WEIGHTS, STRAGGLER_SIDES } from '../src/salon/tuning';
-import { envOf, IN, item, obstacle, SQUARE } from './salon.helpers';
+import { relation, SCORE_TERMS, scoreLayout, together } from '../src/salon/score';
+import { BESIDE_WEIGHTS, HEIGHT_REACH, RELATION_REACH, SCORE_WEIGHTS, STRAGGLER_SIDES } from '../src/salon/tuning';
+import { envOf, IN, item, obstacle, piece, SQUARE, voidArea } from './salon.helpers';
 
 const box = (x: number, y: number, w: number, h: number): Box => ({ x, y, w, h });
 const env = envOf([], SQUARE, { anchorY: 800 });
@@ -106,6 +106,29 @@ describe('scoreLayout', () => {
     expect(scoreLayout(u, far, plan)).toEqual(open);
   });
 
+  it('does not raise fill or edge for a void inside the cluster, as it does for an obstacle', () => {
+    const u = [box(500, 500, 200, 432), box(964, 500, 200, 432), box(732, 500, 200, 200)];
+    const hole = rect(780, 780, 104, 104);
+    const open = scoreLayout(u, env, plan);
+    const asVoid = scoreLayout(u, envOf([voidArea('keep', hole, 48)], SQUARE, { anchorY: 800 }), plan);
+    const asObstacle = scoreLayout(u, envOf([obstacle('switch', hole, 48)], SQUARE, { anchorY: 800 }), plan);
+    expect(asObstacle.fill).toBeGreaterThan(open.fill);
+    expect(asVoid.fill).toBe(open.fill);
+    expect(asVoid.edge).toBe(open.edge);
+    expect(asVoid).toEqual(open);
+  });
+
+  it('does not lower clear for a void inside the cluster: it is a hole the user asked for, not a switch in the way', () => {
+    const u = [box(500, 500, 200, 432), box(964, 500, 200, 432), box(732, 500, 200, 200)];
+    const hole = rect(780, 780, 104, 104);
+    const asObstacle = scoreLayout(u, envOf([obstacle('switch', hole, 48)], SQUARE, { anchorY: 800 }), plan);
+    const asVoid = scoreLayout(u, envOf([voidArea('keep', hole, 48)], SQUARE, { anchorY: 800 }), plan);
+    expect(asObstacle.clear).toBeLessThan(1);
+    expect(asVoid.clear).toBe(1);
+    // Nor does it cover the rim for outline, as a keep-out the cluster wraps does.
+    expect(asVoid.outline).toBe(scoreLayout(u, env, plan).outline);
+  });
+
   it('counts an obstacle on each side of the outline', () => {
     const pair = [box(600, 600, 100, 100), box(900, 900, 100, 100)];
     const bare = scoreLayout(pair, env, plan).edge;
@@ -159,5 +182,88 @@ describe('scoreLayout', () => {
       for (const term of SCORE_TERMS) expect(Number.isNaN(s[term])).toBe(false);
       expect(Number.isNaN(s.total)).toBe(false);
     }
+  });
+});
+
+describe('scoreLayout beside a staying piece (docs/spikes/salon-locked.md)', () => {
+  // A 400 x 300 piece at the left of the square zone, at the anchor height, held at a 64 clearance.
+  const art = piece('art', rect(100, 650, 400, 300), 64);
+  const besideEnv = envOf([art], SQUARE, { anchorY: 800 });
+  const besidePlan = choosePlan(besideEnv, [item('a', 200, 200)]);
+  const k = 500 + 64;
+  // A block of four 132-pitch frames standing against the piece, bottom and top on its lines.
+  const block = [box(k, 650, 134, 134), box(k + 166, 650, 134, 134), box(k, 816, 134, 134), box(k + 166, 816, 134, 134)];
+
+  it('is the beside plan, and the block stands against the piece sharing both its lines', () => {
+    expect(besidePlan).toMatchObject({ mode: 'beside', side: 1 });
+    const s = scoreLayout(block, besideEnv, besidePlan);
+    expect(s).toMatchObject({ relation: 1, together: 1, anchor: 1, mirror: 1 });
+  });
+
+  it('weighs every term over BESIDE_WEIGHTS; a region or centerpiece layout over SCORE_WEIGHTS alone, its two beside terms 1', () => {
+    const s = scoreLayout(block, besideEnv, besidePlan);
+    const keys = Object.keys(BESIDE_WEIGHTS) as Array<keyof typeof BESIDE_WEIGHTS>;
+    const sum = keys.reduce((a, t) => a + BESIDE_WEIGHTS[t] * s[t], 0);
+    const weights = keys.reduce((a, t) => a + BESIDE_WEIGHTS[t], 0);
+    expect(s.total).toBeCloseTo(sum / weights, 12);
+    const r = scoreLayout(grid, env, plan);
+    expect(r).toMatchObject({ relation: 1, together: 1 });
+    const base = SCORE_TERMS.reduce((a, t) => a + SCORE_WEIGHTS[t] * r[t], 0) / SCORE_TERMS.reduce((a, t) => a + SCORE_WEIGHTS[t], 0);
+    expect(r.total).toBe(base);
+  });
+
+  it('judges the piece and the frames as one shape: the piece is filled wall, and its keep-out covers the rim', () => {
+    const s = scoreLayout(block, besideEnv, besidePlan);
+    // Without the piece in the box the same block is a perfect little grid; with it, the outline is the piece's and the block's.
+    expect(s.outline).toBeGreaterThan(0.9);
+    expect(s.fill).toBeGreaterThan(0.9);
+    // A block twice as tall, bottom on the piece's line, leaves a deep space above the piece: the composite's outline shows it.
+    const tall = [...block, box(k, 982, 134, 134), box(k + 166, 982, 134, 134), box(k, 1148, 134, 134), box(k + 166, 1148, 134, 134)];
+    expect(scoreLayout(tall, besideEnv, besidePlan).outline).toBeLessThan(s.outline - 0.1);
+  });
+
+  it('judges the frames\' own block too: a tower beside the piece makes a fine rectangle with it, and is still a tower', () => {
+    const tower = Array.from({ length: 5 }, (_, i) => box(k, 650 + i * 166, 134, 134));
+    const s = scoreLayout(tower, besideEnv, besidePlan);
+    expect(s.aspect).toBeLessThan(0.1);
+    // The square block is fine on its own; what it loses is the piece and block together being 2.5 times as wide as tall.
+    expect(scoreLayout(block, besideEnv, besidePlan).aspect).toBeCloseTo(1 - Math.log2(764 / 300 / 2.2), 10);
+  });
+
+  it('center: the piece and frames against the zone\'s middle; balance: their mass, the piece\'s included, against their own', () => {
+    const s = scoreLayout(block, besideEnv, besidePlan);
+    // Piece and block span 100..864, centered on 482; the zone's middle is 800 and a quarter of its width 400.
+    expect(s.center).toBeCloseTo(1 - (800 - 482) / 400, 10);
+    expect(s.balance).toBeGreaterThan(0);
+    expect(s.balance).toBeLessThan(1);
+  });
+});
+
+describe('relation and together', () => {
+  const art = { id: 'art', box: rect(100, 650, 400, 300), clearance: 64, large: true, void: false, piece: true };
+  const k = 564;
+
+  it('relation: 1 against the piece at its clearance on a shared line, falling to 0 at RELATION_REACH gaps', () => {
+    const gap = 32;
+    expect(relation([box(k, 650, 100, 100)], art, 1, gap)).toBe(1);
+    expect(relation([box(k, 850, 100, 100)], art, 1, gap)).toBe(1); // top line
+    expect(relation([box(k, 750, 100, 100)], art, 1, gap)).toBe(1); // middle line
+    expect(relation([box(k + gap, 650, 100, 100)], art, 1, gap)).toBeCloseTo(1 - 1 / RELATION_REACH, 10);
+    expect(relation([box(k + RELATION_REACH * gap, 650, 100, 100)], art, 1, gap)).toBe(0);
+    expect(relation([box(k, 650 + 16, 100, 100)], art, 1, gap)).toBeCloseTo(1 - 16 / (RELATION_REACH * gap), 10);
+    // Frames above the piece are not beside it; with none beside it there is no relation.
+    expect(relation([box(100, 1000, 100, 100)], art, 1, gap)).toBe(0);
+    // On the left: the frames' right edge at the clearance.
+    expect(relation([box(100 - 64 - 100, 650, 100, 100)], art, -1, gap)).toBe(1);
+  });
+
+  it('together: the share of frame area in the largest group of frames within reach of each other', () => {
+    const a = box(0, 0, 100, 100);
+    const b = box(132, 0, 100, 100);
+    const far = box(600, 0, 200, 100);
+    expect(together([a, b], 32)).toBe(1);
+    expect(together([a, b, far], 32)).toBe(0.5);
+    expect(together([a, b, far], 400)).toBe(1);
+    expect(together([], 32)).toBe(1);
   });
 });

@@ -9,7 +9,8 @@
  * The rules:
  * - Candidates are each neighbor's edges and center, each neighbor's edges pushed outward
  *   by `minGap` ('gap': the standard gap is sticky), fixture edges, the wall's vertical
- *   center line, the layout area's edges and centers, and `centerlineHeight`.
+ *   center line, the layout area's edges and centers, the edges and centers of any other
+ *   areas given (`areas`, the same kinds), and `centerlineHeight`.
  * - The moving box offers its two edges and its center on each axis. Edges match edge
  *   candidates, the center matches center candidates, and a 'gap' candidate matches only
  *   the edge that faces the neighbor it came from.
@@ -152,6 +153,8 @@ export function buildSnapIndex(input: {
    * moving box's bottom edge, while the box is over the shelf. Left out: none.
    */
   shelves?: ReadonlyArray<{ id: string; rect: Rect }>;
+  /** Areas drawn on the wall: edges and centers, as the layout area's ('area-edge', 'area-center'). Left out: none. */
+  areas?: ReadonlyArray<{ id: string; rect: Rect }>;
   wall: Rect;
   layoutArea: Rect | null;
   centerlineHeight: Sx;
@@ -159,7 +162,8 @@ export function buildSnapIndex(input: {
 }): SnapIndex {
   const { neighbors, fixtures, wall, layoutArea, centerlineHeight, minGap } = input;
   const shelves = input.shelves ?? [];
-  const ids = [...new Set([...neighbors, ...fixtures, ...shelves].map((s) => s.id))].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  const areas = input.areas ?? [];
+  const ids = [...new Set([...neighbors, ...fixtures, ...shelves, ...areas].map((s) => s.id))].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
   const idIndex = new Map(ids.map((id, i) => [id, i]));
   const xs: Entry[] = [];
   const ys: Entry[] = [];
@@ -198,6 +202,7 @@ export function buildSnapIndex(input: {
     ys.push({ pos2: 2 * (r.y + r.h), mask: LO, kind: SHELF_TOP, lo: r.x, hi: r.x + r.w, edge: 0, src: idIndex.get(id) ?? -1 });
   }
   if (layoutArea !== null) lines(layoutArea, 'area-edge', 'area-center', -1);
+  for (const { id, rect: r } of areas) lines(r, 'area-edge', 'area-center', idIndex.get(id) ?? -1);
 
   xs.push({ pos2: 2 * wall.x + wall.w, mask: MID, kind: code('wall-center'), lo: wall.y, hi: wall.y + wall.h, edge: 0, src: -1 });
   ys.push({ pos2: 2 * centerlineHeight, mask: MID, kind: code('centerline'), lo: wall.x, hi: wall.x + wall.w, edge: 0, src: -1 });

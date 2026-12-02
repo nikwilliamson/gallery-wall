@@ -23,6 +23,7 @@ export type DocId = Id<'doc'>;
 export type ItemId = Id<'item'>;
 export type FixtureId = Id<'fixture'>;
 export type GroupId = Id<'group'>;
+export type AreaId = Id<'area'>;
 
 export type LayoutMode = 'grid' | 'row' | 'salon' | 'symmetric';
 
@@ -144,6 +145,23 @@ export interface Group {
   layoutSeed: number;
 }
 
+/**
+ * A region of the wall the user marks out. A layout area gathers the pieces whose centers
+ * are in it and is arranged on its own; a keep-clear area is left empty by auto-arrange.
+ */
+export interface LayoutAreaDoc {
+  id: AreaId;
+  name: string;
+  rect: Rect;
+  kind: 'layout' | 'clear';
+  /** Layout areas only. Null: use the mode of the run. */
+  layoutMode: LayoutMode | null;
+  /** Layout areas only. */
+  layoutSeed: number;
+  /** Layout areas only. Null: use the gap of the run. */
+  gap: Sx | null;
+}
+
 export interface LayoutZone {
   source: 'auto' | 'manual';
   /** Null while the zone is automatic. */
@@ -177,7 +195,7 @@ export interface PositionRef {
 }
 
 export interface WallDoc {
-  schemaVersion: 2;
+  schemaVersion: 3;
   id: DocId;
   name: string;
   /** ISO 8601 UTC timestamps. */
@@ -191,6 +209,9 @@ export interface WallDoc {
   /** Back to front; the index is the z-order (A-26). */
   itemOrder: ItemId[];
   groups: Record<GroupId, Group>;
+  /** Layout and keep-clear areas, by id; `areaOrder` is their order (the one the user sees and ties are broken by). */
+  areas: Record<AreaId, LayoutAreaDoc>;
+  areaOrder: AreaId[];
   zone: LayoutZone;
   hangGuide: HangGuideSettings;
   /**

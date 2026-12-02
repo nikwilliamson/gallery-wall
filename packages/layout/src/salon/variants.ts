@@ -15,7 +15,8 @@
  *  - target: see targets.ts. Region plans cycle through five proportions and
  *    three fill ratios. Around a centerpiece the side-column width cycles: the
  *    widest frame; beside a short obstacle with room above it (a TV) also
- *    widest + gap + narrowest; beside a tall one (a door) also two columns;
+ *    widest + gap + narrowest; beside a tall one (a door) also two columns.
+ *    Beside a staying piece the same widths, for the one column on its open side;
  *  - norm: 4, 2 or 8, drawn at random;
  *  - edge and low start: alternate by index.
  *
@@ -30,7 +31,7 @@ import type { LayoutItem } from '../types';
 import { createRng, type Rng } from '../rng';
 import { toPieces, type Pairing, type Piece } from './blocks';
 import type { Box } from './box';
-import type { Env, Plan } from './plan';
+import { isShortCenter, type Env, type Plan } from './plan';
 import { centerTargets, haloArea, regionTarget } from './targets';
 import {
   ASPECT_JITTER,
@@ -90,10 +91,7 @@ function sideWidths(env: Env, plan: Plan, items: readonly LayoutItem[]): number[
   if (c === null) return [0];
   const widths = [...new Set(items.map((it) => it.w))].sort((a, b) => b - a);
   const widest = widths[0]!;
-  const roomAbove = env.zone.y + env.zone.h - (c.box.y + c.box.h + c.clearance);
-  const shortest = items.reduce((m, it) => Math.min(m, it.h), Infinity);
-  const short = c.box.h < env.zone.h / 2 && roomAbove >= shortest;
-  return short
+  return isShortCenter(env, c, items)
     ? [...new Set([widest, widest + env.gap + widths[widths.length - 1]!])]
     : [...new Set([widest, widest + env.gap + widths[Math.min(2, widths.length - 1)]!, 2 * widest + env.gap])];
 }
@@ -118,7 +116,7 @@ export function makeVariants(env: Env, plan: Plan, items: readonly LayoutItem[],
     const targets =
       plan.center === null
         ? [regionTarget(env, plan, need, TARGET_ASPECTS[i % TARGET_ASPECTS.length]! * aspectJitter)]
-        : centerTargets(env, plan.center, plan.anchorY, need, sides[i % sides.length]!, bySize);
+        : centerTargets(env, plan.center, plan.anchorY, need, sides[i % sides.length]!, bySize, plan.side ?? 0);
     out.push({
       order,
       targets,
