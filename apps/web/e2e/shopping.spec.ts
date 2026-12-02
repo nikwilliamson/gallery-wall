@@ -8,6 +8,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
+import { openPlanner as openSharedPlanner } from './helpers';
 import { fileURLToPath } from 'node:url';
 
 // Menus and dialogs fade in. With motion reduced they are at full strength at once, so nothing is measured mid-fade.
@@ -49,7 +50,7 @@ const onTheWall = (page: Page): Locator => check(page, 'Already on the wall');
 
 /**
  * A brand-new wall, ready to plan on, with page errors collected. A new wall opens in wall
- * setup; this leaves it by its own button. (Expect to adjust this when onboarding changes.)
+ * onboarding; the shared helper leaves it on a blank wall.
  */
 async function openPlanner(page: Page): Promise<string[]> {
   const errors: string[] = [];
@@ -57,13 +58,8 @@ async function openPlanner(page: Page): Promise<string[]> {
   page.on('console', (msg) => {
     if (msg.type() === 'error') errors.push(msg.text());
   });
-  await page.goto('./#/');
-  const setup = page.getByRole('complementary', { name: 'Wall setup' });
-  await expect(setup.or(inspector(page))).toBeVisible();
-  if ((await setup.count()) > 0) {
-    await setup.getByRole('button', { name: /^(Skip setup|Done)$/ }).click();
-    await expect(setup).toHaveCount(0);
-  }
+  // Starts from onboarding's own blank 12' x 8' wall, as the other specs do.
+  await openSharedPlanner(page);
   await expect(inspector(page)).toBeVisible();
   return errors;
 }

@@ -376,6 +376,7 @@ test('the File menu works from the keyboard and gives focus back when it closes'
     'Import JSON…',
     'Export JSON',
     'Export image (PNG)',
+    'Shopping list…',
     /^Keyboard shortcuts/,
   ]);
   // Arrow keys walk the menu; they do not nudge the selected piece behind it.
