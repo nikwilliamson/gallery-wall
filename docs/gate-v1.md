@@ -45,7 +45,7 @@ SALON_URL=https://example.org/salon/ pnpm --filter @salon/web e2e:deployed
 | --- | --- | --- | --- | --- |
 | 2026-12-02 | working tree on top of `eec529e`, not committed | local build (`pnpm e2e`) | pass | 3.2 s |
 | 2026-12-02 | deployed site as of `eec529e` (before M1.15) | `e2e:deployed` | **fail, as expected**: steps 1 to 5 pass; step 6 stops at "the File menu (A-28) is in the top bar", because that build has no File menu. The smoke test passes. | — |
-|  |  | `e2e:deployed`, after M1.15 is deployed |  |  |
+| 2026-12-02 | `6c20080` | deployed site (`e2e:deployed`) | pass: the gate journey and the smoke test | 3.7 s |
 
 The last row is the one that counts. Fill it in after the deploy.
 
