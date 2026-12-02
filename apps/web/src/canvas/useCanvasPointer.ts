@@ -61,6 +61,10 @@ function handleAt(e: ReactPointerEvent<HTMLElement>): PointerTarget | null {
  * a group stands for the group, unless that group is entered. A press on a piece outside
  * the entered group leaves that group there and then (one level, or to the wall), and the
  * selection made inside it goes with it, so the press starts from a clean slate.
+ *
+ * Except a Shift- or Cmd/Ctrl-press on a wall feature (G4): that toggles the feature in or
+ * out of the selection and nothing else, so it neither leaves the group nor drops what is
+ * selected in it. A wall feature is in no group, and it never moves with the pieces.
  */
 function targetAt(e: ReactPointerEvent<HTMLElement>): PointerTarget {
   const handle = handleAt(e);
@@ -70,7 +74,8 @@ function targetAt(e: ReactPointerEvent<HTMLElement>): PointerTarget {
   const { doc } = docStore.getState();
   const click = raw === null ? null : resolveClick(doc, ui, raw);
   if (click === null) return { kind: 'empty' };
-  if (click.enteredGroupId !== liveEnteredGroup(doc, ui.enteredGroupId)) {
+  const togglesFeature = (e.shiftKey || e.metaKey || e.ctrlKey) && Object.hasOwn(doc.fixtures, click.target);
+  if (!togglesFeature && click.enteredGroupId !== liveEnteredGroup(doc, ui.enteredGroupId)) {
     ui.setSelection([]);
     ui.setEnteredGroup(click.enteredGroupId);
   }
