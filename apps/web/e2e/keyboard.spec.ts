@@ -153,7 +153,7 @@ test('a collision is in the row\'s accessible name, and is drawn solid for an ov
     await expect(mark).not.toHaveAttribute('stroke-dasharray');
   }
   // The dot in the list is solid for an overlap.
-  await expect(layers(page).locator('[data-collision="red"]').first()).toHaveClass(/bg-red-600/);
+  await expect(layers(page).locator('[data-collision="red"]').first()).toHaveClass(/bg-overlap/);
 
   // An inch apart is closer than the 2" gap: amber, dashed, and a ring in the list.
   const first = (await pieceRects(page))[0];
@@ -165,7 +165,7 @@ test('a collision is in the row\'s accessible name, and is drawn solid for an ov
     await expect(mark).toHaveAttribute('data-severity', 'amber');
     await expect(mark).toHaveAttribute('stroke-dasharray', /\d/);
   }
-  await expect(layers(page).locator('[data-collision="amber"]').first()).toHaveClass(/border-amber-700/);
+  await expect(layers(page).locator('[data-collision="amber"]').first()).toHaveClass(/border-too-close/);
   // The canvas image's name counts them.
   await expect(page.getByRole('img', { name: /2 pieces, 2 with a collision warning$/ })).toBeVisible();
 
