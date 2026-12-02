@@ -8,3 +8,6 @@ apps/web/playwright-report
 .claude/settings.local.json
 .claude/worktrees
 dist-*
+
+# Scratch for plan execution
+.superpowers/
