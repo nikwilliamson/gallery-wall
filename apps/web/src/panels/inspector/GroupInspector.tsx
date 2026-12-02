@@ -18,6 +18,7 @@ import { BulkFields } from './BulkFields';
 import { CheckField, Section, TextField } from './fields';
 import { LAYOUT_MODES, LayoutRunStatus } from './LayoutRunStatus';
 import { PositionFields } from './PositionFields';
+import { SECTION, SECTION_TITLE } from '../../ui/headings';
 
 const count = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
 
@@ -114,9 +115,9 @@ export function GroupInspector({ group }: { group: Group }) {
   return (
     // Keyed so a draft typed for one group never lands on the next one selected.
     <div key={group.id} data-inspector-for={group.id} data-testid="group-inspector">
-      <section aria-labelledby="group-heading" className="flex flex-col gap-2.5 p-3">
+      <section aria-labelledby="group-heading" className={SECTION}>
         <div className="flex items-baseline justify-between gap-2">
-          <h3 id="group-heading" className="min-w-0 truncate text-sm font-medium">
+          <h3 id="group-heading" className={`min-w-0 truncate ${SECTION_TITLE}`}>
             {group.name}
           </h3>
           <span className="shrink-0 text-xs text-muted-foreground">Group</span>

@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { FIELD_LABEL, FIELD_ROW } from './LengthField';
+import { SECTION, SECTION_TITLE } from '../../ui/headings';
 
 /** A one-line text input that commits on Enter or blur. An empty value is not committed. */
 export function TextField({ label, value, onCommit }: { label: string; value: string; onCommit: (value: string) => void }) {
@@ -85,8 +86,8 @@ export function CheckField({
 export function Section({ title, children }: { title: string; children: ReactNode }) {
   const id = useId();
   return (
-    <section aria-labelledby={id} className="flex flex-col gap-2.5 border-t p-3 first:border-t-0">
-      <h3 id={id} className="text-sm font-semibold">
+    <section aria-labelledby={id} className={`${SECTION} border-t first:border-t-0`}>
+      <h3 id={id} className={SECTION_TITLE}>
         {title}
       </h3>
       {children}

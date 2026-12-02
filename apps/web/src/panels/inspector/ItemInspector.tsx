@@ -18,6 +18,7 @@ import { MirrorPlacement, MirrorStyle } from './MirrorFields';
 import { ObjectPlacement, ObjectStyle } from './ObjectFields';
 import { ShelfPlacement, ShelfStyle } from './ShelfFields';
 import { TvPlacement, TvStyle } from './TvFields';
+import { SECTION, SECTION_TITLE } from '../../ui/headings';
 
 export function removeItemAndDeselect(id: ItemId): void {
   removeItem(docStore, id);
@@ -67,9 +68,9 @@ export function ItemInspector({ item }: { item: GalleryItem }) {
   return (
     // Keyed so a draft typed for one piece never lands on the next one selected.
     <div key={item.id} data-inspector-for={item.id}>
-      <section aria-labelledby="item-heading" className="flex flex-col gap-2.5 p-3">
+      <section aria-labelledby="item-heading" className={SECTION}>
         <div className="flex items-baseline justify-between gap-2">
-          <h3 id="item-heading" className="min-w-0 truncate text-sm font-medium">
+          <h3 id="item-heading" className={`min-w-0 truncate ${SECTION_TITLE}`}>
             {itemName(item)}
           </h3>
           <span className="shrink-0 text-xs text-muted-foreground">

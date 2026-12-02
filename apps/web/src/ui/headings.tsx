@@ -1,10 +1,20 @@
 import type { ComponentProps, ReactNode } from 'react';
 import { cn } from 'cn';
 
-const PANEL = 'flex items-baseline justify-between px-3 pt-3.5 pb-2 text-[15px] font-semibold text-foreground';
+const PANEL = 'flex h-11 shrink-0 items-center justify-between border-b border-border px-3 text-[15px] font-semibold text-foreground';
 
 /**
- * The title of a whole panel. `meta` sits at its right, on the same baseline (a step counter).
+ * A titled section inside a panel (Arrange automatically, Size, "8 pieces selected"): 12px
+ * above its title, 8px under the title (or the row the title heads), 6px between rows.
+ */
+export const SECTION = 'flex flex-col gap-1.5 p-3 [&>:first-child]:mb-0.5';
+
+/** A section's title: under the panel's title in size, over the group labels in weight. */
+export const SECTION_TITLE = 'text-[13px] font-semibold text-foreground';
+
+/**
+ * The title of a whole panel, as the panel's header bar: a 44px row over a hairline. `meta`
+ * sits at its right (a step counter).
  * Other props, a ref and `tabIndex` for a heading that takes focus, go to the `h2`.
  */
 export function PanelHeading({ children, meta, className, ...p }: ComponentProps<'h2'> & { meta?: ReactNode }) {

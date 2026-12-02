@@ -15,6 +15,7 @@ import { LAYOUT_MODES, LayoutRunStatus } from './LayoutRunStatus';
 import { FIELD_LABEL, FIELD_ROW, LengthField } from './LengthField';
 import { Segmented, SegmentedItem } from '../../ui/Segmented';
 import { LAST_USED } from '../../ui/states';
+import { SECTION, SECTION_TITLE } from '../../ui/headings';
 
 export const AUTO_ARRANGE_ID = 'auto-arrange';
 
@@ -116,8 +117,8 @@ export function AutoArrangeSection({ collapsible }: { collapsible: boolean }) {
   const Chevron = open ? ChevronDown : ChevronRight;
 
   return (
-    <section id={AUTO_ARRANGE_ID} aria-labelledby={`${AUTO_ARRANGE_ID}-heading`} data-testid="auto-arrange" className="flex flex-col gap-2.5 border-b p-3">
-      <h3 id={`${AUTO_ARRANGE_ID}-heading`} className="text-sm font-medium">
+    <section id={AUTO_ARRANGE_ID} aria-labelledby={`${AUTO_ARRANGE_ID}-heading`} data-testid="auto-arrange" className={`${SECTION} border-b`}>
+      <h3 id={`${AUTO_ARRANGE_ID}-heading`} className={SECTION_TITLE}>
         {collapsible ? (
           <button
             type="button"

@@ -3,6 +3,7 @@ import { Button } from '@/components/ui/button';
 import { formatDocLength, formatDocSize } from '../../doc/display';
 import { useDocStore } from '../../store/useDocStore';
 import { wallEditStore } from '../../wallEdit/useWallEditStore';
+import { SECTION, SECTION_TITLE } from '../../ui/headings';
 
 /**
  * Shown in the inspector when nothing is selected: the wall at a glance, read-only, and the
@@ -16,8 +17,8 @@ export function WallSummary() {
   const features = useDocStore((s) => Object.keys(s.doc.fixtures).length);
   const bounds = wallBounds(wall);
   return (
-    <section aria-labelledby="wall-summary-heading" data-testid="wall-summary" className="flex flex-col gap-2.5 p-3">
-      <h3 id="wall-summary-heading" className="text-sm font-medium">
+    <section aria-labelledby="wall-summary-heading" data-testid="wall-summary" className={SECTION}>
+      <h3 id="wall-summary-heading" className={SECTION_TITLE}>
         Wall
       </h3>
       <dl className="grid grid-cols-[5.5rem_minmax(0,1fr)] gap-x-2 gap-y-1.5 text-sm">
