@@ -428,6 +428,9 @@ describe('layoutGrid: fit failure', () => {
       overflowH: 0,
       unplaced: ['i4'],
       suggestion: { gapThatFits: null, zoneGrowth: { w: 0, h: 0 } },
+      // Above the obstacle the zone is clear for 220 x 190 (as large as the 190 x 220 beside it); 2 x 2 needs 220 x 220.
+      largestClear: { w: 220, h: 190 },
+      needed: { w: 220, h: 220 },
     });
   });
 
@@ -571,8 +574,14 @@ describe('layoutGrid: gate wall fixtures', () => {
       overflowW: 0,
       overflowH: 0,
       unplaced: ['m12'],
-      suggestion: { gapThatFits: null, zoneGrowth: { w: 0, h: 0 } },
+      // With no gap at all, 5 cols x 3 rows (1280 x 960) fits the clear space right of the switch and below the vent.
+      suggestion: { gapThatFits: 0, zoneGrowth: { w: 0, h: 0 } },
+      // That space: x 57.75"..141", y 21"..81". The 4 x 3 block at a 2" gap is 70" x 64".
+      largestClear: { w: 1332, h: 960 },
+      needed: { w: 1120, h: 1024 },
     });
+    const touching = { ...opts, gap: sx(0) };
+    expectOk(layoutGrid(items, obstacles, zone, touching), items, obstacles, zone, touching);
     // Without the fixtures the same frames fit.
     expectOk(layoutGrid(items, [], zone, opts), items, [], zone, opts);
     // One fewer frame fits around them, skipping the blocked cells.
@@ -674,5 +683,88 @@ describe('layoutGrid: randomized sweep', () => {
     expect(okCount).toBeGreaterThan(100);
     expect(failCount).toBeGreaterThan(50);
     expect(skippedCount).toBeGreaterThan(10);
+  });
+});
+
+describe('layoutGrid: clear-region fallback', () => {
+  const zone = rect(0, 0, 2000, 1000);
+  const six = equalItems(6, 100, 100);
+  const opts = options(20);
+
+  it('puts the whole grid beside a door in the middle of the wall instead of straddling it', () => {
+    // 900..1100 wide and 800 tall, on the floor: the centered 3 x 2 block would sit on it.
+    const door: Obstacle[] = [{ id: 'door', rect: rect(900, 0, 200, 800), clearance: sx(0) }];
+    const result = expectOk(layoutGrid(six, door, zone, opts), six, door, zone, opts);
+    // 3 cols x 2 rows (340 x 220) centered in the 900 left of the door, on the centerline (500).
+    // The right side is as near; the left wins the tie. Above the door (y 800..1000) is further.
+    expect(xsOf(result.placements)).toEqual([280, 400, 520]);
+    expect(ysOf(result.placements)).toEqual([510, 390]);
+    expect(result.warnings).toEqual([]);
+  });
+
+  it('goes above a wide obstacle on the centerline, as low as it can, and says how far off it is', () => {
+    // 1200 wide and 300 tall across the centerline: 400 is left on each side, 350 above and below.
+    const tv: Obstacle[] = [{ id: 'tv', rect: rect(400, 350, 1200, 300), clearance: sx(0) }];
+    const result = expectOk(layoutGrid(six, tv, zone, opts), six, tv, zone, opts);
+    // Beside it, a block is at least 0.4 of the zone's width from the center. Above it, one row of
+    // six at y 650..750 is 0.2 of the height away (3 x 2 would be 0.26); below, the same. Above wins the tie.
+    expect(xsOf(result.placements)).toEqual([650, 770, 890, 1010, 1130, 1250]);
+    expect(ysOf(result.placements)).toEqual([650]);
+    expect(result.warnings).toEqual([
+      {
+        code: 'off-centerline',
+        detail: 'The grid is 12 1/2" above the centerline, in the nearest clear space that holds it.',
+        distance: 200,
+      },
+    ]);
+  });
+
+  it('keeps a first choice with skipped cells when no clear space holds a whole block', () => {
+    // The pluralized-warning wall: half the column's cells are blocked, and neither the 150 below
+    // the obstacle nor the 150 above it holds two 100-tall cells.
+    const two = equalItems(2, 100, 100);
+    const z = rect(0, 0, 100, 460);
+    const tall: Obstacle[] = [{ id: 'tall', rect: rect(40, 150, 10, 160), clearance: sx(0) }];
+    const result = expectOk(layoutGrid(two, tall, z, opts), two, tall, z, opts);
+    expect(result.warnings.map((w) => w.code)).toEqual(['cells-skipped']);
+  });
+
+  it('measures the first choice by the cells it uses, and warns with the distance when it is clamped', () => {
+    const four = equalItems(4, 100, 100);
+    const z = rect(0, 0, 400, 300);
+    const o = options(20, { anchorY: sx(0) });
+    const result = expectOk(layoutGrid(four, [], z, o), four, [], z, o);
+    // 2 x 2 is 220 tall: its center is 110 above an anchor on the zone's floor.
+    expect(result.warnings).toEqual([
+      {
+        code: 'off-centerline',
+        detail: 'The grid was moved off the centerline to stay inside the layout zone.',
+        distance: 110,
+      },
+    ]);
+  });
+
+  it('suggests a gap that fits a clear space', () => {
+    // Left of the door there is 300: 3 cols x 2 rows needs 340 at a gap of 20 and 300 at a gap of 0.
+    const z = rect(0, 0, 700, 240);
+    const door: Obstacle[] = [{ id: 'door', rect: rect(300, 0, 400, 240), clearance: sx(0) }];
+    const result = layoutGrid(six, door, z, opts);
+    if (result.ok) throw new Error('expected a failure');
+    expect(result.reason).toBe('blocked');
+    expect(result.suggestion.gapThatFits).toBe(0);
+    expect(result.largestClear).toEqual({ w: 300, h: 240 });
+    // Of the blocks that fit the bare zone, one row of six has the least area.
+    expect(result.needed).toEqual({ w: 700, h: 100 });
+    const touching = options(0);
+    const retry = expectOk(layoutGrid(six, door, z, touching), six, door, z, touching);
+    expect(xsOf(retry.placements)).toEqual([0, 100, 200]);
+  });
+
+  it('reports no clear space at all when the keep-outs cover the zone', () => {
+    const z = rect(0, 0, 200, 200);
+    const all: Obstacle[] = [{ id: 'all', rect: rect(0, 0, 200, 200), clearance: sx(5) }];
+    const result = layoutGrid(equalItems(1, 50, 50), all, z, opts);
+    if (result.ok) throw new Error('expected a failure');
+    expect(result).toMatchObject({ reason: 'blocked', largestClear: { w: 0, h: 0 }, needed: { w: 50, h: 50 } });
   });
 });

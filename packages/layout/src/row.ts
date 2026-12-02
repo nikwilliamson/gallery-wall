@@ -49,12 +49,37 @@
  *    smaller grid gaps with the same left-edge pass, which is valid because a
  *    smaller gap never moves any item right.
  *
+ * 6. Clear-region fallback. Steps 1-4 are the first choice and are kept whenever they give one
+ *    unbroken row, or an acceptable split (below). Otherwise the row is tried UNBROKEN inside a
+ *    clear region of the zone (regions.ts), in this order:
+ *      (a) at the first choice's own heights, inside the widest clear region that the row's band
+ *          passes through (ties: larger region, then leftmost), centered in that region;
+ *      (b) inside the clear region that lets the row sit nearest the centerline: the band is
+ *          centered on `anchorY` clamped into the region. Ties go to a row above the centerline
+ *          before one below it, then to the region whose own vertical center is nearest `anchorY`,
+ *          then the larger region, then the leftmost. The result
+ *          carries an `off-centerline` warning with the distance.
+ *    A split row is acceptable when it has at most MAX_RUNS runs, no run shorter than
+ *    MIN_RUN_PIECES and no two runs further apart than 1/MAX_RUN_SEPARATION_DIVISOR of the zone's
+ *    width. An unacceptable split is still returned when no clear region holds the whole row.
+ *    A failure therefore means: the row does not flow along the centerline AND no clear region
+ *    holds it unbroken. `gapThatFits` counts a gap at which either becomes true, and the failure
+ *    carries `largestClear` and `needed` (the packed row: its width on the grid by the tallest item).
+ *
  * `opts.seed` is unused: Row is deterministic by construction.
  */
 import { sx, type Rect } from '@salon/geometry';
+import { clearRegions, inchesText, largestClear } from './regions';
 import type { LayoutFailure, LayoutFn, LayoutItem, LayoutWarning, Obstacle, Placement } from './types';
 
 const DEFAULT_QUANTUM = 2;
+
+/** A row that obstacles split into more runs than this is tried unbroken in a clear region instead. */
+export const MAX_RUNS = 2;
+/** A split is poor when it leaves a run of fewer pieces than this (a piece on its own beside an obstacle). */
+export const MIN_RUN_PIECES = 2;
+/** A split is poor when two runs are further apart than the zone's width divided by this (a third of it). */
+export const MAX_RUN_SEPARATION_DIVISOR = 3;
 
 type Align = 'center' | 'top' | 'bottom';
 
@@ -85,6 +110,8 @@ const floorTo = (v: number, q: number): number => Math.floor(v / q) * q + 0;
 interface Vertical {
   readonly rows: { readonly item: LayoutItem; readonly y: number }[];
   readonly clamped: boolean;
+  /** Twice the band's vertical center after the clamp, before any snapping to the grid. */
+  readonly center2: number;
   /** Largest amount by which an item cannot be fitted into the zone's height. */
   readonly overflowH: number;
   readonly tooTall: string[];
@@ -94,7 +121,7 @@ function placeVertically(
   items: readonly LayoutItem[],
   zone: Rect,
   align: Align,
-  anchorY: number | undefined,
+  wantCenter2: number,
   q: number,
 ): Vertical {
   let bandH = 0;
@@ -102,7 +129,6 @@ function placeVertically(
   const zoneTop = zone.y + zone.h;
 
   // Doubled coordinates keep half-sixteenths exact.
-  const wantCenter2 = anchorY !== undefined ? 2 * anchorY : 2 * zone.y + zone.h;
   const wantBottom2 = wantCenter2 - bandH;
   const minBottom2 = 2 * zone.y;
   const maxBottom2 = 2 * (zoneTop - bandH);
@@ -132,7 +158,7 @@ function placeVertically(
     const snapped = Math.floor((ideal2 + q) / (2 * q)) * q + 0;
     rows.push({ item, y: Math.max(yMin, Math.min(yMax, snapped)) });
   }
-  return { rows, clamped, overflowH, tooTall };
+  return { rows, clamped, center2: bandBottom2 + bandH, overflowH, tooTall };
 }
 
 function toSlots(rows: Vertical['rows'], obstacles: readonly Obstacle[]): Slot[] {
@@ -197,11 +223,11 @@ function bestRun(slots: readonly Slot[], zone: Rect, gap: number, q: number): Ru
   return best;
 }
 
-/** Largest grid gap below `gap` at which the left-edge run fits, or null. */
-function largestFittingGap(slots: readonly Slot[], zone: Rect, gap: number, q: number): number | null {
-  const zoneRight = zone.x + zone.w;
-  const left = ceilTo(zone.x, q);
-  const fits = (g: number): boolean => greedyRun(slots, left, g, q).end <= zoneRight;
+/**
+ * Largest grid gap below `gap` at which `fits` holds, or null. `fits` must be monotone: a smaller
+ * gap never moves any item right, in the zone or in a clear region.
+ */
+function largestFittingGap(gap: number, q: number, fits: (g: number) => boolean): number | null {
   let hi = Math.ceil(gap / q) - 1; // largest k with k * q < gap
   if (hi < 0 || !fits(0)) return null;
   let lo = 0; // fits(lo * q) holds throughout
@@ -213,23 +239,103 @@ function largestFittingGap(slots: readonly Slot[], zone: Rect, gap: number, q: n
   return lo * q;
 }
 
-function failure(
-  overflowW: number,
-  overflowH: number,
-  unplaced: string[],
-  gapThatFits: number | null,
-  reason: LayoutFailure['reason'] = 'overflow',
-): LayoutFailure {
+/** True when the run is broken into too many runs, leaves a short run, or has runs too far apart. */
+function poorSplit(run: Run, zone: Rect, gap: number, q: number): boolean {
+  let runs = 1;
+  let pieces = 0;
+  for (const [i, p] of run.placed.entries()) {
+    const prev = run.placed[i - 1];
+    pieces += 1;
+    if (prev === undefined) continue;
+    const prevRight = prev.x + prev.slot.item.w;
+    if (p.x <= ceilTo(prevRight + gap, q)) continue;
+    // An obstacle pushed this item along: a new run starts here.
+    runs += 1;
+    if (pieces - 1 < MIN_RUN_PIECES) return true;
+    if ((p.x - prevRight) * MAX_RUN_SEPARATION_DIVISOR > zone.w) return true;
+    pieces = 1;
+  }
+  if (runs === 1) return false;
+  return runs > MAX_RUNS || pieces < MIN_RUN_PIECES;
+}
+
+const unblocked = (rows: Vertical['rows']): Slot[] => rows.map(({ item, y }) => ({ item, y, blocked: [] }));
+
+/** True when the packed row is no wider than the region. Nothing is in its way inside a clear region. */
+function holdsWidth(slots: readonly Slot[], region: Rect, gap: number, q: number): boolean {
+  return greedyRun(slots, ceilTo(region.x, q), gap, q).end <= region.x + region.w;
+}
+
+/** A clear region that is tall enough for the row, with the heights the items would get in it. */
+interface Home {
+  readonly region: Rect;
+  readonly slots: Slot[];
+  /** Twice the distance of the row's vertical center from the wanted one, signed (positive: above). */
+  readonly off2: number;
+}
+
+function homes(
+  items: readonly LayoutItem[],
+  regions: readonly Rect[],
+  align: Align,
+  wantCenter2: number,
+  q: number,
+): Home[] {
+  const out: Home[] = [];
+  for (const region of regions) {
+    const v = placeVertically(items, region, align, wantCenter2, q);
+    if (v.overflowH > 0) continue;
+    out.push({ region, slots: unblocked(v.rows), off2: v.center2 - wantCenter2 });
+  }
+  return out;
+}
+
+/** Step 6 (a): the widest clear region holding the row at the first choice's heights. */
+function regionOnBand(vertical: Vertical, regions: readonly Rect[], gap: number, q: number): Home | null {
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (const r of vertical.rows) {
+    lo = Math.min(lo, r.y);
+    hi = Math.max(hi, r.y + r.item.h);
+  }
+  const slots = unblocked(vertical.rows);
+  let best: Rect | null = null;
+  for (const region of regions) {
+    if (region.y > lo || region.y + region.h < hi || !holdsWidth(slots, region, gap, q)) continue;
+    // Regions come largest first, then leftmost, so a strict comparison keeps those tie-breaks.
+    if (best === null || region.w > best.w) best = region;
+  }
+  return best === null ? null : { region: best, slots, off2: 0 };
+}
+
+/** Step 6 (b): the clear region that holds the row nearest the centerline. */
+function regionNearest(all: readonly Home[], wantCenter2: number, gap: number, q: number): Home | null {
+  let best: Home | null = null;
+  let bestKey: readonly number[] = [];
+  for (const home of all) {
+    if (!holdsWidth(home.slots, home.region, gap, q)) continue;
+    // Distance from the centerline; above before below; the region's own center nearest the centerline.
+    const key = [
+      Math.abs(home.off2),
+      home.off2 > 0 ? 0 : 1,
+      Math.abs(2 * home.region.y + home.region.h - wantCenter2),
+    ];
+    // Regions come largest first, then leftmost: only a strictly better key replaces the best.
+    const diff = key.map((k, i) => k - (bestKey[i] ?? 0)).find((d) => d !== 0) ?? 0;
+    if (best === null || diff < 0) {
+      best = home;
+      bestKey = key;
+    }
+  }
+  return best;
+}
+
+function offCenterline(off2: number): LayoutWarning {
+  const distance = Math.trunc(off2 / 2);
   return {
-    ok: false,
-    reason,
-    overflowW: sx(overflowW),
-    overflowH: sx(overflowH),
-    unplaced,
-    suggestion: {
-      gapThatFits: gapThatFits === null ? null : sx(gapThatFits),
-      zoneGrowth: { w: sx(overflowW), h: sx(overflowH) },
-    },
+    code: 'off-centerline',
+    detail: `The row is ${inchesText(distance)} ${off2 > 0 ? 'above' : 'below'} the requested centerline, in the nearest clear space that holds it unbroken.`,
+    distance: sx(distance),
   };
 }
 
@@ -239,8 +345,9 @@ export const layoutRow: LayoutFn = (items, obstacles, zone, opts) => {
   const q = Math.max(1, opts.quantum ?? DEFAULT_QUANTUM);
   const gap = Math.max(0, opts.gap);
   const align: Align = opts.rowAlign ?? 'center';
+  const wantCenter2 = opts.anchorY !== undefined ? 2 * opts.anchorY : 2 * zone.y + zone.h;
 
-  const vertical = placeVertically(items, zone, align, opts.anchorY, q);
+  const vertical = placeVertically(items, zone, align, wantCenter2, q);
   const zoneRight = zone.x + zone.w;
   // The tightest row there is with nothing in its way: on the grid, so never narrower than
   // sum(widths) + gaps, and wider when a width is off the grid. What the zone is short of it by.
@@ -251,25 +358,73 @@ export const layoutRow: LayoutFn = (items, obstacles, zone, opts) => {
     q,
   );
   const overflowW = Math.max(0, clear.end - zoneRight);
+  const regions = clearRegions(zone, obstacles);
+  const fail = (
+    overW: number,
+    overH: number,
+    unplaced: string[],
+    gapThatFits: number | null,
+    reason: LayoutFailure['reason'],
+  ): LayoutFailure => ({
+    ok: false,
+    reason,
+    overflowW: sx(overW),
+    overflowH: sx(overH),
+    unplaced,
+    suggestion: {
+      gapThatFits: gapThatFits === null ? null : sx(gapThatFits),
+      zoneGrowth: { w: sx(overW), h: sx(overH) },
+    },
+    largestClear: largestClear(regions),
+    needed: {
+      w: sx(clear.end - clear.first),
+      h: sx(items.reduce((m, i) => Math.max(m, i.h), 0)),
+    },
+  });
   if (vertical.overflowH > 0) {
     // No gap can fix a height problem.
-    return failure(overflowW, vertical.overflowH, vertical.tooTall, null);
+    return fail(overflowW, vertical.overflowH, vertical.tooTall, null, 'overflow');
   }
+
+  const toPlacements = (run: Run): Placement[] =>
+    run.placed.map((p) => ({ id: p.slot.item.id, x: sx(p.x), y: sx(p.slot.y) }));
+  const clampWarning: LayoutWarning[] = vertical.clamped
+    ? [
+        {
+          code: 'off-centerline',
+          detail: 'The row was moved off the requested centerline to stay inside the zone.',
+          distance: sx(Math.trunc((vertical.center2 - wantCenter2) / 2)),
+        },
+      ]
+    : [];
 
   const slots = toSlots(vertical.rows, obstacles);
   const run = bestRun(slots, zone, gap, q);
-  if (run === null) {
-    const tightest = greedyRun(slots, ceilTo(zone.x, q), gap, q);
-    const unplaced = tightest.placed.filter((p) => p.x + p.slot.item.w > zoneRight).map((p) => p.slot.item.id);
-    const fitting = largestFittingGap(slots, zone, gap, q);
-    // The same row fits the zone when nothing is in it: only the obstacles are in the way.
-    if (overflowW === 0) return failure(0, 0, unplaced, fitting, 'blocked');
-    return failure(overflowW, 0, unplaced, fitting);
+  if (run !== null && !poorSplit(run, zone, gap, q)) {
+    return { ok: true, placements: toPlacements(run), warnings: clampWarning };
   }
 
-  const placements: Placement[] = run.placed.map((p) => ({ id: p.slot.item.id, x: sx(p.x), y: sx(p.slot.y) }));
-  const warnings: LayoutWarning[] = vertical.clamped
-    ? [{ code: 'off-centerline', detail: 'The row was moved off the requested centerline to stay inside the zone.' }]
-    : [];
-  return { ok: true, placements, warnings };
+  // Step 6: the whole row, unbroken, in a clear region.
+  const all = homes(items, regions, align, wantCenter2, q);
+  const onBand = regionOnBand(vertical, regions, gap, q);
+  const home = onBand ?? regionNearest(all, wantCenter2, gap, q);
+  // A region that holds the packed row has a fitting run: `bestRun` centers it there.
+  const moved = home === null ? null : bestRun(home.slots, home.region, gap, q);
+  if (home !== null && moved !== null) {
+    return {
+      ok: true,
+      placements: toPlacements(moved),
+      warnings: home === onBand ? clampWarning : [offCenterline(home.off2)],
+    };
+  }
+  if (run !== null) return { ok: true, placements: toPlacements(run), warnings: clampWarning };
+
+  const tightest = greedyRun(slots, ceilTo(zone.x, q), gap, q);
+  const unplaced = tightest.placed.filter((p) => p.x + p.slot.item.w > zoneRight).map((p) => p.slot.item.id);
+  const fitting = largestFittingGap(gap, q, (g) => {
+    if (greedyRun(slots, ceilTo(zone.x, q), g, q).end <= zoneRight) return true;
+    return all.some((h) => holdsWidth(h.slots, h.region, g, q));
+  });
+  // The same row fits the zone when nothing is in it: only the obstacles are in the way.
+  return fail(overflowW, 0, unplaced, fitting, overflowW === 0 ? 'blocked' : 'overflow');
 };

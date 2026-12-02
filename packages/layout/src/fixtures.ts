@@ -262,6 +262,72 @@ export const symmetricWalls: LayoutFixture[] = [
   symmetricUnmatched,
 ];
 
+/**
+ * Realistic walls (docs/spikes/row-grid-fallback.md): the zone is the whole usable wall and the
+ * doors, windows, switches, vents and locked pieces are obstacles inside it. Row and Grid must find
+ * the clear space a person would use; the centerline is 58".
+ */
+const qaWall = rect(0, 0, 168 * IN, 108 * IN);
+const qaObstacles: Obstacle[] = [
+  // 36" x 80" door, opening at x = 5.5", with 3.5" casing: in the left third.
+  { id: 'door', rect: rect(2 * IN, 0, 43 * IN, 83.5 * IN), clearance: CLEARANCE },
+  // 48" x 48" window right of center (opening x = 96"), sill at 36", 3.5" casing all round.
+  { id: 'window', rect: rect(92.5 * IN, 32.5 * IN, 55 * IN, 55 * IN), clearance: CLEARANCE },
+  { id: 'switch-door', rect: rect(50 * IN, 46 * IN, 44, 72), clearance: CLEARANCE },
+  { id: 'switch-window', rect: rect(153 * IN, 46 * IN, 44, 72), clearance: CLEARANCE },
+  // A supply vent high on the wall, between the door and the window.
+  { id: 'vent', rect: rect(60 * IN, 96 * IN, 12 * IN, 6 * IN), clearance: CLEARANCE },
+];
+
+export const realisticQaSix: LayoutFixture = {
+  name: "Realistic: 14' x 9' wall, door, window, switches and vent, six 8x10 frames",
+  wall: qaWall,
+  zone: usable(168, 108),
+  obstacles: qaObstacles,
+  items: sized('q', Array.from({ length: 6 }, () => [8, 10] as const)),
+};
+
+export const realisticQaMixed: LayoutFixture = {
+  name: "Realistic: 14' x 9' wall, door, window, switches and vent, 12 mixed frames",
+  wall: qaWall,
+  zone: usable(168, 108),
+  obstacles: qaObstacles,
+  items: sized('r', twelveMixed),
+};
+
+export const realisticTv: LayoutFixture = {
+  name: "Realistic: 12' x 8' wall, 65\" TV on the centerline, three 11x14 frames",
+  wall,
+  zone: salonZone,
+  // 56.75" x 31.875" centered on (72", 58"); a locked piece, so its clearance is the gap.
+  obstacles: [{ id: 'tv', rect: rect(72 * IN - 454, 58 * IN - 255, 908, 510), clearance: sx(2 * IN) }],
+  items: sized('v', [[11, 14], [11, 14], [11, 14]]),
+};
+
+export const realisticOwnerRoom: LayoutFixture = {
+  name: 'Realistic: the example room, 280" x 99", eight mixed frames',
+  wall: rect(0, 0, 4480, 1584),
+  // Inset 3" at the sides and top, above the 6" baseboard.
+  zone: rect(3 * IN, 6 * IN, 274 * IN, 90 * IN),
+  obstacles: [
+    // 32" x 80" door at 145.5" with 2" casing.
+    { id: 'door', rect: rect(2328 - 32, 0, 512 + 64, 1280 + 32), clearance: CLEARANCE },
+    { id: 'switch', rect: rect(1848, 770, 44, 72), clearance: CLEARANCE },
+    { id: 'thermostat', rect: rect(2162, 896, 54, 54), clearance: CLEARANCE },
+    // Double folding doors, 48" x 80" at 20.75" with 2" casing.
+    { id: 'folding-doors', rect: rect(332 - 32, 0, 768 + 64, 1280 + 32), clearance: CLEARANCE },
+    // 20" x 20" return vent at x = 98", 6.25" up.
+    { id: 'vent', rect: rect(1568, 100, 320, 320), clearance: CLEARANCE },
+    { id: 'trim:baseboard', rect: rect(0, 0, 4480, 96), clearance: CLEARANCE },
+    // The locked 55" TV: 48.625" x 27.875" at (183.5", 28.875"). Its clearance is the gap.
+    { id: 'tv', rect: rect(2936, 462, 778, 446), clearance: sx(2 * IN) },
+  ],
+  items: sized('o', [[11, 14], [11, 14], [8, 10], [8, 10], [12, 12], [10, 8], [5, 7], [7, 5]]),
+};
+
+/** The four realistic walls, in the order the spike notes list them. */
+export const realisticWalls: LayoutFixture[] = [realisticQaSix, realisticQaMixed, realisticTv, realisticOwnerRoom];
+
 export const fixtures: LayoutFixture[] = [
   gateWallEqual,
   gateWallMixed,
@@ -270,4 +336,5 @@ export const fixtures: LayoutFixture[] = [
   ...salonWalls,
   salonThirty,
   ...symmetricWalls,
+  ...realisticWalls,
 ];
