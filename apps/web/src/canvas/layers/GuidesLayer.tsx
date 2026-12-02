@@ -108,7 +108,7 @@ export function OffWallMark({ id, rect, wallHeight, theme, pxPerUnit }: Shared &
         fontSize={font * px}
         fontFamily={theme.labelFontFamily}
         fontWeight={600}
-        fill="#ffffff"
+        fill={theme.readoutText}
       >
         {text}
       </text>
