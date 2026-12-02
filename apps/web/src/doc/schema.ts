@@ -140,6 +140,8 @@ const itemBase = {
   label: z.string(),
   depth: sizeSchema.nullable(),
   hangPoints: z.array(hangPointSchema),
+  // Additive and optional: a piece saved before the shopping list existed has no `owned`.
+  owned: z.boolean({ error: 'expected true or false' }).optional(),
 };
 
 const matSchema = z.strictObject({

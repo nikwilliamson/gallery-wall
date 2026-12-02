@@ -208,7 +208,11 @@ export function setMountFixed(store: DocStore, id: ItemId, mountFixed: boolean):
     const item = draft.items[id];
     if (item === undefined) return;
     item.mountFixed = mountFixed;
-    if (mountFixed) item.locked = true;
+    if (mountFixed) {
+      item.locked = true;
+      // What is already hanging is not something to buy. Taking it down again leaves this as it is.
+      item.owned = true;
+    }
   });
 }
 

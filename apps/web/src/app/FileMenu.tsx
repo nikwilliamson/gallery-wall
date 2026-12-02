@@ -33,6 +33,7 @@ import { uiStore } from '../store/useUiStore';
 import { downloadBlob, downloadText, svgToPng } from './download';
 import { imageFileName, imageSize } from './exportImage';
 import { isApplePlatform } from './platform';
+import { openShoppingList } from './ShoppingListDialog';
 import { walls } from './session';
 import { exportWall, formatChangedAt, type WallResult } from './walls';
 
@@ -183,6 +184,7 @@ export function FileMenu() {
           <DropdownMenuItem onSelect={() => filePicker.current?.click()}>Import JSON…</DropdownMenuItem>
           <DropdownMenuItem onSelect={exportJson}>Export JSON</DropdownMenuItem>
           <DropdownMenuItem onSelect={() => void exportImage()}>Export image (PNG)</DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => (afterClose.current = { takesFocus: false, run: openShoppingList })}>Shopping list…</DropdownMenuItem>
           <DropdownMenuSeparator />
           <DropdownMenuItem
             aria-keyshortcuts="?"

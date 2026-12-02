@@ -1,11 +1,13 @@
 import { RotateCw, Shuffle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { layoutSession } from '../../app/layoutSession';
+import { sharedValue } from '../../doc/bulk';
 import { formatDocSize } from '../../doc/display';
 import { isGroupLocked, memberUnits, unitOf, withEffectiveLocks } from '../../doc/groups';
 import { describeSalonSeed, describeSymmetricSeed, LAYOUT_MODE_NAMES, shuffleBlockedReason } from '../../doc/layoutMessages';
 import type { Group, LayoutMode } from '../../doc/types';
 import { moveGroupTo, removeGroup, renameGroup, ungroupSelection } from '../../store/actions/groups';
+import { setOwned } from '../../store/actions/items';
 import { runAutoLayout } from '../../store/actions/layout';
 import { setItemsLocked } from '../../store/actions/selection';
 import { docStore, useDocStore } from '../../store/useDocStore';
@@ -97,6 +99,7 @@ export function GroupInspector({ group }: { group: Group }) {
   const nested = members.filter((member) => member.kind === 'group').length;
   const heldByParent = !group.locked && isGroupLocked(doc, group.id);
   const lockedPieces = unit.leaves.filter((leaf) => leaf.locked).length;
+  const owned = sharedValue(unit.leaves.map((leaf) => leaf.owned === true));
   // Why the group does not move, if it does not: for the fields and the layout buttons.
   const pinned = group.locked
     ? 'This group is locked. Unlock it to move or arrange its pieces.'
@@ -126,12 +129,21 @@ export function GroupInspector({ group }: { group: Group }) {
           <dt className="text-muted-foreground">Size</dt>
           <dd data-testid="group-size">{formatDocSize(unit.rect.w, unit.rect.h, doc.displayUnit)}</dd>
         </dl>
-        <CheckField
-          label="Locked"
-          title="Pins the group and every piece in it, in place and relative to each other. Their colours and mats can still be changed."
-          checked={group.locked}
-          onChange={(locked) => setItemsLocked(docStore, [group.id], locked)}
-        />
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+          <CheckField
+            label="Locked"
+            title="Pins the group and every piece in it, in place and relative to each other. Their colours and mats can still be changed."
+            checked={group.locked}
+            onChange={(locked) => setItemsLocked(docStore, [group.id], locked)}
+          />
+          <CheckField
+            label="I already have these"
+            title="Leaves every piece in the group off the shopping list (File → Shopping list)."
+            checked={owned.kind === 'same' && owned.value}
+            mixed={owned.kind === 'mixed'}
+            onChange={(on) => setOwned(docStore, [group.id], on)}
+          />
+        </div>
         {/* The group's bounding box, measured the way this group's own reference says. */}
         <PositionFields id={group.id} rect={unit.rect} allowNegative disabled={unit.pinned} onMove={(to) => moveGroupTo(docStore, group.id, to)} />
         <div className="flex flex-wrap gap-2">

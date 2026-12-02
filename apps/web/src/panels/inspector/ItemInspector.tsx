@@ -5,7 +5,7 @@ import { isEffectivelyLocked, lockingGroup, lockingShelf } from '../../doc/group
 import { canRotate, itemName, ITEM_TYPE_NAMES } from '../../doc/items';
 import { parentShelf } from '../../doc/shelves';
 import type { GalleryItem, ItemId } from '../../doc/types';
-import { removeItem, updateItem, type ItemChange } from '../../store/actions/items';
+import { removeItem, setOwned, updateItem, type ItemChange } from '../../store/actions/items';
 import { rotatePieces, setItemsLocked, setMountFixed } from '../../store/actions/selection';
 import { docStore, useDocStore } from '../../store/useDocStore';
 import { uiStore } from '../../store/useUiStore';
@@ -94,6 +94,12 @@ export function ItemInspector({ item }: { item: GalleryItem }) {
             title="A piece that is already hung. Ticking this locks it."
             checked={item.mountFixed}
             onChange={(on) => setMountFixed(docStore, item.id, on)}
+          />
+          <CheckField
+            label="I already have this"
+            title="Leaves this piece off the shopping list (File → Shopping list)."
+            checked={item.owned === true}
+            onChange={(owned) => setOwned(docStore, [item.id], owned)}
           />
         </div>
         {placed.type === 'frame' && <FramePlacement item={placed} {...fields} />}
