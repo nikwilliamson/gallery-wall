@@ -44,6 +44,11 @@ export interface Placement {
 export interface LayoutWarning {
   readonly code: 'symmetric-fallback' | 'cells-skipped' | 'off-centerline';
   readonly detail: string;
+  /**
+   * 'off-centerline' from Row and Grid: how far the arrangement's vertical center is from the
+   * requested centerline. Positive is above it, negative below.
+   */
+  readonly distance?: Sx;
 }
 
 export interface LayoutSuccess {
@@ -75,6 +80,17 @@ export interface LayoutFailure {
     /** Extra zone size that would make it fit at the requested gap, or null if unknown. */
     readonly zoneGrowth: { readonly w: Sx; readonly h: Sx } | null;
   };
+  /**
+   * Row and Grid: the largest clear rectangle of the zone, every obstacle kept at its clearance
+   * (0 x 0 when nothing is clear). With `needed`, lets the app say "The largest clear space is
+   * 60" x 40"; these pieces need 74" x 10"."
+   */
+  readonly largestClear?: { readonly w: Sx; readonly h: Sx };
+  /**
+   * Row and Grid: the smallest unbroken arrangement of these pieces at the requested gap. Row: the
+   * packed row. Grid: of the rows x cols blocks that come closest to fitting the zone, the one of least area.
+   */
+  readonly needed?: { readonly w: Sx; readonly h: Sx };
 }
 
 export type LayoutResult = LayoutSuccess | LayoutFailure;

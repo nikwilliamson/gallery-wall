@@ -199,6 +199,8 @@ describe('layoutRow fit failure', () => {
     // Would fit without the obstacle (480 + 80 = 560). Items sit at y 120..280, so the obstacle is in the band.
     // It blocks a 160-wide item's left edge in (390, 590): `c` wants 400, jumps to 590 and ends at 750.
     const post: Obstacle = { id: 'post', rect: rect(560, 190, 20, 20), clearance: sx(10) };
+    // A zone 320 tall: the 140 above and below the post's keep-out (180..220) cannot hold a 160-tall row either.
+    const zone = rect(0, 40, 600, 320);
     const result = expectFailure(layoutRow(three, [post], zone, options(40)));
     // Only the obstacle is in the way: 'blocked', with nothing to add to the zone.
     expect(result.reason).toBe('blocked');
@@ -212,6 +214,24 @@ describe('layoutRow fit failure', () => {
     const atSuggestion = expectOk(layoutRow(three, [post], zone, options(34)));
     expect(validatePlacements(three, atSuggestion.placements, [post], zone, sx(34))).toEqual([]);
     expect(layoutRow(three, [post], zone, options(36)).ok).toBe(false);
+    // The clear space left of the post's keep-out is 550 x 320; the packed row is 560 x 160.
+    expect(result.largestClear).toEqual({ w: 550, h: 320 });
+    expect(result.needed).toEqual({ w: 560, h: 160 });
+  });
+
+  it('moves the row above the obstacle when the zone has room there', () => {
+    // The same post in the full 400-tall zone: the 180 above its keep-out holds the 160-tall row.
+    const post: Obstacle = { id: 'post', rect: rect(560, 190, 20, 20), clearance: sx(10) };
+    const result = expectOk(layoutRow(three, [post], zone, options(40)));
+    expect(validatePlacements(three, result.placements, [post], zone, sx(40))).toEqual([]);
+    expect(result.placements).toEqual([
+      { id: 'a', x: 20, y: 220 },
+      { id: 'b', x: 220, y: 220 },
+      { id: 'c', x: 420, y: 220 },
+    ]);
+    expect(result.warnings).toEqual([
+      { code: 'off-centerline', detail: expect.stringContaining('6 1/4" above') as string, distance: 100 },
+    ]);
   });
 
   it('stays an overflow when the row is too wide for the zone, obstacle or not', () => {
@@ -409,5 +429,155 @@ describe('layoutRow randomized sweep', () => {
     }
     expect(okCount).toBeGreaterThan(50);
     expect(failCount).toBeGreaterThan(50);
+  });
+});
+
+describe('layoutRow clear-region fallback', () => {
+  // x 0..1600, y 0..800: the centerline is 400 and a 100-tall row's band is 350..450.
+  const zone = rect(0, 0, 1600, 800);
+  const squares = (n: number): LayoutItem[] => Array.from({ length: n }, (_, i) => item(`s${i + 1}`, 100, 100));
+  const xsOf = (result: LayoutSuccess): number[] => result.placements.map((p) => p.x);
+  const ysOf = (result: LayoutSuccess): number[] => [...new Set(result.placements.map((p) => p.y))];
+  // 80 wide in the middle of the band: left edges are blocked in (660, 840).
+  const pillar: Obstacle = { id: 'pillar', rect: rect(760, 380, 80, 40), clearance: sx(0) };
+
+  it('keeps a split into two runs of two or more pieces that are close together', () => {
+    const four = squares(4);
+    const result = expectOk(layoutRow(four, [pillar], zone, options(20)));
+    expect(validatePlacements(four, result.placements, [pillar], zone, sx(20))).toEqual([]);
+    expect(xsOf(result)).toEqual([540, 660, 840, 960]);
+    expect(ysOf(result)).toEqual([350]);
+    expect(result.warnings).toEqual([]);
+  });
+
+  it('does not leave one piece alone across an obstacle: the row goes unbroken beside it, on the centerline', () => {
+    const three = squares(3);
+    const result = expectOk(layoutRow(three, [pillar], zone, options(20)));
+    expect(validatePlacements(three, result.placements, [pillar], zone, sx(20))).toEqual([]);
+    // Both sides are 760 wide: the left one wins the tie, and the 340-wide row is centered in it.
+    expect(xsOf(result)).toEqual([210, 330, 450]);
+    expect(ysOf(result)).toEqual([350]);
+    expect(result.warnings).toEqual([]);
+  });
+
+  it('does not leave two runs more than a third of the zone apart', () => {
+    // 600 wide (over a third of 1600) in the band: two pieces would sit on each side of it.
+    const wide: Obstacle = { id: 'tv', rect: rect(500, 380, 600, 40), clearance: sx(0) };
+    const four = squares(4);
+    const result = expectOk(layoutRow(four, [wide], zone, options(20)));
+    expect(validatePlacements(four, result.placements, [wide], zone, sx(20))).toEqual([]);
+    // 460 of row centered in the 500 left of it.
+    expect(xsOf(result)).toEqual([20, 140, 260, 380]);
+    expect(ysOf(result)).toEqual([350]);
+    expect(result.warnings).toEqual([]);
+  });
+
+  it('moves a row that would break into three runs off the centerline, above the obstacles on a tie', () => {
+    // Two posts in the band leave 500, 460 and 560 along the centerline: nine pieces need all three.
+    const posts: Obstacle[] = [
+      { id: 'p1', rect: rect(500, 380, 40, 40), clearance: sx(0) },
+      { id: 'p2', rect: rect(1000, 380, 40, 40), clearance: sx(0) },
+    ];
+    const nine = squares(9);
+    const result = expectOk(layoutRow(nine, posts, zone, options(20)));
+    expect(validatePlacements(nine, result.placements, posts, zone, sx(20))).toEqual([]);
+    // Above the posts (420..520) and below them (280..380) are equally far from 400: above wins.
+    expect(ysOf(result)).toEqual([420]);
+    // 1060 of row centered in the 1600-wide zone, gaps of exactly 20.
+    expect(xsOf(result)).toEqual([270, 390, 510, 630, 750, 870, 990, 1110, 1230]);
+    expect(result.warnings).toEqual([
+      {
+        code: 'off-centerline',
+        detail: 'The row is 4 3/8" above the requested centerline, in the nearest clear space that holds it unbroken.',
+        distance: 70,
+      },
+    ]);
+  });
+
+  it('prefers the nearer clear space, below the centerline when that is closer', () => {
+    // The posts reach higher: below them the row is 70 from the centerline, above them 170.
+    const posts: Obstacle[] = [
+      { id: 'p1', rect: rect(500, 380, 40, 140), clearance: sx(0) },
+      { id: 'p2', rect: rect(1000, 380, 40, 140), clearance: sx(0) },
+    ];
+    const nine = squares(9);
+    const result = expectOk(layoutRow(nine, posts, zone, options(20)));
+    expect(validatePlacements(nine, result.placements, posts, zone, sx(20))).toEqual([]);
+    expect(ysOf(result)).toEqual([280]);
+    expect(result.warnings).toMatchObject([{ code: 'off-centerline', distance: -70 }]);
+    expect(result.warnings[0]?.detail).toContain('4 3/8" below');
+  });
+
+  it('keeps a poor split when no clear space holds the whole row', () => {
+    // A zone only as tall as the row: left of the post holds six pieces, right of it one.
+    const shallow = rect(0, 0, 1000, 100);
+    const post: Obstacle = { id: 'post', rect: rect(720, 30, 80, 40), clearance: sx(0) };
+    const seven = squares(7);
+    const result = expectOk(layoutRow(seven, [post], shallow, options(20)));
+    expect(validatePlacements(seven, result.placements, [post], shallow, sx(20))).toEqual([]);
+    expect(xsOf(result)).toEqual([20, 140, 260, 380, 500, 620, 800]);
+    expect(result.warnings).toEqual([]);
+  });
+
+  it('keeps the zone-clamp warning, with its distance, when the row moves sideways only', () => {
+    // anchorY 10 puts the band at the zone's floor (0..100, center 50); the pillar there splits 1 + 2.
+    const low: Obstacle = { id: 'pillar', rect: rect(760, 0, 80, 100), clearance: sx(0) };
+    const three = squares(3);
+    const result = expectOk(layoutRow(three, [low], zone, options(20, { anchorY: sx(10) })));
+    expect(validatePlacements(three, result.placements, [low], zone, sx(20))).toEqual([]);
+    expect(xsOf(result)).toEqual([210, 330, 450]);
+    expect(ysOf(result)).toEqual([0]);
+    expect(result.warnings).toEqual([
+      {
+        code: 'off-centerline',
+        detail: 'The row was moved off the requested centerline to stay inside the zone.',
+        distance: 40,
+      },
+    ]);
+  });
+
+  it('honours rowAlign inside the clear space it moves to', () => {
+    const posts: Obstacle[] = [
+      { id: 'p1', rect: rect(500, 380, 40, 40), clearance: sx(0) },
+      { id: 'p2', rect: rect(1000, 380, 40, 40), clearance: sx(0) },
+    ];
+    const mixed = [...squares(8), item('tall', 100, 160)];
+    const top = expectOk(layoutRow(mixed, posts, zone, options(20, { rowAlign: 'top' })));
+    expect(validatePlacements(mixed, top.placements, posts, zone, sx(20))).toEqual([]);
+    // The band is 160 tall, 420..580 above the posts; the squares hang from its top edge.
+    expect(top.placements.map((p) => p.y)).toEqual([480, 480, 480, 480, 480, 480, 480, 480, 420]);
+  });
+
+  it('suggests a gap that fits a clear space, not only one that fits along the centerline', () => {
+    // 3 * 160 + 2 * 80 = 640 is too wide for the 600 zone. Along the centerline the post leaves
+    // room only up to a gap of 34; above the post the full 600 holds the row at a gap of 60.
+    const z = rect(0, 0, 600, 400);
+    const three = [item('a', 160, 160), item('b', 160, 160), item('c', 160, 160)];
+    const post: Obstacle = { id: 'post', rect: rect(560, 190, 20, 20), clearance: sx(10) };
+    const result = expectFailure(layoutRow(three, [post], z, options(80)));
+    expect(result.reason).toBe('overflow');
+    expect(result.suggestion.gapThatFits).toBe(60);
+    expect(result.largestClear).toEqual({ w: 550, h: 400 });
+    expect(result.needed).toEqual({ w: 640, h: 160 });
+    const retry = expectOk(layoutRow(three, [post], z, options(60)));
+    expect(validatePlacements(three, retry.placements, [post], z, sx(60))).toEqual([]);
+    expect(retry.placements.map((p) => [p.x, p.y])).toEqual([[0, 220], [220, 220], [440, 220]]);
+  });
+
+  it('reports the largest clear space and the row needed when a piece is taller than the zone', () => {
+    const z = rect(0, 0, 600, 100);
+    const result = expectFailure(layoutRow([item('a', 50, 120), item('b', 50, 60)], [], z, options(10)));
+    expect(result.reason).toBe('overflow');
+    expect(result.largestClear).toEqual({ w: 600, h: 100 });
+    expect(result.needed).toEqual({ w: 110, h: 120 });
+  });
+
+  it('reports no clear space at all when the keep-outs cover the zone', () => {
+    const z = rect(0, 0, 200, 100);
+    const all: Obstacle = { id: 'all', rect: rect(0, 0, 200, 100), clearance: sx(5) };
+    const result = expectFailure(layoutRow([item('a', 50, 50)], [all], z, options(10)));
+    expect(result.reason).toBe('blocked');
+    expect(result.largestClear).toEqual({ w: 0, h: 0 });
+    expect(result.needed).toEqual({ w: 50, h: 50 });
   });
 });

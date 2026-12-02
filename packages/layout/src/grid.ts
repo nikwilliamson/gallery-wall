@@ -61,12 +61,30 @@
  *    multiple g with 0 <= g < opts.gap for which this same algorithm succeeds
  *    with g on both axes, found by re-running from the top down.
  *
+ * 8. Clear-region fallback. Steps 1-6 are the first choice. It is returned as it is unless it
+ *    fails, or more than MAX_BLOCKED_SHARE of its block's cells are blocked by obstacles (a block
+ *    stretched across a door or a TV to reach enough free cells). Then every rows x cols block is
+ *    also tried inside each clear region of the zone (regions.ts): centered in the region
+ *    horizontally and as near `anchorY` as the region allows vertically. Inside a clear region no
+ *    cell is blocked. The first choice and the region candidates are ranked by:
+ *      (1) no skipped cells before any skipped cells,
+ *      (2) distance of the center of the cells that hold items from (zone center x, `anchorY`), each axis divided by
+ *          the zone's size on that axis (exact: squared and cross-multiplied, BigInt),
+ *      (3) the higher of two equally distant blocks (above a TV rather than below it),
+ *      (4) the ranking of step 5, aspect measured against the zone.
+ *    Ties keep the first choice, then the larger region, then fewer columns. A block that ends up
+ *    off `anchorY` vertically carries an `off-centerline` warning with the distance.
+ *    A failure therefore means that no block of N cells fits unbroken in any clear region either;
+ *    it carries `largestClear` and `needed` (the N-cell block that needs the least area beyond
+ *    the zone, as in step 7, and of those the smallest). `gapThatFits` counts a gap that works in some region.
+ *
  * The validator checks items against `opts.gap` only. If gapX or gapY is
  * smaller than `opts.gap`, validate with the smallest of the three.
  *
  * Everything is integer math and fully deterministic; `opts.seed` is unused.
  */
 import { rect, separation, sx, type Rect } from '@salon/geometry';
+import { clearRegions, inchesText, largestClear } from './regions';
 import type {
   LayoutFailure,
   LayoutFn,
@@ -79,6 +97,9 @@ import type {
 } from './types';
 
 const DEFAULT_QUANTUM = 2;
+
+/** A first-choice block with more than this share of its cells blocked (a quarter) is compared with clear regions. */
+export const MAX_BLOCKED_SHARE = { num: 1, den: 4 } as const;
 
 /** Largest multiple of q that is <= n. The `+ 0` turns -0 into 0. */
 const floorQ = (n: number, q: number): number => Math.floor(n / q) * q + 0;
@@ -118,6 +139,11 @@ interface Candidate {
   readonly slots: readonly number[];
   readonly skipped: number;
   readonly lastRowEmpty: number;
+  /** Cells of the block that an obstacle makes unusable, used or not. */
+  readonly blocked: number;
+  /** Twice the center of the cells that hold items (their bounding box), which is the block's unless rows were added to get past obstacles. */
+  readonly usedCenterX2: number;
+  readonly usedCenterY2: number;
 }
 
 const blockW = (f: Frame, cols: number): number => (cols - 1) * f.pitchX + f.cellW;
@@ -198,6 +224,8 @@ function candidateFor(f: Frame, cols: number): Candidate | null {
     const last = slots[f.n - 1] ?? 0;
     const lastRow = Math.floor(last / cols);
     const inLastRow = slots.filter((s) => Math.floor(s / cols) === lastRow).length;
+    const firstRow = Math.floor((slots[0] ?? 0) / cols);
+    const usedCols = slots.map((s) => s % cols);
     return {
       cols,
       rows,
@@ -207,6 +235,9 @@ function candidateFor(f: Frame, cols: number): Candidate | null {
       slots,
       skipped: last + 1 - f.n,
       lastRowEmpty: cols - inLastRow,
+      blocked: usable.filter((u) => !u).length,
+      usedCenterX2: 2 * origin.x + (Math.min(...usedCols) + Math.max(...usedCols)) * f.pitchX + f.cellW,
+      usedCenterY2: 2 * origin.y + (2 * (rows - 1) - firstRow - lastRow) * f.pitchY + f.cellH,
     };
   }
   return null;
@@ -273,6 +304,8 @@ function makeFrame(
   opts: LayoutOptions,
   gapX: number,
   gapY: number,
+  /** Twice the y to center on. Given for a clear region, which centers on the zone's anchor, not its own middle. */
+  anchorY2?: number,
 ): Frame {
   const q = Math.max(1, opts.quantum ?? DEFAULT_QUANTUM);
   const cellW = items.reduce((m, i) => Math.max(m, i.w), 0);
@@ -292,13 +325,16 @@ function makeFrame(
     minY,
     availW: zone.x + zone.w - minX,
     availH: zone.y + zone.h - minY,
-    anchorY2: opts.anchorY !== undefined ? 2 * opts.anchorY : 2 * zone.y + zone.h,
-    anchorGiven: opts.anchorY !== undefined,
+    anchorY2: anchorY2 ?? (opts.anchorY !== undefined ? 2 * opts.anchorY : 2 * zone.y + zone.h),
+    anchorGiven: anchorY2 !== undefined || opts.anchorY !== undefined,
   };
 }
 
-/** Overflow of the N-cell block (obstacles ignored) that needs the least extra zone area. */
-function overflow(f: Frame): { w: number; h: number } {
+/**
+ * The N-cell block (obstacles ignored) that needs the least area beyond the zone. Ties go to the
+ * block nearest the zone's aspect, or with `smallest` to the block of least area first.
+ */
+function tightestBlock(f: Frame, smallest: boolean): { bw: number; bh: number } {
   const zw = Math.max(0, f.availW);
   const zh = Math.max(0, f.availH);
   let best: { bw: number; bh: number; extra: number } | null = null;
@@ -306,16 +342,22 @@ function overflow(f: Frame): { w: number; h: number } {
     const bw = blockW(f, cols);
     const bh = blockH(f, Math.ceil(f.n / cols));
     const extra = Math.max(bw, zw) * Math.max(bh, zh) - zw * zh;
+    const smaller = smallest && best !== null ? bw * bh - best.bw * best.bh : 0;
     if (
       best === null ||
       extra < best.extra ||
-      (extra === best.extra && compareAspect(f, bw, bh, best.bw, best.bh) < 0)
+      (extra === best.extra && (smaller < 0 || (smaller === 0 && compareAspect(f, bw, bh, best.bw, best.bh) < 0)))
     ) {
       best = { bw, bh, extra };
     }
   }
   // n >= 1 here, so `best` is always set; the fallback only satisfies the type checker.
-  const { bw, bh } = best ?? { bw: 0, bh: 0 };
+  return best ?? { bw: 0, bh: 0 };
+}
+
+/** Overflow of the N-cell block (obstacles ignored) that needs the least extra zone area. */
+function overflow(f: Frame): { w: number; h: number } {
+  const { bw, bh } = tightestBlock(f, false);
   return { w: Math.max(0, bw - f.availW), h: Math.max(0, bh - f.availH) };
 }
 
@@ -328,38 +370,101 @@ function capacity(f: Frame): number {
   return usableCells(f, cols, rows, origin.x, origin.y).filter(Boolean).length;
 }
 
+/** A candidate with the frame it was built in: the zone's, or a clear region's. */
+interface Choice {
+  readonly frame: Frame;
+  readonly c: Candidate;
+}
+
+/** Squared distance of the used cells' center from (zone center x, anchorY), each axis over the zone's size. */
+function offCenter(zf: Frame, { c }: Choice): bigint {
+  const dx2 = BigInt(c.usedCenterX2 - (2 * zf.zone.x + zf.zone.w));
+  const dy2 = BigInt(c.usedCenterY2 - zf.anchorY2);
+  const w = BigInt(zf.zone.w);
+  const h = BigInt(zf.zone.h);
+  return dx2 * dx2 * h * h + dy2 * dy2 * w * w;
+}
+
+/** Step 8's ranking. Negative when `a` is the better choice. */
+function compareChoices(zf: Frame, a: Choice, b: Choice): number {
+  if ((a.c.skipped === 0) !== (b.c.skipped === 0)) return a.c.skipped === 0 ? -1 : 1;
+  const da = offCenter(zf, a);
+  const db = offCenter(zf, b);
+  if (da !== db) return da < db ? -1 : 1;
+  // Equally far: above a TV or a sofa rather than below it.
+  if (a.c.usedCenterY2 !== b.c.usedCenterY2) return b.c.usedCenterY2 - a.c.usedCenterY2;
+  return compareCandidates(zf, a.c, b.c);
+}
+
+/** Steps 1-5 and 8 for one pair of gaps: the block to use, or null when nothing fits anywhere. */
+function choose(
+  items: readonly LayoutItem[],
+  obstacles: readonly Obstacle[],
+  zone: Rect,
+  regions: readonly Rect[],
+  opts: LayoutOptions,
+  gapX: number,
+  gapY: number,
+): Choice | null {
+  const zf = makeFrame(items, obstacles, zone, opts, gapX, gapY);
+  const first = bestCandidate(zf);
+  if (first !== null && first.blocked * MAX_BLOCKED_SHARE.den <= first.cols * first.rows * MAX_BLOCKED_SHARE.num) {
+    return { frame: zf, c: first };
+  }
+  let best: Choice | null = first === null ? null : { frame: zf, c: first };
+  for (const region of regions) {
+    const rf = makeFrame(items, obstacles, region, opts, gapX, gapY, zf.anchorY2);
+    for (let cols = 1; cols <= rf.n; cols++) {
+      const c = candidateFor(rf, cols);
+      if (c === null) continue;
+      const choice: Choice = { frame: rf, c };
+      if (best === null || compareChoices(zf, choice, best) < 0) best = choice;
+    }
+  }
+  return best;
+}
+
 export const layoutGrid: LayoutFn = (items, obstacles, zone, opts): LayoutResult => {
   if (items.length === 0) return { ok: true, placements: [], warnings: [] };
 
+  const regions = clearRegions(zone, obstacles);
   const frame = makeFrame(items, obstacles, zone, opts, opts.gapX ?? opts.gap, opts.gapY ?? opts.gap);
-  const chosen = bestCandidate(frame);
+  const chosen = choose(items, obstacles, zone, regions, opts, opts.gapX ?? opts.gap, opts.gapY ?? opts.gap);
 
   if (chosen !== null) {
+    const { c } = chosen;
     const warnings: LayoutWarning[] = [];
-    if (chosen.offCenter) {
+    if (c.offCenter) {
+      const off2 = c.usedCenterY2 - frame.anchorY2;
+      const distance = Math.trunc(off2 / 2);
       warnings.push({
         code: 'off-centerline',
-        detail: 'The grid was moved off the centerline to stay inside the layout zone.',
+        detail:
+          chosen.frame.zone === zone
+            ? 'The grid was moved off the centerline to stay inside the layout zone.'
+            : `The grid is ${inchesText(distance)} ${off2 > 0 ? 'above' : 'below'} the centerline, in the nearest clear space that holds it.`,
+        distance: sx(distance),
       });
     }
-    if (chosen.skipped > 0) {
+    if (c.skipped > 0) {
       warnings.push({
         code: 'cells-skipped',
-        detail: `${chosen.skipped} grid ${chosen.skipped === 1 ? 'cell was' : 'cells were'} skipped to keep clear of obstacles.`,
+        detail: `${c.skipped} grid ${c.skipped === 1 ? 'cell was' : 'cells were'} skipped to keep clear of obstacles.`,
       });
     }
-    return { ok: true, placements: place(frame, items, chosen), warnings };
+    return { ok: true, placements: place(chosen.frame, items, c), warnings };
   }
 
   let gapThatFits: number | null = null;
   for (let g = floorQ(opts.gap - 1, frame.q); g >= 0; g -= frame.q) {
-    if (bestCandidate(makeFrame(items, obstacles, zone, opts, g, g)) !== null) {
+    if (choose(items, obstacles, zone, regions, opts, g, g) !== null) {
       gapThatFits = g;
       break;
     }
   }
 
   const over = overflow(frame);
+  const need = tightestBlock(frame, true);
   const failure: LayoutFailure = {
     ok: false,
     reason: over.w === 0 && over.h === 0 ? 'blocked' : 'overflow',
@@ -370,6 +475,8 @@ export const layoutGrid: LayoutFn = (items, obstacles, zone, opts): LayoutResult
       gapThatFits: gapThatFits === null ? null : sx(gapThatFits),
       zoneGrowth: { w: sx(over.w), h: sx(over.h) },
     },
+    largestClear: largestClear(regions),
+    needed: { w: sx(need.bw), h: sx(need.bh) },
   };
   return failure;
 };
