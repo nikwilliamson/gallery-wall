@@ -11,8 +11,8 @@
  * as one block.
  *
  * Shelves (A-12): a shelf that moves takes what is on it along, by the same amount and in
- * the same commit, whether or not those pieces are named and whether or not they are
- * locked themselves (a locked piece stays on its shelf). Every move ends by applying the
+ * the same commit, whether or not those pieces are named. A shelf with a locked piece on
+ * it does not move at all (`isEffectivelyLocked`). Every move ends by applying the
  * shelf rule, so a piece dropped on a shelf is adopted and one moved off is released in
  * that same undo step. Deleting a shelf leaves what was on it on the wall.
  */
@@ -72,7 +72,7 @@ export function movePieces(
     return from.x !== to.x || from.y !== to.y;
   });
   if (named.length === 0) return [];
-  // What the moving shelves carry goes too: the piece's own lock does not hold it back.
+  // What the moving shelves carry goes too. None of it is locked: a locked piece holds its shelf.
   const moving: Array<ItemId | FixtureId> = [...named, ...carriedIds(doc, named)];
   const movingItems = moving.filter((id) => doc.items[id as ItemId] !== undefined);
   const { verb = 'Move', ...commitOptions } = options;

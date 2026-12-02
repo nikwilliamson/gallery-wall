@@ -8,6 +8,7 @@ import { itemId } from '../../doc/layoutTesting';
 import { libraryPiece } from '../../doc/library';
 import { childIdsOf, expectValid, frameAt, parentsOf, shelfWall, withItems } from '../../doc/shelfTesting';
 import { bracketXs } from '../../doc/shelves';
+import { buildLayoutRequest } from '../../doc/toLayoutRequest';
 import type { GalleryItem, ShelfItem, WallDoc } from '../../doc/types';
 import { IDLE, reduce, type InteractionEffect, type InteractionEvent } from '../../interaction/machine';
 import { sceneOf } from '../../interaction/scene';
@@ -18,7 +19,7 @@ import type { LayoutJob, LayoutOutcome } from '../../worker/protocol';
 import { createDocStore, type DocStore } from '../docStore';
 import { createLayoutSession, NOTHING_ON_SHELF_TO_ARRANGE, SHELF_LOCKED } from '../layoutSession';
 import { createUiStore, type UiStore } from '../uiStore';
-import { alignSelection } from './arrange';
+import { alignSelection, distributeSelection } from './arrange';
 import { groupSelection, ungroupSelection } from './groups';
 import { addItem, moveItem, placeLibraryPiece, removeItem, updateItem } from './items';
 import { deleteSelection, duplicatePieces, movePieces, nudgeSelection, rotatePieces, setItemsLocked } from './selection';
@@ -122,16 +123,107 @@ describe('moving a shelf', () => {
     expectValid(docOf(store));
   });
 
-  it('a locked child still goes with its shelf, and blocks nothing', () => {
+  it('a locked child holds its shelf: neither moves, and the other pieces on it still can', () => {
     const { store } = setup();
     setItemsLocked(store, ['b'], true);
-    movePieces(store, ['s'], { x: 32, y: 0 }, PLANNING);
-    expect(at(store, 'b')).toEqual([62, 40]);
-    expect(at(store, 's')).toEqual([52, 39.25]);
-    // Named by itself it does not move, on the shelf or off it.
+    expect(movePieces(store, ['s'], { x: 32, y: 0 }, PLANNING)).toEqual([]);
+    expect(at(store, 'b')).toEqual([60, 40]);
+    expect(at(store, 's')).toEqual([50, 39.25]);
+    // Named by itself it does not move either.
     expect(movePieces(store, ['b'], { x: 0, y: 32 }, PLANNING)).toEqual([]);
-    expect(at(store, 'b')).toEqual([62, 40]);
     expect(parentsOf(docOf(store), ['b'])).toEqual(['s']);
+    // An unlocked piece beside it is not held: one locked piece pins the shelf, not its neighbours.
+    expect(movePieces(store, ['a'], { x: 0, y: 32 }, PLANNING)).toEqual(['a']);
+    // Unlocked again, the shelf carries it as before.
+    setItemsLocked(store, ['b'], false);
+    expect(movePieces(store, ['s'], { x: 32, y: 0 }, PLANNING)).toEqual(['s', 'b', 'c']);
+    expect(at(store, 'b')).toEqual([62, 40]);
+  });
+});
+
+describe('a locked piece that a shelf comes to hold (M3)', () => {
+  const realEngine = (job: LayoutJob): Promise<LayoutOutcome> => Promise.resolve(handleRequest({ jobId: 1, ...job }, distribute));
+  /** Frame F, already on the wall and locked, at x=960, y=800; shelf `s` slid up so its top meets F's bottom edge. */
+  function adopted(): { store: DocStore; ui: UiStore } {
+    const f: GalleryItem = { ...frameAt('F', 60, 50), mountFixed: true, locked: true };
+    const made = setup(withItems(shelfWall(), [f, frameAt('p', 100, 70), frameAt('q', 120, 20)]));
+    expect(docOf(made.store).items[itemId('F')]?.rect).toMatchObject({ x: 960, y: 800 });
+    expect(movePieces(made.store, ['s'], { x: 0, y: inches(10) }, PLANNING)).toEqual(['s', 'a', 'b', 'c']);
+    expect(parentsOf(docOf(made.store), ['F'])).toEqual(['s']);
+    return made;
+  }
+  const HELD = { F: [60, 50], s: [50, 49.25], a: [52, 50] } as const;
+  const expectHeld = (store: DocStore): void => {
+    for (const [id, [x, y]] of Object.entries(HELD)) expect(at(store, id)).toEqual([x, y]);
+  };
+
+  it('is not moved by dragging the shelf', () => {
+    const { store } = adopted();
+    expect(movePieces(store, ['s'], { x: 160, y: -160 }, PLANNING)).toEqual([]);
+    expect(drag(store, ['s'], 's', { x: 160, y: -160 }).filter((effect) => effect.type === 'move')).toEqual([]);
+    expectHeld(store);
+  });
+
+  it('is not moved by nudging the shelf', () => {
+    const { store, ui } = adopted();
+    select(ui, 's');
+    expect(nudgeSelection(store, ui, { x: 16, y: 0 }, PLANNING)).toBe(false);
+    expectHeld(store);
+  });
+
+  it('is not moved by a typed shelf position or size', () => {
+    const { store } = adopted();
+    const r = shelf(store).rect;
+    moveItem(store, itemId('s'), { x: inches(10), y: inches(10) });
+    updateItem(store, itemId('s'), { rect: rect(r.x + 160, r.y - 160, r.w, r.h) });
+    updateItem(store, itemId('s'), { rect: rect(r.x, r.y, r.w, r.h + 16) });
+    expectHeld(store);
+    expect(shelf(store).rect).toEqual(r);
+  });
+
+  it('is not moved by align or distribute with the shelf in the selection', () => {
+    const { store, ui } = adopted();
+    select(ui, 's');
+    alignSelection(store, ui, 'left');
+    expectHeld(store);
+    select(ui, 's', 'loose', 'p', 'q');
+    alignSelection(store, ui, 'top');
+    expectHeld(store);
+    distributeSelection(store, ui, 'x');
+    distributeSelection(store, ui, 'y');
+    expectHeld(store);
+  });
+
+  it('is not moved by a whole-wall arrange, which counts it as locked and keeps clear of it', async () => {
+    const { store, ui } = adopted();
+    const request = buildLayoutRequest(docOf(store), { kind: 'wall' }, { mode: 'row', seed: 0 });
+    if (!request.ok) throw new Error('expected a request');
+    // The shelf and the four pieces on it.
+    expect(request.lockedInScope).toBe(5);
+    expect([...request.movable].sort()).toEqual(['loose', 'p', 'q']);
+    expect(request.obstacles.map((o) => o.id).sort()).toEqual(['F', 'a', 'b', 'c', 's']);
+    const { run } = createLayoutSession({ doc: store, ui, runLayout: realEngine, now: () => 0 });
+    expect(await run({ kind: 'wall' }, 'row')).toBe('committed');
+    expectHeld(store);
+    expect(ui.getState().layout).toMatchObject({ status: 'done', summary: { lockedLeft: 5 } });
+  });
+
+  it('is not moved by moving a group that contains the shelf', () => {
+    const { store, ui } = adopted();
+    select(ui, 's', 'loose');
+    groupSelection(store, ui, () => 'g');
+    expect(docOf(store).groups).toHaveProperty('g');
+    expect(movePieces(store, ['g'], { x: 160, y: -160 }, PLANNING)).toEqual([]);
+    expectHeld(store);
+    expect(at(store, 'loose')).toEqual([20, 60]);
+  });
+
+  it('still lets the pieces be arranged along the shelf, leaving the locked one where it is', async () => {
+    const { store, ui } = adopted();
+    const { run } = createLayoutSession({ doc: store, ui, runLayout: realEngine, now: () => 0 });
+    expect(await run({ kind: 'shelf', id: itemId('s') }, 'row')).toBe('committed');
+    expect(at(store, 'F')).toEqual([60, 50]);
+    expect(at(store, 's')).toEqual([50, 49.25]);
   });
 });
 

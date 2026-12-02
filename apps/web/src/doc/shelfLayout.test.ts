@@ -81,12 +81,18 @@ describe('a shelf and what is on it are one block (LAYOUT-12)', () => {
     expect(selectCollisions(after)).toEqual([]);
   });
 
-  it('a locked child does not hold its shelf: it goes with the block', () => {
-    const doc = lock(shelfWall(), 'b');
+  it('a locked child holds its shelf: the shelf and everything on it stay, as obstacles, and are counted (M3)', () => {
+    const doc = lock(withItems(shelfWall(), [frameAt('f1', 100, 20, 8, 10)]), 'b');
     const request = buildLayoutRequest(doc, WALL, { mode: 'row', seed: 0 });
     if (!request.ok) throw new Error('expected a request');
-    expect(request.movable.sort()).toEqual(['loose', 's']);
-    expect(request.blocks.find((block) => block.id === 's')?.members).toContain('b');
+    expect(request.movable.sort()).toEqual(['f1', 'loose']);
+    expect(request.lockedInScope).toBe(4);
+    expect(request.obstacles.map((o) => o.id).sort()).toEqual(['a', 'b', 'c', 's']);
+    const after = run(doc, request);
+    for (const id of ['s', 'a', 'b', 'c']) expect(rectOf(after, id)).toEqual(rectOf(doc, id));
+    // Selected on its own, or with its shelf, the locked piece is counted and nothing of the shelf moves.
+    expect(buildLayoutRequest(doc, { kind: 'selection', ids: ['s', 'b'] }, { mode: 'row', seed: 0 })).toEqual({ ok: false, reason: 'nothing-to-arrange', lockedInScope: 4 });
+    expect(buildLayoutRequest(doc, { kind: 'selection', ids: ['b'] }, { mode: 'row', seed: 0 })).toEqual({ ok: false, reason: 'nothing-to-arrange', lockedInScope: 1 });
   });
 
   it('a shelf in a group is part of the group’s block, children and all', () => {

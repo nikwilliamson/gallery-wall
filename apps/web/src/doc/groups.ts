@@ -14,6 +14,8 @@
  *  - an item is EFFECTIVELY LOCKED when it is locked itself or any group around it is
  *    (`isEffectivelyLocked`). A unit is PINNED when any of its leaves is effectively
  *    locked: a group moves rigidly or not at all, so one locked member holds the rest.
+ *    A shelf is held the same way by a locked piece standing on it (`lockedChild`): a
+ *    shelf moves with everything on it or not at all, and a locked piece never moves.
  *
  * Z-order: a group has no z-index of its own. Its leaves are kept next to each other in
  * `itemOrder`, so the group reads as one block in the Layers panel and "bring to front"
@@ -115,15 +117,31 @@ export function lockingShelf(doc: WallDoc, itemId: string): GalleryItem | null {
 }
 
 /**
- * LOCK-2: an item may not move when it is locked itself, when any group around it is, or
+ * The first locked piece standing on the shelf `shelfId`, or null. One is enough to hold
+ * the shelf where it is: the shelf carries what is on it, and a locked piece is never
+ * moved, so the shelf cannot go anywhere (nor change thickness, which would lift it).
+ */
+export function lockedChild(doc: WallDoc, shelfId: string): GalleryItem | null {
+  const shelf = itemOf(doc, shelfId);
+  if (shelf === undefined || shelf.type !== 'shelf') return null;
+  for (const childId of shelf.childIds) {
+    const child = itemOf(doc, childId);
+    if (child !== undefined && child.locked) return child;
+  }
+  return null;
+}
+
+/**
+ * LOCK-2: an item may not move when it is locked itself, when any group around it is,
  * when it sits on a shelf that may not move (a locked shelf pins what is on it, as a
- * locked group pins its members). Every path that moves or resizes a piece asks here.
- * False for an unknown id.
+ * locked group pins its members), or when it is a shelf with a locked piece on it (the
+ * piece pins the shelf, as a locked member pins its group; the other pieces on that shelf
+ * are not held). Every path that moves or resizes a piece asks here. False for an unknown id.
  */
 export function isEffectivelyLocked(doc: WallDoc, itemId: string): boolean {
   const item = itemOf(doc, itemId);
   if (item === undefined) return false;
-  return item.locked || groupChain(doc, itemId).some((g) => g.locked) || lockingShelf(doc, itemId) !== null;
+  return item.locked || groupChain(doc, itemId).some((g) => g.locked) || lockingShelf(doc, itemId) !== null || lockedChild(doc, itemId) !== null;
 }
 
 /**
