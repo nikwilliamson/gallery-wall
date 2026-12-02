@@ -168,6 +168,36 @@ describe('layout session with a fake engine', () => {
     expect(ui.getState().selection).toEqual([]);
   });
 
+  it('drops a result that arrives while a pointer gesture is in flight, and goes back to idle (G1)', async () => {
+    const engine = manualEngine();
+    const store: DocStore = createDocStore(addFrames(doorWall(), pile(4)));
+    const ui: UiStore = createUiStore();
+    let dragging = false;
+    const session = createLayoutSession({ doc: store, ui, runLayout: engine.runLayout, now: () => 1000, gestureInFlight: () => dragging });
+    const before = corners(store.getState().doc);
+    const running = session.run(WALL, 'grid');
+    const job = engine.jobs[0]?.job;
+    if (job === undefined) throw new Error('no job');
+    expect(ui.getState().layout.status).toBe('running');
+
+    // The pointer goes down on a piece while the engine is working; the doc itself has not changed.
+    dragging = true;
+    engine.answer(0, inARow(job));
+
+    expect(await running).toBe('stale');
+    expect(corners(store.getState().doc)).toEqual(before);
+    expect(store.getState().undoStack).toHaveLength(0);
+    expect(ui.getState().layout).toEqual({ status: 'idle' });
+
+    // The drag over, the same run goes through.
+    dragging = false;
+    const again = session.run(WALL, 'grid');
+    const second = engine.jobs[1]?.job;
+    if (second === undefined) throw new Error('no job');
+    engine.answer(1, inARow(second));
+    expect(await again).toBe('committed');
+  });
+
   it('drops a result that arrives after an undo, too', async () => {
     const engine = manualEngine();
     const { store, session } = setup(addFrames(doorWall(), pile(4)), engine.runLayout);

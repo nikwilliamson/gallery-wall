@@ -224,6 +224,42 @@ describe('runCommand', () => {
   });
 });
 
+describe('while a pointer gesture is in flight (G1)', () => {
+  const DOC_COMMANDS: Command[] = ['undo', 'redo', 'delete', 'nudgeRight', 'nudgeUpFar', 'duplicate', 'group', 'ungroup', 'rotate', 'toggleLock', 'alignLeft', 'bringToFront', 'sendToBack', 'selectAll'];
+
+  it('no keyboard command changes the document or the selection, and the key is still ours', () => {
+    const stores = setup();
+    // One step to undo and one to redo.
+    select(stores, 'a');
+    runCommand('nudgeRight', stores);
+    stores.doc.getState().commit('Rename wall', (d) => {
+      d.name = 'Hall';
+    });
+    stores.doc.getState().undo();
+    select(stores, 'a', 'c');
+    const before = stores.doc.getState();
+    const end = beginGesture(() => {});
+    try {
+      for (const command of DOC_COMMANDS) {
+        expect(runCommand(command, stores), command).toBe(true);
+        expect(stores.doc.getState().doc, command).toBe(before.doc);
+        expect(stores.doc.getState().revision, command).toBe(before.revision);
+        expect(stores.doc.getState().undoStack, command).toBe(before.undoStack);
+        expect(stores.doc.getState().redoStack, command).toBe(before.redoStack);
+        expect(stores.ui.getState().selection, command).toEqual(['a', 'c']);
+      }
+    } finally {
+      end();
+    }
+    // Once the gesture is over the same keys work again.
+    runCommand('undo', stores);
+    expect(stores.doc.getState().undoStack).toHaveLength(0);
+    runCommand('redo', stores);
+    runCommand('redo', stores);
+    expect(stores.doc.getState().doc.name).toBe('Hall');
+  });
+});
+
 describe('the shortcuts command', () => {
   it('opens the keyboard shortcuts dialog and changes nothing on the wall', () => {
     const stores = setup();

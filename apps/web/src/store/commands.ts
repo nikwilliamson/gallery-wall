@@ -2,7 +2,7 @@
  * What each keyboard command does: one entry per `Command` in `interaction/keymap.ts`,
  * each a store action. No React and no DOM, so the mapping is tested against plain stores.
  */
-import { cancelGesture } from '../interaction/gesture';
+import { cancelGesture, gestureInFlight } from '../interaction/gesture';
 import { ALIGN_COMMAND_EDGES, isAlign, isNudge, NUDGE_DELTAS, type Command } from '../interaction/keymap';
 import { selectionUnits } from '../doc/groups';
 import { alignSelection } from './actions/arrange';
@@ -36,6 +36,10 @@ export interface CommandStores {
  * selects the page's text); false leaves the key to the browser.
  */
 export function runCommand(command: Command, { doc, ui, wallEdit }: CommandStores): boolean {
+  // A pointer gesture in flight works from the wall as it was when the pointer went down:
+  // nothing changes the document or the selection under it. The key is still ours (Cmd+D
+  // must not bookmark the page mid-drag). Escape, which cancels the gesture, goes through.
+  if (gestureInFlight() && command !== 'escape' && command !== 'showShortcuts') return true;
   if (isNudge(command)) {
     // An arrow key with pieces selected is always ours, even when a locked piece or a wall feature stays put.
     nudgeSelection(doc, ui, NUDGE_DELTAS[command], wallEdit.getState());

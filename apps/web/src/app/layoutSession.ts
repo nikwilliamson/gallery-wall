@@ -3,6 +3,7 @@
  * in the layout worker so a run never blocks the canvas (LAYOUT-13). Tests build their own
  * session with a fake engine (`createLayoutSession`).
  */
+import { gestureInFlight } from '../interaction/gesture';
 import { createLayoutSession, type LayoutSession } from '../store/layoutSession';
 import { docStore } from '../store/useDocStore';
 import { uiStore } from '../store/useUiStore';
@@ -19,4 +20,4 @@ function runInWorker(job: LayoutJob): Promise<LayoutOutcome> {
   }
 }
 
-export const layoutSession: LayoutSession = createLayoutSession({ doc: docStore, ui: uiStore, runLayout: runInWorker });
+export const layoutSession: LayoutSession = createLayoutSession({ doc: docStore, ui: uiStore, runLayout: runInWorker, gestureInFlight });

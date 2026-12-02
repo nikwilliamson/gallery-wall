@@ -3,7 +3,8 @@
  *
  * One run: build the request from the doc, hand it to the engine (in the app, the layout
  * worker), and when the answer arrives
- *   - drop it if a newer run replaced this one, or if the doc changed while it was out;
+ *   - drop it if a newer run replaced this one, if the doc changed while it was out, or if
+ *     a pointer gesture is in flight when it lands;
  *   - show the engine's error if it threw;
  *   - show the fit failure if the pieces don't fit, and move nothing;
  *   - otherwise re-check the placements here with `validatePlacements` and, only if they
@@ -65,6 +66,12 @@ export interface LayoutSessionDeps {
   readonly ui: UiStore;
   /** Runs one job, latest wins: a job replaced by a newer one resolves as superseded. Never rejects. */
   readonly runLayout: (job: LayoutJob) => Promise<LayoutOutcome>;
+  /**
+   * Whether a pointer gesture is in flight just now. A result that arrives during one is
+   * dropped: the drag was started on the wall as it was, and moving every piece under it
+   * would make its release land somewhere nobody chose. Left out: never.
+   */
+  readonly gestureInFlight?: () => boolean;
   /** Clock for "running since", in milliseconds. */
   readonly now?: () => number;
   /** Where an invalid engine result is reported. It must never happen, so it is loud. */
@@ -229,7 +236,8 @@ export function createLayoutSession(deps: LayoutSessionDeps): LayoutSession {
       // A newer run owns the panel now; this one says nothing.
       if (isSuperseded(outcome) || mine !== current) return 'superseded';
       // The doc changed while the engine was working: the answer is for a wall that is gone.
-      if (doc.getState().revision !== before.revision) {
+      // Or a drag is in flight: the pieces are not moved out from under it (run it again).
+      if (doc.getState().revision !== before.revision || deps.gestureInFlight?.() === true) {
         ui.getState().setLayout({ status: 'idle' });
         return 'stale';
       }
