@@ -349,6 +349,43 @@ test('a locked frame can be selected but not dragged or retyped, and its colour 
   expect(errors).toEqual([]);
 });
 
+test('Escape cancels an Alt-drag of a piece that was already selected: no copy is made (G3)', async ({ page }) => {
+  const errors = await openPlanner(page);
+  await addFrame(page, 20, 60);
+  const start = await frameCentre(page, 20, 60);
+  // Click it first: it is the selection before the copy drag starts.
+  await page.mouse.click(start.x, start.y);
+  await expect(outlines(page)).toHaveCount(1);
+  await expect(undo(page)).toBeEnabled();
+
+  // Alt stays down through the Escape, as it does in the hand.
+  await page.keyboard.down('Alt');
+  await pressAndDrag(page, start, await frameCentre(page, 40, 50));
+  await expect(page.locator('svg [data-layer="moving"] [data-kind="item"]')).toHaveCount(1);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('svg [data-layer="moving"]')).toHaveCount(0);
+  await page.mouse.move(start.x + 200, start.y);
+  await page.mouse.up();
+  await page.keyboard.up('Alt');
+
+  // One frame, where it was, still selected.
+  await expect(items(page)).toHaveCount(1);
+  expect(await placed(page)).toMatchObject([{ x: 20, y: 60 }]);
+  await expect(outlines(page)).toHaveCount(1);
+  // The same for a piece the press selected, and for a plain drag with Shift held.
+  const empty = await wallPoint(page, 120, 20);
+  await page.mouse.click(empty.x, empty.y);
+  await expect(outlines(page)).toHaveCount(0);
+  await page.keyboard.down('Alt');
+  await pressAndDrag(page, start, await frameCentre(page, 40, 50));
+  await page.keyboard.press('Escape');
+  await page.mouse.up();
+  await page.keyboard.up('Alt');
+  await expect(items(page)).toHaveCount(1);
+  expect(await placed(page)).toMatchObject([{ x: 20, y: 60 }]);
+  expect(errors).toEqual([]);
+});
+
 test('Alt-drag copies, and Cmd/Ctrl+D three times steps on by the same offset: evenly spaced pieces', async ({ page }) => {
   const errors = await openPlanner(page);
   await addFrame(page, 20, 60);

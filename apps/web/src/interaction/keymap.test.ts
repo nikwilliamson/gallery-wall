@@ -34,6 +34,31 @@ const cmd = { metaKey: true };
 const ctrl = { ctrlKey: true };
 const shift = { shiftKey: true };
 
+describe('Escape with a modifier held (G3)', () => {
+  it('is still Escape: a drag is cancelled while its own modifiers are down', () => {
+    const base = { key: 'Escape', code: 'Escape', metaKey: false, ctrlKey: false, shiftKey: false, altKey: false };
+    for (const mac of [true, false]) {
+      const context = { mac, inTextField: false, hasDraft: false };
+      // Alt: a copy drag, or a resize about the centre. Shift: a resize with the ratio released. Cmd/Ctrl: snapping off.
+      for (const held of [{ altKey: true }, { shiftKey: true }, { metaKey: true }, { ctrlKey: true }, { altKey: true, shiftKey: true }]) {
+        expect(commandForKey({ ...base, ...held }, context), JSON.stringify(held)).toBe('escape');
+      }
+      // In a text field it is the field's, as before.
+      expect(commandForKey({ ...base, altKey: true }, { ...context, inTextField: true })).toBeNull();
+    }
+  });
+
+  it('no other key gains a meaning from it: a modifier still has to match exactly', () => {
+    const context = { mac: false, inTextField: false, hasDraft: false };
+    const chord = { key: 'Delete', metaKey: false, ctrlKey: false, shiftKey: false, altKey: true };
+    expect(commandForKey(chord, context)).toBeNull();
+    expect(commandForKey({ ...chord, key: 'r' }, context)).toBeNull();
+    // The other platform's command key never stands in.
+    expect(commandForKey({ key: 'a', metaKey: true, ctrlKey: false, shiftKey: false, altKey: false }, context)).toBeNull();
+    expect(commandForKey({ key: 'a', metaKey: false, ctrlKey: true, shiftKey: false, altKey: false }, { ...context, mac: true })).toBeNull();
+  });
+});
+
 describe('keymap: chord to command', () => {
   // Each row: key, modifiers as held on a Mac, the command.
   const table: Array<[string, Partial<Omit<KeyChord, 'key'>>, Command]> = [

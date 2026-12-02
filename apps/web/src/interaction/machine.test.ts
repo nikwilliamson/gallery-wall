@@ -327,6 +327,11 @@ describe('interaction machine: Alt-drag copies', () => {
     expect(run([down('a', ['a'], { alt: true }), up]).effects).toEqual([]);
     expect(run([down('a', ['a'], { alt: true }), moveBy(80, 0), moveBy(0, 0), up]).effects).toEqual([]);
     expect(run([down('a', ['a'], { alt: true }), moveBy(80, 0), cancel, up]).effects).toEqual([]);
+    // G3: the same with the piece one of several selected, and with the pointer moving on after the Escape.
+    const after = run([down('a', ['a', 'c'], { alt: true }), moveBy(80, 0), cancel, moveBy(120, 40), up]);
+    expect(after).toEqual({ state: IDLE, effects: [] });
+    // And when the press itself selected it.
+    expect(run([down('a', [], { alt: true }), moveBy(80, 0), cancel, moveBy(120, 40), up]).effects).toEqual([{ type: 'select', ids: ['a'] }]);
   });
 });
 
