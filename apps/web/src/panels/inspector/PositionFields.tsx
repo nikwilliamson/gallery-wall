@@ -42,7 +42,7 @@ function ReferenceSelector<R extends string>({
       type="single"
       aria-label={name}
       value={value}
-      className="w-34 shrink-0"
+      className="w-36 shrink-0"
       // Radix reports '' when the pressed item is pressed again; one reference is always on.
       onValueChange={(next) => {
         const ref = options.find((o) => o === next);
