@@ -210,7 +210,18 @@ describe('lookups', () => {
 
   it('a piece on a shelf cannot be grouped, the shelf can, and a grouped piece is never adopted', () => {
     expect(groupItems(doc, ['a', 'loose'])).toMatchObject({ ok: false, reason: 'shelf-child' });
-    expect(groupItems(doc, ['s', 'a'])).toMatchObject({ ok: false, reason: 'shelf-child' });
+    // M4: a piece named along with its own shelf is not a member of its own; the shelf brings it.
+    expect(groupItems(doc, ['s', 'a'])).toMatchObject({ ok: false, reason: 'too-few' });
+    const all = groupItems(doc, ['s', 'a', 'b', 'c', 'loose'], () => 'all');
+    if (!all.ok) throw new Error(all.message);
+    expect(all.doc.groups[all.groupId]?.memberIds).toEqual(['s', 'loose']);
+    expect(parentsOf(all.doc, ['a', 'b', 'c'])).toEqual(['s', 's', 's']);
+    expect(['a', 'b', 'c'].map((id) => all.doc.items[itemId(id)]?.groupId)).toEqual([null, null, null]);
+    expectValid(all.doc);
+    // Still refused: a piece on a shelf whose shelf is not being grouped with it.
+    const two = withItems(doc, [shelfAt('t', 50, 70), frameAt('x', 52, 70)]);
+    expect(groupItems(two, ['s', 'a', 'x'])).toMatchObject({ ok: false, reason: 'shelf-child' });
+    expect(groupItems(two, ['s', 'a', 't', 'x'], () => 'st')).toMatchObject({ ok: true });
     const grouped = groupItems(doc, ['s', 'loose'], () => 'g');
     if (!grouped.ok) throw new Error(grouped.message);
     // The shelf is in the group; its pieces are still its own and in no group.

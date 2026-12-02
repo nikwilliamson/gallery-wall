@@ -391,7 +391,8 @@ function containsGroups(doc: WallDoc, group: Group): boolean {
 /**
  * Puts the gallery items and whole groups named by `ids` into a new group (GROUP-1).
  * Fixtures and unknown ids are ignored: a wall feature is never in a group. A piece that
- * sits on a shelf is refused: group the shelf, and what is on it follows.
+ * sits on a shelf is refused when it is named without its shelf: group the shelf, and what
+ * is on it follows. Named together with its shelf, the piece is simply left to the shelf.
  *
  * The units must all be in the same place: at wall level, or members of one group, in
  * which case the new group is nested there. Nesting stops at two levels (A-13), so this
@@ -402,9 +403,13 @@ function containsGroups(doc: WallDoc, group: Group): boolean {
  * neighbours in the z-order, at the place of the top-most one, keeping their order.
  */
 export function groupItems(doc: WallDoc, ids: readonly string[], idGen?: IdGenerator): GroupResult {
-  const units = selectionUnits(doc, ids);
-  if (units.length < 2) return refuse('too-few');
+  const named = selectionUnits(doc, ids);
+  // A piece named along with the shelf it is on (a marquee, select all) goes with the
+  // shelf, as it does for duplicate, align and layout: it is not a member of its own.
+  const namedLeaves = new Set<string>(named.flatMap((unit) => unit.leaves.map((leaf) => leaf.id)));
+  const units = named.filter((unit) => unit.kind !== 'item' || unit.item.parentId === null || !namedLeaves.has(unit.item.parentId));
   if (units.some((unit) => unit.kind === 'item' && unit.item.parentId !== null)) return refuse('shelf-child');
+  if (units.length < 2) return refuse('too-few');
   const parents = new Set(units.map((unit) => parentGroupId(doc, unit.id)));
   if (parents.size !== 1) return refuse('different-parents');
   const [parentId = null] = parents;
