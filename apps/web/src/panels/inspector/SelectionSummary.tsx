@@ -1,6 +1,7 @@
 import { fixtureRect, sx } from '@salon/geometry';
 import { RotateCw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { sharedValue } from '../../doc/bulk';
 import { formatDocLength, formatDocSize } from '../../doc/display';
 import { GROUP_REFUSALS, groupItems, isEffectivelyLocked, selectionUnits, withEffectiveLocks } from '../../doc/groups';
 import { canRotate } from '../../doc/items';
@@ -9,12 +10,14 @@ import type { FixtureId } from '../../doc/types';
 import { boundsOf } from '../../interaction/move';
 import { lockedFixtureIds, removableIds, selectedItems, selectionCount } from '../../interaction/selection';
 import { groupSelection, ungroupSelection } from '../../store/actions/groups';
+import { setOwned } from '../../store/actions/items';
 import { deleteSelection, rotatePieces, setItemsLocked } from '../../store/actions/selection';
 import { docStore, useDocStore } from '../../store/useDocStore';
 import { uiStore } from '../../store/useUiStore';
 import { useWallEditStore, wallEditStore } from '../../wallEdit/useWallEditStore';
 import { ArrangeSection } from './ArrangeSection';
 import { BulkFields } from './BulkFields';
+import { CheckField } from './fields';
 
 /**
  * Shown in the inspector when more than one thing is selected, in the same order as one
@@ -47,6 +50,8 @@ export function SelectionSummary({ ids }: { ids: readonly string[] }) {
   const turnable = selectedItems(doc, ids).filter((item) => !isEffectivelyLocked(doc, item.id) && canRotate(item));
   const hasGroup = units.some((u) => u.kind === 'group');
   const grouping = groupItems(doc, ids);
+  // Whatever the pieces are: owning one is not a matter of its type.
+  const owned = sharedValue(items.map((item) => item.owned === true));
   const groupBlocked = grouping.ok ? null : units.length < 2 ? GROUP_REFUSALS['too-few'] : grouping.message;
 
   return (
@@ -126,6 +131,21 @@ export function SelectionSummary({ ids }: { ids: readonly string[] }) {
               </Button>
             )}
           </div>
+        )}
+        {items.length > 0 && (
+          <CheckField
+            label="I already have these"
+            title="Leaves these pieces off the shopping list (File → Shopping list)."
+            checked={owned.kind === 'same' && owned.value}
+            mixed={owned.kind === 'mixed'}
+            onChange={(on) =>
+              setOwned(
+                docStore,
+                items.map((item) => item.id),
+                on,
+              )
+            }
+          />
         )}
       </section>
       <ArrangeSection ids={ids} />

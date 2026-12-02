@@ -252,6 +252,30 @@ export function bulkEdit(store: DocStore, ids: readonly string[], change: BulkCh
 }
 
 /**
+ * "I already have this" on every piece named by `ids`, as one undo step: "Mark 3 pieces as
+ * owned", "Mark Frame 2 as not owned". A group id stands for every piece in the group; a
+ * shelf is only the shelf, and what sits on it keeps its own answer. It is not a position
+ * or a size, so locked pieces take it like any other (LOCK-1). Pieces that already have
+ * the value are left alone, and when that is all of them there is no undo step.
+ */
+export function setOwned(store: DocStore, ids: readonly string[], owned: boolean): void {
+  const { doc } = store.getState();
+  const changing = selectionLeaves(doc, ids).filter((item) => (item.owned === true) !== owned);
+  const only = changing.length === 1 ? changing[0] : undefined;
+  if (changing.length === 0) return;
+  const what = only !== undefined ? itemName(only) : `${changing.length} pieces`;
+  store.getState().commit(`Mark ${what} as ${owned ? 'owned' : 'not owned'}`, (draft) => {
+    for (const { id } of changing) {
+      const item = draft.items[id];
+      if (item === undefined) continue;
+      // Not owned is stored as no field at all, the way a piece starts out.
+      if (owned) item.owned = true;
+      else delete item.owned;
+    }
+  });
+}
+
+/**
  * Moves the item so its left/bottom corner is at `to`. Nothing on the wall blocks it (A-7).
  * A locked item does not move, nor one in a locked group or on a locked shelf, and a move
  * that changes nothing is not an undo step. A shelf takes its pieces along, and the shelf

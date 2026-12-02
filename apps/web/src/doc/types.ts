@@ -72,6 +72,12 @@ export interface ItemBase {
   depth: Sx | null;
   /** Always `[]` in v1. */
   hangPoints: HangPoint[];
+  /**
+   * "I already have this": the piece is not on the shopping list (`doc/shopping.ts`).
+   * Optional and additive, so walls saved before it existed load as they are; absent is
+   * false, a piece still to buy. Marking a piece "Already on the wall" sets it.
+   */
+  owned?: boolean;
 }
 
 export interface MatSpec {
