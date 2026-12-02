@@ -185,6 +185,53 @@ export const salonThirty: LayoutFixture = {
 };
 
 /**
+ * Four more Salon walls (docs/spikes/salon-r3.md). Nothing in Salon was tuned on these: they are
+ * the check that the eight walls above were not overfitted.
+ */
+export const salonSixLarge: LayoutFixture = {
+  name: 'Salon: six large frames',
+  wall,
+  zone: salonZone,
+  obstacles: [],
+  items: sized('k', [[24, 36], [20, 24], [20, 24], [18, 24], [16, 20], [16, 20]]),
+};
+
+export const salonEighteenSmall: LayoutFixture = {
+  name: 'Salon: eighteen small frames',
+  wall,
+  zone: salonZone,
+  obstacles: [],
+  items: sized('p', [
+    [11, 14], [8, 10], [8, 10], [8, 10], [10, 8], [10, 8], [8, 8], [8, 8], [5, 7],
+    [5, 7], [5, 7], [5, 7], [7, 5], [7, 5], [4, 6], [4, 6], [6, 4], [6, 6],
+  ]),
+};
+
+export const salonTwoWindows: LayoutFixture = {
+  name: 'Salon: two windows',
+  wall: rect(0, 0, 216 * IN, 96 * IN),
+  zone: usable(216, 96),
+  // Two 36" x 48" windows with 3.5" casing, 64" of wall between them.
+  obstacles: [
+    { id: 'window-left', rect: rect(36.5 * IN, 32.5 * IN, 43 * IN, 55 * IN), clearance: CLEARANCE },
+    { id: 'window-right', rect: rect(136.5 * IN, 32.5 * IN, 43 * IN, 55 * IN), clearance: CLEARANCE },
+  ],
+  items: sized('w', nineMixed),
+};
+
+export const salonLockedFrame: LayoutFixture = {
+  name: 'Salon: locked frame off-center',
+  wall,
+  zone: salonZone,
+  // A 30" x 40" piece the user has locked, left of center. Its clearance is the gap.
+  obstacles: [{ id: 'locked', rect: rect(30 * IN, 37 * IN, 30 * IN, 40 * IN), clearance: sx(2 * IN) }],
+  items: sized('q', twelveMixed),
+};
+
+/** The four walls Salon was checked on but not tuned on. */
+export const salonExtraWalls: LayoutFixture[] = [salonSixLarge, salonEighteenSmall, salonTwoWindows, salonLockedFrame];
+
+/**
  * The seven Symmetric walls (docs/spikes/M1.13-symmetric.md), all 12' x 8' with the usable wall
  * as the zone. "Anchor" is a 24" x 36" piece with no partner; the three pairs are 16x20, 11x14
  * and 8x10. Pairs are listed apart from each other, as a user's pieces would be.
@@ -269,5 +316,6 @@ export const fixtures: LayoutFixture[] = [
   gateWallSmall,
   ...salonWalls,
   salonThirty,
+  ...salonExtraWalls,
   ...symmetricWalls,
 ];

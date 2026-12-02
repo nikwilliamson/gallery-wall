@@ -1,11 +1,13 @@
 /**
  * The pool: every variant packed, scored, de-duplicated and ranked.
  *
- * 1. Pack each variant (pack.ts). A variant that leaves a frame out is
- *    dropped; the smallest left-out set is remembered for the failure report.
+ * 1. Make the banded layouts (banded.ts), then pack each greedy variant
+ *    (pack.ts). A variant that leaves a frame out is dropped; the smallest
+ *    left-out set is remembered for the failure report.
  * 2. Drop exact repeats: layouts with the same canonical key (canonical.ts).
- * 3. Score the rest (score.ts) and sort, best first. The sort is stable, so
- *    equal scores keep the order the variants ran in.
+ * 3. Score the rest (score.ts) and sort by rank, best first: the score, with a
+ *    greedy layout's multiplied by `GREEDY_HANDICAP`. The sort is stable, so
+ *    equal ranks keep the order the layouts were made in.
  * 4. Walk down the list and keep a layout only if it does not look like one
  *    already kept (70% of its frame area in the same place), until 16 are kept.
  *
@@ -15,7 +17,7 @@
  * `firstFit` is the cheap question the failure report asks many times: does
  * any of the first few variants, or a fallback, place every frame?
  *
- * Both draw on budgets of candidate evaluations (tuning.ts). Variants run in
+ * Both draw on budgets of candidate evaluations (tuning.ts); the banded layouts have their own, in trial moves. Variants run in
  * order until the budget is spent, so a call's cost is bounded for any input
  * and never depends on how fast the machine is.
  */

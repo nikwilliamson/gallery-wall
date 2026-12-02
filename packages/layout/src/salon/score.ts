@@ -1,26 +1,31 @@
 /**
  * The score that ranks finished layouts: seed 0 is the highest-scored one.
  *
- * Eleven terms, each from 0 to 1 with higher better; the total is their
- * weighted mean (weights in tuning.ts). In order of weight:
+ * Sixteen terms, each from 0 to 1 with higher better; the total is their
+ * weighted mean (weights in tuning.ts).
  *
  *  - fill: frame area, each frame with half a gap around it, over the cluster's
- *    bounding box. Keep-outs inside the box are counted as filled: a switch the
- *    cluster wraps around is not a hole.
+ *    bounding box. Keep-outs inside the box are counted as filled.
+ *  - clear: no small obstacle (a switch) inside the bounding box.
+ *  - tidy, outline, structure, mirror: the cluster's shape as a whole; see
+ *    shape.ts. Around a centerpiece `structure` judges the left block, the
+ *    right block and the rest separately.
  *  - edge: the share of the bounding box's outline that has a frame edge on it
  *    (or an obstacle crossing it), averaged over the four sides.
- *  - attached: per frame, sides covered by neighbours at the gap, where two
- *    full sides score 1; the mean over the frames.
- *  - straggler: the same measure for the worst frame, where one full side
- *    scores 1. One dangling frame spoils a layout, so it gets its own term.
+ *  - attached: per frame, sides covered by neighbours at the gap or up to
+ *    `HELD_SLACK` gaps further, where two full sides score 1; the mean.
+ *  - straggler: the same measure for the worst frame, full marks from
+ *    `STRAGGLER_SIDES` of one side.
  *  - height: the bounding box's center against the plan's anchor height.
- *  - anchor: the largest frame near the middle of the cluster. Around a
+ *  - anchor: a largest frame near the middle of the cluster. Around a
  *    centerpiece the obstacle is the middle, so this is always 1.
  *  - center: the bounding box centered on the plan's axis.
- *  - aspect: the bounding box between 0.9:1 and 2.2:1, unless the region or a
- *    centerpiece forces its shape.
+ *  - aspect: the bounding box between 0.8:1 and 2.2:1, unless a centerpiece
+ *    sets its shape, or it is too tall with no room to be wider (or too wide
+ *    with no room to be taller).
  *  - balance: frame mass left and right of the axis.
- *  - alignment: the share of frame edges on a line shared with another frame.
+ *  - alignment: per frame and axis, both edges on lines shared with another
+ *    frame, or the center line.
  *  - gaps: of the facing neighbours within three gaps, the share at exactly
  *    the gap.
  *
