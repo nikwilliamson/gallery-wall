@@ -27,7 +27,6 @@ export function TextField({ label, value, onCommit }: { label: string; value: st
         spellCheck={false}
         maxLength={80}
         data-draft={draft !== null}
-        className="h-7 text-sm md:text-sm"
         onChange={(e) => setDraft(e.target.value)}
         onBlur={commit}
         onKeyDown={(e) => {
@@ -67,14 +66,15 @@ export function CheckField({
     if (box.current !== null) box.current.indeterminate = mixed;
   }, [mixed]);
   return (
-    <label title={title} className={`flex items-center gap-2 text-sm select-none ${strong ? '' : 'text-muted-foreground'}`}>
+    // The box sits on the label's first line, however many lines the label wraps to.
+    <label title={title} className={`flex items-start gap-2 text-sm select-none ${strong ? '' : 'text-muted-foreground'}`}>
       <input
         ref={box}
         type="checkbox"
         aria-checked={mixed ? 'mixed' : undefined}
         checked={checked && !mixed}
         onChange={(e) => onChange(e.target.checked)}
-        className="size-3.5 shrink-0 rounded-sm accent-primary outline-none focus-visible:ring-3 focus-visible:ring-ring/70"
+        className={`size-3.5 shrink-0 rounded-sm accent-primary outline-none focus-visible:ring-3 focus-visible:ring-ring/70 ${strong ? 'mt-[3px]' : 'mt-px'}`}
       />
       <span className={strong ? '' : 'text-xs'}>{label}</span>
     </label>
@@ -143,7 +143,7 @@ export function WholeNumberField({
         data-draft={draft !== null}
         aria-invalid={error !== null}
         aria-describedby={error !== null ? `${id}-error` : undefined}
-        className="h-7 text-sm tabular-nums md:text-sm"
+        className="tabular-nums"
         onChange={(e) => {
           setDraft(e.target.value);
           setError(null);

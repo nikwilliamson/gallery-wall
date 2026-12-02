@@ -29,8 +29,6 @@ import { FIELD_LABEL, FIELD_ROW, LengthField } from './LengthField';
 import { Segmented, SegmentedItem } from '../../ui/Segmented';
 
 const CUSTOM = 'custom';
-const TOGGLE_ITEM = 'px-2';
-
 /**
  * A diagonal in inches, whatever the wall's display unit: that is how TVs are sold. Like a
  * length field, typing makes a draft that is checked and committed on Enter or blur.
@@ -76,7 +74,7 @@ function DiagonalField({
         data-draft={draft !== null}
         aria-invalid={error !== null}
         aria-describedby={error !== null ? `${id}-error` : undefined}
-        className="h-7 text-sm tabular-nums md:text-sm"
+        className="tabular-nums"
         onChange={(e) => {
           setDraft(e.target.value);
           setError(null);
@@ -176,7 +174,7 @@ export function MountField({ value, onChange }: { value: TvItem['mount'] | null;
             }}
           >
             {MOUNTS.map((m) => (
-              <SegmentedItem key={m.value} value={m.value} className={TOGGLE_ITEM}>
+              <SegmentedItem key={m.value} value={m.value}>
                 {m.text}
               </SegmentedItem>
             ))}
@@ -242,11 +240,11 @@ export function TvStyle({ item, unit, change }: ItemFieldsProps<TvItem>) {
             if (value !== '') setBehind(value);
           }}
         >
-          <SegmentedItem value={NONE} className={TOGGLE_ITEM}>
+          <SegmentedItem value={NONE}>
             None
           </SegmentedItem>
           {UTILITY_KINDS.map((kind) => (
-            <SegmentedItem key={kind} value={kind} className={TOGGLE_ITEM}>
+            <SegmentedItem key={kind} value={kind}>
               {TV_UTILITY_NAMES[kind]}
             </SegmentedItem>
           ))}

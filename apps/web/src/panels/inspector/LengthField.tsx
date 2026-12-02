@@ -98,7 +98,7 @@ export function LengthField({
       data-draft={draft !== null}
       aria-invalid={error !== null}
       aria-describedby={error !== null ? `${id}-error` : undefined}
-      className={`h-7 text-sm tabular-nums md:text-sm ${before === undefined ? '' : 'min-w-0 flex-1 px-2'}`}
+      className={`tabular-nums ${before === undefined ? '' : 'min-w-0 flex-1 px-2'}`}
       onChange={(e) => {
         setDraft(e.target.value);
         setError(null);

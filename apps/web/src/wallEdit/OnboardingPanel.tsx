@@ -22,7 +22,7 @@ import { useWallEditStore, wallEditStore } from './useWallEditStore';
 import { firstInvalidField, WallControls } from './WallControls';
 import type { OnboardingStep, StartingPoint } from './wallEditStore';
 import { PanelHeading } from '../ui/headings';
-import { SELECTED_CARD } from '../ui/states';
+import { CHOSEN } from '../ui/states';
 
 const STEPS: readonly OnboardingStep[] = ['room', 'frames'];
 
@@ -75,10 +75,10 @@ function StartingPoints() {
               aria-pressed={on}
               onClick={() => pick(value)}
               className={`flex items-start gap-2 rounded-md border px-2.5 py-1.5 text-left outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/70 ${
-                on ? SELECTED_CARD : 'hover:bg-muted'
+                on ? CHOSEN : 'border-input bg-transparent hover:bg-muted'
               }`}
             >
-              <Check aria-hidden className={`mt-0.5 size-3.5 shrink-0 ${on ? 'text-primary' : 'invisible'}`} />
+              <Check aria-hidden className={`mt-0.5 size-3.5 shrink-0 ${on ? 'text-foreground' : 'invisible'}`} />
               <span className="flex min-w-0 flex-col">
                 <span className="text-sm font-medium">{text}</span>
                 {/* Not part of the button's name: the two are told apart by their first line. */}

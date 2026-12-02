@@ -25,6 +25,7 @@ import { useScaleCueDrag } from './useScaleCueDrag';
 import { fitToView, visibleSvgBox, zoomAt, type Size, type ZoomLimits } from './viewport';
 import { WallSvg } from './WallSvg';
 import { Segmented, SegmentedItem } from '../ui/Segmented';
+import { CHIP_SEGMENT_ON, CHIP_SEGMENTS } from '../ui/states';
 import { CanvasChip } from '../ui/CanvasChip';
 
 /** Clear space around the wall at fit-to-view, in screen pixels. */
@@ -51,7 +52,7 @@ function ScaleCueToggle() {
       type="single"
       variant="default"
       aria-label="Scale cue"
-      className="rounded-lg border bg-background p-0.5 shadow-xs"
+      className={CHIP_SEGMENTS}
       value={kind ?? ''}
       onValueChange={(value) => {
         const ui = uiStore.getState();
@@ -64,7 +65,7 @@ function ScaleCueToggle() {
           <Tooltip key={k}>
             <TooltipTrigger asChild>
               {/* The tooltip writes its own data-state on this button, so the pressed look is keyed on aria-checked. */}
-              <SegmentedItem value={k} aria-label={label} className="size-7 min-w-0 px-0">
+              <SegmentedItem value={k} aria-label={label} className={`size-7 min-w-0 px-0 ${CHIP_SEGMENT_ON}`}>
                 <Icon />
               </SegmentedItem>
             </TooltipTrigger>
@@ -343,7 +344,7 @@ export function Canvas() {
           </TooltipTrigger>
           <TooltipContent>Zoom in</TooltipContent>
         </Tooltip>
-        <Button variant="ghost" size="sm" aria-label="Fit wall to view" onClick={fitNow}>
+        <Button variant="ghost" size="sm" aria-label="Fit wall to view" className="h-7" onClick={fitNow}>
           Fit
         </Button>
       </div>

@@ -19,7 +19,7 @@ const inlineColour =
 const inlineColourMessage = 'Use a colour token class (bg-popover, text-foreground…), not white, black or an arbitrary colour function.';
 
 const selectedLook = '/bg-primary\\/\\d/';
-const selectedLookMessage = 'Use SELECTED_ROW, SELECTED_CARD, LAST_USED, PRESSED or Segmented from src/ui.';
+const selectedLookMessage = 'Use SELECTED_ROW, SELECTED_CARD, CHOSEN, LAST_USED, PRESSED or Segmented from src/ui.';
 
 const restrict = (...rules) => [
   'error',

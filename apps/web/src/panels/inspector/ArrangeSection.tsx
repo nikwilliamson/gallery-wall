@@ -64,7 +64,7 @@ function IconAction({
       <TooltipTrigger asChild>
         <Button
           variant="outline"
-          size="icon-sm"
+          size="icon"
           aria-label={name}
           aria-disabled={blocked !== null || undefined}
           aria-description={blocked ?? undefined}
@@ -110,7 +110,7 @@ function Choice<T extends string>({
         }}
       >
         {options.map((o) => (
-          <SegmentedItem key={o.value} value={o.value} className="px-2 text-xs">
+          <SegmentedItem key={o.value} value={o.value}>
             {o.text}
           </SegmentedItem>
         ))}

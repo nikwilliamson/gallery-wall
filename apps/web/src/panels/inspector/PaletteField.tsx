@@ -90,7 +90,7 @@ export function PaletteField({
             data-draft={draft !== null}
             aria-invalid={error !== null}
             aria-describedby={error !== null ? `${id}-error` : undefined}
-            className="h-7 text-sm tabular-nums md:text-sm"
+            className="tabular-nums"
             onChange={(e) => {
               setDraft(e.target.value);
               setError(null);

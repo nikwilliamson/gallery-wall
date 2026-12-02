@@ -55,7 +55,7 @@ function ReferenceSelector<R extends string>({
           value={o}
           aria-label={labels[o]}
           title={labels[o]}
-          className="min-w-0 flex-auto px-1 text-xs font-normal data-[state=on]:font-medium"
+          className="min-w-0 flex-auto px-1"
         >
           {short[o]}
         </SegmentedItem>

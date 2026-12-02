@@ -18,8 +18,6 @@ import { LAST_USED } from '../../ui/states';
 
 export const AUTO_ARRANGE_ID = 'auto-arrange';
 
-const SEGMENT = 'min-w-0 flex-1 px-1.5 text-xs';
-
 /**
  * A one-of-several choice set out like the other inspector rows, its options sharing the
  * width of the field column. `stacked` puts the label on a line of its own, for options
@@ -55,7 +53,7 @@ function Choice<T extends string>({
         {options.map((o) => (
           // The title sits on a wrapper, so it still shows when the option itself is disabled.
           <span key={o.value} title={o.title} className="contents">
-            <SegmentedItem value={o.value} disabled={o.disabled} className={SEGMENT}>
+            <SegmentedItem value={o.value} disabled={o.disabled}>
               {o.text}
             </SegmentedItem>
           </span>

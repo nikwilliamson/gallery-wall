@@ -58,7 +58,7 @@ export function LayoutRunStatus({ layout, revision, unit }: { layout: LayoutRunS
         <p>{message.text}</p>
         <p>{message.advice}</p>
         {message.wallAction !== null && (
-          <Button variant="outline" size="sm" className="h-auto min-h-7 self-start bg-background py-1 text-left whitespace-normal" onClick={() => void retryWithinWall(layoutSession, uiStore, failure)}>
+          <Button variant="outline" size="sm" className="h-auto min-h-8 self-start bg-background py-1 text-left whitespace-normal" onClick={() => void retryWithinWall(layoutSession, uiStore, failure)}>
             {message.wallAction}
           </Button>
         )}

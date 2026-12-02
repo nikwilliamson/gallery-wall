@@ -115,7 +115,6 @@ export function OrientationToggle() {
         value="portrait"
         aria-label="Portrait"
         title="Portrait"
-        className="h-6"
       >
         <RectangleVertical />
       </SegmentedItem>
@@ -123,7 +122,6 @@ export function OrientationToggle() {
         value="landscape"
         aria-label="Landscape"
         title="Landscape"
-        className="h-6"
       >
         <RectangleHorizontal />
       </SegmentedItem>
