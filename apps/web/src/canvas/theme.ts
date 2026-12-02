@@ -109,8 +109,22 @@ export interface CanvasTheme {
   readonly itemStroke: string;
   readonly itemStrokeOpacity: number;
   readonly itemStrokePx: number;
-  /** A frame's opening: a neutral stand-in for the artwork (PRD: no photos in v1). */
-  readonly openingFill: string;
+  /**
+   * The soft shadow every gallery piece casts, on the canvas and in the PNG export: this
+   * colour at this opacity, offset and blurred by these lengths in wall units (sixteenths),
+   * so it is a real 3/8" drop at every zoom.
+   */
+  readonly shadowColor: string;
+  readonly shadowOpacity: number;
+  readonly shadowDx: number;
+  readonly shadowDy: number;
+  readonly shadowBlur: number;
+  /**
+   * A frame's opening: a pale stand-in for the artwork (PRD: no photos in v1), one of these
+   * picked per piece (`artTint`) so a cluster does not read as a row of identical boxes.
+   * Each keeps `itemLabelFill` at 4.5:1 or better.
+   */
+  readonly artTints: readonly string[];
   /** A canvas's face, and the shadow gap inside a floater frame. */
   readonly canvasFill: string;
   readonly floaterGapFill: string;
@@ -262,7 +276,13 @@ export const canvasTheme: CanvasTheme = {
   itemStroke: '#1f2126',
   itemStrokeOpacity: 0.45,
   itemStrokePx: 0.75,
-  openingFill: '#d9d6cf',
+  shadowColor: '#000000',
+  shadowOpacity: 0.3,
+  // 2/16", 3/8" and 5/16".
+  shadowDx: 2,
+  shadowDy: 6,
+  shadowBlur: 5,
+  artTints: ['#d5dde6', '#e6dcc8', '#d7dfd0', '#e8d6cf'],
   canvasFill: '#e4e0d7',
   floaterGapFill: '#2a2a2a',
   glassFill: '#dfe6ea',

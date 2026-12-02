@@ -29,6 +29,9 @@ function ItemView({ item, ...view }: ItemViewProps & { item: GalleryItem }) {
   }
 }
 
+/** The id of the shadow filter every item's group points at; `WallSvg` defines it in its `<defs>`. */
+export const PIECE_SHADOW_ID = 'salon-piece-shadow';
+
 /**
  * One item's group. Memoized on the item object and the few values it is drawn from, so a
  * commit that leaves this item alone (Immer keeps its object) or a selection change does
@@ -57,6 +60,7 @@ const ItemGroup = memo(function ItemGroup({
       data-dimmed={dimmed ? 'true' : undefined}
       data-rotation={item.rotation}
       opacity={dimmed ? theme.outsideGroupOpacity : undefined}
+      filter={`url(#${PIECE_SHADOW_ID})`}
       cursor={interactive ? (item.locked || pinned ? 'default' : 'move') : undefined}
     >
       <title>{itemName(item)}</title>
@@ -67,8 +71,9 @@ const ItemGroup = memo(function ItemGroup({
 
 /**
  * Gallery items (UX-2 layer 5), back to front in the order given (`itemOrder`). Each item's
- * group carries `data-id`, `data-kind="item"` and `data-type` for hit-testing. On top of
- * them all, one outline per colliding item: solid red for an overlap, dashed amber for too close (A-8).
+ * group carries `data-id`, `data-kind="item"` and `data-type` for hit-testing, and casts
+ * the piece shadow (`PIECE_SHADOW_ID`). On top of them all, one outline per colliding
+ * item: solid red for an overlap, dashed amber for too close (A-8).
  * The outline is the item's bounding box, which is what collides whatever its shape (A-23).
  */
 export function ItemsLayer({

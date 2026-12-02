@@ -168,6 +168,12 @@ describe('the SVG that is drawn to the PNG', () => {
     }
   });
 
+  it('draws shadows and tints with no stylesheet', () => {
+    expect(svg).toContain('<filter id="salon-piece-shadow"');
+    expect(svg).toMatch(/data-kind="item"[^>]*filter="url\(#salon-piece-shadow\)"/);
+    expect(svg).not.toContain('class=');
+  });
+
   it('carries its fonts inline, so text draws with no stylesheet', () => {
     const texts = svg.match(/<text [^>]*>/g) ?? [];
     expect(texts.length).toBeGreaterThan(0);

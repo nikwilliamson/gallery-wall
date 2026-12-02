@@ -12,7 +12,7 @@ import type { MoveSet, PlacingPreview, Resizing } from '../store/transientStore'
 import { CenterlineLayer } from './layers/CenterlineLayer';
 import { FixturesLayer } from './layers/FixturesLayer';
 import { GuidesLayer, type SelectionOutline } from './layers/GuidesLayer';
-import { ItemsLayer } from './layers/ItemsLayer';
+import { ItemsLayer, PIECE_SHADOW_ID } from './layers/ItemsLayer';
 import { MovingLayer } from './layers/MovingLayer';
 import { RoomLayer } from './layers/RoomLayer';
 import { ScaleCueLayer } from './layers/ScaleCueLayer';
@@ -86,6 +86,7 @@ export interface WallSvgProps {
  * order, back to front: wall, trim, fixtures, the centerline, gallery items, guides; and,
  * only while something is being dragged, the moving layer between the last two. On the
  * canvas, the room (its floor) is drawn behind them all; the clean picture leaves it out.
+ * Both forms define the shadow the gallery pieces cast, so the picture carries it too.
  * Everything is styled with presentation attributes from the theme, never CSS classes (A-29).
  */
 const NO_COLLISIONS: ReadonlyMap<string, Severity> = new Map();
@@ -233,6 +234,17 @@ export const WallSvg = memo(function WallSvg({
       width={width}
       height={height}
     >
+      <defs>
+        <filter id={PIECE_SHADOW_ID} x="-20%" y="-20%" width="140%" height="150%">
+          <feDropShadow
+            dx={theme.shadowDx}
+            dy={theme.shadowDy}
+            stdDeviation={theme.shadowBlur}
+            floodColor={theme.shadowColor}
+            floodOpacity={theme.shadowOpacity}
+          />
+        </filter>
+      </defs>
       {!clean && <RoomLayer bounds={bounds} theme={theme} pxPerUnit={scale} />}
       <WallLayer bounds={bounds} color={doc.wall.color} theme={theme} />
       <TrimLayer wall={doc.wall} wallHeight={bounds.h} theme={theme} pxPerUnit={scale} />
