@@ -30,6 +30,11 @@ function withFixtures(doc: WallDoc, fixtures: Fixture[]): WallDoc {
   for (const f of fixtures) doc.fixtures[f.id as FixtureId] = f;
   return doc;
 }
+const head = <T,>(list: readonly T[]): T => {
+  const [only] = list;
+  if (only === undefined) throw new Error('empty');
+  return only;
+};
 const W = inches(16);
 const H = inches(20);
 
@@ -162,16 +167,118 @@ describe('defaultItemRect', () => {
     expect(defaultItemRect(doc, W, inches(60))).toEqual(rect(inches(64), inches(17), W, inches(60)));
   });
 
-  it('steps right off a piece already sitting there, and on again for the next', () => {
+  it('puts the second piece beside the first and the third on its other side, each at exactly the minimum gap (L2)', () => {
     const doc = createEmptyDoc();
+    const { minGap } = doc.constraints;
     const first = defaultItemRect(doc, W, H);
+    expect(first).toEqual(rect(inches(64), inches(48), W, H));
     withItems(doc, [createFrame(first)]);
+    // A tie between left and right goes right.
+    const second = defaultItemRect(doc, W, H);
+    expect(second).toEqual(rect(first.x + W + minGap, first.y, W, H));
+    expect(separation(second, first)).toBe(minGap);
+    withItems(doc, [createFrame(second)]);
+    const third = defaultItemRect(doc, W, H);
+    expect(third).toEqual(rect(first.x - W - minGap, first.y, W, H));
+    expect(separation(third, first)).toBe(minGap);
+    withItems(doc, [createFrame(third)]);
+    // A different size goes to the nearer end of the row of three; for an 8" piece the two are as near, so right again.
+    const small = defaultItemRect(doc, inches(8), inches(10));
+    expect(small).toEqual(rect(second.x + W + minGap, inches(53), inches(8), inches(10)));
+    expect(separation(small, second)).toBe(minGap);
+  });
+
+  it('tiles twelve pieces outward with no two closer than the minimum gap, all inside the layout area (L2)', () => {
+    const doc = createEmptyDoc();
+    const placed: Rect[] = [];
+    for (let i = 0; i < 12; i++) {
+      const at = defaultItemRect(doc, W, H);
+      for (const other of placed) expect(separation(at, other), `${i}`).toBeGreaterThanOrEqual(doc.constraints.minGap);
+      expect(at.x).toBeGreaterThanOrEqual(inches(3));
+      expect(at.x + at.w).toBeLessThanOrEqual(inches(141));
+      expect(at.y).toBeGreaterThanOrEqual(inches(3));
+      expect(at.y + at.h).toBeLessThanOrEqual(inches(93));
+      placed.push(at);
+      withItems(doc, [createFrame(at, { id: newItemId(() => `p${i}`) })]);
+    }
+    // Seven fit along the centerline row (16" wide, 2" apart, in 138"); the rest go to the row above, from the middle out.
+    expect(placed.filter((r) => r.y === inches(48))).toHaveLength(7);
+    expect(placed[7]).toEqual(rect(inches(64), inches(48) + H + doc.constraints.minGap, W, H));
+    // Each one is no further from the middle than the next on its row.
+    const off = (r: Rect): number => Math.abs(r.x - inches(64));
+    for (let i = 1; i < 7; i++) expect(off(placed[i] ?? head(placed))).toBeGreaterThanOrEqual(off(placed[i - 1] ?? head(placed)));
+  });
+
+  it('keeps the gap from an unlocked piece that is off the grid or of another size', () => {
+    const doc = createEmptyDoc();
+    // A piece at an odd sixteenth, covering the start: the new one goes to the first grid line that leaves the gap.
+    const odd = rect(inches(60) + 1, inches(40), inches(30), inches(40));
+    withItems(doc, [createFrame(odd)]);
+    const at = defaultItemRect(doc, W, H);
+    expect(at.x % 2).toBe(0);
+    expect(separation(at, odd)).toBeGreaterThanOrEqual(doc.constraints.minGap);
+    expect(separation(at, odd)).toBeLessThan(doc.constraints.minGap + 2);
+  });
+
+  it('falls back to the old rules, in order, on a wall with no room left (L2)', () => {
+    // A 40" x 40" wall: the area is 34" square, and one 16" x 20" piece in the middle leaves no spot 2" from it.
+    const doc = createEmptyDoc({ width: inches(40), height: inches(40) });
+    doc.constraints = { ...doc.constraints, centerlineHeight: inches(20) };
+    const first = defaultItemRect(doc, W, H);
+    expect(first).toEqual(rect(inches(12), inches(10), W, H));
+    withItems(doc, [createFrame(first)]);
+    // Rule 2: only stepped off the unlocked piece.
     const second = defaultItemRect(doc, W, H);
     expect(second).toEqual(rect(first.x + PLACEMENT_STEP, first.y, W, H));
-    withItems(doc, [createFrame(second)]);
-    expect(defaultItemRect(doc, W, H).x).toBe(first.x + 2 * PLACEMENT_STEP);
-    // A different size centred on either of them would hide it (or be hidden): it steps past both.
-    expect(defaultItemRect(doc, inches(8), inches(10)).x).toBe(inches(68) + 2 * PLACEMENT_STEP);
+    // The same piece locked, and an 8" x 10" one to place: there is 9" either side of it, so rule 2 finds
+    // no spot 2" from it, and rule 3 puts the new one right against it.
+    const lockedDoc = createEmptyDoc({ width: inches(40), height: inches(40) });
+    lockedDoc.constraints = { ...lockedDoc.constraints, centerlineHeight: inches(20) };
+    withItems(lockedDoc, [createFrame(first, { locked: true })]);
+    const beside = defaultItemRect(lockedDoc, inches(8), inches(10));
+    expect(beside).toEqual(rect(first.x + W, inches(15), inches(8), inches(10)));
+    expect(separation(beside, first)).toBe(0);
+    // And when the locked piece fills the wall, the starting spot.
+    const full = createEmptyDoc({ width: inches(40), height: inches(40) });
+    full.constraints = { ...full.constraints, centerlineHeight: inches(20) };
+    withItems(full, [createFrame(rect(inches(3), inches(3), inches(34), inches(34)), { locked: true })]);
+    expect(defaultItemRect(full, W, H)).toEqual(first);
+  });
+
+  it('is deterministic: the same wall gives the same spot, whatever order the pieces are held in', () => {
+    const build = (order: number[]): WallDoc => {
+      const doc = createEmptyDoc();
+      const rects = [rect(inches(64), inches(48), W, H), rect(inches(82), inches(48), W, H), rect(inches(46), inches(48), W, H), rect(inches(20), inches(60), inches(8), inches(10))];
+      withItems(doc, order.map((i) => createFrame(rects[i] ?? head(rects), { id: newItemId(() => `p${i}`) })));
+      return doc;
+    };
+    const a = defaultItemRect(build([0, 1, 2, 3]), W, H);
+    expect(defaultItemRect(build([0, 1, 2, 3]), W, H)).toEqual(a);
+    expect(defaultItemRect(build([3, 2, 1, 0]), W, H)).toEqual(a);
+    expect(defaultItemRect(build([2, 0, 3, 1]), W, H)).toEqual(a);
+  });
+
+  it('stays fast: the 60th piece is placed in a few milliseconds (L2)', () => {
+    const doc = createEmptyDoc({ width: inches(280), height: inches(108) });
+    const sizes: Array<[number, number]> = [
+      [5, 7],
+      [8, 10],
+      [11, 14],
+    ];
+    for (let i = 0; i < 59; i++) {
+      const [pw, ph] = sizes[i % 3] ?? [8, 10];
+      const at = defaultItemRect(doc, inches(pw), inches(ph));
+      withItems(doc, [createFrame(at, { id: newItemId(() => `p${i}`) })]);
+    }
+    // Warm, then the best of a few runs: a loose bound that a walk over every inch for every piece would not meet on a slow machine.
+    defaultItemRect(doc, inches(8), inches(10));
+    let best = Infinity;
+    for (let run = 0; run < 5; run++) {
+      const t0 = performance.now();
+      defaultItemRect(doc, inches(8), inches(10));
+      best = Math.min(best, performance.now() - t0);
+    }
+    expect(best).toBeLessThan(5);
   });
 
   it('does not land on a switch: it steps right until it is outside the clearance', () => {
@@ -184,25 +291,23 @@ describe('defaultItemRect', () => {
     expect(separation(rect(at.x - PLACEMENT_STEP, at.y, W, H), plate.rect)).toBeLessThan(doc.constraints.fixtureClearance);
   });
 
-  it('keeps the minimum gap from a locked piece, which is already hanging, and only steps off an unlocked one', () => {
-    const doc = createEmptyDoc();
-    const first = defaultItemRect(doc, W, H);
-    // A locked piece where the new one would go: the new one lands 2" to its right.
-    withItems(doc, [createFrame(first, { locked: true })]);
-    expect(defaultItemRect(doc, W, H)).toEqual(rect(first.x + W + doc.constraints.minGap, first.y, W, H));
-    // The same piece unlocked is only stepped off.
-    const loose = createEmptyDoc();
-    withItems(loose, [createFrame(first)]);
-    expect(defaultItemRect(loose, W, H).x).toBe(first.x + PLACEMENT_STEP);
+  it('keeps the minimum gap from a piece already there, locked or not (L2)', () => {
+    for (const locked of [true, false]) {
+      const doc = createEmptyDoc();
+      const first = defaultItemRect(doc, W, H);
+      withItems(doc, [createFrame(first, { locked })]);
+      expect(defaultItemRect(doc, W, H)).toEqual(rect(first.x + W + doc.constraints.minGap, first.y, W, H));
+    }
   });
 
-  it('wraps to the left of the area when everything to the right is taken', () => {
+  it('goes left when everything to the right is taken, as near the middle as the clearance lets it (L2)', () => {
     // A door covering the wall from 60" to the right end.
     const door = createDoor(inches(63), { id: 'door', width: inches(78), casingWidth: inches(3) });
     const doc = withFixtures(createEmptyDoc(), [door]);
     const at = defaultItemRect(doc, W, H);
-    expect(at).toEqual(rect(inches(3), inches(48), W, H));
-    expect(at.x + at.w + doc.constraints.fixtureClearance).toBeLessThanOrEqual(inches(60));
+    // Exactly the clearance from the casing: 60" less 3" less its own 16".
+    expect(at).toEqual(rect(inches(41), inches(48), W, H));
+    expect(at.x + at.w + doc.constraints.fixtureClearance).toBe(inches(60));
   });
 
   it('goes to a row above or below when the centerline row has no spot outside a clearance (G8)', () => {
@@ -246,6 +351,8 @@ describe('defaultItemRect', () => {
       expect(at.y).not.toBe(inches(48));
       for (const f of [door, window]) expect(separation(at, fixtureRect(f)), `${i}: ${f.id}`).toBeGreaterThanOrEqual(fixtureClearance);
       expect(separation(at, tv.rect), `${i}: tv`).toBeGreaterThanOrEqual(minGap);
+      // And the minimum gap from the ones added before it.
+      for (const earlier of placed.slice(0, -1)) expect(separation(at, earlier), `${i}: earlier`).toBeGreaterThanOrEqual(minGap);
       // Wholly inside the layout area.
       expect(at.y + at.h).toBeLessThanOrEqual(inches(96 - 3));
       expect(at.x + at.w).toBeLessThanOrEqual(inches(144 - 3));

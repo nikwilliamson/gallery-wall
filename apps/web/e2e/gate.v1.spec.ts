@@ -128,8 +128,9 @@ test('v1 gate: a room set up with a door, a switch and a vent, 12 frames, Salon,
   const beforeArrange = await pieceRects(page);
   expect(beforeArrange).toHaveLength(12);
   expect(beforeArrange.map((r) => `${r.w}x${r.h}`).sort()).toEqual(FRAMES.map((s) => s).sort());
-  // Dropped one on another at the centerline, they collide: the arrangement has work to do.
-  await expect(page.locator('svg [data-collision-for]')).not.toHaveCount(0);
+  // Added one after another they tile outward from the middle, the minimum gap apart (L2): nothing collides yet,
+  // and the arrangement still has work to do, since a row and a half of frames is not a gallery wall.
+  await expect(page.locator('svg [data-collision-for]')).toHaveCount(0);
 
   // ── 3. Arrange automatically → Salon ─────────────────────────────────────────────────
   await page.getByRole('banner').getByRole('button', { name: 'Arrange automatically' }).click();

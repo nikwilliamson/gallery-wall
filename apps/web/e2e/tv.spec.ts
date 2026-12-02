@@ -411,12 +411,12 @@ test('a locked TV stays where it is while Grid arranges six frames around it', a
   await expect(field(panel, 'Diagonal')).toBeDisabled();
   const where = { left: await fromLeft(page).inputValue(), floor: await fromFloor(page).inputValue() };
 
-  // Six frames, added where the library puts them: on the centerline, so on top of the TV.
+  // Six frames, added where the library puts them: along the centerline, beside the TV and each other, clear of both (L2).
   for (let i = 0; i < 6; i++) {
     await piece(page, 'frame:8x10').click();
     await expect(items(page)).toHaveCount(i + 2);
   }
-  await expect(page.locator('svg [data-collision-for]').first()).toBeVisible();
+  await expect(page.locator('svg [data-collision-for]')).toHaveCount(0);
 
   await page.keyboard.press('Escape');
   const auto = panel.getByTestId('auto-arrange');

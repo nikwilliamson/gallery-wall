@@ -303,8 +303,8 @@ test('with "Arrange them on the wall for me" off, the six pieces are added where
   await expect(outlines(page)).toHaveCount(6);
   await expect(inspector(page).getByRole('heading', { name: '6 pieces selected' })).toBeVisible();
   await expect(inspector(page).getByTestId('layout-status')).toHaveCount(0);
-  // Dropped along the centerline row, staggered: no two sit square on each other (the same corner, or the same
-  // centre), though they overlap until they are arranged.
+  // Dropped along the centerline row, side by side from the middle out (L2): no two sit square on each other
+  // (the same corner, or the same centre), and none overlaps or crowds another.
   const boxes = await frames(page).evaluateAll((els) =>
     els.map((el) => {
       const m = el.querySelector('[data-part="moulding"]');
@@ -316,7 +316,7 @@ test('with "Arrange them on the wall for me" off, the six pieces are added where
   expect(new Set(boxes.map((b) => `${2 * b.x + b.w},${2 * b.y + b.h}`)).size).toBe(6);
   // Each is centred on the 58" centerline of the 99" wall.
   expect(new Set(boxes.map((b) => Math.round(b.y + b.h / 2)))).toEqual(new Set([(99 - 58) * 16]));
-  await expect(marks(page)).not.toHaveCount(0);
+  await expect(marks(page)).toHaveCount(0);
   // None of them was dropped on the locked TV.
   await expect(tv(page)).not.toHaveAttribute('data-collision');
 
