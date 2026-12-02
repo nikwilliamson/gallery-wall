@@ -52,7 +52,7 @@ function ArrangeStatus({ item }: { item: ShelfItem }) {
     const message = describeShelfFit({ reason: failure.reason, overflowW: failure.overflowW, pieces: failure.pieces, gap: failure.gaps.gap, gapThatFits: failure.gapThatFits }, unit);
     const gap = failure.gapThatFits;
     return (
-      <div role="status" data-testid="shelf-arrange-status" data-status="failed" className="flex flex-col gap-1.5 rounded-md bg-amber-50 px-2 py-1.5 text-xs text-amber-950">
+      <div role="status" data-testid="shelf-arrange-status" data-status="failed" className="flex flex-col gap-1.5 rounded-md bg-warning px-2 py-1.5 text-xs text-warning-foreground">
         <p className="font-medium">Nothing was moved.</p>
         <p>{message.text}</p>
         {gap !== null && message.gapAction !== null && (

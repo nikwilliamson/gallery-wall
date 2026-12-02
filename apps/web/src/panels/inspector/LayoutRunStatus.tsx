@@ -51,7 +51,7 @@ export function LayoutRunStatus({ layout, revision, unit }: { layout: LayoutRunS
         data-testid="layout-status"
         data-status="failed"
         data-reason={failure.reason}
-        className="flex flex-col gap-1.5 rounded-md bg-amber-50 px-2 py-1.5 text-xs text-amber-950"
+        className="flex flex-col gap-1.5 rounded-md bg-warning px-2 py-1.5 text-xs text-warning-foreground"
       >
         <p className="font-medium">Nothing was moved.</p>
         <p>{message.text}</p>

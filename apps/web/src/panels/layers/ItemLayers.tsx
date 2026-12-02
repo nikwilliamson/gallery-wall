@@ -14,7 +14,7 @@ import { docStore, useDocStore } from '../../store/useDocStore';
 import { uiStore, useUiStore } from '../../store/useUiStore';
 
 // Told apart by shape as well as colour: an overlap is a solid dot, too close is a ring.
-const DOT = { red: 'bg-red-600', amber: 'border-2 border-amber-700' } as const;
+const DOT = { red: 'bg-overlap', amber: 'border-2 border-too-close' } as const;
 const DOT_TITLE = { red: 'Overlaps something', amber: 'Too close to something' } as const;
 /** The same, as the end of the row's accessible name: "Frame 3 overlaps something". */
 const DOT_SPOKEN = { red: 'overlaps something', amber: 'too close to something' } as const;

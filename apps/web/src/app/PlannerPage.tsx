@@ -77,7 +77,7 @@ function Notice({ message }: { message: string }) {
   return (
     <div
       role="alert"
-      className="flex shrink-0 items-start gap-3 border-b border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-950"
+      className="flex shrink-0 items-start gap-3 border-b border-warning-border bg-warning px-3 py-2 text-sm text-warning-foreground"
     >
       <p className="min-w-0 flex-1 break-words">{message}</p>
       <button

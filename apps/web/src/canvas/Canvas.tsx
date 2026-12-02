@@ -203,7 +203,7 @@ export function Canvas() {
   const showHint = ready && pieces === 0 && !fixturesEditable && notice === null;
 
   return (
-    <div className="relative h-full min-h-0 overflow-hidden bg-neutral-200">
+    <div className="relative h-full min-h-0 overflow-hidden bg-canvas">
       <div
         ref={surface}
         role="group"

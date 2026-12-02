@@ -23,7 +23,7 @@ export function StaleTabNotice() {
     <div
       role="alert"
       data-testid="stale-tab-notice"
-      className="fixed top-12 left-1/2 z-50 flex max-w-[min(44rem,calc(100vw-2rem))] -translate-x-1/2 items-center gap-3 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-950 shadow-md"
+      className="fixed top-12 left-1/2 z-50 flex max-w-[min(44rem,calc(100vw-2rem))] -translate-x-1/2 items-center gap-3 rounded-md border border-warning-border bg-warning px-3 py-2 text-sm text-warning-foreground shadow-md"
     >
       {confirming ? (
         <>

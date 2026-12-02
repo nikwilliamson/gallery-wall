@@ -26,7 +26,7 @@ export function removeItemAndDeselect(id: ItemId): void {
 }
 
 // Told apart by shape as well as colour: an overlap is a solid dot, too close is a ring.
-const DOT = { red: 'bg-red-600', amber: 'border-2 border-amber-700' } as const;
+const DOT = { red: 'bg-overlap', amber: 'border-2 border-too-close' } as const;
 
 /**
  * The selected piece's collisions in plain words, red first, straight under its name where

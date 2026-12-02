@@ -75,7 +75,7 @@ export function FrameTile({ entry, scale }: { entry: CatalogEntry; scale: number
           </a>
         </div>
         {flags.map((flag) => (
-          <div key={flag} data-part="flag" className="text-amber-700">
+          <div key={flag} data-part="flag" className="text-too-close">
             ⚑ {flag}
           </div>
         ))}
