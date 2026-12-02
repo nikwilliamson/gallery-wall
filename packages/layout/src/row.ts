@@ -38,9 +38,12 @@
  * 5. Failure. When the same items fit the zone with no obstacles in it (the
  *    tallest fits and the packed row is no wider than the zone), obstacles
  *    alone are to blame: the reason is 'blocked' and the overflow is 0/0, as
- *    in Grid. Otherwise the reason is 'overflow': `overflowW` is sum(widths) +
- *    gaps - zone width when that is positive; otherwise (grid rounding is to
- *    blame) it is how far the left-edge pass ran past the zone's right edge. `unplaced` lists
+ *    in Grid. Otherwise the reason is 'overflow': `overflowW` is how far the
+ *    left-edge pass WITH NO OBSTACLES runs past the zone's right edge. That is
+ *    never less than sum(widths) + gaps - zone width, and it counts what the
+ *    grid costs (a width off the grid pushes the next item to the next grid
+ *    line), so a zone made wider by `overflowW`, and taller by `overflowH`,
+ *    holds the row when nothing else is in the way. `unplaced` lists
  *    the items of that pass that ended past the edge (or, for a height failure,
  *    the items that are too tall). `gapThatFits` is found by binary search over
  *    smaller grid gaps with the same left-edge pass, which is valid because a
@@ -79,13 +82,6 @@ interface Run {
 const ceilTo = (v: number, q: number): number => Math.ceil(v / q) * q + 0;
 const floorTo = (v: number, q: number): number => Math.floor(v / q) * q + 0;
 
-/** sum(widths) + gaps between neighbours, with no obstacles and no grid. */
-function packedWidth(items: readonly LayoutItem[], gap: number): number {
-  let total = Math.max(0, items.length - 1) * gap;
-  for (const item of items) total += item.w;
-  return total;
-}
-
 interface Vertical {
   readonly rows: { readonly item: LayoutItem; readonly y: number }[];
   readonly clamped: boolean;
@@ -121,9 +117,9 @@ function placeVertically(
     const yMax = floorTo(zoneTop - item.h, q);
     if (yMax < yMin) {
       tooTall.push(item.id);
-      // Taller than the zone: the plain excess. Otherwise only the grid is in the way.
-      const excess = item.h > zone.h ? item.h - zone.h : yMin + item.h - zoneTop;
-      overflowH = Math.max(overflowH, excess);
+      // How far past the zone's top the item reaches from the lowest grid line in it: its
+      // excess height, plus what an off-grid bottom edge costs. A zone that much taller holds it.
+      overflowH = Math.max(overflowH, yMin + item.h - zoneTop);
       continue;
     }
     const ideal2 =
@@ -243,26 +239,31 @@ export const layoutRow: LayoutFn = (items, obstacles, zone, opts) => {
   const q = Math.max(1, opts.quantum ?? DEFAULT_QUANTUM);
   const gap = Math.max(0, opts.gap);
   const align: Align = opts.rowAlign ?? 'center';
-  const plainOverflowW = Math.max(0, packedWidth(items, gap) - zone.w);
 
   const vertical = placeVertically(items, zone, align, opts.anchorY, q);
+  const zoneRight = zone.x + zone.w;
+  // The tightest row there is with nothing in its way: on the grid, so never narrower than
+  // sum(widths) + gaps, and wider when a width is off the grid. What the zone is short of it by.
+  const clear = greedyRun(
+    items.map((item) => ({ item, y: 0, blocked: [] })),
+    ceilTo(zone.x, q),
+    gap,
+    q,
+  );
+  const overflowW = Math.max(0, clear.end - zoneRight);
   if (vertical.overflowH > 0) {
     // No gap can fix a height problem.
-    return failure(plainOverflowW, vertical.overflowH, vertical.tooTall, null);
+    return failure(overflowW, vertical.overflowH, vertical.tooTall, null);
   }
 
   const slots = toSlots(vertical.rows, obstacles);
   const run = bestRun(slots, zone, gap, q);
   if (run === null) {
-    const zoneRight = zone.x + zone.w;
     const tightest = greedyRun(slots, ceilTo(zone.x, q), gap, q);
     const unplaced = tightest.placed.filter((p) => p.x + p.slot.item.w > zoneRight).map((p) => p.slot.item.id);
     const fitting = largestFittingGap(slots, zone, gap, q);
     // The same row fits the zone when nothing is in it: only the obstacles are in the way.
-    if (bestRun(toSlots(vertical.rows, []), zone, gap, q) !== null) {
-      return failure(0, 0, unplaced, fitting, 'blocked');
-    }
-    const overflowW = plainOverflowW > 0 ? plainOverflowW : tightest.end - zoneRight;
+    if (overflowW === 0) return failure(0, 0, unplaced, fitting, 'blocked');
     return failure(overflowW, 0, unplaced, fitting);
   }
 
