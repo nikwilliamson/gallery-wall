@@ -336,9 +336,10 @@ test('a row the door is in the way of: blocked, not short of room, and the gap t
 });
 
 test('frames blocked by what is on the wall: the blocked wording, and no gap to offer', async ({ page }) => {
-  // A locked piece across the middle leaves 19" above and below it: too little for a 20" frame at any gap.
+  // A locked piece over nearly all of the wall right of the door leaves no clear space that holds a
+  // 16" x 20" frame at any gap, anywhere: Grid looks beside and above obstacles before it gives up.
   const frames: SeedFrame[] = [
-    { x: 46, y: 28, w: 95, h: 44, locked: true },
+    { x: 46, y: 10, w: 95, h: 82, locked: true },
     { x: 54, y: 30, w: 16, h: 20 },
     { x: 74, y: 32, w: 16, h: 20 },
     { x: 94, y: 34, w: 16, h: 20 },
