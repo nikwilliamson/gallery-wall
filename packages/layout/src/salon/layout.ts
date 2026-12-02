@@ -17,8 +17,13 @@
  *  3. Pack each variant (pack.ts): a greedy pass that puts each piece at its
  *     cheapest valid candidate position (place.ts, candidates.ts, cost.ts,
  *     board.ts), then three clean-up passes (cleanup.ts).
- *  4. Pool (pool.ts). Score every finished layout (score.ts), drop repeats and
- *     look-alikes (canonical.ts) and keep the best 16, ranked.
+ *  3b. Banded layouts (banded.ts, for 2 to 120 frames): the frames sorted into
+ *     a few columns, or rows, that each stack at exactly the gap (bands.ts),
+ *     set side by side on the plan's axis or around its centerpiece
+ *     (arrange.ts). These are the layouts that read as rows and columns.
+ *  4. Pool (pool.ts). Score every finished layout (score.ts, shape.ts), drop
+ *     repeats and look-alikes (canonical.ts) and keep the best 16, ranked. A
+ *     greedy layout's score counts a little less than a banded one's.
  *  5. `opts.seed` picks from the pool: seed 0 is the best layout, seed 1 the
  *     next best that looks different, and so on, wrapping around at the pool's
  *     size. `variants` in the result says which one this is and how many there

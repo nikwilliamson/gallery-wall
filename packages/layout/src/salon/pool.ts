@@ -1,11 +1,13 @@
 /**
  * The pool: every variant packed, scored, de-duplicated and ranked.
  *
- * 1. Pack each variant (pack.ts). A variant that leaves a frame out is
- *    dropped; the smallest left-out set is remembered for the failure report.
+ * 1. Make the banded layouts (banded.ts), then pack each greedy variant
+ *    (pack.ts). A variant that leaves a frame out is dropped; the smallest
+ *    left-out set is remembered for the failure report.
  * 2. Drop exact repeats: layouts with the same canonical key (canonical.ts).
- * 3. Score the rest (score.ts) and sort, best first. The sort is stable, so
- *    equal scores keep the order the variants ran in.
+ * 3. Score the rest (score.ts) and sort by rank, best first: the score, with a
+ *    greedy layout's multiplied by `GREEDY_HANDICAP`. The sort is stable, so
+ *    equal ranks keep the order the layouts were made in.
  * 4. Walk down the list and keep a layout only if it does not look like one
  *    already kept (70% of its frame area in the same place), until 16 are kept.
  *
@@ -15,20 +17,23 @@
  * `firstFit` is the cheap question the failure report asks many times: does
  * any of the first few variants, or a fallback, place every frame?
  *
- * Both draw on budgets of candidate evaluations (tuning.ts). Variants run in
+ * Both draw on budgets of candidate evaluations (tuning.ts); the banded layouts have their own, in trial moves. Variants run in
  * order until the budget is spent, so a call's cost is bounded for any input
  * and never depends on how fast the machine is.
  */
 import type { LayoutItem } from '../types';
+import { bandedLayouts } from './banded';
 import type { PlacedItem } from './blocks';
 import { canonicalKey, similarity } from './canonical';
 import { pack, type Packed } from './pack';
 import type { Env, Plan } from './plan';
 import { scoreLayout, type Score } from './score';
 import {
+  BAND_EVALUATIONS,
   CALL_EVALUATIONS,
   FALLBACK_EVALUATIONS,
   FIT_VARIANTS,
+  GREEDY_HANDICAP,
   POOL_SIZE,
   SAME_LOOK,
   SAME_LOOK_GAPS,
@@ -39,6 +44,10 @@ export interface Ranked {
   readonly frames: readonly PlacedItem[];
   readonly score: Score;
   readonly key: string;
+  /** Made by the banded generator (banded.ts) rather than the greedy packer. */
+  readonly banded: boolean;
+  /** What the pool is sorted by: the score's total, times `GREEDY_HANDICAP` for a greedy layout. */
+  readonly rank: number;
 }
 
 export interface Pool {
@@ -82,7 +91,14 @@ function packEach(
 
 /** `items` must not be empty. */
 export function buildPool(env: Env, plan: Plan, items: readonly LayoutItem[]): Pool {
+  const all = rankAll(env, plan, items);
+  return { ...all, layouts: distinct(all.layouts, SAME_LOOK_GAPS * env.gap + env.q) };
+}
+
+/** Every distinct layout the call found, best first, before look-alikes are dropped. `items` must not be empty. */
+export function rankAll(env: Env, plan: Plan, items: readonly LayoutItem[]): Pool {
   const layouts: Ranked[] = [];
+  let banded = true;
   const seen = new Set<string>();
   let unplaced: readonly LayoutItem[] = items;
   const collect = (packed: Packed): boolean => {
@@ -93,10 +109,15 @@ export function buildPool(env: Env, plan: Plan, items: readonly LayoutItem[]): P
     const key = canonicalKey(packed.frames);
     if (!seen.has(key)) {
       seen.add(key);
-      layouts.push({ frames: packed.frames, score: scoreLayout(packed.frames, env, plan), key });
+      const score = scoreLayout(packed.frames, env, plan);
+      layouts.push({ frames: packed.frames, score, key, banded, rank: score.total * (banded ? 1 : GREEDY_HANDICAP) });
     }
     return false;
   };
+  for (const frames of bandedLayouts(env, plan, items, { left: BAND_EVALUATIONS })) {
+    collect({ frames, unplaced: [], evaluations: 0 });
+  }
+  banded = false;
   const budget = { left: CALL_EVALUATIONS };
   packEach(env, plan, makeVariants(env, plan, items, variantCount(items.length)), budget, collect);
   if (layouts.length === 0) {
@@ -104,8 +125,8 @@ export function buildPool(env: Env, plan: Plan, items: readonly LayoutItem[]): P
     packEach(env, plan, fallbackVariants(env, items), reserve, collect);
     if (layouts.length === 0) return { layouts, unplaced, exhausted: budget.left <= 0 || reserve.left <= 0 };
   }
-  layouts.sort((a, b) => b.score.total - a.score.total);
-  return { layouts: distinct(layouts, SAME_LOOK_GAPS * env.gap + env.q), unplaced: [], exhausted: false };
+  layouts.sort((a, b) => b.rank - a.rank);
+  return { layouts, unplaced: [], exhausted: false };
 }
 
 /**

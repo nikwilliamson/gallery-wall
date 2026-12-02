@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { Box } from '../src/salon/box';
 import { choosePlan, type Plan } from '../src/salon/plan';
 import { SCORE_TERMS, scoreLayout } from '../src/salon/score';
-import { SCORE_WEIGHTS } from '../src/salon/tuning';
+import { HEIGHT_REACH, SCORE_WEIGHTS, STRAGGLER_SIDES } from '../src/salon/tuning';
 import { envOf, IN, item, obstacle, SQUARE } from './salon.helpers';
 
 const box = (x: number, y: number, w: number, h: number): Box => ({ x, y, w, h });
@@ -15,7 +15,7 @@ const grid = [box(584, 584, 200, 200), box(816, 584, 200, 200), box(584, 816, 20
 
 describe('scoreLayout', () => {
   it('has a weight for every term', () => {
-    expect(SCORE_TERMS).toHaveLength(11);
+    expect(SCORE_TERMS).toHaveLength(16);
     for (const term of SCORE_TERMS) expect(SCORE_WEIGHTS[term]).toBeGreaterThan(0);
   });
 
@@ -46,9 +46,9 @@ describe('scoreLayout', () => {
     expect(dangling.fill).toBeLessThan(base.fill);
     expect(dangling.edge).toBeLessThan(base.edge);
     expect(dangling.total).toBeLessThan(base.total - 0.1);
-    // Half a side covered scores a half.
+    // Half a side covered: short of the STRAGGLER_SIDES it takes to be held.
     const half = scoreLayout([...grid, box(1048, 916, 100, 200)], env, plan);
-    expect(half.straggler).toBeCloseTo(0.5, 10);
+    expect(half.straggler).toBeCloseTo(0.5 / STRAGGLER_SIDES, 10);
   });
 
   it('marks down wide gaps and misaligned edges', () => {
@@ -64,7 +64,7 @@ describe('scoreLayout', () => {
 
   it('marks down a cluster off the anchor height or off the axis', () => {
     const shift = (dx: number, dy: number): Box[] => grid.map((b) => box(b.x + dx, b.y + dy, b.w, b.h));
-    expect(scoreLayout(shift(0, 200), env, plan).height).toBeCloseTo(0.5, 10); // a quarter of the zone is zero
+    expect(scoreLayout(shift(0, 200), env, plan).height).toBeCloseTo(1 - 200 / (1600 * HEIGHT_REACH), 10);
     expect(scoreLayout(shift(0, -400), env, plan).height).toBe(0);
     expect(scoreLayout(shift(200, 0), env, plan).center).toBeCloseTo(0.5, 10);
     expect(scoreLayout(shift(200, 0), env, plan).balance).toBe(0);
@@ -84,10 +84,13 @@ describe('scoreLayout', () => {
     const column = Array.from({ length: 6 }, (_, i) => box(750, 100 + i * 132, 100, 100));
     expect(scoreLayout(column, env, plan).aspect).toBeLessThan(0.1);
     // The same row in a region it nearly fills: nothing else was possible.
-    const tight = { ...plan, region: rect(100, 700, 800, 200), axisX: 500 };
+    const tight = { ...plan, region: rect(100, 745, 800, 110), axisX: 500 };
     expect(scoreLayout(row, env, tight).aspect).toBe(1);
-    const tall = { ...plan, region: rect(700, 100, 200, 800) };
+    const tall = { ...plan, region: rect(745, 100, 110, 800) };
     expect(scoreLayout(column, env, tall).aspect).toBe(1);
+    // A row in a region with room for a second row was a choice, and so was a column beside free wall.
+    expect(scoreLayout(row, env, { ...plan, region: rect(100, 700, 800, 400), axisX: 500 }).aspect).toBeLessThan(0.1);
+    expect(scoreLayout(column, env, { ...plan, region: rect(700, 100, 400, 800) }).aspect).toBeLessThan(0.1);
   });
 
   it('does not count a wrapped keep-out as a hole, or its side of the outline as ragged', () => {
@@ -118,12 +121,35 @@ describe('scoreLayout', () => {
     const tvPlan = choosePlan(tvEnv, [item('a', 160, 320)]);
     const flank = [box(640 - 32 - 160, 640, 160, 320), box(960 + 32, 640, 160, 320)];
     const s = scoreLayout(flank, tvEnv, tvPlan);
-    expect(s).toMatchObject({ anchor: 1, aspect: 1, straggler: 1, center: 1, balance: 1, edge: 1 });
+    expect(s).toMatchObject({ anchor: 1, aspect: 1, straggler: 1, center: 1, balance: 1, edge: 1, mirror: 1, structure: 1 });
     // Frames that do not face each other at all still count as attached, through the TV.
     expect(s.attached).toBe(0.5);
     // Lopsided: the cluster's box is not centered on the TV.
     const lop = scoreLayout([flank[0]!, box(960 + 32, 640, 300, 320)], tvEnv, tvPlan);
     expect(lop.center).toBeLessThan(1);
+    expect(lop.mirror).toBeLessThan(1);
+    // Columns either side and a row above are three clusters, each judged on its own.
+    const above = scoreLayout([...flank, box(700, 992, 100, 100), box(832, 992, 100, 100)], tvEnv, tvPlan);
+    expect(above.structure).toBe(1);
+  });
+
+  it('marks down a small obstacle inside the cluster, by the share of its keep-out that is', () => {
+    const u = [box(500, 500, 200, 432), box(964, 500, 200, 432), box(732, 500, 200, 200)];
+    expect(scoreLayout(u, env, plan).clear).toBe(1);
+    const inside = envOf([obstacle('switch', rect(780, 780, 104, 104), 20)], SQUARE, { anchorY: 800 });
+    expect(scoreLayout(u, inside, plan).clear).toBe(0);
+    const half = envOf([obstacle('switch', rect(800, 912, 64, 40), 0)], SQUARE, { anchorY: 800 });
+    expect(scoreLayout(u, half, plan).clear).toBeCloseTo(0.5, 10);
+  });
+
+  it('scores rows and columns that line up above a pinwheel', () => {
+    const s = scoreLayout(grid, env, plan);
+    expect(s).toMatchObject({ tidy: 1, structure: 1, outline: 1, mirror: 1, clear: 1 });
+    // Four frames chasing each other round a hole: no straight cut separates them.
+    const pinwheel = [box(600, 600, 232, 100), box(864, 600, 100, 232), box(732, 864, 232, 100), box(600, 732, 100, 232)];
+    const p = scoreLayout(pinwheel, env, plan);
+    expect(p.structure).toBe(0);
+    expect(p.total).toBeLessThan(s.total);
   });
 
   it('never returns NaN, even for frames of no size', () => {

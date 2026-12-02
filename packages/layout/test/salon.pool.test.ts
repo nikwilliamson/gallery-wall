@@ -5,7 +5,7 @@ import { canonicalKey, similarity } from '../src/salon/canonical';
 import { choosePlan } from '../src/salon/plan';
 import { buildPool, distinct, firstFit, type Ranked } from '../src/salon/pool';
 import { scoreLayout } from '../src/salon/score';
-import { POOL_SIZE, SAME_LOOK } from '../src/salon/tuning';
+import { GREEDY_HANDICAP, POOL_SIZE, SAME_LOOK } from '../src/salon/tuning';
 import { envOf, GAP, item, planOf } from './salon.helpers';
 
 describe('buildPool', () => {
@@ -15,8 +15,11 @@ describe('buildPool', () => {
     expect(pool.unplaced).toEqual([]);
     expect(pool.layouts.length).toBeGreaterThanOrEqual(5);
     expect(pool.layouts.length).toBeLessThanOrEqual(POOL_SIZE);
-    const totals = pool.layouts.map((l) => l.score.total);
-    expect(totals).toEqual([...totals].sort((a, b) => b - a));
+    // Ranked by the score, a greedy layout's counting at GREEDY_HANDICAP (salon-r3: banded layouts rank first at equal scores).
+    const ranks = pool.layouts.map((l) => l.rank);
+    expect(ranks).toEqual([...ranks].sort((a, b) => b - a));
+    for (const l of pool.layouts) expect(l.rank).toBe(l.score.total * (l.banded ? 1 : GREEDY_HANDICAP));
+    expect(pool.layouts[0]!.banded).toBe(true);
     expect(new Set(pool.layouts.map((l) => l.key)).size).toBe(pool.layouts.length);
     for (const l of pool.layouts) {
       expect(l.frames).toHaveLength(fixture.items.length);
@@ -63,6 +66,8 @@ describe('distinct', () => {
     frames: xs.map(frame),
     score: { ...scoreLayout([], envOf(), choosePlan(envOf(), [item('a', 1, 1)])), total },
     key: xs.join(),
+    banded: false,
+    rank: total,
   });
 
   it('keeps the first of each look and stops at the pool size', () => {
