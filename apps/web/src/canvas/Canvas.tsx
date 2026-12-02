@@ -276,7 +276,7 @@ export function Canvas() {
         <CanvasChip
           role="status"
           data-testid="canvas-notice"
-          className="pointer-events-none absolute top-3 left-1/2 max-w-[min(32rem,calc(100%-1.5rem))] -translate-x-1/2 px-3 py-1.5 text-center"
+          className="pointer-events-none absolute top-3 left-1/2 max-w-[min(32rem,calc(100%-1.5rem))] -translate-x-1/2 px-3 py-1.5 text-center text-foreground"
         >
           {notice}
         </CanvasChip>

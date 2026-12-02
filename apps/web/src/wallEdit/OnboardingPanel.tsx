@@ -168,9 +168,9 @@ export function OnboardingPanel() {
     <aside ref={panel} aria-label="New wall" className="flex min-h-0 flex-col border-l bg-background">
       <PanelHeading
         meta={
-          <p className="text-xs text-muted-foreground tabular-nums">
+          <span className="tabular-nums">
             Step {STEPS.indexOf(step) + 1} of {STEPS.length}
-          </p>
+          </span>
         }
       >
         New wall

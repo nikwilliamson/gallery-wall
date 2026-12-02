@@ -60,13 +60,13 @@
     --card-foreground: #1f1e1c;
     --popover: #ffffff;
     --popover-foreground: #1f1e1c;
-    /* The one accent colour: primary actions and focus rings. */
+    /* The one accent colour: selection, focus rings and pressed toggles. Primary actions are ink (--foreground). */
     --primary: #2447d6;
     --primary-foreground: #ffffff;
     --secondary: #eceae5;
     --secondary-foreground: #1f1e1c;
     --muted: #eceae5;
-    /* Dark enough for 4.5:1 on the hover and selected washes as well as on white. */
+    /* Dark enough for 4.5:1 on --background and on the hover and selected washes. */
     --muted-foreground: #66635c;
     --accent: #eceae5;
     --accent-foreground: #1f1e1c;
