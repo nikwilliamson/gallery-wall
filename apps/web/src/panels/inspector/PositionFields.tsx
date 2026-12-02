@@ -108,10 +108,10 @@ export function PositionFields({
   const ref = positionRefOf(doc, id);
   const at = readPosition(rect, wall, ref);
   const sign = allowNegative ? { allowNegative: true } : { allowZero: true };
-  /** Where the typed distance would put it: within the position limit, then whatever the caller asks. */
+  /** Where the typed distance would put it: whatever the caller asks (its reason is the more telling one), then the position limit. */
   const check = (axis: 'x' | 'y') => {
     const corner = checkPositionLimit(axis, unit);
-    return (to: Rect): string | null => corner(to) ?? validate?.(to) ?? null;
+    return (to: Rect): string | null => validate?.(to) ?? corner(to);
   };
   const checkX = check('x');
   const checkY = check('y');
