@@ -56,7 +56,8 @@ export function WallView({
           />
           <rect
             {...flip(o.rect)}
-            fill={theme.obstacleFill}
+            data-role={o.role}
+            fill={o.role === 'piece' ? theme.pieceFill : theme.obstacleFill}
             stroke={theme.obstacleStroke}
             strokeWidth={theme.thinLineWidth}
           />

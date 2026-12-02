@@ -1,11 +1,14 @@
 import type { Ref } from 'react';
 import { fixtureRect } from '@salon/geometry';
 import type { Severity } from '../../doc/collisions';
-import type { Fixture, GalleryItem, Rect, Sx } from '../../doc/types';
+import type { Fixture, GalleryItem, LayoutAreaDoc, Rect, Sx } from '../../doc/types';
 import type { CanvasTheme } from '../theme';
+import { AreasLayer } from './AreasLayer';
 import { FixturesLayer } from './FixturesLayer';
 import { SelectionOutlines, type SelectionOutline } from './GuidesLayer';
 import { ItemsLayer } from './ItemsLayer';
+
+const NO_IDS: ReadonlySet<string> = new Set();
 
 /**
  * The pieces a drag is moving, lifted out of their own layers into this one group for as
@@ -18,12 +21,14 @@ import { ItemsLayer } from './ItemsLayer';
  * own transform takes the vertical part back out.
  *
  * The selection and collision outlines of the moving pieces are in here too, so they
- * travel with them.
+ * travel with them. A dragged area is lifted in here the same way.
  */
 export function MovingLayer({
   groupRef,
   items,
   fixtures,
+  areas = [],
+  overlapping = NO_IDS,
   floorBound,
   outlines,
   collisions,
@@ -38,6 +43,10 @@ export function MovingLayer({
   /** Back to front. In a copy drag these are the stand-in copies. */
   items: readonly GalleryItem[];
   fixtures: readonly Fixture[];
+  /** Areas being dragged (one at most: an area is dragged alone). */
+  areas?: readonly LayoutAreaDoc[];
+  /** Which of them overlap another layout area, for their warning look. */
+  overlapping?: ReadonlySet<string>;
   /** Ids of the fixtures that keep to the floor. */
   floorBound: readonly string[];
   /**
@@ -60,6 +69,7 @@ export function MovingLayer({
   const outline = (f: Fixture) => ({ id: f.id, rect: fixtureRect(f) });
   return (
     <g data-layer="moving" ref={groupRef}>
+      {areas.length > 0 && <AreasLayer areas={areas} overlapping={overlapping} part="moving-areas" interactive {...shared} />}
       {onFloor.length > 0 && (
         <g data-part="floor-bound">
           <FixturesLayer fixtures={onFloor} {...fixtureLayer} />

@@ -1,7 +1,7 @@
 import { fixtureRect, inches, rect, separation } from '@salon/geometry';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { createCanvas, createEmptyDoc, createFrame } from './defaults';
+import { createCanvas, createEmptyDoc, createFrame, createTv } from './defaults';
 import {
   defaultItemRect,
   gridCornerForCenter,
@@ -17,6 +17,7 @@ import {
 import { newItemId } from './ids';
 import { createDoor, createFixtureFromPreset, createWindow } from './presets';
 import { createSampleDoc } from './testing';
+import { TV_CLEARANCE } from './tv';
 import type { Fixture, FixtureId, GalleryItem, ItemId, Rect, WallDoc } from './types';
 
 function withItems(doc: WallDoc, items: GalleryItem[]): WallDoc {
@@ -298,6 +299,30 @@ describe('defaultItemRect', () => {
       withItems(doc, [createFrame(first, { locked })]);
       expect(defaultItemRect(doc, W, H)).toEqual(rect(first.x + W + doc.constraints.minGap, first.y, W, H));
     }
+  });
+
+  it('keeps the TV clearance, not just the minimum gap, from a TV, locked or not', () => {
+    for (const locked of [true, false]) {
+      const doc = createEmptyDoc();
+      const first = defaultItemRect(doc, W, H);
+      withItems(doc, [createTv(first, { locked })]);
+      const at = defaultItemRect(doc, W, H);
+      expect(at).toEqual(rect(first.x + W + TV_CLEARANCE, first.y, W, H));
+      expect(separation(at, first)).toBe(TV_CLEARANCE);
+    }
+  });
+
+  it('keeps the TV clearance from a locked TV in the fallback too, when the wall has no room at the gap', () => {
+    // A 40" x 40" wall (area 3" to 37") filled by one unlocked piece, so rule 1 finds nothing. A locked
+    // 8" x 5" TV sits at 28" on the centerline row: at the 2" gap the new piece would go at 17" (one
+    // step off the big piece's centre); held at the TV clearance it wraps to the area's left edge.
+    const doc = createEmptyDoc({ width: inches(40), height: inches(40) });
+    doc.constraints = { ...doc.constraints, centerlineHeight: inches(20) };
+    const tv = rect(inches(28), inches(15), inches(8), inches(5));
+    withItems(doc, [createFrame(rect(inches(3), inches(3), inches(34), inches(34))), createTv(tv, { locked: true })]);
+    const at = defaultItemRect(doc, inches(8), inches(10));
+    expect(at).toEqual(rect(inches(3), inches(15), inches(8), inches(10)));
+    expect(separation(at, tv)).toBeGreaterThanOrEqual(TV_CLEARANCE);
   });
 
   it('goes left when everything to the right is taken, as near the middle as the clearance lets it (L2)', () => {

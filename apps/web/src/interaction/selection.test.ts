@@ -1,10 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { createSampleDoc } from '../doc/testing';
-import type { Group, GroupId, ItemId, WallDoc } from '../doc/types';
+import type { AreaId, Group, GroupId, ItemId, WallDoc } from '../doc/types';
 import { sceneOf, unitPieces } from './scene';
 import {
   addIds,
+  areaClickSelection,
   canEditFixtures,
+  isAreaId,
+  selectedAreaIds,
+  withoutAreaIds,
   clickSelection,
   isPieceMovable,
   liveSelection,
@@ -32,6 +36,7 @@ import {
 // fixture1 door, fixture2 window, fixture3 switch.
 const doc = createSampleDoc();
 const ui = { enteredGroupId: null };
+const areaId = (raw: string): AreaId => raw as AreaId;
 
 const withGroup = (base: WallDoc, groupId: string, change: Partial<Group>): WallDoc => {
   const group = base.groups[groupId as GroupId];
@@ -265,9 +270,9 @@ describe('sceneOf', () => {
     expect(sceneOf(doc, PLANNING).snap).toEqual(sceneOf(doc, EDITING_WALL).snap);
   });
 
-  it('lists items back to front and then fixtures, with what each may do', () => {
+  it('lists items back to front, then fixtures, then areas, with what each may do', () => {
     const scene = sceneOf(doc, EDITING_WALL);
-    expect(scene.pieces.map((p) => p.id)).toEqual([...doc.itemOrder, 'fixture1', 'fixture2', 'fixture3']);
+    expect(scene.pieces.map((p) => p.id)).toEqual([...doc.itemOrder, 'fixture1', 'fixture2', 'fixture3', 'area1', 'area2']);
     expect(scene.pieces.find((p) => p.id === 'item4')).toMatchObject({ kind: 'item', locked: true, axes: 'xy' });
     expect(scene.pieces.find((p) => p.id === 'item1')).toMatchObject({ kind: 'item', locked: false, rect: Object.values(doc.items)[0]?.rect });
     // A door's box is its opening, from the floor; it slides along the floor only. With its
@@ -283,6 +288,61 @@ describe('sceneOf', () => {
     expect(scene.pieces.find((p) => p.id === 'fixture2')).toMatchObject({ axes: 'xy', rect: { x: 2400, y: 576 } });
     expect(scene.wall).toEqual({ x: 0, y: 0, w: 2880, h: 1536 });
     expect(scene.quantum).toBe(2);
+  });
+
+  it('has every area, of either kind, free to move while planning, and gives them to the snap source', () => {
+    for (const scene of [sceneOf(doc, PLANNING), sceneOf(doc, EDITING_WALL)]) {
+      expect(scene.pieces.find((p) => p.id === 'area1')).toEqual({ id: 'area1', kind: 'area', rect: doc.areas[areaId('area1')]?.rect, locked: false, axes: 'xy' });
+      expect(scene.pieces.find((p) => p.id === 'area2')).toMatchObject({ kind: 'area', locked: false });
+    }
+    expect(sceneOf(doc).snap?.areas?.map((a) => `${a.id}:${a.kind}`)).toEqual(['area1:layout', 'area2:clear']);
+  });
+});
+
+describe('areas in a selection', () => {
+  it('a click on an area selects the area and leaves any group that is entered', () => {
+    expect(resolveClick(doc, ui, 'area1')).toEqual({ target: 'area1', enteredGroupId: null });
+    expect(resolveClick(doc, { enteredGroupId: 'group1' }, 'area2')).toEqual({ target: 'area2', enteredGroupId: null });
+    expect(resolveDoubleClick(doc, ui, 'area1')).toBeNull();
+  });
+
+  it('an area is never picked up by a marquee or Select all, even one that covers it', () => {
+    const scene = sceneOf(doc);
+    expect(marqueeIds(scene, scene.wall)).not.toContain('area1');
+    expect(marqueeIds(scene, { x: 0, y: 0, w: 16, h: 16 })).toEqual([]);
+    expect(selectAllIds(doc)).not.toContain('area1');
+    expect(selectAllIds(doc)).not.toContain('area2');
+  });
+
+  it('is kept by liveSelection while the doc has it, and counted once', () => {
+    expect(liveSelection(doc, ['area1', 'gone'])).toEqual(['area1']);
+    expect(selectionCount(doc, ['area1'])).toBe(1);
+    expect(selectedAreaIds(doc, ['item1', 'area2'])).toEqual(['area2']);
+    expect(isAreaId(doc, 'area1')).toBe(true);
+    expect(isAreaId(doc, 'item1')).toBe(false);
+    expect(isAreaId(doc, 'toString')).toBe(false);
+  });
+
+  it('is not a piece: nothing moves, removes or locks it through the piece rules', () => {
+    expect(movableIds(doc, ['area1'], EDITING_WALL)).toEqual([]);
+    expect(removableIds(doc, ['area1'], EDITING_WALL)).toEqual([]);
+    expect(isPieceMovable(doc, EDITING_WALL, 'area1')).toBe(false);
+    expect(selectedItems(doc, ['area1'])).toEqual([]);
+    expect(selectedLeafItems(doc, ['area1'])).toEqual([]);
+    expect(layerClick(doc, { enteredGroupId: null, selection: [] }, 'area1', false)).toBeNull();
+  });
+
+  it('a Shift-click on a piece’s Layers row while an area is selected replaces the area', () => {
+    expect(layerClick(doc, { enteredGroupId: null, selection: ['area1'] }, 'item7', true)).toEqual({ selection: ['item7'], enteredGroupId: null });
+    expect(withoutAreaIds(doc, ['area1', 'item7', 'fixture1'])).toEqual(['item7', 'fixture1']);
+  });
+
+  it('a Layers click selects an area alone; with Shift it only takes a selected area out', () => {
+    expect(areaClickSelection(['item1', 'item7'], 'area1', false)).toEqual(['area1']);
+    expect(areaClickSelection(['item1', 'item7'], 'area1', true)).toEqual(['area1']);
+    expect(areaClickSelection(['area1'], 'area1', true)).toEqual([]);
+    expect(areaClickSelection(['area1'], 'area1', false)).toEqual(['area1']);
+    expect(areaClickSelection(['area1'], 'area2', true)).toEqual(['area2']);
   });
 });
 

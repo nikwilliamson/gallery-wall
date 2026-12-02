@@ -9,6 +9,8 @@ export interface WallTheme {
   readonly wallStrokeWidth: number;
   readonly obstacleFill: string;
   readonly obstacleStroke: string;
+  /** A staying gallery piece (an obstacle with the role 'piece'): drawn dark, so it reads as part of the arrangement. */
+  readonly pieceFill: string;
   readonly haloStroke: string;
   readonly zoneStroke: string;
   readonly anchorStroke: string;
@@ -31,6 +33,7 @@ export const debugTheme: WallTheme = {
   wallStrokeWidth: 10,
   obstacleFill: '#d5d8dc',
   obstacleStroke: '#9aa0a8',
+  pieceFill: '#59606b',
   haloStroke: '#9aa0a8',
   zoneStroke: '#2f6fd0',
   anchorStroke: '#c9891a',

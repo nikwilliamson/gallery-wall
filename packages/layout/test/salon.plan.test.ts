@@ -1,9 +1,9 @@
 import { rect, sx } from '@salon/geometry';
 import { describe, expect, it } from 'vitest';
-import { salonWalls, salonWindow, salonSofa } from '../src';
-import { choosePlan, makeEnv } from '../src/salon/plan';
+import { fixtures, salonLockedFrame, salonPieceAtEnd, salonPieceCentered, salonRoomTvEight, salonTv, salonWalls, salonWindow, salonSofa } from '../src';
+import { basePlan, choosePlan, makeEnv, rowAbove } from '../src/salon/plan';
 import { LARGE_OBSTACLE_AREA } from '../src/salon/tuning';
-import { envOf, IN, item, obstacle, planOf, SQUARE } from './salon.helpers';
+import { envOf, IN, item, obstacle, piece, planOf, SQUARE, voidArea, withoutRoles } from './salon.helpers';
 
 describe('makeEnv', () => {
   it('normalizes the options once', () => {
@@ -19,6 +19,20 @@ describe('makeEnv', () => {
     expect(makeEnv([], SQUARE, { gap: sx(0), anchorY: sx(-50) }).anchorY).toBe(0);
     expect(makeEnv([], SQUARE, { gap: sx(0), anchorY: sx(5000) }).anchorY).toBe(100 * IN);
     expect(makeEnv([], SQUARE, { gap: sx(0), anchorY: sx(300) }).anchorY).toBe(300);
+  });
+
+  it('carries the void role onto the fixture', () => {
+    const env = envOf([obstacle('door', rect(0, 0, 192, 192)), voidArea('keep', rect(0, 0, 192, 192))]);
+    expect(env.fixtures.map((f) => f.void)).toEqual([false, true]);
+  });
+
+  it('carries the piece role onto the fixture', () => {
+    const env = envOf([obstacle('door', rect(0, 0, 192, 192)), piece('tv', rect(0, 0, 192, 192)), voidArea('keep', rect(0, 0, 192, 192))]);
+    expect(env.fixtures.map((f) => [f.piece, f.void])).toEqual([
+      [false, false],
+      [true, false],
+      [false, true],
+    ]);
   });
 
   it('marks obstacles of a square foot or more as large', () => {
@@ -117,6 +131,24 @@ describe('choosePlan rules', () => {
     expect(q.center?.id).toBe('big');
   });
 
+  it('a large void on the anchor is not a centerpiece, but the same rectangle as an obstacle is', () => {
+    const tv = rect(56 * IN, 40 * IN, 32 * IN, 30 * IN);
+    expect(plan(['tv', tv, 48]).mode).toBe('centerpiece');
+    const keepClear = choosePlan(makeEnv([voidArea('keep', tv, 48)], zone, { gap: sx(32), anchorY: sx(57 * IN) }), frames);
+    expect(keepClear.mode).toBe('region');
+    expect(keepClear.center).toBeNull();
+    // It still cuts the region: the cluster lives to one side of it.
+    expect(keepClear.region.x === 88 * IN + 48 || keepClear.region.x + keepClear.region.w === 56 * IN - 48).toBe(true);
+  });
+
+  it('a wide void under the region does not set the axis the way furniture does', () => {
+    const rectUnder = rect(10 * IN, 0, 80 * IN, 30 * IN);
+    expect(plan(['sofa', rectUnder, 48]).axisX).toBe(50 * IN);
+    const p = choosePlan(makeEnv([voidArea('keep', rectUnder, 48)], zone, { gap: sx(32), anchorY: sx(57 * IN) }), frames);
+    expect(p.region.y).toBe(30 * IN + 48);
+    expect(p.axisX).toBe(72 * IN);
+  });
+
   it('a small obstacle on the anchor never steers the plan', () => {
     const p = plan(['switch', rect(72 * IN - 22, 57 * IN - 36, 44, 72), 48]);
     expect(p.mode).toBe('region');
@@ -162,5 +194,129 @@ describe('choosePlan rules', () => {
     expect(p.mode).toBe('region');
     expect(p.region).toEqual(zone);
     expect(p.axisX).toBe(72 * IN);
+  });
+});
+
+describe('choosePlan with a staying piece (docs/spikes/salon-locked.md)', () => {
+  const frames = [item('a', 16 * IN, 20 * IN), item('b', 8 * IN, 10 * IN)];
+  const zone = rect(0, 0, 144 * IN, 96 * IN);
+  const planWith = (...obs: ReturnType<typeof obstacle>[]) => choosePlan(makeEnv(obs, zone, { gap: sx(32), anchorY: sx(57 * IN) }), frames);
+  // A 24" x 24" piece on the wall's center line, hung high: centered on 74", its keep-out starts at 60" and misses the 57" anchor.
+  const high = rect(60 * IN, 62 * IN, 24 * IN, 24 * IN);
+
+  it('a wall with no piece is planned exactly as basePlan plans it', () => {
+    for (const f of fixtures.filter((x) => x.obstacles.every((o) => o.role !== 'piece'))) {
+      const env = makeEnv(f.obstacles, f.zone, { gap: sx(32), anchorY: sx(57 * IN) });
+      expect(choosePlan(env, f.items)).toEqual(basePlan(env, f.items));
+    }
+  });
+
+  it('a piece on the natural anchor is the centerpiece exactly as any large obstacle there is (the TV wall)', () => {
+    const { plan } = planOf(salonTv);
+    expect(salonTv.obstacles[0]!.role).toBe('piece');
+    const plain = planOf({ ...salonTv, obstacles: withoutRoles(salonTv.obstacles) }).plan;
+    expect({ ...plan, center: { ...plan.center, piece: false } }).toEqual(plain);
+    expect(planOf(salonPieceCentered).plan).toMatchObject({ mode: 'centerpiece', axisX: 72 * IN, anchorY: 57 * IN });
+  });
+
+  it('a piece on the center line above the anchor, with room both sides, is the centerpiece, at its own mid-height', () => {
+    const p = planWith(piece('mirror', high, 32));
+    expect(p).toMatchObject({ mode: 'centerpiece', axisX: 72 * IN, anchorY: 74 * IN, region: zone });
+    expect(p.center?.id).toBe('mirror');
+    // The same rectangle as a plain obstacle or as a void is not: the cluster goes in the clear wall below it, as before.
+    expect(planWith(obstacle('mirror', high, 32)).mode).toBe('region');
+    expect(planWith(voidArea('mirror', high, 32)).mode).toBe('region');
+  });
+
+  it('of two pieces on the center line, the larger is the centerpiece, whichever comes first', () => {
+    const low = piece('low', rect(62 * IN, 20 * IN, 20 * IN, 16 * IN), 32);
+    const mirror = piece('mirror', high, 32);
+    expect(planWith(low, mirror).center?.id).toBe('mirror');
+    expect(planWith(mirror, low).center?.id).toBe('mirror');
+  });
+
+  it('not when another obstacle already holds the natural anchor, nor without room for a frame on both sides', () => {
+    // A wide band across the anchor with no room beside it: rule one passes it over, and the piece above it may not take the anchor.
+    const band = obstacle('band', rect(-10, 50 * IN, 200 * IN, 10 * IN), 0);
+    expect(planWith(band, piece('mirror', high, 32)).mode).not.toBe('centerpiece');
+    // A keep-clear void on the anchor holds it too.
+    const hole = voidArea('hole', rect(64 * IN, 50 * IN, 16 * IN, 14 * IN));
+    expect(planWith(hole, piece('mirror', high, 32)).mode).not.toBe('centerpiece');
+    // A piece across nearly the whole wall leaves no room for the narrowest frame on one side.
+    expect(planWith(piece('wide', rect(4 * IN, 62 * IN, 136 * IN, 20 * IN), 32)).mode).not.toBe('centerpiece');
+  });
+
+  it('beside: a piece at eye level whose keep-out bounds the region stands the cluster against it, on that side', () => {
+    const left = planWith(piece('art', rect(10 * IN, 40 * IN, 30 * IN, 40 * IN), 32));
+    expect(left).toMatchObject({ mode: 'beside', side: 1, axisX: 25 * IN });
+    expect(left.region.x).toBe(40 * IN + 32);
+    expect(left.center?.id).toBe('art');
+    const rightSide = planWith(piece('art', rect(104 * IN, 40 * IN, 30 * IN, 40 * IN), 32));
+    expect(rightSide).toMatchObject({ mode: 'beside', side: -1 });
+    expect(rightSide.region.x + rightSide.region.w).toBe(104 * IN - 32);
+    // The plain region plan is kept underneath: its region and anchor height.
+    const env = makeEnv([piece('art', rect(10 * IN, 40 * IN, 30 * IN, 40 * IN), 32)], zone, { gap: sx(32), anchorY: sx(57 * IN) });
+    const base = basePlan(env, frames);
+    expect(left).toEqual({ ...base, mode: 'beside', axisX: 25 * IN, center: env.fixtures[0], side: 1 });
+  });
+
+  it('beside: not for a void, a plain obstacle, a piece off the anchor height, or one that does not bound the region', () => {
+    const art = rect(10 * IN, 40 * IN, 30 * IN, 40 * IN);
+    expect(planWith(obstacle('art', art, 32)).mode).toBe('region');
+    expect(planWith(voidArea('art', art, 32)).mode).toBe('region');
+    // Low on the wall, below the anchor height even with its clearance: furniture, not a partner.
+    expect(planWith(piece('low', rect(10 * IN, 4 * IN, 30 * IN, 30 * IN), 32)).mode).toBe('region');
+    // A small piece never steers the plan.
+    expect(planWith(piece('small', rect(10 * IN, 50 * IN, 8 * IN, 10 * IN), 32)).mode).toBe('region');
+    // A large piece away from the region: the region is bounded by the larger door keep-out.
+    const door = obstacle('door', rect(100 * IN, 0, 40 * IN, 84 * IN), 48);
+    const far = planWith(door, piece('art', rect(20 * IN, 72 * IN, 14 * IN, 14 * IN), 0));
+    expect(far.mode).toBe('region');
+  });
+
+  it('the default room TV, hard against the left end of its area, is a piece the cluster stands beside', () => {
+    const { plan } = planOf(salonRoomTvEight);
+    expect(plan).toMatchObject({ mode: 'beside', side: 1 });
+    expect(plan.center?.id).toBe('tv');
+    // The stretch right of the TV's keep-out.
+    expect(plan.region.x).toBe(2936 + 778 + 6 * IN);
+    expect(planOf(salonLockedFrame).plan).toMatchObject({ mode: 'beside', side: 1 });
+    expect(planOf(salonPieceAtEnd).plan).toMatchObject({ mode: 'beside', side: 1 });
+  });
+
+  it('basePlan, which Symmetric uses, never reads the piece role', () => {
+    for (const f of [salonRoomTvEight, salonLockedFrame, salonPieceAtEnd]) {
+      const env = makeEnv(f.obstacles, f.zone, { gap: sx(32), anchorY: sx(57 * IN) });
+      const plain = makeEnv(withoutRoles(f.obstacles), f.zone, { gap: sx(32), anchorY: sx(57 * IN) });
+      expect(basePlan(env, f.items)).toEqual({ ...basePlan(plain, f.items), center: null });
+      expect(basePlan(env, f.items).mode).toBe('region');
+    }
+  });
+});
+
+describe('rowAbove', () => {
+  const frames = [item('a', 8 * IN, 10 * IN)];
+  const zone = rect(0, 0, 144 * IN, 96 * IN);
+  const planWith = (...obs: ReturnType<typeof obstacle>[]) => {
+    const env = makeEnv(obs, zone, { gap: sx(32), anchorY: sx(57 * IN) });
+    return { env, plan: choosePlan(env, frames) };
+  };
+
+  it('a short centerpiece has a row above; a door does not; a region plan has no piece to go above', () => {
+    const tv = planWith(obstacle('tv', rect(48 * IN, 44 * IN, 48 * IN, 28 * IN), 32));
+    expect(rowAbove(tv.env, tv.plan, frames)).toBe(true);
+    const door = planWith(obstacle('door', rect(54 * IN, 0, 36 * IN, 80 * IN), 32));
+    expect(rowAbove(door.env, door.plan, frames)).toBe(false);
+    const clear = planWith();
+    expect(rowAbove(clear.env, clear.plan, frames)).toBe(false);
+  });
+
+  it('beside a piece, only when the piece hangs low: its middle under the anchor height', () => {
+    const low = planWith(piece('tv', rect(4 * IN, 30 * IN, 48 * IN, 28 * IN), 96));
+    expect(low.plan.mode).toBe('beside');
+    expect(rowAbove(low.env, low.plan, frames)).toBe(true);
+    const eye = planWith(piece('art', rect(4 * IN, 43 * IN, 48 * IN, 28 * IN), 32));
+    expect(eye.plan.mode).toBe('beside');
+    expect(rowAbove(eye.env, eye.plan, frames)).toBe(false);
   });
 });

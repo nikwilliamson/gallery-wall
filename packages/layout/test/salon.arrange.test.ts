@@ -1,11 +1,11 @@
 import { rect } from '@salon/geometry';
 import { describe, expect, it } from 'vitest';
-import { arrangeAround, arrangeCluster, isValid, layBand, middleOut, seat, toFrames, type Spot } from '../src/salon/arrange';
+import { arrangeAround, arrangeCluster, isValid, layBand, middleOut, seat, seatBeside, toFrames, type Spot } from '../src/salon/arrange';
 import { shelve, type Size } from '../src/salon/bands';
 import type { PlacedItem } from '../src/salon/blocks';
 import { boundsOf, top } from '../src/salon/box';
 import { choosePlan, type Plan } from '../src/salon/plan';
-import { envOf, GAP, IN, item, obstacle, SQUARE } from './salon.helpers';
+import { envOf, GAP, IN, item, obstacle, piece, SQUARE } from './salon.helpers';
 
 const size = (w: number, h: number): Size => ({ w, h });
 const at = (spots: readonly Spot[], id: number): Spot => spots.find((s) => s.id === id)!;
@@ -183,5 +183,104 @@ describe('seat', () => {
   it('gives up when neither way is clear, and never slides sideways', () => {
     const boxedIn = envOf([obstacle('switch', rect(780, 760, 40, 60), 20)]);
     expect(seat(frames, boxedIn, plan(rect(0, 640, 1600, 320)))).toBeNull();
+  });
+});
+
+describe('arrangeAround beside a piece', () => {
+  // A 40" x 22" piece at the left of the square zone, its middle under the anchor height, 6" clearance.
+  const tv = piece('tv', rect(10 * IN, 34 * IN, 40 * IN, 22 * IN), 96);
+  const env = envOf([tv], SQUARE, { anchorY: 57 * IN });
+  const plan = choosePlan(env, [item('a', 160, 320)]);
+  const center = plan.center!;
+  const sizes = [size(160, 320), size(160, 200), size(120, 100), size(100, 120), size(100, 100)];
+  const flipped = sizes.map((s) => size(s.h, s.w));
+  const items = sizes.map((s, i) => item(`p${i}`, s.w, s.h));
+  const keepRight = 50 * IN + 96;
+
+  it('stands the columns on the piece\'s bottom line, against its keep-out on the open side', () => {
+    expect(plan).toMatchObject({ mode: 'beside', side: 1 });
+    const parts = { left: [], right: [shelve(sizes, [0], GAP, 2), shelve(sizes, [1], GAP, 2)], above: null };
+    const out = arrangeAround(env, center, 0, parts, sizes, flipped, 1);
+    expect(at(out, 0)).toEqual({ id: 0, x: keepRight, y: 34 * IN });
+    expect(at(out, 1)).toEqual({ id: 1, x: keepRight + 160 + 32, y: 34 * IN });
+    expect(isValid(toFrames(out, items, false), env)).toBe(true);
+  });
+
+  it('starts the row above at the piece\'s far edge, or with `rowNear` a gap short of the columns', () => {
+    const parts = { left: [], right: [shelve(sizes, [0], GAP, 2)], above: shelve(flipped, [2, 3, 4], GAP, 2) };
+    const far = arrangeAround(env, center, 0, parts, sizes, flipped, 1);
+    const row = (out: Spot[]): Spot[] => [2, 3, 4].map((id) => at(out, id));
+    expect(Math.min(...row(far).map((s) => s.x))).toBe(10 * IN);
+    for (const s of row(far)) expect(s.y).toBe(56 * IN + 96);
+    // The row is 384 long and stops short of the column: its near end a gap before the keep-out's edge.
+    const near = arrangeAround(env, center, 0, parts, sizes, flipped, 1, true);
+    expect(Math.max(...row(near).map((s) => s.x + sizes[s.id]!.w))).toBe(keepRight - 32);
+    expect(isValid(toFrames(near, items, false), env)).toBe(true);
+  });
+
+  it('with `rowNear`, a row that runs over the columns ends on their outer edge', () => {
+    // 800 long: more than the 704 from the piece's far edge to a gap short of the column.
+    const long = [size(160, 200), size(800, 100)];
+    const longFlipped = long.map((s) => size(s.h, s.w));
+    const parts = { left: [], right: [shelve(long, [0], GAP, 2)], above: shelve(longFlipped, [1], GAP, 2) };
+    const out = arrangeAround(env, center, 0, parts, long, longFlipped, 1, true);
+    expect(at(out, 1).x + 800).toBe(keepRight + 160);
+  });
+
+  it('on the left of a piece the row ends at the piece\'s far edge, and with `rowNear` starts on the columns\' outer edge', () => {
+    const rightTv = piece('tv', rect(900, 34 * IN, 40 * IN, 22 * IN), 96);
+    const leftEnv = envOf([rightTv], SQUARE, { anchorY: 57 * IN });
+    const leftPlan = choosePlan(leftEnv, [item('a', 160, 320)]);
+    expect(leftPlan).toMatchObject({ mode: 'beside', side: -1 });
+    const long = [size(160, 200), size(800, 100)];
+    const longFlipped = long.map((s) => size(s.h, s.w));
+    const parts = { left: [shelve(long, [0], GAP, 2)], right: [], above: shelve(longFlipped, [1], GAP, 2) };
+    const far = arrangeAround(leftEnv, leftPlan.center!, 0, parts, long, longFlipped, -1);
+    expect(at(far, 1).x + 800).toBe(900 + 40 * IN);
+    expect(at(far, 0).x).toBe(900 - 96 - 160);
+    const near = arrangeAround(leftEnv, leftPlan.center!, 0, parts, long, longFlipped, -1, true);
+    expect(at(near, 1).x).toBe(900 - 96 - 160);
+    const short = { left: [shelve(long, [0], GAP, 2)], right: [], above: shelve(flipped, [2, 3], GAP, 2) };
+    const nearShort = arrangeAround(leftEnv, leftPlan.center!, 0, short, sizes, flipped, -1, true);
+    expect(Math.min(...[2, 3].map((id) => at(nearShort, id).x))).toBe(900 - 96 + 32);
+  });
+});
+
+describe('seatBeside', () => {
+  const art = piece('art', rect(10 * IN, 40 * IN, 30 * IN, 20 * IN), 32);
+  const env = envOf([art], SQUARE, { anchorY: 50 * IN });
+  const plan = choosePlan(env, [item('a', 200, 200)]);
+  const k = 40 * IN + 32;
+  const frames = (h: number): PlacedItem[] => [
+    { item: item('a', 200, h), x: 0, y: 0, w: 200, h },
+    { item: item('b', 200, h), x: 232, y: 0, w: 200, h },
+  ];
+
+  it('stands the cluster against the piece\'s keep-out with its bottom, middle or top on the piece\'s line', () => {
+    expect(plan).toMatchObject({ mode: 'beside', side: 1 });
+    const bottom = boundsOf(seatBeside(frames(200), env, plan, -1)!)!;
+    expect(bottom).toEqual({ x: k, y: 40 * IN, w: 432, h: 200 });
+    expect(boundsOf(seatBeside(frames(200), env, plan, 1)!)!.y).toBe(60 * IN - 200);
+    expect(boundsOf(seatBeside(frames(200), env, plan, 0)!)!.y).toBe(50 * IN - 100);
+  });
+
+  it('holds it inside the zone, slides it off a small obstacle, and gives up when it cannot', () => {
+    // 1200 tall from the piece's top line down would leave the zone: it is held at the zone's bottom.
+    expect(boundsOf(seatBeside(frames(1200), env, plan, 1)!)!.y).toBe(0);
+    const sw = envOf([art, obstacle('switch', rect(k + 220, 40 * IN + 20, 40, 60), 20)], SQUARE, { anchorY: 50 * IN });
+    const slid = seatBeside(frames(200), sw, choosePlan(sw, [item('a', 200, 200)]), -1)!;
+    expect(isValid(slid, sw)).toBe(true);
+    expect(boundsOf(slid)!.x).toBe(k);
+    expect(seatBeside(frames(1700), env, plan, 0)).toBeNull();
+    expect(seatBeside([], env, plan, 0)).toBeNull();
+    // Not beside a piece: nothing to stand against.
+    expect(seatBeside(frames(200), envOf(), choosePlan(envOf(), [item('a', 200, 200)]), 0)).toBeNull();
+  });
+
+  it('on the left of a piece the cluster\'s right edge is at the keep-out', () => {
+    const leftEnv = envOf([piece('art', rect(1200, 40 * IN, 30 * IN, 20 * IN), 32)], SQUARE, { anchorY: 50 * IN });
+    const leftPlan = choosePlan(leftEnv, [item('a', 200, 200)]);
+    const bb = boundsOf(seatBeside(frames(200), leftEnv, leftPlan, -1)!)!;
+    expect(bb.x + bb.w).toBe(1200 - 32);
   });
 });

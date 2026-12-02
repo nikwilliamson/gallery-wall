@@ -4,6 +4,7 @@
  * never moves anything.
  */
 import type { Draft } from 'immer';
+import { areaOf } from '../../doc/areas';
 import { groupOf } from '../../doc/groups';
 import { itemName } from '../../doc/items';
 import { DEFAULT_POSITION_REF, positionRefOf, type Axis } from '../../doc/position';
@@ -21,14 +22,15 @@ const VERTICAL_PHRASE: Record<VerticalRef, string> = {
   center: 'by its center, from the floor',
 };
 
-/** The piece's, group's or fixture's name, or null when `id` names none of them. */
+/** The piece's, group's, fixture's or area's name, or null when `id` names none of them. */
 function nameOf(doc: WallDoc, id: string): string | null {
   const item = Object.hasOwn(doc.items, id) ? doc.items[id as ItemId] : undefined;
   if (item !== undefined) return itemName(item);
   const group = groupOf(doc, id);
   if (group !== undefined) return group.name;
   const fixture = Object.hasOwn(doc.fixtures, id) ? doc.fixtures[id as FixtureId] : undefined;
-  return fixture?.label ?? null;
+  if (fixture !== undefined) return fixture.label;
+  return areaOf(doc, id)?.name ?? null;
 }
 
 /**

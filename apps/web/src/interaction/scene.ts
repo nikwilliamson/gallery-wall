@@ -4,6 +4,7 @@
  */
 import { fixtureRect, wallBounds } from '@salon/geometry';
 import type { Box } from '../canvas/viewport';
+import { areaList } from '../doc/areas';
 import { fixtureBody, fixtureList, POSITION_QUANTUM } from '../doc/fixtures';
 import { unitOf } from '../doc/groups';
 import { itemList } from '../doc/items';
@@ -11,12 +12,17 @@ import type { WallDoc } from '../doc/types';
 import { canEditFixtures, liveEnteredGroup, PLANNING, resolveClick, resolveDoubleClick, type WallEditAccess } from './selection';
 import { snapSourceOf, type SnapSource } from './snap';
 
-export type PieceKind = 'item' | 'fixture';
+/**
+ * `'area'`: a layout or keep-clear area. It is pressed by its outline or its name tab only,
+ * is selected and dragged on its own (never with pieces, never by a marquee), stays wholly
+ * on the wall, and moves nothing but itself: the pieces inside it stay where they are.
+ */
+export type PieceKind = 'item' | 'fixture' | 'area';
 
 export interface ScenePiece {
   readonly id: string;
   readonly kind: PieceKind;
-  /** Wall coordinates: an item's rect, or a fixture's body (the opening, without casing). */
+  /** Wall coordinates: an item's rect, a fixture's body (the opening, without casing), or an area's rect. */
   readonly rect: Box;
   /**
    * A locked piece can be selected but not moved: a locked item (SEL-1), and every fixture
@@ -57,7 +63,7 @@ export interface ScenePiece {
 }
 
 export interface Scene {
-  /** Gallery items back to front, then fixtures. */
+  /** Gallery items back to front, then fixtures, then areas. */
   readonly pieces: readonly ScenePiece[];
   readonly wall: Box;
   /** Moved positions land on multiples of this (2 = 1/8"). */
@@ -85,6 +91,9 @@ export const EMPTY_SCENE: Scene = { pieces: [], wall: { x: 0, y: 0, w: 0, h: 0 }
  * An item's `locked` is its unit's: its own effective lock when it is picked alone, and
  * for a piece of a group, whether any piece of that group is effectively locked (LOCK-2).
  * A piece on a locked shelf is effectively locked too.
+ *
+ * Areas are part of the plan, not of the wall: they move and resize while planning, as
+ * gallery pieces do, and nothing locks them.
  */
 export function sceneOf(doc: WallDoc, setup: WallEditAccess = PLANNING, enteredGroupId: string | null = null): Scene {
   const fixturesLocked = !canEditFixtures(setup);
@@ -127,5 +136,6 @@ export function sceneOf(doc: WallDoc, setup: WallEditAccess = PLANNING, enteredG
       ...(f.type !== 'fixture' && f.casingWidth > 0 ? { outer: fixtureRect(f) } : {}),
     }),
   );
-  return { pieces: [...items, ...fixtures], wall: wallBounds(doc.wall), quantum: POSITION_QUANTUM, snap: snapSourceOf(doc), ...(entered === null ? {} : { entered }) };
+  const areas = areaList(doc).map((area): ScenePiece => ({ id: area.id, kind: 'area', rect: area.rect, locked: false, axes: 'xy' }));
+  return { pieces: [...items, ...fixtures, ...areas], wall: wallBounds(doc.wall), quantum: POSITION_QUANTUM, snap: snapSourceOf(doc), ...(entered === null ? {} : { entered }) };
 }

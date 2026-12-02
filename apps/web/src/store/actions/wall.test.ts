@@ -63,9 +63,11 @@ describe('wall actions', () => {
     setConstraints(store, { edgeMargin: inches(4) });
     setConstraints(store, { fixtureClearance: inches(2) });
     setConstraints(store, { centerlineHeight: inches(60) });
+    setConstraints(store, { ceilingMargin: inches(10) });
     expect(store.getState().doc.constraints).toEqual({
       minGap: inches(1.5),
       edgeMargin: inches(4),
+      ceilingMargin: inches(10),
       fixtureClearance: inches(2),
       centerlineHeight: inches(60),
     });
@@ -74,6 +76,7 @@ describe('wall actions', () => {
       'Set edge margin',
       'Set fixture clearance',
       'Set centerline height',
+      'Set ceiling margin',
     ]);
   });
 

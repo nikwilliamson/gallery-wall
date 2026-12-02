@@ -17,10 +17,11 @@ import {
   type Sx,
 } from '@salon/geometry';
 import type { Box, Point } from '../canvas/viewport';
+import { areaList } from '../doc/areas';
 import { fixtureBody, fixtureList } from '../doc/fixtures';
 import { itemList } from '../doc/items';
 import { selectLayoutArea } from '../doc/selectors';
-import type { Fixture, FixtureId, ItemId, WallDoc } from '../doc/types';
+import type { Fixture, FixtureId, ItemId, LayoutAreaDoc, WallDoc } from '../doc/types';
 import { limitDelta, type MoveLimits } from './move';
 import type { Scene } from './scene';
 
@@ -46,11 +47,14 @@ export interface SnapSource {
   readonly centerlineHeight: Sx;
   readonly minGap: Sx;
   readonly fixtureClearance: Sx;
+  /** The areas drawn on the wall, layout and keep-clear, in order. Left out: none. */
+  readonly areas?: ReadonlyArray<Placed & { readonly kind: LayoutAreaDoc['kind'] }>;
 }
 
 export function snapSourceOf(doc: WallDoc): SnapSource {
   return {
     fixtures: fixtureList(doc).map((f) => ({ id: f.id, rect: fixtureRect(f) })),
+    areas: areaList(doc).map((area) => ({ id: area.id, rect: area.rect, kind: area.kind })),
     layoutArea: selectLayoutArea(doc),
     centerlineHeight: doc.constraints.centerlineHeight,
     minGap: doc.constraints.minGap,
@@ -102,6 +106,9 @@ export interface SnapContext {
 
 const NO_GUIDES: readonly SnapGuide[] = [];
 
+/** The source id the wall's own edges go by when a moving area snaps to them. */
+export const WALL_SOURCE_ID = 'wall';
+
 const toRect = (b: Box): Rect => ({ x: sx(b.x), y: sx(b.y), w: sx(b.w), h: sx(b.h) });
 
 /**
@@ -112,7 +119,8 @@ const toRect = (b: Box): Rect => ({ x: sx(b.x), y: sx(b.y), w: sx(b.w), h: sx(b.
  * WHAT MOVES DECIDES WHAT IT SNAPS TO.
  * - Gallery pieces (alone, or with wall features alongside): the other pieces' edges and
  *   centers and the standard gap from them, every wall feature's outer edges (casing
- *   included), the wall's center, the layout area and the centerline. A shelf that is
+ *   included), the wall's center, the layout area, the edges and centers of the layout
+ *   areas drawn on the wall (not the keep-clear ones) and the centerline. A shelf that is
  *   staying put offers its top surface to the moving box's bottom edge ('shelf-top'), which
  *   is how a piece is set down on it (A-12). Not while a shelf is one of the things moving:
  *   a shelf never sits on a shelf.
@@ -122,6 +130,10 @@ const toRect = (b: Box): Rect => ({ x: sx(b.x), y: sx(b.y), w: sx(b.w), h: sx(b.
  *   wall's center, the layout area and the centerline. No standard-gap candidates: there is
  *   no rule for how far apart two wall features go, so a sticky gap between them would be
  *   noise.
+ * - An area alone (`kind: 'area'`): the wall's edges and center, the layout area, the
+ *   centerline, every wall feature's outer edges, and the other areas' edges and centers,
+ *   of either kind. Not the gallery pieces: an area is drawn round pieces, not lined up
+ *   with them. Its gap readouts measure to the wall only, with no rule to judge them by.
  */
 export function snapContext(scene: Scene, movingIds: readonly string[], copy: boolean): SnapContext | null {
   const source = scene.snap;
@@ -131,6 +143,7 @@ export function snapContext(scene: Scene, movingIds: readonly string[], copy: bo
   const outer = new Map(source.fixtures.map((f) => [f.id, f.rect]));
   /** How far a fixture's keep-out reaches past its body: its casing width. */
   const casingOf = (id: string, body: Box): number => Math.max(0, body.x - (outer.get(id)?.x ?? body.x));
+  const areasOnly = !copy && movers.length > 0 && movers.every((p) => p.kind === 'area');
   const featuresOnly = !copy && movers.length > 0 && movers.every((p) => p.kind === 'fixture');
   const only = movers.length === 1 ? movers[0] : undefined;
   const subject: Subject = featuresOnly ? { kind: 'feature', casing: only === undefined ? 0 : casingOf(only.id, only.rect) } : PIECE_SUBJECT;
@@ -140,6 +153,14 @@ export function snapContext(scene: Scene, movingIds: readonly string[], copy: bo
   const statics: Target[] = [...pieces.map((p) => ({ ...p, kind: 'piece' as const, casing: 0 })), ...features.map((f) => ({ ...f, kind: 'feature' as const }))];
   const wall = toRect(scene.wall);
   const shared = { wall, layoutArea: source.layoutArea, centerlineHeight: source.centerlineHeight };
+  const rules = { minGap: source.minGap, fixtureClearance: source.fixtureClearance };
+  const areas = (source.areas ?? []).filter((area) => !moving.has(area.id));
+  if (areasOnly) {
+    // The wall's own edges are lines too, given as one more edges-only source.
+    const edges = [...source.fixtures, { id: WALL_SOURCE_ID, rect: wall }];
+    const index = buildSnapIndex({ ...shared, neighbors: [], fixtures: edges, areas: areas.map(({ id, rect }) => ({ id, rect })), minGap: sx(0) });
+    return { index, statics: [], wall, subject: PIECE_SUBJECT, rules };
+  }
   const movesShelf = scene.pieces.some((p) => p.shelf === true && movingIds.includes(p.id));
   const index = featuresOnly
     ? buildSnapIndex({ ...shared, neighbors: features.map(({ id, rect }) => ({ id, rect })), fixtures: pieces, minGap: sx(0) })
@@ -148,9 +169,10 @@ export function snapContext(scene: Scene, movingIds: readonly string[], copy: bo
         neighbors: pieces,
         shelves: movesShelf ? [] : staying.filter((p) => p.shelf === true).map((p) => ({ id: p.id, rect: toRect(p.rect) })),
         fixtures: source.fixtures.filter((f) => !moving.has(f.id)),
+        areas: areas.filter((area) => area.kind === 'layout').map(({ id, rect }) => ({ id, rect })),
         minGap: source.minGap,
       });
-  return { index, statics, wall, subject, rules: { minGap: source.minGap, fixtureClearance: source.fixtureClearance } };
+  return { index, statics, wall, subject, rules };
 }
 
 export interface Snapped {

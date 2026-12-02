@@ -50,6 +50,23 @@ describe('buildSnapIndex', () => {
     expect(lines.filter((l) => l.kind === 'area-edge').map((l) => `${l.axis}${l.pos2 / 2}`)).toEqual(['x48', 'x2256', 'y128', 'y1488']);
     expect(lines.filter((l) => l.kind === 'area-center').map((l) => `${l.axis}${l.pos2 / 2}`)).toEqual(['x1152', 'y808']);
   });
+
+  it('adds each area given its edges and center, named by its id, and a box snaps to them', () => {
+    const idx = buildSnapIndex({ neighbors: [], fixtures: [], areas: [box('area-1', 200, 300, 400, 200)], wall, layoutArea: null, centerlineHeight: sx(912), minGap: GAP });
+    const lines = snapLines(idx).filter((l) => l.kind === 'area-edge' || l.kind === 'area-center');
+    expect(lines.map((l) => `${l.kind}:${l.axis}${l.pos2 / 2}:${l.sourceId ?? ''}`)).toEqual([
+      'area-edge:x200:area-1',
+      'area-center:x400:area-1',
+      'area-edge:x600:area-1',
+      'area-edge:y300:area-1',
+      'area-center:y400:area-1',
+      'area-edge:y500:area-1',
+    ]);
+    // A box whose left edge is 4 short of the area's left edge goes onto it.
+    const moved = snapMove(rect(196, 1000, 100, 100), idx, T, sx(2));
+    expect(moved.dx).toBe(4);
+    expect(guideOf(moved.guides, 'area-edge', 'x')).toHaveLength(1);
+  });
 });
 
 describe('snapMove: edges', () => {

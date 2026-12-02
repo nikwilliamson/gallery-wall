@@ -8,7 +8,12 @@
  * - `wall`: committed while the wall was open for editing (Edit wall, or onboarding's room
  *   step), or changing the wall, its trim, the spacing rules or a wall feature wherever it
  *   was committed from (`doc.wall`, `doc.constraints`, `doc.fixtures`);
- * - `planning`: everything else.
+ * - `planning`: everything else. Layout and keep-clear areas (`doc.areas`, `doc.areaOrder`)
+ *   are part of the plan, not of the wall: a commit that changes nothing but areas (adding,
+ *   moving, resizing, renaming or removing one, its layout settings, the suggested areas) is
+ *   a planning edit wherever it was committed from, so it is undone while planning.
+ * Every field of the doc is given one of these in `FIELD_MODES`, so a new field has to be
+ * placed when it is added.
  * The tag is kept against the entry object itself. The store never copies an entry: undo
  * and redo move the same object from one stack to the other, so its tag goes with it, and
  * a tag dies with its entry (`replaceDoc` drops both stacks). A commit that folds into the
@@ -23,6 +28,7 @@
  *
  * No React here. `useHistoryModes.ts` has the app's one instance and the hook.
  */
+import type { WallDoc } from '../doc/types';
 import type { DocState, DocStore, HistoryEntry } from './docStore';
 
 export type HistoryMode = 'wall' | 'planning';
@@ -34,12 +40,52 @@ export interface WallOpenStore {
   getState(): { readonly open: boolean };
 }
 
-/** The parts of the doc that are the wall: a commit that touches any of them is a wall edit. */
-const WALL_PATHS: ReadonlySet<string | number> = new Set(['wall', 'constraints', 'fixtures']);
+/**
+ * Which mode a change to each field of the doc belongs to:
+ * - `wall`: the wall, its trim, the spacing rules (the ceiling margin among them) and wall
+ *   features. A commit that touches any of these is a wall edit, wherever it came from.
+ * - `planning`: the areas. A commit that touches nothing else (besides `updatedAt`) is a
+ *   planning edit, wherever it came from.
+ * - `either`: the mode the commit was made in decides (pieces, groups, the name, ...).
+ */
+export const FIELD_MODES: Readonly<Record<keyof WallDoc, HistoryMode | 'either'>> = {
+  schemaVersion: 'either',
+  id: 'either',
+  name: 'either',
+  createdAt: 'either',
+  updatedAt: 'either',
+  displayUnit: 'either',
+  wall: 'wall',
+  constraints: 'wall',
+  fixtures: 'wall',
+  items: 'either',
+  itemOrder: 'either',
+  groups: 'either',
+  areas: 'planning',
+  areaOrder: 'planning',
+  zone: 'either',
+  hangGuide: 'either',
+  positionRefs: 'either',
+};
+
+const modeOfField = (field: string | number | undefined): HistoryMode | 'either' | undefined =>
+  typeof field === 'string' && Object.hasOwn(FIELD_MODES, field) ? FIELD_MODES[field as keyof WallDoc] : undefined;
 
 /** Whether the entry's patches change the wall, its trim, the spacing rules or a wall feature. */
 export function changesWall(entry: Pick<HistoryEntry, 'patches'>): boolean {
-  return entry.patches.some((patch) => patch.path.length === 0 || WALL_PATHS.has(patch.path[0] as string | number));
+  return entry.patches.some((patch) => patch.path.length === 0 || modeOfField(patch.path[0]) === 'wall');
+}
+
+/**
+ * Whether the entry changes the areas and nothing else of note: `updatedAt` is only the time,
+ * and an area's own position reference (`positionRefs`, by its id: `isArea`) is the area's.
+ */
+export function changesOnlyPlan(entry: Pick<HistoryEntry, 'patches'>, isArea: (id: string) => boolean = () => false): boolean {
+  const ofNote = entry.patches.filter((patch) => patch.path[0] !== 'updatedAt');
+  return (
+    ofNote.length > 0 &&
+    ofNote.every((patch) => modeOfField(patch.path[0]) === 'planning' || (patch.path[0] === 'positionRefs' && typeof patch.path[1] === 'string' && isArea(patch.path[1])))
+  );
 }
 
 export const REFUSALS: Record<HistoryMode, Record<HistoryDirection, string>> = {
@@ -87,7 +133,9 @@ export function createHistoryModes(doc: DocStore, wallEdit: WallOpenStore): Hist
     const absorbed = prev.undoStack.slice(next.undoStack.length - 1).filter((entry) => !next.undoStack.includes(entry));
     // `mergeLast` does not touch the doc: nothing was committed, so the mode now says nothing.
     const committed = next.doc !== prev.doc;
-    const wall = absorbed.some((entry) => modeOf(entry) === 'wall') || (committed && (currentMode() === 'wall' || changesWall(top)));
+    const wall =
+      absorbed.some((entry) => modeOf(entry) === 'wall') ||
+      (committed && (changesWall(top) || (currentMode() === 'wall' && !changesOnlyPlan(top, (id) => Object.hasOwn(prev.doc.areas, id) || Object.hasOwn(next.doc.areas, id)))));
     tags.set(top, wall ? 'wall' : 'planning');
   };
   const dispose = doc.subscribe(watch);

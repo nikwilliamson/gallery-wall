@@ -16,6 +16,8 @@ export const FIELD_LABEL = 'text-xs leading-tight font-normal text-muted-foregro
  *
  * A `value` of null is "Mixed": several pieces are selected and they differ. The box is
  * empty with "Mixed" as its placeholder, and stays that way unless something is typed.
+ * With `emptyText`, null is instead a setting left empty (an area's own gap), and the
+ * placeholder says what is used in its place.
  */
 export function LengthField({
   label,
@@ -28,6 +30,7 @@ export function LengthField({
   validate,
   disabled = false,
   before,
+  emptyText,
 }: {
   label: string;
   /** Null: the selected pieces differ, and the field reads "Mixed". */
@@ -54,6 +57,8 @@ export function LengthField({
    * is stacked: the label on a line of its own, then this control and the input side by side.
    */
   before?: ReactNode;
+  /** What an empty field (`value` null) stands for, as its placeholder, in place of "Mixed". */
+  emptyText?: string;
 }) {
   const id = useId();
   const [draft, setDraft] = useState<string | null>(null);
@@ -88,8 +93,8 @@ export function LengthField({
     <Input
       id={id}
       value={draft ?? (value === null ? '' : formatDocLength(value, unit))}
-      placeholder={value === null ? 'Mixed' : undefined}
-      data-mixed={value === null ? 'true' : undefined}
+      placeholder={value === null ? (emptyText ?? 'Mixed') : undefined}
+      data-mixed={value === null && emptyText === undefined ? 'true' : undefined}
       inputMode="text"
       disabled={disabled}
       autoComplete="off"

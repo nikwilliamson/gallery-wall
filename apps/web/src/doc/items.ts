@@ -6,6 +6,7 @@ import { rect, separation, sx, wallBounds } from '@salon/geometry';
 import { POSITION_QUANTUM, snapToQuantum } from './fixtures';
 import { rotatedPoints } from './objects';
 import { selectKeepOuts, selectLayoutArea } from './selectors';
+import { gapFromTv } from './tv';
 import type { GalleryItem, ItemType, Pt, Rect, Sx, WallDoc } from './types';
 
 /** What each type of item is called, in sentence case. Also the base of its default label. */
@@ -156,13 +157,14 @@ function nearestClearX(startX: number, minX: number, maxX: number, rowY: number,
  * 1/8" grid. The spot it gets is the first of these that exists:
  *   1. the nearest spot to the start, along the row, that is outside every door, window and
  *      fixture's clearance AND at least the minimum gap from every piece already on the
- *      wall, locked or not. So pieces added one after another tile outward from the middle
- *      at the minimum gap (the second beside the first, the third on its other side), and a
- *      new piece does not start out with a collision mark;
+ *      wall, locked or not, and from every TV, locked or not, the larger `TV_CLEARANCE`. So
+ *      pieces added one after another tile outward from the middle at the minimum gap (the
+ *      second beside the first, the third on its other side), and a new piece does not start
+ *      out with a collision mark;
  *   2. failing that (the wall is full), the old rule: outside every wall feature's clearance,
  *      the minimum gap from every LOCKED piece (one that is already hanging, like a mounted
- *      TV), and not square on top of a piece already there (same centre or same top-left
- *      corner);
+ *      TV; from a TV, `TV_CLEARANCE`), and not square on top of a piece already there (same
+ *      centre or same top-left corner);
  *   3. failing that, at least off every door, window, fixture and locked piece, and not
  *      square on a piece.
  * When the row along the centerline has no such spot (a busy wall: doors, a window and a
@@ -199,8 +201,11 @@ export function defaultItemRect(doc: WallDoc, w: Sx, h: Sx): Rect {
     .filter((o) => o.kind !== 'trim')
     .map((o) => ({ rect: o.rect, clearance: o.clearance }));
 
-  // 1. Clear of every wall feature and the minimum gap from every piece.
-  const everything: Blocker[] = [...features, ...pieces.map((p) => ({ rect: p, clearance: minGap }))];
+  // What a piece keeps from one already there: the minimum gap, or from a TV its larger clearance.
+  const pieceBlocker = (item: GalleryItem): Blocker => ({ rect: item.rect, clearance: item.type === 'tv' ? gapFromTv(minGap) : minGap });
+
+  // 1. Clear of every wall feature and the minimum gap (from a TV, its clearance) from every piece.
+  const everything: Blocker[] = [...features, ...items.map(pieceBlocker)];
   for (const rowY of ys) {
     const x = nearestClearX(startX, minX, maxX, rowY, w, h, everything);
     if (x !== null) return rect(sx(x), sx(rowY), w, h);
@@ -210,7 +215,7 @@ export function defaultItemRect(doc: WallDoc, w: Sx, h: Sx): Rect {
   const xs: number[] = [];
   for (let x: number = startX; x <= maxX; x += PLACEMENT_STEP) xs.push(x);
   for (let x = Math.ceil(minX / POSITION_QUANTUM) * POSITION_QUANTUM; x < startX; x += PLACEMENT_STEP) xs.push(x);
-  const blockers: Blocker[] = [...features, ...items.filter((item) => item.locked).map((item) => ({ rect: item.rect, clearance: minGap }))];
+  const blockers: Blocker[] = [...features, ...items.filter((item) => item.locked).map(pieceBlocker)];
   const offPieces = (r: Rect): boolean => !pieces.some((p) => coincides(r, p));
   const tests: Array<(r: Rect) => boolean> = [
     (r) => offPieces(r) && blockers.every((o) => separation(r, o.rect) >= o.clearance),

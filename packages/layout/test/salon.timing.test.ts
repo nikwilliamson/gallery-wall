@@ -6,7 +6,7 @@
  */
 import { rect, sx } from '@salon/geometry';
 import { describe, expect, it } from 'vitest';
-import { distribute, salonClear, salonThirty, salonWindow, type LayoutItem, type LayoutResult } from '../src';
+import { distribute, salonClear, salonLockedFrame, salonThirty, salonWindow, type LayoutItem, type LayoutResult } from '../src';
 import { pack } from '../src/salon/pack';
 import { choosePlan, makeEnv } from '../src/salon/plan';
 import { CALL_EVALUATIONS, FALLBACK_EVALUATIONS } from '../src/salon/tuning';
@@ -41,6 +41,16 @@ describe('salon timing', () => {
     const { items, obstacles, zone } = salonThirty;
     const { times, result } = time(() => distribute(items, obstacles, zone, salonOpts(0)));
     console.log(`salon, 30 frames: median ${median(times).toFixed(1)} ms, max ${Math.max(...times).toFixed(1)} ms over ${RUNS} runs`);
+    expect(result.ok).toBe(true);
+    expect(median(times)).toBeLessThan(5000);
+  });
+
+  it('30 frames beside a staying piece: median under 5 s on any runner (docs/spikes/salon-locked.md)', { timeout: 60_000 }, () => {
+    // The locked 30x40 of wall 12 with the 30 timing frames: a beside plan, which also seats every block at three heights.
+    const { obstacles, zone } = salonLockedFrame;
+    const { times, result } = time(() => distribute(salonThirty.items, obstacles, zone, salonOpts(0)));
+    console.log(`salon, 30 frames beside a piece: median ${median(times).toFixed(1)} ms, max ${Math.max(...times).toFixed(1)} ms over ${RUNS} runs`);
+    expect(choosePlan(makeEnv(obstacles, zone, salonOpts(0)), salonThirty.items).mode).toBe('beside');
     expect(result.ok).toBe(true);
     expect(median(times)).toBeLessThan(5000);
   });

@@ -11,6 +11,10 @@
  *  - Centerpiece plan: one or two columns on each side, plus a row above when
  *    the obstacle is short and the wall has room over it (a TV); nothing goes
  *    above a door.
+ *  - Beside a staying piece: the region plan's clusters, each set against the
+ *    piece with its bottom, middle or top on the piece's line; and a few columns
+ *    on its open side, with a row above a short one that hangs low, the piece
+ *    and the frames making one rectangle (`besideJobs`).
  *
  * A layout that breaks the engine contract (does not fit the region, sits on a
  * switch it cannot slide off) is dropped here, so everything returned is valid.
@@ -19,11 +23,11 @@
  */
 import { createRng } from '../rng';
 import type { LayoutItem } from '../types';
-import { arrangeAround, arrangeCluster, isValid, seat, toFrames } from './arrange';
+import { arrangeAround, arrangeCluster, isValid, seat, seatBeside, toFrames } from './arrange';
 import { partition, shelve, type Band, type BinRole, type Problem, type Size } from './bands';
 import type { PlacedItem } from './blocks';
-import { grow, top } from './box';
-import type { Env, Plan } from './plan';
+import { grow, right, top } from './box';
+import { isShortCenter, rowAbove, type Env, type Fixture, type Plan } from './plan';
 import {
   BAND_ASPECT,
   BAND_ORDER_WORK,
@@ -32,6 +36,9 @@ import {
   BAND_SHAPES_UNTIL,
   BANDED_UNTIL,
   BANDS_EXTRA,
+  BESIDE_COLUMNS,
+  BESIDE_LEVELS,
+  BESIDE_REACH,
   TWIN_SHARE,
   ORDER_JITTER, SIDE_COLUMNS, VARIANT_SEED } from './tuning';
 
@@ -79,6 +86,84 @@ interface Job {
   readonly build: (bands: Band[]) => void;
 }
 
+/**
+ * Beside a piece: one to five columns on its open side standing on its bottom line, and above a
+ * short piece that hangs low (`rowAbove`: a TV) a row starting at its far edge, in the two shapes of
+ * `Beside`: the row over the piece and the columns, or the row over the piece alone with the columns
+ * rising beside it. Either way the piece and the frames make one rectangle. Without a row the columns
+ * are as long as the piece.
+ */
+function besideJobs(
+  env: Env,
+  plan: Plan,
+  piece: Fixture,
+  items: readonly LayoutItem[],
+  sizes: readonly Size[],
+  flipped: readonly Size[],
+  orders: readonly (readonly number[])[],
+  base: Omit<Problem, 'sizes' | 'flipped' | 'bins' | 'maxW' | 'maxH'>,
+  keep: (frames: PlacedItem[] | null) => void,
+): Job[] {
+  const side = plan.side!;
+  const p = piece.box;
+  const keepOut = grow(p, piece.clearance);
+  const short = rowAbove(env, plan, items);
+  const room = side > 0 ? right(env.zone) - right(keepOut) : keepOut.x - env.zone.x;
+  const { gap } = env;
+  let narrowest = Infinity;
+  let halo = 0;
+  let across = 0;
+  for (const s of sizes) {
+    narrowest = Math.min(narrowest, s.w);
+    halo += (s.w + gap) * (s.h + gap);
+    across += s.w + gap;
+  }
+  // Past BAND_SHAPES_UNTIL frames, as for the region's bands, only counts whose columns would come out
+  // near the piece's height: a column of half the frames beside a TV is a tower, never the shape.
+  const near = (count: number): boolean => {
+    if (sizes.length <= BAND_SHAPES_UNTIL) return true;
+    const length = halo / (count * (across / sizes.length));
+    return length >= BESIDE_REACH[0] * p.h && length <= BESIDE_REACH[1] * p.h;
+  };
+  const jobs: Job[] = [];
+  for (const over of short ? [true, false] : [false]) {
+    for (const count of BESIDE_COLUMNS) {
+      const bins: BinRole[] = [...new Array<BinRole>(count).fill(side), ...(short ? (['top'] as const) : [])];
+      // No more columns than there are frames, or than the narrowest frame fills beside the piece.
+      if (bins.length > items.length || count * (narrowest + gap) > room + gap || !near(count)) continue;
+      const problem: Problem = {
+        ...base,
+        sizes,
+        flipped,
+        bins,
+        centerW: p.w + piece.clearance,
+        centerH: p.h,
+        // From the piece's far edge to the end of the zone on the open side.
+        maxW: side > 0 ? right(env.zone) - p.x : right(p) - env.zone.x,
+        maxH: env.zone.h,
+        roomAbove: short ? top(env.zone) - top(keepOut) : 0,
+        beside: { over, clearance: piece.clearance },
+      };
+      const build = (bands: Band[]): void => {
+        const columns = bands.slice(0, count);
+        // Columns that end more than a row apart make a staircase, not the rectangle this shape is for.
+        const lengths = columns.map((b) => b.h);
+        if (Math.max(...lengths) - Math.min(...lengths) > base.rowH) return;
+        const parts = { left: side < 0 ? columns : [], right: side > 0 ? columns : [], above: short ? bands[count]! : null };
+        for (const near of short ? [false, true] : [false]) {
+          const frames = toFrames(arrangeAround(env, piece, p.y + p.h / 2, parts, sizes, flipped, side, near), items, false);
+          // A row pushed up by columns that ran long floats over a hole above the piece: the shape failed, so it is not kept.
+          // Up to two gaps over the keep-out the hole is no more than a wider clearance.
+          const row = frames.filter((f) => f.x < right(p) && f.x + f.w > p.x);
+          if (row.every((f) => f.y <= top(keepOut) + 2 * env.gap)) keep(frames);
+        }
+      };
+      for (const order of orders) jobs.push({ problem, order, build });
+    }
+  }
+  return jobs;
+}
+
 export function bandedLayouts(env: Env, plan: Plan, items: readonly LayoutItem[], budget: { left: number }): PlacedItem[][] {
   const n = items.length;
   if (n < 2 || n > BANDED_UNTIL) return [];
@@ -110,11 +195,11 @@ export function bandedLayouts(env: Env, plan: Plan, items: readonly LayoutItem[]
   const jobs: Job[] = [];
 
   const center = plan.center;
-  if (center !== null) {
+  if (plan.mode === 'centerpiece' && center !== null) {
     const keepOut = grow(center.box, center.clearance);
     const roomAbove = top(env.zone) - top(keepOut);
-    const shortest = items.reduce((m, it) => Math.min(m, it.h), Infinity);
-    const short = center.box.h < env.zone.h / 2 && roomAbove >= shortest;
+    // The same test the greedy targets use: a row goes above a TV, never above a door.
+    const short = isShortCenter(env, center, items);
     const midY = short ? center.box.y + center.box.h / 2 : plan.anchorY;
     for (const [l, r] of SIDE_COLUMNS) {
       const bins: BinRole[] = [...new Array<BinRole>(l).fill(-1), ...new Array<BinRole>(r).fill(1), ...(short ? (['top'] as const) : [])];
@@ -137,19 +222,24 @@ export function bandedLayouts(env: Env, plan: Plan, items: readonly LayoutItem[]
       for (const order of orders) jobs.push({ problem, order, build });
     }
   } else {
+    // A region plan seats each cluster on the region's axis; beside a piece, against the piece at each level.
     const r = plan.region;
+    const besideOf = plan.mode === 'beside' ? center : null;
     for (const [k, flip] of bandShapes(sizes, gap)) {
       const space = flip ? flipped : sizes;
       const problem: Problem = { ...base, sizes: space, flipped: space, bins: new Array<BinRole>(k).fill(0), maxW: flip ? r.h : r.w, maxH: flip ? r.w : r.h };
       orders.forEach((order, o) => {
         const build = (bands: Band[]): void => {
           for (const inward of [true, false]) {
-            keep(seat(toFrames(arrangeCluster(bands, space, gap, q, anchor, o % 2 === 1, inward), items, flip), env, plan));
+            const frames = toFrames(arrangeCluster(bands, space, gap, q, anchor, o % 2 === 1, inward), items, flip);
+            if (besideOf === null) keep(seat(frames, env, plan));
+            else for (const level of BESIDE_LEVELS) keep(seatBeside(frames, env, plan, level));
           }
         };
         jobs.push({ problem, order, build });
       });
     }
+    if (besideOf !== null) jobs.push(...besideJobs(env, plan, besideOf, items, sizes, flipped, orders, base, keep));
   }
 
   // Each partition may spend an equal share of what is left, so a large call thins every search instead of dropping the last ones.

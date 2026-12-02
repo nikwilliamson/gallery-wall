@@ -20,7 +20,13 @@
  *    top of whatever it spans.
  *  - `seat` moves a finished cluster onto the plan's axis and anchor height,
  *    inside the region. If a small obstacle (a switch) is in the way it slides
- *    the whole cluster up or down, whichever is shorter, until it is clear.
+ *    the whole cluster up or down, whichever is shorter, until it is clear. A
+ *    keep-clear void blocks like any obstacle here (frames never go in it, and a
+ *    cluster that lands on one slides off it the same way, or is dropped); a
+ *    large void never reaches this point inside the region, since the plan keeps
+ *    the region clear of large keep-outs, voids included.
+ *  - `seatBeside` does the same beside a staying piece: the cluster stands
+ *    against the piece's keep-out, its bottom, middle or top on the piece's.
  *
  * Positions are multiples of the quantum. Nothing here checks the result; the
  * caller runs `isValid` on it and drops the layout if it fails.
@@ -120,7 +126,13 @@ export interface Around {
   readonly above: Band | null;
 }
 
-/** Bands either side of a centerpiece and a row above it, at wall coordinates. */
+/**
+ * Bands either side of a centerpiece and a row above it, at wall coordinates. Beside a piece
+ * (`side` -1 or 1, one of `parts.left` and `parts.right` empty) the columns stand on the piece's
+ * bottom line, and the row above starts at the piece's far edge, so the piece and the row share
+ * that line, and runs toward the columns; with `rowNear` it is set from the other end instead: on
+ * the columns' outer edge when it runs over them, else a gap short of them.
+ */
 export function arrangeAround(
   env: Env,
   center: Fixture,
@@ -128,6 +140,8 @@ export function arrangeAround(
   parts: Around,
   sizes: readonly Size[],
   flipped: readonly Size[],
+  side: -1 | 0 | 1 = 0,
+  rowNear = false,
 ): Spot[] {
   const { gap, q, zone } = env;
   const keep = grow(center.box, center.clearance);
@@ -135,7 +149,8 @@ export function arrangeAround(
   const byLength = (bands: readonly Band[]): Band[] => [...bands].sort((a, b) => b.h - a.h);
   const columns: Box[] = [];
   const stand = (band: Band, x: number, align: -1 | 1): void => {
-    const y = clamp(roundQ(midY - band.h / 2, q), ceilQ(zone.y, q), floorQ(top(zone) - band.h, q));
+    const want = side === 0 ? roundQ(midY - band.h / 2, q) : roundQ(center.box.y, q);
+    const y = clamp(want, ceilQ(zone.y, q), floorQ(top(zone) - band.h, q));
     layBand(band, sizes, gap, q, x, y, align, -1, out);
     columns.push({ x, y, w: band.w, h: band.h });
   };
@@ -154,11 +169,16 @@ export function arrangeAround(
   const above = parts.above;
   if (above !== null) {
     // In flipped space the band runs along the wall's x and its width is the row's height.
-    const x = clamp(
-      roundQ(center.box.x + center.box.w / 2 - above.h / 2, q),
-      ceilQ(zone.x, q),
-      floorQ(right(zone) - above.h, q),
-    );
+    let from = side === 0 ? center.box.x + center.box.w / 2 - above.h / 2 : side > 0 ? center.box.x : right(center.box) - above.h;
+    if (side !== 0 && rowNear) {
+      // The row's near end on the columns' outer edge when it runs over them, else a gap short of them.
+      const outer = columns.reduce((m, c) => (side > 0 ? Math.max(m, right(c)) : Math.min(m, c.x)), side > 0 ? right(keep) : keep.x);
+      const short = side > 0 ? right(keep) - gap : keep.x + gap;
+      const reaches = above.h > Math.abs(short - (side > 0 ? center.box.x : right(center.box)));
+      const end = reaches ? outer : short;
+      from = side > 0 ? end - above.h : end;
+    }
+    const x = clamp(roundQ(from, q), ceilQ(zone.x, q), floorQ(right(zone) - above.h, q));
     let y = top(keep);
     for (const c of columns) if (c.x < x + above.h + gap && right(c) > x - gap) y = Math.max(y, top(c) + gap);
     // Laid in flipped space at the origin: there x is up the wall and y along it.
@@ -190,29 +210,18 @@ export function isValid(frames: readonly Box[], env: Env): boolean {
 }
 
 /**
- * Moves a cluster (frames relative to their bounding box's low corner) onto the plan's axis at
- * the anchor height, inside the region, clear of every obstacle. Returns null when it cannot be done.
+ * The shorter slide, up or down, that takes `home` clear of every obstacle it is on and keeps it
+ * inside `within`, or null. Never sideways: that would take it off its axis, or away from its piece.
  */
-export function seat(frames: readonly PlacedItem[], env: Env, plan: Plan): PlacedItem[] | null {
-  const bb = boundsOf(frames);
-  if (bb === null) return null;
+function slideClear(home: readonly PlacedItem[], env: Env, within: Box): PlacedItem[] | null {
   const { q } = env;
-  const r = plan.region;
-  if (bb.w > r.w || bb.h > r.h) return null;
-  const x0 = clamp(roundQ(plan.axisX - bb.w / 2, q), ceilQ(r.x, q), floorQ(right(r) - bb.w, q)) - bb.x;
-  const y0 = clamp(roundQ(plan.anchorY - bb.h / 2, q), ceilQ(r.y, q), floorQ(top(r) - bb.h, q)) - bb.y;
-  const moved = (dx: number, dy: number): PlacedItem[] => frames.map((f) => ({ ...f, x: f.x + x0 + dx, y: f.y + y0 + dy }));
-  const home = moved(0, 0);
-  if (isValid(home, env)) return home;
-
-  // The shorter slide, up or down, that clears every obstacle the cluster is on. Never sideways: that would take it off its axis.
   let best: PlacedItem[] | null = null;
   let least = Infinity;
-  const tryMove = (dx: number, dy: number): void => {
-    const d = Math.abs(dx) + Math.abs(dy);
+  const tryMove = (dy: number): void => {
+    const d = Math.abs(dy);
     if (d >= least) return;
-    const next = moved(dx, dy);
-    if (!isValid(next, env) || !inside(boundsOf(next)!, r)) return;
+    const next = home.map((f) => ({ ...f, y: f.y + dy }));
+    if (!isValid(next, env) || !inside(boundsOf(next)!, within)) return;
     best = next;
     least = d;
   };
@@ -226,7 +235,45 @@ export function seat(frames: readonly PlacedItem[], env: Env, plan: Plan): Place
       down = Math.max(down, top(f) - k.y);
     }
   }
-  tryMove(0, ceilQ(up, q));
-  tryMove(0, -ceilQ(down, q));
+  tryMove(ceilQ(up, q));
+  tryMove(-ceilQ(down, q));
   return best;
+}
+
+/**
+ * Moves a cluster (frames relative to their bounding box's low corner) onto the plan's axis at
+ * the anchor height, inside the region, clear of every obstacle. Returns null when it cannot be done.
+ */
+export function seat(frames: readonly PlacedItem[], env: Env, plan: Plan): PlacedItem[] | null {
+  const bb = boundsOf(frames);
+  if (bb === null) return null;
+  const { q } = env;
+  const r = plan.region;
+  if (bb.w > r.w || bb.h > r.h) return null;
+  const x0 = clamp(roundQ(plan.axisX - bb.w / 2, q), ceilQ(r.x, q), floorQ(right(r) - bb.w, q)) - bb.x;
+  const y0 = clamp(roundQ(plan.anchorY - bb.h / 2, q), ceilQ(r.y, q), floorQ(top(r) - bb.h, q)) - bb.y;
+  const home = frames.map((f) => ({ ...f, x: f.x + x0, y: f.y + y0 }));
+  if (isValid(home, env)) return home;
+  return slideClear(home, env, r);
+}
+
+/**
+ * Beside a piece (plan mode 'beside'): moves a cluster against the piece's keep-out on the plan's
+ * side, with its bottom on the piece's bottom line (`level` -1), its middle on the piece's middle
+ * (0) or its top on the piece's top line (1), held inside the zone. Off a small obstacle it slides
+ * up or down like `seat`. Returns null when it cannot be done, or the plan is not beside a piece.
+ */
+export function seatBeside(frames: readonly PlacedItem[], env: Env, plan: Plan, level: -1 | 0 | 1): PlacedItem[] | null {
+  const bb = boundsOf(frames);
+  const piece = plan.center;
+  if (bb === null || piece === null || plan.side === undefined || bb.h > env.zone.h) return null;
+  const { q, zone } = env;
+  const p = piece.box;
+  const k = grow(p, piece.clearance);
+  const x = plan.side > 0 ? ceilQ(right(k), q) : floorQ(k.x - bb.w, q);
+  const want = level < 0 ? p.y : level > 0 ? top(p) - bb.h : p.y + p.h / 2 - bb.h / 2;
+  const y = clamp(roundQ(want, q), ceilQ(zone.y, q), floorQ(top(zone) - bb.h, q));
+  const home = frames.map((f) => ({ ...f, x: f.x - bb.x + x, y: f.y - bb.y + y }));
+  if (isValid(home, env)) return home;
+  return slideClear(home, env, zone);
 }

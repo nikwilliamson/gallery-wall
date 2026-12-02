@@ -1,5 +1,5 @@
 import { nanoid } from 'nanoid';
-import type { DocId, FixtureId, GroupId, Id, ItemId } from './types';
+import type { AreaId, DocId, FixtureId, GroupId, Id, ItemId } from './types';
 
 /** Produces a fresh, unique raw id string. */
 export type IdGenerator = () => string;
@@ -19,6 +19,7 @@ export const newItemId = (generate: IdGenerator = defaultGenerator): ItemId => b
 export const newFixtureId = (generate: IdGenerator = defaultGenerator): FixtureId =>
   brand<'fixture'>(generate());
 export const newGroupId = (generate: IdGenerator = defaultGenerator): GroupId => brand<'group'>(generate());
+export const newAreaId = (generate: IdGenerator = defaultGenerator): AreaId => brand<'area'>(generate());
 
 /** A deterministic generator for tests: `prefix1`, `prefix2`, ... */
 export function sequentialIds(prefix = 'id'): IdGenerator {

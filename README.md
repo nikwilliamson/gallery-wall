@@ -4,6 +4,8 @@ A to-scale gallery wall planner. Describe a wall (its size, trim, doors, windows
 
 A new wall opens as an example room and walks you through two steps: **Set up your room** (change the example to your wall, or start from a blank one) and **Choose your frames** (say how many of each size you have, and have them arranged for you). Both can be skipped. After that, **Edit wall** in the top bar is where the wall itself is changed: one panel with its size, trim, spacing and wall features. Doors, switches and the rest are part of the wall while you plan, and can only be moved there.
 
+A wall can also hold optional **layout areas** (where pieces are arranged) and **keep-clear areas** (which auto-arrange leaves alone; a piece that overlaps one gets an amber warning). **Suggest areas** proposes them from the clear stretches between doors and windows. A whole-wall arrange sends each piece to the area it fits best and arranges every area in one step.
+
 **Live:** https://nikwilliamson.github.io/gallery-wall/
 
 ## Run it

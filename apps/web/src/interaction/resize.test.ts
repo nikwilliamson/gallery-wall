@@ -18,6 +18,7 @@ import {
   placeResized,
   resizeDrag,
   resizePieceOf,
+  resizePieceOfArea,
   resizeRect,
   standardSizeName,
   type Handle,
@@ -504,6 +505,34 @@ describe('resizing a TV', () => {
   it('a TV with no bezel, or no screen, resizes as its outline', () => {
     expect(resizePieceOf({ ...tv, bezel: sx(0) }, 2).inset).toBeUndefined();
     expect(resizePieceOf({ ...tv, rect: rect(0, 0, 16, 16) }, 2).inset).toBeUndefined();
+  });
+});
+
+describe('resizing an area', () => {
+  const wallBox = { x: 0, y: 0, w: inches(144), h: inches(96) };
+  const area = { rect: rect(inches(20), inches(20), inches(40), inches(30)) };
+  const piece = resizePieceOfArea(area, wallBox);
+  const plain = { shift: false, alt: false };
+  const noSnap = { context: null, threshold: null };
+
+  it('is free with every handle, 12" at least each way, has no standard sizes and stops at the wall', () => {
+    expect(piece).toEqual({ rect: area.rect, lockByDefault: false, uniform: false, min: { w: inches(12), h: inches(12) }, standardSizes: false, within: wallBox });
+    // An area already under 12" is not made to grow.
+    expect(resizePieceOfArea({ rect: rect(0, 0, inches(8), inches(30)) }, wallBox).min).toEqual({ w: inches(8), h: inches(12) });
+  });
+
+  it('a corner drag changes the two sides on their own, never under 12", never past the wall', () => {
+    expect(resizeDrag(piece, 'ne', { x: inches(5), y: inches(1) }, plain, noSnap, 2).rect).toEqual(rect(inches(20), inches(20), inches(45), inches(31)));
+    expect(resizeDrag(piece, 'ne', { x: -inches(100), y: -inches(100) }, plain, noSnap, 2).rect).toEqual(rect(inches(20), inches(20), inches(12), inches(12)));
+    expect(resizeDrag(piece, 'sw', { x: -inches(100), y: -inches(100) }, plain, noSnap, 2).rect).toEqual(rect(0, 0, inches(60), inches(50)));
+    expect(resizeDrag(piece, 'ne', { x: inches(500), y: inches(500) }, plain, noSnap, 2).rect).toEqual(rect(inches(20), inches(20), inches(124), inches(76)));
+  });
+
+  it('never names a standard size, even at one', () => {
+    // 40" x 30" taken down to exactly 16" x 20", a standard frame size: it stays a plain size.
+    const at = resizeDrag(piece, 'ne', { x: -inches(24), y: -inches(10) }, plain, { context: null, threshold: 10 }, 2);
+    expect(at.rect).toEqual(rect(inches(20), inches(20), inches(16), inches(20)));
+    expect(at.sizeName).toBeNull();
   });
 });
 

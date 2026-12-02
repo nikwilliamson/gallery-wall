@@ -45,6 +45,19 @@
 - **Auto-arrange hints follow the scope.** Shuffle and "Layout N of M" are read from a result still on show from a run on that same scope (a selection run stores nothing on the wall); the whole wall falls back to its stored mode for Shuffle. With no such result (after an undo, or a reload) there is no layout count at all: "of up to 16" is no longer shown.
 - **A piece added by a click looks beyond the centerline row.** When that row has no clear spot, the search goes on along the rows above and below it, nearest first, the piece's height plus the minimum gap apart. New pieces still step 1" along over unlocked pieces already there: that part of the rule is unchanged.
 
+**Scope change, 2026-12-02 (6):** layout areas come back, as optional and plural. This overrides the 2026-12-01 (2) entry where it removes user-editable areas. That entry used "layout area" for the wall inset by `edgeMargin`. In the UI the name now belongs to the areas below; in code the inset is still `selectLayoutArea`, and the part of it automatic arranging may use is `selectArrangeArea`.
+
+- **Layout areas and keep-clear areas.** A wall can hold several named layout areas and keep-clear areas. The entity is called an area in code and UI (`doc.areas`, `data-kind="area"`); "zone" keeps its existing meanings. With no areas a wall behaves as before.
+- **Whole-wall arrange with areas.** On a wall with layout areas, a whole-wall arrange sends each piece to the area it fits best and arranges every area, as one undo step. A single area can also be arranged on its own, with its own mode, seed and gap. Overlapping layout areas are skipped with a warning.
+- **Suggest areas** proposes areas from the clear stretches between doors and windows. The example room ships with two: "Between the doors" and "Right of the door".
+- **Keep-clear areas** are obstacles to automatic arranging. A piece that overlaps one gets an amber warning. They are not wall features, and exports leave them out.
+- **Schema version 3** adds `areas`, `areaOrder` and `constraints.ceilingMargin`. A saved wall migrates with `ceilingMargin` equal to its `edgeMargin`, so it arranges as before. A new wall defaults `ceilingMargin` to 12".
+- **Ceiling margin** applies to automatic arranging only. Manual placement, snapping and readouts ignore it. This overrides the ceiling part of A-10, which put the ceiling under `edgeMargin`.
+- **A TV keeps 6" from other pieces.**
+- **Salon with a staying piece.** No frames go above a door-height centerpiece. A staying piece (locked, or outside the run) is composed with: it is the centerpiece when it sits on the zone's center line; otherwise the cluster stands beside it at its clearance and shares a line with it. Write-up: `docs/spikes/salon-locked.md`.
+- **Considered and dropped after salon-r3:** anchoring off center, and scoring the outline as bottom plus one side. The banded layouts and the outline term from r3 cover the intent.
+- **Not in this change:** furniture, a design-check panel, and a full-wall salon.
+
 **Status, 2026-12-02:** v1 feature work is complete, pending the gate. M1.0–M1.4, M1.6–M1.13 and M1.15 are built (M1.5 and M1.14 moved to v1.1). What is left of v1 is the gate itself (`docs/gate-v1.md`): the Playwright journey passing on the **deployed** build, then the timed manual pass. The journey passes on the local build; against the site as deployed before M1.15 it passes up to the reload and stops at File → Export JSON, which that build does not have.
 
 M1.15 added:

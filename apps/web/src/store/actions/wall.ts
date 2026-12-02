@@ -56,6 +56,7 @@ export function setTrim<K extends TrimName>(store: DocStore, name: K, value: Wal
 const CONSTRAINT_LABELS: Record<keyof Constraints, string> = {
   minGap: 'minimum gap',
   edgeMargin: 'edge margin',
+  ceilingMargin: 'ceiling margin',
   fixtureClearance: 'fixture clearance',
   centerlineHeight: 'centerline height',
 };

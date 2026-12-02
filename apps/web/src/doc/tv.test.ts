@@ -4,6 +4,8 @@ import { createTv } from './defaults';
 import {
   clampTvUtility,
   DEFAULT_TV_BEZEL,
+  gapFromTv,
+  TV_CLEARANCE,
   defaultTvUtility,
   diagonalFromOuter,
   parseDiagonal,
@@ -166,5 +168,17 @@ describe('edits that change a TV’s size', () => {
     expect(tvWithBezel(locked, inches(1))).toEqual({ bezel: 16, diagonalInches: 63.6 });
     expect(tvWithBezel(locked, sx(263))).toBeNull();
     expect(tvWithBezel(locked, sx(262))).toEqual({ bezel: 262, diagonalInches: 24.9 });
+  });
+});
+
+describe('TV clearance', () => {
+  it('is 6 inches', () => {
+    expect(TV_CLEARANCE).toBe(inches(6));
+  });
+
+  it('is the larger of the gap and the clearance', () => {
+    expect(gapFromTv(inches(2))).toBe(inches(6));
+    expect(gapFromTv(inches(6))).toBe(inches(6));
+    expect(gapFromTv(inches(8))).toBe(inches(8));
   });
 });

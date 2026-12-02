@@ -1,4 +1,4 @@
-import type { DoorStyle } from '@salon/geometry';
+import { sx, type DoorStyle } from '@salon/geometry';
 import { describe, expect, it } from 'vitest';
 import { createEmptyDoc } from './defaults';
 import { createMigrator, CURRENT_SCHEMA_VERSION, migrate, MigrationError, type MigrationStep } from './migrations';
@@ -12,6 +12,24 @@ const v0ToV1: MigrationStep = {
   migrate: ({ title, ...rest }) => ({ ...rest, name: title }),
 };
 const migrateFromV0 = createMigrator([v0ToV1], 1);
+
+/**
+ * What a wall written before version 3 holds, as the steps make it: no areas, and a ceiling
+ * margin equal to its own edge margin.
+ */
+function asMigrated(doc: WallDoc): WallDoc {
+  return { ...doc, areas: {}, areaOrder: [], constraints: { ...doc.constraints, ceilingMargin: doc.constraints.edgeMargin } };
+}
+
+/** `doc` as `version` (1 or 2) wrote it: without the fields version 3 added. */
+function asOld(doc: WallDoc, version: number): Record<string, unknown> {
+  const old: Record<string, unknown> = { ...structuredClone(doc) };
+  delete old['areas'];
+  delete old['areaOrder'];
+  const constraints: Record<string, unknown> = { ...doc.constraints };
+  delete constraints['ceilingMargin'];
+  return { ...old, constraints, schemaVersion: version };
+}
 
 describe('migrate', () => {
   it('leaves a current doc alone', () => {
@@ -84,11 +102,11 @@ describe('exportDoc / importDoc', () => {
   });
 
   it('reports a future schemaVersion', () => {
-    const future = { ...createSampleDoc(), schemaVersion: 3 };
+    const future = { ...createSampleDoc(), schemaVersion: 4 };
     const result = importDoc(JSON.stringify(future));
     expect(result).toEqual({
       ok: false,
-      errors: ['This wall was saved by a newer version of Salon (schemaVersion 3; this version reads up to 2)'],
+      errors: ['This wall was saved by a newer version of Salon (schemaVersion 4; this version reads up to 3)'],
     });
   });
 
@@ -111,15 +129,15 @@ describe('exportDoc / importDoc', () => {
   });
 
   it('applies migration steps before validating', () => {
-    const { name, ...rest } = createSampleDoc();
-    const v0 = { ...rest, schemaVersion: 0, title: name };
+    const { name, ...rest } = asOld(createSampleDoc(), 0);
+    const v0 = { ...rest, title: name };
 
     // Without the step, version 0 can't be opened; with it, the doc comes back whole.
     expect(importDoc(JSON.stringify(v0)).ok).toBe(false);
     // The made-up 0 → 1 step, then the real steps from 1 on.
     expect(importDoc(JSON.stringify(v0), { migrate: (raw) => migrate(migrateFromV0(raw)) })).toEqual({
       ok: true,
-      doc: createSampleDoc(),
+      doc: asMigrated(createSampleDoc()),
     });
   });
 
@@ -191,20 +209,14 @@ describe('position references', () => {
 
 describe('schema version 2', () => {
   /** The sample wall as version 1 wrote it. */
-  const asV1 = (doc: WallDoc): Record<string, unknown> => ({ ...structuredClone(doc), schemaVersion: 1 });
-
-  it('is the current version, and what a new wall and an export say', () => {
-    expect(CURRENT_SCHEMA_VERSION).toBe(2);
-    expect(createSampleDoc().schemaVersion).toBe(2);
-    expect(JSON.parse(exportDoc(createSampleDoc()))).toMatchObject({ schemaVersion: 2 });
-  });
+  const asV1 = (doc: WallDoc): Record<string, unknown> => asOld(doc, 1);
 
   it('opens a version 1 wall that has none of the fields added since, changing only the version', () => {
     const doc = createSampleDoc();
     const v1 = asV1(doc);
     expect(JSON.stringify(v1)).not.toMatch(/positionRefs|"style"|"owned"/);
-    expect(readDoc(v1)).toEqual({ ok: true, doc });
-    expect(importDoc(JSON.stringify(v1))).toEqual({ ok: true, doc });
+    expect(readDoc(v1)).toEqual({ ok: true, doc: asMigrated(doc) });
+    expect(importDoc(JSON.stringify(v1))).toEqual({ ok: true, doc: asMigrated(doc) });
   });
 
   it('opens a version 1 wall that already holds positionRefs, a door style and owned, keeping them', () => {
@@ -220,22 +232,72 @@ describe('schema version 2', () => {
     const result = importDoc(JSON.stringify(v1));
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    expect(result.doc).toEqual({ ...v1, schemaVersion: 2 });
-    // Saved again, it is a version 2 wall.
-    expect(JSON.parse(exportDoc(result.doc))).toMatchObject({ schemaVersion: 2, positionRefs: { [itemId]: { x: 'right', y: 'ceiling' } } });
+    expect(result.doc).toEqual({ ...asMigrated(base), ...v1, schemaVersion: 3, areas: {}, areaOrder: [], constraints: asMigrated(base).constraints });
+    // Saved again, it is a version 3 wall.
+    expect(JSON.parse(exportDoc(result.doc))).toMatchObject({ schemaVersion: 3, positionRefs: { [itemId]: { x: 'right', y: 'ceiling' } } });
   });
 
   it('does not change the object it was given', () => {
     const v1 = Object.freeze(asV1(createSampleDoc()));
-    expect(migrate(v1)).toMatchObject({ schemaVersion: 2 });
+    expect(migrate(v1)).toMatchObject({ schemaVersion: 3 });
     expect(v1['schemaVersion']).toBe(1);
   });
+});
 
-  it('says a version 3 wall is from a newer Salon, not that it is damaged', () => {
-    const result = readDoc({ ...createSampleDoc(), schemaVersion: 3, somethingNew: true });
+describe('schema version 3', () => {
+  it('is the current version, and what a new wall and an export say', () => {
+    expect(CURRENT_SCHEMA_VERSION).toBe(3);
+    expect(createSampleDoc().schemaVersion).toBe(3);
+    expect(createEmptyDoc().schemaVersion).toBe(3);
+    expect(JSON.parse(exportDoc(createSampleDoc()))).toMatchObject({ schemaVersion: 3 });
+  });
+
+  it('opens a version 2 wall with no areas and a ceiling margin equal to its edge margin', () => {
+    const doc = createSampleDoc();
+    doc.constraints = { ...doc.constraints, edgeMargin: sx(80) };
+    const v2 = asOld(doc, 2);
+    const result = importDoc(JSON.stringify(v2));
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.doc.areas).toEqual({});
+    expect(result.doc.areaOrder).toEqual([]);
+    expect(result.doc.constraints.ceilingMargin).toBe(80);
+    expect(result.doc.constraints.ceilingMargin).toBe(result.doc.constraints.edgeMargin);
+    expect(result.doc.schemaVersion).toBe(3);
+    expect(result.doc).toEqual({ ...doc, areas: {}, areaOrder: [], constraints: { ...doc.constraints, ceilingMargin: 80 } });
+  });
+
+  it('does not change the version 2 object it was given', () => {
+    const v2 = Object.freeze(asOld(createSampleDoc(), 2));
+    expect(migrate(v2)).toMatchObject({ schemaVersion: 3, areas: {}, areaOrder: [] });
+    expect(v2['schemaVersion']).toBe(2);
+    expect(v2).not.toHaveProperty('areas');
+  });
+
+  it('round-trips a wall with layout and keep-clear areas', () => {
+    const doc = createSampleDoc();
+    expect(doc.areaOrder).toEqual(['area1', 'area2']);
+    const text = exportDoc(doc);
+    expect(text).toContain('"areaOrder"');
+    expect(importDoc(text)).toEqual({ ok: true, doc });
+  });
+
+  it('refuses an areaOrder that does not match the areas', () => {
+    const base = JSON.parse(exportDoc(createSampleDoc())) as { areaOrder: string[] };
+    const refused = (areaOrder: string[]): string[] => {
+      const result = importDoc(JSON.stringify({ ...base, areaOrder }));
+      return result.ok ? [] : result.errors;
+    };
+    expect(refused(['area1'])).toEqual(['areaOrder: is missing area "area2"']);
+    expect(refused(['area1', 'area2', 'area2'])).toEqual(['areaOrder: lists area "area2" more than once']);
+    expect(refused(['area1', 'area2', 'ghost'])).toEqual(['areaOrder[2]: refers to "ghost", which is not an area']);
+  });
+
+  it('says a version 4 wall is from a newer Salon, not that it is damaged', () => {
+    const result = readDoc({ ...createSampleDoc(), schemaVersion: 4, somethingNew: true });
     expect(result).toEqual({
       ok: false,
-      errors: ['This wall was saved by a newer version of Salon (schemaVersion 3; this version reads up to 2)'],
+      errors: ['This wall was saved by a newer version of Salon (schemaVersion 4; this version reads up to 3)'],
     });
   });
 });

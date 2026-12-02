@@ -1,7 +1,7 @@
 import { Lock } from 'lucide-react';
 import { fixtureList } from '../../doc/fixtures';
 import type { FixtureId } from '../../doc/types';
-import { canEditFixtures, clickSelection, resolveClick } from '../../interaction/selection';
+import { canEditFixtures, clickSelection, resolveClick, withoutAreaIds } from '../../interaction/selection';
 import { docStore, useDocStore } from '../../store/useDocStore';
 import { uiStore, useUiStore } from '../../store/useUiStore';
 import { useWallEditStore } from '../../wallEdit/useWallEditStore';
@@ -33,8 +33,9 @@ export function FixtureLayers() {
                 const click = resolveClick(docStore.getState().doc, ui, f.id);
                 if (click === null) return;
                 // With Shift or Cmd/Ctrl the feature toggles in or out and the rest of the selection stays, entered group and all (G4).
+                // An area is only ever selected alone, so one that was selected is let go.
                 const additive = e.shiftKey || e.metaKey || e.ctrlKey;
-                if (additive) return ui.setSelection(clickSelection(ui.selection, click.target, true));
+                if (additive) return ui.setSelection(clickSelection(withoutAreaIds(docStore.getState().doc, ui.selection), click.target, true));
                 // A wall feature is never in a group: picking one alone leaves whatever group was entered.
                 ui.setEnteredGroup(click.enteredGroupId);
                 ui.setSelection([click.target]);

@@ -2,11 +2,14 @@ import { inches, rect } from '@salon/geometry';
 import { describe, expect, it } from 'vitest';
 import { createEmptyDoc, createFrame } from '../doc/defaults';
 import { newFixtureId, newItemId } from '../doc/ids';
-import type { ItemId, WallDoc } from '../doc/types';
+import type { AreaId, ItemId, WallDoc } from '../doc/types';
 import { createWallEditStore, type WallEditStore } from '../wallEdit/wallEditStore';
 import { runCommand } from './commands';
 import { COALESCE_WINDOW_MS, createDocStore, UNDO_LIMIT, type DocStore } from './docStore';
-import { changesWall, createHistoryModes, historyModesFor, REFUSALS, type HistoryModes } from './historyModes';
+import { addArea, addSuggestedAreas, moveArea, removeArea, resizeArea, updateArea } from './actions/areas';
+import { setPositionRef } from './actions/position';
+import { setConstraints } from './actions/wall';
+import { changesOnlyPlan, changesWall, createHistoryModes, FIELD_MODES, historyModesFor, REFUSALS, type HistoryModes } from './historyModes';
 import { createUiStore } from './uiStore';
 
 const id = (raw: string): ItemId => newItemId(() => raw);
@@ -365,5 +368,62 @@ describe('the Undo and Redo keys', () => {
     expect(ui.getState().notice).toBe('Close Edit wall to redo changes to your pieces.');
     expect(runCommand('undo', stores)).toBe(true);
     expect(switchX(doc)).toBe(inches(100));
+  });
+});
+
+describe('areas and the ceiling margin', () => {
+  const at = (...path: Array<string | number>) => ({ op: 'replace' as const, path, value: 0 });
+
+  it('every field of the doc is placed: the areas are planning, the wall, its spacing and its features are wall', () => {
+    expect(FIELD_MODES).toMatchObject({ areas: 'planning', areaOrder: 'planning', wall: 'wall', constraints: 'wall', fixtures: 'wall', items: 'either' });
+    expect(changesWall({ patches: [at('areas', 'a1', 'rect', 'x')] })).toBe(false);
+    expect(changesWall({ patches: [at('areaOrder', 0)] })).toBe(false);
+    expect(changesWall({ patches: [at('constraints', 'ceilingMargin')] })).toBe(true);
+    expect(changesOnlyPlan({ patches: [at('areas', 'a1', 'name'), at('areaOrder', 0), at('updatedAt')] })).toBe(true);
+    expect(changesOnlyPlan({ patches: [at('areas', 'a1', 'name'), at('items', 'a', 'rect')] })).toBe(false);
+    expect(changesOnlyPlan({ patches: [at('updatedAt')] })).toBe(false);
+    expect(changesOnlyPlan({ patches: [at('positionRefs', 'a1')] }, (key) => key === 'a1')).toBe(true);
+    expect(changesOnlyPlan({ patches: [at('positionRefs', 'f1')] }, (key) => key === 'a1')).toBe(false);
+  });
+
+  it('every kind of area edit is a planning edit, and undoes step by step while planning', () => {
+    const rig = setup();
+    const area = addArea(rig.doc, 'layout');
+    if (area === null) throw new Error('expected an area');
+    moveArea(rig.doc, area, { x: inches(10), y: inches(30) });
+    resizeArea(rig.doc, area, rect(inches(10), inches(30), inches(40), inches(30)));
+    updateArea(rig.doc, area, { name: 'Left' });
+    updateArea(rig.doc, area, { mode: 'salon', seed: 2, gap: inches(3) });
+    setPositionRef(rig.doc, area, 'x', 'right');
+    addSuggestedAreas(rig.doc);
+    removeArea(rig.doc, area);
+    const steps = rig.doc.getState().undoStack.length;
+    expect(steps).toBeGreaterThanOrEqual(7);
+    expect(modes(rig).every((mode) => mode === 'planning')).toBe(true);
+    for (let i = 0; i < steps; i++) expect(rig.history.undo()).toBe(true);
+    expect(rig.doc.getState().doc.areaOrder).toEqual([]);
+  });
+
+  it('an area edit made with the wall open is still a planning edit: it waits for planning to be undone', () => {
+    const rig = setup();
+    rig.wallEdit.getState().openEdit();
+    const area = addArea(rig.doc, 'clear');
+    if (area === null) throw new Error('expected an area');
+    moveSwitch(rig.doc, 16);
+    expect(modes(rig)).toEqual(['planning', 'wall']);
+    expect(rig.history.undo()).toBe(true);
+    expect(rig.history.undo()).toBe(false);
+    expect(rig.history.whyNot('undo')).toBe(REFUSALS.planning.undo);
+    rig.wallEdit.getState().close();
+    expect(rig.history.undo()).toBe(true);
+    expect(rig.doc.getState().doc.areas[area as AreaId]).toBeUndefined();
+  });
+
+  it('a ceiling margin change is a wall edit, like the other spacing rules, from wherever it is made', () => {
+    const rig = setup();
+    setConstraints(rig.doc, { ceilingMargin: inches(6) });
+    expect(modes(rig)).toEqual(['wall']);
+    expect(rig.history.undo()).toBe(false);
+    expect(rig.history.whyNot('undo')).toBe(REFUSALS.wall.undo);
   });
 });

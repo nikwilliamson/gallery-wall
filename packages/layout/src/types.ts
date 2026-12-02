@@ -16,6 +16,17 @@ export interface Obstacle {
   readonly id: string;
   readonly rect: Rect;
   readonly clearance: Sx;
+  /**
+   * Left out: a fixture, trim or furniture, avoided (and, when large, possibly built around).
+   *
+   * 'void': an empty stretch of wall the user wants kept clear. It blocks placement like any obstacle
+   * but is not an object: the arrangement is never built around it and it never counts as filled.
+   *
+   * 'piece': a gallery piece that stays where it is (art, a mirror, a TV: locked, or outside the run).
+   * It blocks placement like any obstacle, and Salon composes the arrangement with it: around it when
+   * it sits on the zone's center line, else beside it, sharing its lines (salon/plan.ts).
+   */
+  readonly role?: 'void' | 'piece';
 }
 
 export interface LayoutOptions {

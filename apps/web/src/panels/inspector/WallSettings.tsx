@@ -78,7 +78,7 @@ export function WallSizeFields() {
   );
 }
 
-/** The wall's four spacing rules: minimum gap, edge margin, fixture clearance and centerline height. */
+/** The wall's spacing rules: minimum gap, edge margin, ceiling margin, fixture clearance and centerline height. */
 export function SpacingFields() {
   const wall = useDocStore((s) => s.doc.wall);
   const unit = useDocStore((s) => s.doc.displayUnit);
@@ -105,6 +105,20 @@ export function SpacingFields() {
         validate={spacing}
         onCommit={(edgeMargin) => setConstraints(docStore, { edgeMargin })}
       />
+      <div className="flex flex-col gap-1">
+        <LengthField
+          label="Ceiling margin"
+          limit="spacing"
+          value={c.ceilingMargin}
+          unit={unit}
+          allowZero
+          validate={spacing}
+          onCommit={(ceilingMargin) => setConstraints(docStore, { ceilingMargin })}
+        />
+        <p className={`${FIELD_ROW} text-xs text-muted-foreground`}>
+          <span className="col-start-2">Space kept below the ceiling when arranging automatically. Pieces you place by hand can go higher.</span>
+        </p>
+      </div>
       <LengthField
         label="Fixture clearance"
         limit="spacing"

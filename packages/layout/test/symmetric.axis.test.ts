@@ -6,7 +6,7 @@ import { makeEnv } from '../src/salon/plan';
 import { axisCandidates, axisLattice, mirrorX, mod, snapAxis, type Lattice } from '../src/symmetric/axis';
 import { pairUp } from '../src/symmetric/pairing';
 import { MAX_REGION_BLOCKS } from '../src/symmetric/tuning';
-import { IN, item, obstacle } from './salon.helpers';
+import { IN, item, obstacle, voidArea } from './salon.helpers';
 import { symmetricOpts } from './symmetric.helpers';
 
 const latticeOf = (items: readonly LayoutItem[], q = 2, gap = 32): Lattice | null => axisLattice(pairUp(items), q, gap);
@@ -146,6 +146,17 @@ describe('axisCandidates', () => {
     // Right of the switch's keep-out (57.75"), under the vent's: 99.375".
     expect(second!.a2).toBe(2 * 99.375 * IN);
     expect(second!.region).toEqual({ x: 57.75 * IN, y: 5 * IN, w: 83.25 * IN, h: 76 * IN });
+  });
+
+  it('a void on the wall’s center is never the centerpiece, but still cuts the clear stretches', () => {
+    const tv = symmetricTv.obstacles.find((o) => o.id === 'tv')!;
+    const asVoid: LayoutFixture = { ...symmetricTv, obstacles: [{ ...tv, role: 'void' }] };
+    const list = candidates(asVoid);
+    expect(list.every((c) => c.center === null)).toBe(true);
+    // The first axis is the middle of the clear stretch beside the keep-clear area, not its center line.
+    expect(list[0]!.region.w).toBeLessThan(asVoid.zone.w);
+    expect(candidates(symmetricTv)[0]!.center).not.toBeNull();
+    expect(voidArea('v', tv.rect, tv.clearance).role).toBe('void');
   });
 
   it('a switch on one side: the middle first, then the middle of the stretch beside the switch', () => {

@@ -98,7 +98,7 @@ describe('arrange without a centerpiece', () => {
 
 describe('arrange around a centerpiece', () => {
   // A 56" x 32" TV centered on (72", 57") with a 2" clearance.
-  const tv: Fixture = { id: 'tv', box: rect(44 * IN, 41 * IN, 56 * IN, 32 * IN), clearance: 2 * IN, large: true };
+  const tv: Fixture = { id: 'tv', box: rect(44 * IN, 41 * IN, 56 * IN, 32 * IN), clearance: 2 * IN, large: true, void: false };
   const around = (center: Fixture, a2 = A2): AxisCandidate => ({ a2, region: ZONE, center });
   const env = envOf([obstacle('tv', rect(44 * IN, 41 * IN, 56 * IN, 32 * IN), 2 * IN)], ZONE, { anchorY: 57 * IN });
 
@@ -120,7 +120,7 @@ describe('arrange around a centerpiece', () => {
   });
 
   it('centers the columns on the anchor height beside a door, whose middle is far below it', () => {
-    const door: Fixture = { id: 'door', box: rect(50 * IN, 0, 44 * IN, 84 * IN), clearance: 3 * IN, large: true };
+    const door: Fixture = { id: 'door', box: rect(50 * IN, 0, 44 * IN, 84 * IN), clearance: 3 * IN, large: true, void: false };
     const { center, columns } = pieces([], [[16, 20]], 84);
     expect(at(arrange(env, around(door), center, columns))).toEqual({ r1: [97, 47], l1: [31, 47] });
   });
@@ -174,7 +174,7 @@ describe('scoreArrangement', () => {
   });
 
   it('counts the centerpiece as part of the arrangement', () => {
-    const tv: Fixture = { id: 'tv', box: box(52, 47, 20, 20), clearance: 0, large: true };
+    const tv: Fixture = { id: 'tv', box: box(52, 47, 20, 20), clearance: 0, large: true, void: false };
     // A frame either side of the TV, touching: the box is full only if the TV counts.
     const frames = [box(42, 47, 10, 20), box(72, 47, 10, 20)];
     const withTv = scoreArrangement(frames, env, { a2: A2, region: ZONE, center: tv }, 0, 20 * IN, 20 * IN);

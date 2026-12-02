@@ -1,5 +1,5 @@
 import { errorMessage } from './handleRequest';
-import type { LayoutJob, LayoutOutcome, LayoutRequest, LayoutResponse } from './protocol';
+import type { AreasJob, AreasResponse, LayoutJob, LayoutOutcome, LayoutRequest, LayoutResponse, WorkerResponse, ZoneJob } from './protocol';
 
 type Post = (request: LayoutRequest) => void;
 
@@ -34,13 +34,16 @@ export class JobTracker {
   }
 
   /** Every result is delivered; used by the contact sheet. */
-  runKept(job: LayoutJob): Promise<LayoutResponse> {
+  runKept(job: ZoneJob): Promise<LayoutResponse>;
+  runKept(job: AreasJob): Promise<AreasResponse>;
+  runKept(job: LayoutJob): Promise<WorkerResponse>;
+  runKept(job: LayoutJob): Promise<WorkerResponse> {
     // Only `runLatest` produces a superseded outcome, so a kept job always settles with a response.
-    return this.start(this.nextId++, job) as Promise<LayoutResponse>;
+    return this.start(this.nextId++, job) as Promise<WorkerResponse>;
   }
 
   /** Routes a worker response to its promise. Returns false when the job is unknown or superseded. */
-  handleResponse(response: LayoutResponse): boolean {
+  handleResponse(response: WorkerResponse): boolean {
     return this.settle(response.jobId, response);
   }
 
@@ -53,7 +56,7 @@ export class JobTracker {
     return new Promise((resolve) => {
       this.pending.set(jobId, resolve);
       try {
-        this.post({ jobId, items: job.items, obstacles: job.obstacles, zone: job.zone, opts: job.opts });
+        this.post({ jobId, ...job });
       } catch (e) {
         this.settle(jobId, { jobId, ok: false, error: errorMessage(e) });
       }
