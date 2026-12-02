@@ -14,7 +14,9 @@ import { handleRequest } from '../worker/handleRequest';
 import type { LayoutJob, LayoutOutcome } from '../worker/protocol';
 import { createDocStore, type DocStore } from './docStore';
 import {
+  blockersOf,
   createLayoutSession,
+  gapUsed,
   layoutScopeKey,
   GROUP_LOCKED,
   INVALID_LAYOUT,
@@ -71,6 +73,54 @@ const inARow = (job: LayoutJob): LayoutSuccess => ({
   ok: true,
   placements: job.items.map((item, i) => ({ id: item.id, x: sx(inches(50) + i * inches(12)), y: inches(60) })),
   warnings: [],
+});
+
+describe('gapUsed (G8)', () => {
+  const box = (x: number, w = 16) => rect(sx(x), sx(0), sx(w), sx(16));
+
+  it('a gap off the grid is rounded up to it: 1 15/16" on the 1/8" grid is 2"', () => {
+    // Pieces on the grid end 2" apart.
+    expect(gapUsed(sx(31), 2, [box(0), box(48), box(96)])).toEqual({ gap: 32, roundedFrom: 31 });
+    // With one piece there is nothing to measure: the rounded gap stands.
+    expect(gapUsed(sx(31), 2, [box(0)])).toEqual({ gap: 32, roundedFrom: 31 });
+  });
+
+  it('a gap on the grid is the gap used, however far apart the pieces ended', () => {
+    expect(gapUsed(sx(32), 2, [box(0), box(48)])).toEqual({ gap: 32 });
+    expect(gapUsed(sx(32), 2, [box(0), box(480)])).toEqual({ gap: 32 });
+    expect(gapUsed(sx(0), 2, [box(0), box(16)])).toEqual({ gap: 0 });
+  });
+
+  it('pieces of an odd size that ended closer than the rounded gap: the gap between them is the one used', () => {
+    // A 15/16"-wide piece then a gap of exactly 1 15/16": nothing was rounded.
+    expect(gapUsed(sx(31), 2, [box(0, 15), box(46)])).toEqual({ gap: 31 });
+  });
+
+  it('on a 1/16" grid nothing is rounded', () => {
+    expect(gapUsed(sx(31), 1, [box(0), box(47)])).toEqual({ gap: 31 });
+  });
+});
+
+describe('blockersOf (G8)', () => {
+  const zone = rect(inches(3), inches(3), inches(138), inches(90));
+  const doc = addFrames(doorWall(), pile(2));
+  const piece = Object.keys(doc.items)[0] ?? '';
+  const feature = { id: 'door', rect: rect(inches(100), 0, inches(30), inches(80)), clearance: inches(3) };
+  const locked = { id: piece, rect: rect(inches(40), inches(40), inches(20), inches(20)), clearance: inches(2) };
+  // The baseboard: a band under the zone, which does not reach into it.
+  const trim = { id: 'trim:baseboard', rect: rect(0, 0, inches(144), inches(1)), clearance: inches(1) };
+
+  it('tells wall features from pieces that are staying put, by what the doc has under the id', () => {
+    expect(blockersOf(doc, { zone, obstacles: [feature] })).toBe('features');
+    expect(blockersOf(doc, { zone, obstacles: [locked] })).toBe('pieces');
+    expect(blockersOf(doc, { zone, obstacles: [feature, locked] })).toBe('both');
+  });
+
+  it('leaves out what does not reach into the zone, and says nothing when nothing does', () => {
+    expect(blockersOf(doc, { zone, obstacles: [trim, locked] })).toBe('pieces');
+    expect(blockersOf(doc, { zone, obstacles: [trim] })).toBeUndefined();
+    expect(blockersOf(doc, { zone, obstacles: [] })).toBeUndefined();
+  });
 });
 
 describe('seedFor', () => {

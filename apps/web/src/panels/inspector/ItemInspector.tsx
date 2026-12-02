@@ -1,7 +1,7 @@
 import { RotateCw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { collisionsForItem, describeCollision, selectCollisions } from '../../doc/collisions';
-import { isEffectivelyLocked, lockingGroup, lockingShelf } from '../../doc/groups';
+import { isEffectivelyLocked, lockedChild, lockingGroup, lockingShelf } from '../../doc/groups';
 import { canRotate, itemName, ITEM_TYPE_NAMES } from '../../doc/items';
 import { parentShelf } from '../../doc/shelves';
 import type { GalleryItem, ItemId } from '../../doc/types';
@@ -57,6 +57,8 @@ export function ItemInspector({ item }: { item: GalleryItem }) {
   // The shelf the piece sits on (A-12), and whether that shelf holds it in place.
   const shelf = useDocStore((s) => parentShelf(s.doc, item.id) ?? null);
   const shelfHolds = useDocStore((s) => !item.locked && lockingShelf(s.doc, item.id) !== null);
+  // A shelf that is not locked itself, held where it is by a locked piece standing on it.
+  const heldBy = useDocStore((s) => (item.locked || lockingGroup(s.doc, item.id) !== null ? null : lockedChild(s.doc, item.id)));
   const change = (c: ItemChange): void => updateItem(docStore, item.id, c);
   const fields = { unit, change };
   // The position and size fields read `locked` to know whether they can be typed in.
@@ -126,6 +128,11 @@ export function ItemInspector({ item }: { item: GalleryItem }) {
           <p data-testid="on-shelf-note" className="text-xs text-muted-foreground">
             On {itemName(shelf)}: it moves with the shelf. Drag it off to take it down.
             {shelfHolds && ' The shelf is locked, so this piece stays where it is.'}
+          </p>
+        )}
+        {heldBy !== null && (
+          <p data-testid="held-by-child-note" className="text-xs text-muted-foreground">
+            Held in place by a locked piece on it: {itemName(heldBy)}. Unlock that piece to move the shelf.
           </p>
         )}
         {holder !== null && (

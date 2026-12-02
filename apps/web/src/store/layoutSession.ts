@@ -32,7 +32,7 @@
  *
  * The engine is injected, so all of this is tested with a fake one. No React.
  */
-import { sx } from '@salon/geometry';
+import { separation, sx, type Rect } from '@salon/geometry';
 import { validatePlacements, type Violation } from '@salon/layout';
 import { groupOf } from '../doc/groups';
 import { describeEngineError, layoutCommitLabel, type LayoutGaps } from '../doc/layoutMessages';
@@ -121,6 +121,48 @@ export function layoutScopeKey(doc: WallDoc, scope: LayoutScope): string {
     .movable.map((unit) => unit.id)
     .sort()
     .join('\n');
+}
+
+/**
+ * The gap a run really used (G8). The engine places on a grid, so a gap typed off it
+ * (1 15/16" on the 1/8" grid) comes out rounded up (2"); that is the gap to hold against the
+ * wall's minimum, and to tell the user about. Pieces of an odd size can still end closer
+ * than the rounded gap, so the smallest gap between two arranged pieces wins when it is
+ * the smaller.
+ */
+export function gapUsed(asked: Sx, quantum: number, placed: readonly Rect[]): { gap: Sx; roundedFrom?: Sx } {
+  const q = quantum > 0 ? quantum : 1;
+  const rounded = Math.ceil(asked / q) * q;
+  let smallest = Infinity;
+  for (let i = 0; i < placed.length; i++) {
+    for (let j = i + 1; j < placed.length; j++) {
+      const a = placed[i];
+      const b = placed[j];
+      if (a !== undefined && b !== undefined) smallest = Math.min(smallest, separation(a, b));
+    }
+  }
+  const gap = sx(Math.max(asked, Math.min(rounded, smallest)));
+  return gap > asked && rounded !== asked ? { gap, roundedFrom: asked } : { gap };
+}
+
+/**
+ * What stands in the space a blocked run was to go in: the obstacles that reach into its
+ * zone, told apart by what the doc says they are. A piece that is staying put (locked, or
+ * outside the selection) is an item; everything else is the wall's: a door, a window, a
+ * fixture, a band of trim.
+ */
+export function blockersOf(doc: WallDoc, request: Pick<BuiltLayoutRequest, 'obstacles' | 'zone'>): 'features' | 'pieces' | 'both' | undefined {
+  const { zone } = request;
+  let features = false;
+  let pieces = false;
+  for (const o of request.obstacles) {
+    const reach = o.clearance ?? 0;
+    const reaches = o.rect.x - reach < zone.x + zone.w && o.rect.x + o.rect.w + reach > zone.x && o.rect.y - reach < zone.y + zone.h && o.rect.y + o.rect.h + reach > zone.y;
+    if (!reaches) continue;
+    if (Object.hasOwn(doc.items, o.id)) pieces = true;
+    else features = true;
+  }
+  return features && pieces ? 'both' : pieces ? 'pieces' : features ? 'features' : undefined;
 }
 
 export function createLayoutSession(deps: LayoutSessionDeps): LayoutSession {
@@ -265,6 +307,10 @@ export function createLayoutSession(deps: LayoutSessionDeps): LayoutSession {
         ...(opts.rowAlign === undefined ? {} : { rowAlign: opts.rowAlign }),
       };
       if (!result.ok) {
+        const only = request.blocks.length === 1 ? request.blocks[0] : undefined;
+        const onlyItem = only === undefined ? undefined : before.doc.items[only.id as keyof typeof before.doc.items];
+        const pieceLabel = only === undefined ? undefined : onlyItem !== undefined ? itemName(onlyItem) : groupOf(before.doc, only.id)?.name;
+        const blockers = result.reason === 'blocked' ? blockersOf(before.doc, request) : undefined;
         ui.getState().setLayout({
           status: 'failed',
           revision: before.revision,
@@ -278,6 +324,8 @@ export function createLayoutSession(deps: LayoutSessionDeps): LayoutSession {
             overflowW: result.overflowW,
             overflowH: result.overflowH,
             gapThatFits: result.suggestion.gapThatFits,
+            ...(pieceLabel === undefined ? {} : { pieceLabel }),
+            ...(blockers === undefined ? {} : { blockers }),
           },
         });
         return 'failed';
@@ -301,6 +349,16 @@ export function createLayoutSession(deps: LayoutSessionDeps): LayoutSession {
       const kept = result.variants === undefined ? seed : result.variants.index;
       commit(request, mode, kept, placements);
       const after = doc.getState();
+      // The gap really used: the one asked for, rounded up to the grid the pieces were placed on.
+      const sizes = new Map(items.map((item) => [item.id, item]));
+      const used = gapUsed(
+        request.minItemGap,
+        opts.quantum ?? 1,
+        placements.flatMap((p) => {
+          const size = sizes.get(p.id);
+          return size === undefined ? [] : [{ x: p.x, y: p.y, w: size.w, h: size.h }];
+        }),
+      );
       shown = { revision: after.revision, kind: scope.kind, key, mode, seed: kept };
       // A group run leaves the selection as it is: the group, or whatever is picked inside it. So does a shelf run: the shelf.
       if (scope.kind === 'wall' || scope.kind === 'selection') ui.getState().setSelection(request.movable as SelectableId[]);
@@ -314,7 +372,7 @@ export function createLayoutSession(deps: LayoutSessionDeps): LayoutSession {
           ...(scope.kind === 'group' ? { groupId: scope.id } : {}),
           pieces: items.length,
           lockedLeft: request.lockedInScope,
-          gap: request.minItemGap,
+          ...used,
           // Pieces on one shelf go by the shelf's gap, which is the one they were just spaced at.
           minGap: scope.kind === 'shelf' ? request.minItemGap : after.doc.constraints.minGap,
           centerlineHeight: after.doc.constraints.centerlineHeight,

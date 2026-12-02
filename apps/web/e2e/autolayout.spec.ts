@@ -346,7 +346,7 @@ test('frames that do not fit: nothing moves, the message says by how much, and "
   await expect(status(page)).toHaveAttribute('data-status', 'failed');
   await expect(status(page)).toHaveAttribute('data-reason', 'overflow');
   await expect(status(page)).toContainText('Nothing was moved.');
-  await expect(status(page)).toContainText('These pieces need 4" more width and 0" more height at a 5" gap.');
+  await expect(status(page)).toContainText('These pieces need 4" more width at a 5" gap.');
   await expect(status(page)).not.toContainText(/zone|grow/i);
   expect(byId(await placed(page))).toEqual(before);
   await expect(undo(page)).toBeDisabled();
@@ -386,7 +386,7 @@ test('a row the door is in the way of: blocked, not short of room, and the gap t
   await modeButton(page, 'Row').click();
   await expect(status(page)).toHaveAttribute('data-status', 'failed');
   await expect(status(page)).toHaveAttribute('data-reason', 'blocked');
-  await expect(status(page)).toContainText('They’d fit an empty wall, but fixtures leave too little clear space.');
+  await expect(status(page)).toContainText('They’d fit an empty wall, but wall features leave too little clear space.');
   await expect(status(page)).toContainText('Use a smaller gap, or select fewer pieces.');
   await expect(status(page)).not.toContainText(/more width|zone|grow/i);
   expect(byId(await placed(page))).toEqual(before);
@@ -412,11 +412,54 @@ test('frames blocked by what is on the wall: the blocked wording, and no gap to 
   await modeButton(page, 'Grid').click();
   await expect(status(page)).toHaveAttribute('data-status', 'failed');
   await expect(status(page)).toHaveAttribute('data-reason', 'blocked');
-  await expect(status(page)).toContainText('They’d fit an empty wall, but fixtures leave too little clear space.');
+  // A door, a switch and a vent are on this wall as well as the locked piece: both are named (G8).
+  await expect(status(page)).toContainText('They’d fit an empty wall, but wall features and locked pieces leave too little clear space.');
   await expect(status(page)).toContainText('Select fewer pieces, or lock some in place and arrange the rest.');
   await expect(status(page).getByRole('button')).toHaveCount(0);
   expect(byId(await placed(page))).toEqual(before);
   await expect(undo(page)).toBeDisabled();
+  expect(errors).toEqual([]);
+});
+
+test('G8 wording: a locked piece in the way is called a locked piece', async ({ page }) => {
+  // No wall features here. A locked piece across the middle leaves 19" above and below it.
+  const frames: SeedFrame[] = [
+    { x: 46, y: 28, w: 95, h: 44, locked: true },
+    { x: 4, y: 30, w: 16, h: 20 },
+    { x: 24, y: 32, w: 16, h: 20 },
+    { x: 4, y: 60, w: 16, h: 20 },
+    { x: 24, y: 62, w: 16, h: 20 },
+  ];
+  const errors = await openWall(page, frames);
+  await modeButton(page, 'Row').click();
+  await expect(status(page)).toHaveAttribute('data-status', 'failed');
+  await expect(status(page)).toHaveAttribute('data-reason', 'blocked');
+  await expect(status(page)).toContainText('They’d fit an empty wall, but locked pieces leave too little clear space.');
+  await expect(status(page)).not.toContainText(/fixtures|wall features/);
+  await expect(status(page)).toContainText('Unlock or move the locked pieces, or select fewer pieces.');
+  expect(errors).toEqual([]);
+});
+
+test('G8 wording: a gap typed off the 1/8" grid is rounded up, and the status says which gap was used', async ({ page }) => {
+  const errors = await openWall(page, tidy(6));
+  await gapField(page).fill('1 15/16');
+  await gapField(page).press('Enter');
+  await modeButton(page, 'Grid').click();
+  await expect(status(page)).toHaveAttribute('data-status', 'done');
+  await expect(status(page)).toContainText('Used a 2" gap (rounded up from 1 15/16").');
+  // 2" is the wall's minimum: nothing is too close, and the status does not claim it is.
+  await expect(status(page)).not.toContainText('under the wall’s minimum');
+  await expect(marks(page)).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test('G8 wording: one piece bigger than the wall is named, with only the dimension it is short of', async ({ page }) => {
+  const errors = await openWall(page, [{ x: 20, y: 0, w: 30, h: 220 }]);
+  await modeButton(page, 'Grid').click();
+  await expect(status(page)).toHaveAttribute('data-status', 'failed');
+  await expect(status(page)).toContainText('Frame 1 is larger than the wall.');
+  await expect(status(page)).toContainText(/It needs [\d /]+" more height inside the wall’s margins\./);
+  await expect(status(page)).not.toContainText(/fewer|more width|(^|[^\d])0" more/);
   expect(errors).toEqual([]);
 });
 

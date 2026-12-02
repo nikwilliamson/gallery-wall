@@ -10,6 +10,7 @@ import { docStore, useDocStore } from '../store/useDocStore';
 import { historyModes, useHistoryGate } from '../store/useHistoryModes';
 import { uiStore } from '../store/useUiStore';
 import { useWallEditStore, wallEditStore } from '../wallEdit/useWallEditStore';
+import { EDIT_WALL_BUTTON_ID } from '../wallEdit/EditWallPanel';
 import { FileMenu, WALL_NAME_FIELD_ID } from './FileMenu';
 import { isApplePlatform } from './platform';
 import { useSession } from './useSession';
@@ -161,6 +162,7 @@ function EditWall() {
   const open = useWallEditStore((s) => s.mode === 'edit');
   return (
     <Button
+      id={EDIT_WALL_BUTTON_ID}
       variant="outline"
       size="sm"
       aria-pressed={open}

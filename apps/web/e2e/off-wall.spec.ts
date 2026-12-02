@@ -42,7 +42,7 @@ async function open(page: Page): Promise<string[]> {
 
 test('a typed position that would put a wall feature off the wall is refused with a reason, casing included', async ({ page }) => {
   const errors = await open(page);
-  const panel = await openEditWall(page);
+  await openEditWall(page);
   await setWallField(size(page), 'Width', '24');
   await expect(wallSize(page)).toHaveText('24" × 96"');
   await canvasSettled(page);

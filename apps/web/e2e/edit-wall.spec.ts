@@ -385,6 +385,59 @@ test('Done and Escape close Edit wall, and the wall features lock again', async 
   expect(errors).toEqual([]);
 });
 
+test('closing Edit wall from inside the panel returns focus to the top bar’s Edit wall button (G8)', async ({ page }) => {
+  const errors = await open(page);
+  // Escape straight after opening: focus is on the panel's heading, which goes with the panel.
+  let panel = await openEditWall(page);
+  await expect(panel.getByRole('heading', { name: 'Edit wall' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(editWallPanel(page)).toHaveCount(0);
+  await expect(editWallButton(page)).toBeFocused();
+  // And with focus on one of the panel's buttons.
+  await page.keyboard.press('Enter');
+  panel = editWallPanel(page);
+  await expect(panel).toBeVisible();
+  await panel.getByRole('button', { name: 'Rail', exact: true }).or(panel.getByRole('button', { name: 'Done', exact: true })).first().focus();
+  await page.keyboard.press('Escape');
+  await expect(editWallPanel(page)).toHaveCount(0);
+  await expect(editWallButton(page)).toBeFocused();
+
+  // Done, by the keyboard and by the pointer.
+  await page.keyboard.press('Enter');
+  panel = editWallPanel(page);
+  await expect(panel).toBeVisible();
+  await panel.getByRole('button', { name: 'Done', exact: true }).focus();
+  await page.keyboard.press('Enter');
+  await expect(editWallPanel(page)).toHaveCount(0);
+  await expect(editWallButton(page)).toBeFocused();
+  await openEditWall(page);
+  await editWallPanel(page).getByRole('button', { name: 'Done', exact: true }).click();
+  await expect(editWallPanel(page)).toHaveCount(0);
+  await expect(editWallButton(page)).toBeFocused();
+
+  // With focus on the canvas, Escape closes the panel and focus stays where it was.
+  await openEditWall(page);
+  await page.getByTestId('canvas').focus();
+  await page.keyboard.press('Escape');
+  await expect(editWallPanel(page)).toHaveCount(0);
+  await expect(page.getByTestId('canvas')).toBeFocused();
+  expect(errors).toEqual([]);
+});
+
+test('a locked wall feature shows the default cursor in planning, and the move cursor only in Edit wall (G8)', async ({ page }) => {
+  const errors = await open(page);
+  await addWallFeature(page, 'switch-single');
+  await addWallFeature(page, 'door');
+  const cursors = (): Promise<string[]> =>
+    fixtures(page).evaluateAll((els) => [...new Set(els.flatMap((el) => [el, ...el.querySelectorAll('*')].map((node) => getComputedStyle(node).cursor)))]);
+  expect(await cursors()).toEqual(['default']);
+  await openEditWall(page);
+  expect(await cursors()).toEqual(['move']);
+  await closeEditWall(page);
+  expect(await cursors()).toEqual(['default']);
+  expect(errors).toEqual([]);
+});
+
 test('Edit wall on the example room', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await openPlanner(page, { wall: 'example' });

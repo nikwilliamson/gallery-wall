@@ -1,4 +1,4 @@
-import { inches, rect, separation } from '@salon/geometry';
+import { fixtureRect, inches, rect, separation } from '@salon/geometry';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { createCanvas, createEmptyDoc, createFrame } from './defaults';
@@ -14,9 +14,10 @@ import {
   rotatedRect,
   canRotate,
 } from './items';
-import { createDoor, createFixtureFromPreset } from './presets';
+import { newItemId } from './ids';
+import { createDoor, createFixtureFromPreset, createWindow } from './presets';
 import { createSampleDoc } from './testing';
-import type { Fixture, FixtureId, GalleryItem, ItemId, WallDoc } from './types';
+import type { Fixture, FixtureId, GalleryItem, ItemId, Rect, WallDoc } from './types';
 
 function withItems(doc: WallDoc, items: GalleryItem[]): WallDoc {
   for (const item of items) {
@@ -204,15 +205,56 @@ describe('defaultItemRect', () => {
     expect(at.x + at.w + doc.constraints.fixtureClearance).toBeLessThanOrEqual(inches(60));
   });
 
-  it('settles for being off the fixture when no spot is outside its clearance', () => {
-    // A 30" wall: the area runs 3" to 27". With a switch at 22", a 16" piece fits beside it only at
-    // the far left, 1 5/8" away: off the switch, but inside its 3" clearance.
+  it('goes to a row above or below when the centerline row has no spot outside a clearance (G8)', () => {
+    // A 30" wall: the area runs 3" to 27". With a switch at 22", a 16" piece on the centerline
+    // row is never outside its 3" clearance. The next row up (the piece's height and the gap
+    // higher) is clear of it.
     const plate = createFixtureFromPreset('switch-single', { x: inches(22), y: inches(58) });
     const doc = withFixtures(createEmptyDoc({ width: inches(30) }), [plate]);
+    const at = defaultItemRect(doc, W, H);
+    expect(at).toEqual(rect(inches(7), inches(48) + H + doc.constraints.minGap, W, H));
+    expect(separation(at, plate.rect)).toBeGreaterThanOrEqual(doc.constraints.fixtureClearance);
+  });
+
+  it('settles for being off the fixture when no row has a spot outside its clearance', () => {
+    // The same wall, 60" high: there is no room for a row above or below (the area runs 3" to 57").
+    const plate = createFixtureFromPreset('switch-single', { x: inches(22), y: inches(30) });
+    const doc = withFixtures(createEmptyDoc({ width: inches(30), height: inches(60) }), [plate]);
+    doc.constraints = { ...doc.constraints, centerlineHeight: inches(30) };
     const at = defaultItemRect(doc, W, H);
     expect(at.x).toBe(inches(3));
     expect(separation(at, plate.rect)).toBe(inches(1.625));
     expect(separation(at, plate.rect)).toBeLessThan(doc.constraints.fixtureClearance);
+  });
+
+  it('on a wall with a door, a window and a TV across the centerline, new pieces go above them, clear of all three (G8)', () => {
+    // Along the centerline row there is nowhere outside a clearance: the door and its casing to
+    // 45 1/2", the window and its casing from 49" to 95", and a mounted (locked) TV from 100".
+    const door = createDoor(inches(6), { id: 'door', width: inches(36), casingWidth: inches(3.5) });
+    const window = createWindow(inches(52), { id: 'window', width: inches(40), height: inches(40), sillHeight: inches(36), casingWidth: inches(3) });
+    const doc = withFixtures(createEmptyDoc(), [door, window]);
+    const tv = createFrame(rect(inches(100), inches(40), inches(40), inches(24)), { id: newItemId(() => 'tv'), label: 'TV', locked: true });
+    doc.items[tv.id] = tv;
+    doc.itemOrder.push(tv.id);
+    const { fixtureClearance, minGap } = doc.constraints;
+
+    const placed: Rect[] = [];
+    for (let i = 0; i < 3; i++) {
+      const at = defaultItemRect(doc, W, H);
+      placed.push(at);
+      // Not on the centerline row, and clear of every wall feature and of the TV.
+      expect(at.y).not.toBe(inches(48));
+      for (const f of [door, window]) expect(separation(at, fixtureRect(f)), `${i}: ${f.id}`).toBeGreaterThanOrEqual(fixtureClearance);
+      expect(separation(at, tv.rect), `${i}: tv`).toBeGreaterThanOrEqual(minGap);
+      // Wholly inside the layout area.
+      expect(at.y + at.h).toBeLessThanOrEqual(inches(96 - 3));
+      expect(at.x + at.w).toBeLessThanOrEqual(inches(144 - 3));
+      const frame = createFrame(at, { id: newItemId(() => `new${i}`), label: `New ${i}` });
+      doc.items[frame.id] = frame;
+      doc.itemOrder.push(frame.id);
+    }
+    // The first one: above the TV, just right of the window's clearance.
+    expect(placed[0]).toEqual(rect(inches(98), inches(70), W, H));
   });
 
   it('goes at the starting spot when the whole row is covered', () => {

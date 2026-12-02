@@ -35,8 +35,14 @@ export interface LayoutSummary {
   readonly pieces: number;
   /** Locked pieces in scope, which stayed where they were. */
   readonly lockedLeft: number;
-  /** The smallest gap between two arranged pieces. */
+  /**
+   * The gap the run actually used: the gap asked for, rounded up to the grid the engine
+   * places on (pieces land on 1/8"), or the smallest gap between two arranged pieces when
+   * that came out smaller (pieces of an odd size).
+   */
   readonly gap: Sx;
+  /** The gap that was asked for, when it was off the grid and so was rounded up to `gap`. */
+  readonly roundedFrom?: Sx;
   /** The wall's minimum gap at the time, which the collision warnings go by. */
   readonly minGap: Sx;
   readonly centerlineHeight: Sx;
@@ -64,6 +70,14 @@ export interface LayoutFitFailure {
   readonly overflowH: Sx;
   /** The largest gap at which the same pieces fit, if there is one. */
   readonly gapThatFits: Sx | null;
+  /** A run of one piece: its name, so the message can say which piece does not fit. */
+  readonly pieceLabel?: string;
+  /**
+   * `blocked` only: what stands in the space the pieces were to go in. Wall features (doors,
+   * windows, fixtures), pieces that are staying where they are (locked, or not in the
+   * selection), or both. Left out: not known, and the message names both.
+   */
+  readonly blockers?: 'features' | 'pieces' | 'both';
 }
 
 const count = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
@@ -102,6 +116,9 @@ export function describeWarning(warning: LayoutWarning, summary: Pick<LayoutSumm
  */
 export function describeSummary(summary: LayoutSummary, unit: UnitSystem): string[] {
   const lines = [`Arranged ${count(summary.pieces, 'piece', 'pieces')}.`];
+  if (summary.roundedFrom !== undefined && summary.roundedFrom !== summary.gap) {
+    lines.push(`Used a ${formatDocLength(summary.gap, unit)} gap (rounded up from ${formatDocLength(summary.roundedFrom, unit)}).`);
+  }
   for (const warning of summary.warnings) lines.push(describeWarning(warning, summary, unit));
   if (summary.lockedLeft > 0) lines.push(`${count(summary.lockedLeft, 'locked piece', 'locked pieces')} stayed put.`);
   if (summary.gap < summary.minGap) {
@@ -141,10 +158,15 @@ export const ARRANGE_WITHIN_WALL = 'Arrange within the whole wall instead';
  * grow. A group run that was held to the group's own box says so, and offers the whole wall.
  */
 export function describeFailure(failure: LayoutFitFailure, unit: UnitSystem): FailureMessage {
-  const these = failure.pieces === 1 ? 'This piece' : 'These pieces';
+  const one = failure.pieces === 1;
+  const these = one ? 'This piece' : 'These pieces';
   const gapAction = failure.gapThatFits === null ? null : `Use a ${formatDocLength(failure.gapThatFits, unit)} gap`;
   const inBox = failure.scope.kind === 'group' && failure.scope.within !== 'wall';
   const wallAction = inBox ? ARRANGE_WITHIN_WALL : null;
+  // What stands in the way, named for what it is. On the whole wall the pieces staying put are the locked ones.
+  const staying = failure.scope.kind === 'wall' ? 'locked pieces' : 'the pieces staying put';
+  const inTheWay =
+    failure.blockers === 'features' ? 'wall features' : failure.blockers === 'pieces' ? staying : failure.blockers === 'both' ? `wall features and ${staying}` : 'wall features or locked pieces';
   if (failure.reason === 'blocked') {
     if (inBox) {
       return {
@@ -154,18 +176,42 @@ export function describeFailure(failure: LayoutFitFailure, unit: UnitSystem): Fa
         wallAction,
       };
     }
+    // What to do depends on what is in the way: locked pieces can be unlocked or moved, the wall's own features cannot.
+    const fewer = one ? 'place it by hand' : 'select fewer pieces';
+    const advice =
+      gapAction !== null
+        ? `Use a smaller gap, or ${fewer}.`
+        : failure.blockers === 'pieces'
+          ? failure.scope.kind === 'wall'
+            ? `Unlock or move the locked pieces, or ${fewer}.`
+            : `Move the pieces that are staying put, or ${fewer}.`
+          : one
+            ? 'Clear some space for it, or place it by hand.'
+            : 'Select fewer pieces, or lock some in place and arrange the rest.';
     return {
-      text:
-        failure.pieces === 1
-          ? 'It’d fit an empty wall, but fixtures leave too little clear space.'
-          : 'They’d fit an empty wall, but fixtures leave too little clear space.',
-      advice: gapAction === null ? 'Select fewer pieces, or lock some in place and arrange the rest.' : 'Use a smaller gap, or select fewer pieces.',
+      text: `${one ? 'It’d' : 'They’d'} fit an empty wall, but ${inTheWay} leave too little clear space.`,
+      advice,
       gapAction,
       wallAction,
     };
   }
-  const need = failure.pieces === 1 ? 'needs' : 'need';
-  const text = `${these} ${need} ${formatDocLength(failure.overflowW, unit)} more width and ${formatDocLength(failure.overflowH, unit)} more height ${atGap(failure.gaps, unit)}`;
+  // Only the dimensions that are actually short: never "0" more width".
+  const short = [
+    failure.overflowW > 0 ? `${formatDocLength(failure.overflowW, unit)} more width` : null,
+    failure.overflowH > 0 ? `${formatDocLength(failure.overflowH, unit)} more height` : null,
+  ].filter((part): part is string => part !== null);
+  const more = short.length === 0 ? 'more room' : short.join(' and ');
+  // One piece that does not fit an empty wall is simply too big for it: there are no fewer pieces to select.
+  if (one && !inBox) {
+    return {
+      text: `${failure.pieceLabel ?? 'This piece'} is larger than the wall.`,
+      advice: `It needs ${more} inside the wall’s margins. Make it smaller, or change the wall’s size in Edit wall.`,
+      gapAction: null,
+      wallAction,
+    };
+  }
+  const need = one ? 'needs' : 'need';
+  const text = `${these} ${need} ${more} ${atGap(failure.gaps, unit)}`;
   if (inBox) {
     return {
       text: `${text} than the group’s box has.`,
