@@ -1,8 +1,8 @@
-import { doorStyle, wallBounds, type DoorStyle } from '@salon/geometry';
+import { doorStyle, fixtureRect, wallBounds, type DoorStyle } from '@salon/geometry';
 import { DOOR_STYLE_NAMES } from '../../doc/presets';
 import { fixtureBody, resizedAboutCenter } from '../../doc/fixtures';
 import type { DoorFixture, Fixture, FixtureId, SmallFixture, WindowFixture } from '../../doc/types';
-import { checkCasing, checkDiameterFits, checkHeightFits, checkWidthFits, type CheckContext } from '../../doc/validate';
+import { checkCasing, checkDiameterFits, checkFeatureOnWall, checkHeightFits, checkWidthFits, type CheckContext } from '../../doc/validate';
 import { updateFixture, type FixtureChange } from '../../store/actions/fixtures';
 import { canEditFixtures } from '../../interaction/selection';
 import { docStore, useDocStore } from '../../store/useDocStore';
@@ -57,6 +57,7 @@ function DoorFields({ fixture: door, ctx, readOnly, change }: FieldsProps<DoorFi
         vertical={false}
         hint={OPENING_HINT}
         disabled={readOnly}
+        validate={(to) => checkFeatureOnWall(door.label, door.casingWidth > 0, ctx)(fixtureRect({ ...door, x: to.x }))}
         onMove={(to) => change({ x: to.x })}
       />
       <LengthField
@@ -97,6 +98,7 @@ function WindowFields({ fixture: win, ctx, readOnly, change }: FieldsProps<Windo
         rect={fixtureBody(win)}
         hint={OPENING_HINT}
         disabled={readOnly}
+        validate={(to) => checkFeatureOnWall(win.label, win.casingWidth > 0, ctx)(fixtureRect({ ...win, x: to.x, sillHeight: to.y }))}
         onMove={(to) => change({ x: to.x, sillHeight: to.y })}
       />
       <LengthField
@@ -133,7 +135,13 @@ function SmallFields({ fixture, ctx, readOnly, change }: FieldsProps<SmallFixtur
   const { w, h } = fixture.rect;
   return (
     <>
-      <PositionFields id={fixture.id} rect={fixture.rect} disabled={readOnly} onMove={(to) => change({ rect: to })} />
+      <PositionFields
+        id={fixture.id}
+        rect={fixture.rect}
+        disabled={readOnly}
+        validate={checkFeatureOnWall(fixture.label, false, ctx)}
+        onMove={(to) => change({ rect: to })}
+      />
       {fixture.shape === 'circle' ? (
         <LengthField
           label="Diameter"

@@ -2,7 +2,8 @@ import { wallBounds } from '@salon/geometry';
 import { useEffect, useId, useRef, useState } from 'react';
 import { Label } from '@/components/ui/label';
 import type { Sx } from '../../doc/types';
-import { checkCenterline, checkSpacing } from '../../doc/validate';
+import { describeOffWall, offWallCounts } from '../../doc/offWall';
+import { checkCenterline, checkSpacing, checkWallHeight } from '../../doc/validate';
 import { setConstraints, setWallColor, setWallHeight, setWallWidth } from '../../store/actions/wall';
 import { docStore, useDocStore } from '../../store/useDocStore';
 import { FIELD_LABEL, FIELD_ROW, LengthField } from './LengthField';
@@ -53,15 +54,26 @@ function ColorField({ value, onCommit }: { value: string; onCommit: (color: stri
   );
 }
 
-/** Width and height of the wall. */
+/**
+ * Width and height of the wall. The height has to clear the trim (G6). The wall may be made
+ * smaller under what is on it: nothing is moved or deleted, and a line here says how many
+ * wall features and pieces are left outside it (each such feature is flagged in the list
+ * below and on the wall).
+ */
 export function WallSizeFields() {
-  const wall = useDocStore((s) => s.doc.wall);
-  const unit = useDocStore((s) => s.doc.displayUnit);
+  const doc = useDocStore((s) => s.doc);
+  const { wall, displayUnit: unit } = doc;
   const bounds = wallBounds(wall);
+  const outside = describeOffWall(offWallCounts(doc));
   return (
     <>
       <LengthField label="Width" value={bounds.w} unit={unit} onCommit={setWidth} />
-      <LengthField label="Height" value={bounds.h} unit={unit} onCommit={setHeight} />
+      <LengthField label="Height" value={bounds.h} unit={unit} validate={checkWallHeight(wall.trim, unit)} onCommit={setHeight} />
+      {outside !== null && (
+        <p role="status" data-testid="off-wall-warning" className="rounded-md bg-destructive/10 px-2 py-1.5 text-xs text-destructive">
+          {outside}
+        </p>
+      )}
     </>
   );
 }

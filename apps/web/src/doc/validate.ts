@@ -8,7 +8,8 @@ import { normalizeHex, openingFor, type Rotation, type Size } from './framing';
 import { maxCornerRadius } from './objects';
 import { maxBracketInset } from './shelves';
 import { MAX_TV_DIAGONAL, TV_UTILITY_NAMES, tvOuterSize, tvScreenOf, tvUtilityFits, type TvUtility } from './tv';
-import type { MatSpec, Rect, Sx, UnitSystem } from './types';
+import { leavesWall } from './offWall';
+import type { MatSpec, Rect, Sx, UnitSystem, Wall } from './types';
 
 export type Check = (value: Sx) => string | null;
 
@@ -25,6 +26,40 @@ const wide = ({ wall, unit }: CheckContext): string => formatDocLength(wall.w, u
 /** Baseboard height, crown depth, chair rail height: trim can't be taller than the wall. */
 export function checkTrimHeight(name: string, ctx: CheckContext): Check {
   return (value) => (value > ctx.wall.h ? `${name} can't be taller than the wall (${high(ctx)})` : null);
+}
+
+/**
+ * The wall's height, checked against its trim the way trim is checked against the wall
+ * (`checkTrimHeight`): the baseboard, the chair rail (or wainscot) and the crown each have
+ * to fit under the ceiling. Without it, lowering the wall could leave trim taller than it.
+ */
+export function checkWallHeight(trim: Wall['trim'], unit: UnitSystem): Check {
+  const { baseboard, chairRail, crown } = trim;
+  const parts: Array<{ name: string; size: Sx }> = [
+    ...(baseboard === null ? [] : [{ name: 'its baseboard', size: baseboard.height }]),
+    ...(chairRail === null ? [] : [{ name: chairRail.mode === 'rail' ? 'its chair rail' : 'its wainscot', size: chairRail.height }]),
+    ...(crown === null ? [] : [{ name: 'its crown', size: crown.depth }]),
+  ];
+  return (value) => {
+    // The tallest one that does not fit: fixing that one fixes the message.
+    const tallest = parts.filter((part) => part.size > value).sort((a, b) => b.size - a.size)[0];
+    return tallest === undefined ? null : `The wall can't be lower than ${tallest.name} (${formatDocLength(tallest.size, unit)})`;
+  };
+}
+
+/**
+ * A wall feature's typed position (G6): where it would be, casing included (`outer`), has to
+ * be wholly on the wall. `name` is the feature's own name; `cased` says its casing counts.
+ */
+export function checkFeatureOnWall(name: string, cased: boolean, ctx: CheckContext): (outer: Rect) => string | null {
+  const with_ = cased ? ', casing included' : '';
+  return (outer) => {
+    const leaves = leavesWall(outer, ctx.wall);
+    if (leaves === null) return null;
+    return leaves === 'x'
+      ? `That puts ${name} off the wall. It has to stay between the wall's two ends (${wide(ctx)} apart)${with_}.`
+      : `That puts ${name} off the wall. It has to stay between the floor and the ceiling (${high(ctx)})${with_}.`;
+  };
 }
 
 /** A chair rail band can't be thicker than the rail is high. */

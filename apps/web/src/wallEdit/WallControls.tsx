@@ -1,5 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { Button } from '@/components/ui/button';
+import { wallBounds } from '@salon/geometry';
+import { isFeatureOffWall } from '../doc/offWall';
 import type { FixtureId } from '../doc/types';
 import { Section } from '../panels/inspector/fields';
 import { FixtureFields } from '../panels/inspector/FixtureFields';
@@ -17,8 +19,10 @@ import { uiStore, useUiStore } from '../store/useUiStore';
  */
 function WallFeatureList() {
   const fixturesById = useDocStore((s) => s.doc.fixtures);
+  const wall = useDocStore((s) => s.doc.wall);
   const selection = useUiStore((s) => s.selection);
   const fixtures = Object.values(fixturesById);
+  const bounds = wallBounds(wall);
   const list = useRef<HTMLUListElement>(null);
   const selectedId = fixtures.find((f) => selection.includes(f.id as FixtureId))?.id;
   // A feature just added, picked on the wall, or brought here by "Edit wall" in the inspector
@@ -40,10 +44,19 @@ function WallFeatureList() {
         {fixtures.map((f) => {
           const id = f.id as FixtureId;
           const selected = selection.includes(id);
+          // The wall was made smaller under it (G6): flagged, never moved or removed for the user.
+          const offWall = isFeatureOffWall(f, bounds);
           return (
-            <li key={f.id} className={`rounded-md border ${selected ? 'border-primary/50 bg-primary/5' : ''}`}>
+            <li key={f.id} className={`rounded-md border ${offWall ? 'border-destructive/60' : selected ? 'border-primary/50 bg-primary/5' : ''}`}>
               {/* The group is inside the list item, not on it: a list may only hold list items. */}
-              <div role="group" aria-label={f.label} data-added={f.id} data-selected={selected ? 'true' : undefined} className="flex flex-col">
+              <div
+                role="group"
+                aria-label={f.label}
+                data-added={f.id}
+                data-selected={selected ? 'true' : undefined}
+                data-off-wall={offWall ? 'true' : undefined}
+                className="flex flex-col"
+              >
                 <div className="flex items-center gap-2 pr-1 pl-2.5">
                   <button
                     type="button"
@@ -54,6 +67,15 @@ function WallFeatureList() {
                   >
                     {f.label}
                   </button>
+                  {offWall && (
+                    <span
+                      data-part="off-wall"
+                      title="This no longer fits on the wall. Move it, make it smaller, remove it, or make the wall bigger."
+                      className="shrink-0 rounded-sm bg-destructive px-1.5 py-0.5 text-[0.6875rem] leading-none font-medium text-white"
+                    >
+                      Off the wall
+                    </span>
+                  )}
                   <span data-part="kind" className="shrink-0 text-xs text-muted-foreground">
                     {kindOf(f)}
                   </span>
