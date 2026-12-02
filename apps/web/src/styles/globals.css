@@ -81,6 +81,10 @@
     --chart-4: oklch(0.371 0 0);
     --chart-5: oklch(0.269 0 0);
     --canvas: #f8f6f1;
+    /* A thumbnail's soft contact shadow, with a faint ring so a white frame still shows on a pale row. */
+    --thumb-shadow: 0 0 0 0.5px rgb(0 0 0 / 0.1), 0 1px 1.5px rgb(0 0 0 / 0.16);
+    /* The thin darker edge of a canvas thumbnail, over whatever its face is. */
+    --thumb-edge: rgb(0 0 0 / 0.22);
     --warning: #fffbeb;
     --warning-border: #fcd34d;
     --warning-foreground: #451a03;

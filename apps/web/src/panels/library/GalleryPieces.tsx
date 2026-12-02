@@ -18,8 +18,11 @@ import { uiStore, useUiStore } from '../../store/useUiStore';
 import { useLibraryDrag, type LibraryDragHandlers } from './useLibraryDrag';
 import { Segmented, SegmentedItem } from '../../ui/Segmented';
 import { SubHeading } from '../../ui/headings';
-import { PieceThumb } from '../../ui/PieceThumb';
-import { LIBRARY_SCALE } from '../../ui/thumb';
+import { PieceThumb, type ThumbLook } from '../../ui/PieceThumb';
+import { LIBRARY_SCALE, thumbSize } from '../../ui/thumb';
+import { artTint } from '../../canvas/items/artTint';
+import { canvasTheme } from '../../canvas/theme';
+import { DEFAULT_MAT_COLOR, resolveColor } from '../../doc/framing';
 
 const KIND_NOUN = { frame: 'frame', canvas: 'canvas', mirror: 'mirror', tv: 'TV', object: 'object', shelf: 'shelf' } as const;
 
@@ -42,7 +45,18 @@ interface PieceListProps {
   handlersFor: (piece: LibraryPiece) => LibraryDragHandlers;
 }
 
-/** Sizes as a grid of chips: fifteen frame sizes take five short rows instead of fifteen long ones. */
+/** A size's picture, to scale: a frame as a new one hangs (black, with a white mat), a canvas as its face. */
+function TileThumb({ piece, orientation }: { piece: LibraryPiece; orientation: Orientation }) {
+  const { w, h } = pieceSize(piece, orientation);
+  const size = thumbSize(w, h, LIBRARY_SCALE);
+  const look: ThumbLook =
+    piece.kind === 'canvas'
+      ? { kind: 'canvas', face: canvasTheme.canvasFill }
+      : { kind: 'frame', frame: resolveColor('black'), mat: resolveColor(DEFAULT_MAT_COLOR), art: artTint(piece.id, canvasTheme.artTints) };
+  return <PieceThumb w={size.w} h={size.h} look={look} />;
+}
+
+/** Sizes as a grid of tiles: fifteen frame sizes take five short rows instead of fifteen long ones. */
 function SizeChips({ label, pieces, orientation, unit, dragging, handlersFor }: PieceListProps) {
   return (
     <ul aria-label={label} className="grid grid-cols-4 gap-1.5 px-3 pb-1">
@@ -52,18 +66,15 @@ function SizeChips({ label, pieces, orientation, unit, dragging, handlersFor }: 
             type="button"
             data-piece={piece.id}
             title={`${piece.label} ${KIND_NOUN[piece.kind]}, ${sizeText(piece, orientation, unit)}`}
-            className={`flex h-[84px] w-full flex-col items-center justify-end gap-1 rounded-md border bg-background px-1 pb-1 text-xs tabular-nums ${ENTRY} ${
-              dragging === piece.id ? 'cursor-grabbing bg-muted' : 'cursor-grab'
+            className={`flex h-[84px] w-full flex-col items-center gap-1 rounded-md px-1 pt-1 pb-1.5 text-[11px] text-muted-foreground tabular-nums hover:text-foreground active:bg-muted ${ENTRY} ${
+              dragging === piece.id ? 'cursor-grabbing bg-muted' : 'cursor-grab bg-muted/50'
             }`}
             {...handlersFor(piece)}
           >
-            <PieceThumb
-              {...pieceSize(piece, orientation)}
-              scale={LIBRARY_SCALE}
-              stroke="currentColor"
-              strokePx={2}
-              fill={piece.kind === 'canvas' ? 'var(--muted)' : 'var(--popover)'}
-            />
+            {/* The picture is centred in the room above the label, to scale with the others. */}
+            <span className="flex min-h-0 w-full flex-1 items-center justify-center">
+              <TileThumb piece={piece} orientation={orientation} />
+            </span>
             <span>{pieceName(piece, orientation)}</span>
           </button>
         </li>
