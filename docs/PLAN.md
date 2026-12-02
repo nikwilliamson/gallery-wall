@@ -58,6 +58,8 @@ M1.15 added:
 
 Earlier notes. M1.11: a group with a locked piece in it is held whole (it moves rigidly or not at all); a piece is moved from one group to another by ungrouping and regrouping, not by dragging its Layers row; a group does not rotate or resize. Salon (M1.10) meets its engine contract and time budget, but by a strict count fewer than 3 of the top 5 layouts are hangable on five of the eight test walls; see `docs/spikes/M1.10-salon.md`.
 
+**v1 gate closed, 2026-12-02.** The automated gate journey passes on the deployed build and the owner reported the manual pass as done ("works well"); see `docs/gate-v1.md`. The timing and piece count of the manual pass were not recorded. Also merged the same day: the third Salon quality round (`docs/spikes/salon-r3.md`), which trades some gap uniformity between rows for tidier rows and columns.
+
 ---
 
 ## 1. Spec audit

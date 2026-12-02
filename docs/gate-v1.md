@@ -65,7 +65,7 @@ Start the timer when the page opens on a new wall (File → New wall). Stop it w
 
 | Date | Wall | Pieces | Minutes | Problems hit |
 | --- | --- | --- | --- | --- |
-|  |  |  |  |  |
+| 2026-12-02 | Owner's manual pass (wall not recorded) | not recorded | not recorded | None reported. Owner's words: "done, works well". |
 |  |  |  |  |  |
 |  |  |  |  |  |
 
