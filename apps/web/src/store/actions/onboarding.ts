@@ -6,6 +6,7 @@
 import { createDefaultWall } from '../../doc/defaultRoom';
 import { createEmptyDoc } from '../../doc/defaults';
 import { createPickedItems, pickerProblem } from '../../doc/framePicker';
+import { addingProblem } from '../../doc/limits';
 import type { ItemId, WallDoc } from '../../doc/types';
 import type { StartingPoint, WallEditStore } from '../../wallEdit/wallEditStore';
 import type { DocStore } from '../docStore';
@@ -62,12 +63,20 @@ export const addPiecesLabel = (count: number, arranged: boolean): string =>
  * and the fit failure shows in "Arrange automatically", unfolded.
  *
  * Nothing happens while the picker is over its cap; the panel shows why (`pickerProblem`).
+ * Nor when the wall cannot hold that many more pieces (`doc/limits.ts`): onboarding stays
+ * open and the canvas says why.
  */
 export async function addPickedPieces(stores: { doc: DocStore; ui: UiStore; wallEdit: WallEditStore; session: LayoutSession }): Promise<AddPickedResult> {
   const { doc, ui, wallEdit, session } = stores;
   const { picker, arrange } = wallEdit.getState();
   if (pickerProblem(picker) !== null) return { ids: [], arranged: null };
   const items = createPickedItems(doc.getState().doc, picker);
+  // The picker's own cap is not the wall's: a wall that is nearly full takes none of them.
+  const full = addingProblem(doc.getState().doc, { items: items.length });
+  if (full !== null) {
+    ui.getState().setNotice(full);
+    return { ids: [], arranged: null };
+  }
   const steps = doc.getState().undoStack.length;
   const ids = addItems(doc, items, addPiecesLabel(items.length, false));
   wallEdit.getState().close();

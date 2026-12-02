@@ -227,6 +227,64 @@ test('a marquee over two frames and a switch selects the two frames only, and Sh
   expect(errors).toEqual([]);
 });
 
+test('Shift-click on a wall feature in planning toggles it into the selection and out again, and it never moves with the pieces (G4)', async ({ page }) => {
+  const errors = await openPlanner(page);
+  await addWallFeature(page, 'switch-single');
+  await addFrame(page, 20, 44);
+  await addFrame(page, 40, 44);
+  const [a, b] = await placed(page);
+  if (a === undefined || b === undefined) throw new Error('two frames expected');
+  const switchId = (await fixtures(page).first().getAttribute('data-id')) ?? '';
+  const switchRow = layers(page).getByRole('list', { name: 'Wall features on this wall' }).getByRole('button');
+
+  // Frame 1 alone, then the switch with Shift: both. Shift again on the switch: Frame 1 alone.
+  await clickAt(page, await frameCentre(page, 20, 44));
+  expect(await selectedIds(page)).toEqual([a.id]);
+  await plate(page).click({ modifiers: ['Shift'] });
+  expect(await selectedIds(page)).toEqual([a.id, switchId].sort());
+  await expect(summary(page).getByRole('heading')).toHaveText('2 pieces selected');
+  await expect(switchRow).toHaveAttribute('aria-pressed', 'true');
+  await plate(page).click({ modifiers: ['Shift'] });
+  expect(await selectedIds(page)).toEqual([a.id]);
+
+  // The same with Cmd/Ctrl, and from the feature's Layers row.
+  await plate(page).click({ modifiers: ['ControlOrMeta'] });
+  expect(await selectedIds(page)).toEqual([a.id, switchId].sort());
+  await switchRow.click({ modifiers: ['Shift'] });
+  expect(await selectedIds(page)).toEqual([a.id]);
+  await switchRow.click({ modifiers: ['Shift'] });
+  expect(await selectedIds(page)).toEqual([a.id, switchId].sort());
+
+  // Dragging the frame takes the frame and leaves the switch where it is.
+  const plateBefore = await plate(page).boundingBox();
+  await pressAndDrag(page, await frameCentre(page, 20, 44), await frameCentre(page, 20, 64));
+  await page.mouse.up();
+  expect((await placed(page))[0]).toMatchObject({ x: 20, y: 64 });
+  expect(await plate(page).boundingBox()).toEqual(plateBefore);
+  expect(await selectedIds(page)).toEqual([a.id, switchId].sort());
+
+  // Inside a group: a member picked, then the switch with Shift. The member stays selected and the group stays entered.
+  await page.keyboard.press('Escape');
+  await clickAt(page, await frameCentre(page, 20, 64));
+  await clickAt(page, await frameCentre(page, 40, 44), ['Shift']);
+  await page.keyboard.press('ControlOrMeta+g');
+  const inFrame = await frameCentre(page, 40, 44);
+  await page.mouse.dblclick(inFrame.x, inFrame.y);
+  await expect(page.getByTestId('entered-group-tag')).toBeVisible();
+  expect(await selectedIds(page)).toEqual([b.id]);
+  await plate(page).click({ modifiers: ['Shift'] });
+  expect(await selectedIds(page)).toEqual([b.id, switchId].sort());
+  await expect(page.getByTestId('entered-group-tag')).toBeVisible();
+  await switchRow.click({ modifiers: ['Shift'] });
+  expect(await selectedIds(page)).toEqual([b.id]);
+  await expect(page.getByTestId('entered-group-tag')).toBeVisible();
+  // Without Shift the feature is picked alone, and the group is left, as before.
+  await plate(page).click();
+  expect(await selectedIds(page)).toEqual([switchId]);
+  await expect(page.getByTestId('entered-group-tag')).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
 test('Cmd/Ctrl+A selects the unlocked pieces only, and never a fixture', async ({ page }) => {
   const errors = await openPlanner(page);
   await addWallFeature(page, 'outlet');
@@ -346,6 +404,43 @@ test('a locked frame can be selected but not dragged or retyped, and its colour 
   await expect(panel.getByRole('checkbox', { name: 'Locked' })).toBeChecked();
   await panel.getByRole('checkbox', { name: 'Locked' }).uncheck();
   await expect(fromLeft(page)).toBeEnabled();
+  expect(errors).toEqual([]);
+});
+
+test('Escape cancels an Alt-drag of a piece that was already selected: no copy is made (G3)', async ({ page }) => {
+  const errors = await openPlanner(page);
+  await addFrame(page, 20, 60);
+  const start = await frameCentre(page, 20, 60);
+  // Click it first: it is the selection before the copy drag starts.
+  await page.mouse.click(start.x, start.y);
+  await expect(outlines(page)).toHaveCount(1);
+  await expect(undo(page)).toBeEnabled();
+
+  // Alt stays down through the Escape, as it does in the hand.
+  await page.keyboard.down('Alt');
+  await pressAndDrag(page, start, await frameCentre(page, 40, 50));
+  await expect(page.locator('svg [data-layer="moving"] [data-kind="item"]')).toHaveCount(1);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('svg [data-layer="moving"]')).toHaveCount(0);
+  await page.mouse.move(start.x + 200, start.y);
+  await page.mouse.up();
+  await page.keyboard.up('Alt');
+
+  // One frame, where it was, still selected.
+  await expect(items(page)).toHaveCount(1);
+  expect(await placed(page)).toMatchObject([{ x: 20, y: 60 }]);
+  await expect(outlines(page)).toHaveCount(1);
+  // The same for a piece the press selected, and for a plain drag with Shift held.
+  const empty = await wallPoint(page, 120, 20);
+  await page.mouse.click(empty.x, empty.y);
+  await expect(outlines(page)).toHaveCount(0);
+  await page.keyboard.down('Alt');
+  await pressAndDrag(page, start, await frameCentre(page, 40, 50));
+  await page.keyboard.press('Escape');
+  await page.mouse.up();
+  await page.keyboard.up('Alt');
+  await expect(items(page)).toHaveCount(1);
+  expect(await placed(page)).toMatchObject([{ x: 20, y: 60 }]);
   expect(errors).toEqual([]);
 });
 

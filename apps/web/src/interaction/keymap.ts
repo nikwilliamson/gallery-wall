@@ -82,6 +82,12 @@ export interface Binding {
    * Shift is not looked at. Left out: Shift must be exactly as `shift` says.
    */
   readonly anyShift?: true;
+  /**
+   * No modifier is looked at: the key means this whatever is held with it. Escape, which
+   * must cancel a drag while the drag's own modifiers are down (Alt for a copy, Shift or Alt
+   * for a resize, Cmd/Ctrl for no snapping).
+   */
+  readonly anyModifiers?: true;
   readonly command: Command;
   readonly inTextField: TextFieldRule;
   /** Limits the binding to one platform family. Left out: both. */
@@ -91,7 +97,7 @@ export interface Binding {
 const bind = (
   key: string,
   command: Command,
-  opts: { mod?: boolean; shift?: boolean; anyShift?: true; alt?: boolean; inTextField?: TextFieldRule; platform?: 'mac' | 'other' } = {},
+  opts: { mod?: boolean; shift?: boolean; anyShift?: true; anyModifiers?: true; alt?: boolean; inTextField?: TextFieldRule; platform?: 'mac' | 'other' } = {},
 ): Binding => ({
   key,
   command,
@@ -100,6 +106,7 @@ const bind = (
   shift: opts.shift ?? false,
   inTextField: opts.inTextField ?? 'never',
   ...(opts.anyShift === undefined ? {} : { anyShift: opts.anyShift }),
+  ...(opts.anyModifiers === undefined ? {} : { anyModifiers: opts.anyModifiers }),
   ...(opts.platform === undefined ? {} : { platform: opts.platform }),
 });
 
@@ -110,7 +117,7 @@ export const KEYMAP: readonly Binding[] = [
   bind('y', 'redo', { mod: true, inTextField: 'unlessDraft', platform: 'other' }),
   bind('delete', 'delete'),
   bind('backspace', 'delete'),
-  bind('escape', 'escape'),
+  bind('escape', 'escape', { anyModifiers: true }),
   bind('a', 'selectAll', { mod: true }),
   bind('d', 'duplicate', { mod: true }),
   // Group and ungroup (GROUP-1).
@@ -148,7 +155,6 @@ export const KEYMAP: readonly Binding[] = [
 export function commandForKey(e: KeyChord, context: KeyContext): Command | null {
   const mod = context.mac ? e.metaKey : e.ctrlKey;
   const otherMod = context.mac ? e.ctrlKey : e.metaKey;
-  if (otherMod) return null;
   // With Alt, the letter is read off the physical key (`KeyL` → `l`) where the event gives one.
   const physical = e.altKey && e.code !== undefined ? /^Key([A-Z])$/.exec(e.code)?.[1] : undefined;
   const key = (physical ?? e.key).toLowerCase();
@@ -156,9 +162,7 @@ export function commandForKey(e: KeyChord, context: KeyContext): Command | null 
   const binding = KEYMAP.find(
     (b) =>
       b.key === key &&
-      b.alt === e.altKey &&
-      b.mod === mod &&
-      (b.anyShift === true || b.shift === e.shiftKey) &&
+      (b.anyModifiers === true || (!otherMod && b.alt === e.altKey && b.mod === mod && (b.anyShift === true || b.shift === e.shiftKey))) &&
       (b.platform === undefined || b.platform === platform),
   );
   if (binding === undefined) return null;

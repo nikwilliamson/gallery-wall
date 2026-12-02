@@ -1,4 +1,4 @@
-import { inches } from '@salon/geometry';
+import { inches, sx } from '@salon/geometry';
 import { describe, expect, it } from 'vitest';
 import { newGroupId } from './ids';
 import type { AreaId } from './types';
@@ -13,7 +13,9 @@ import {
   layoutCommitLabel,
   SHUFFLE_ONE_LAYOUT,
   SHUFFLE_STEPS_AREAS,
+  shownFor,
   shuffleBlockedReason,
+  shuffleHints,
   type LayoutFitFailure,
   type LayoutSummary,
 } from './layoutMessages';
@@ -27,6 +29,7 @@ const summary: LayoutSummary = {
   minGap: inches(2),
   centerlineHeight: inches(57),
   warnings: [],
+  scope: { kind: 'wall', key: '' },
 };
 
 const failure: LayoutFitFailure = {
@@ -135,10 +138,31 @@ describe('describeSummary', () => {
   });
 });
 
+describe('the gap a run used (G8)', () => {
+  it('a gap that was rounded up to the grid is reported as the gap used, and that is what is held against the wall’s minimum', () => {
+    // 1 15/16" was typed; the pieces were placed 2" apart, which is the wall's minimum: nothing is too close.
+    const lines = describeSummary({ ...summary, gap: inches(2), roundedFrom: sx(31), minGap: inches(2) }, 'imperial');
+    expect(lines).toEqual(['Arranged 12 pieces.', 'Used a 2" gap (rounded up from 1 15/16").']);
+    expect(lines.join(' ')).not.toMatch(/under the wall/);
+  });
+
+  it('a gap really under the minimum still says so, after the rounding', () => {
+    // 1 7/16" typed, 1 1/2" used, 2" minimum.
+    const lines = describeSummary({ ...summary, gap: inches(1.5), roundedFrom: sx(23), minGap: inches(2) }, 'imperial');
+    expect(lines[1]).toBe('Used a 1 1/2" gap (rounded up from 1 7/16").');
+    expect(lines[2]).toMatch(/^This gap is under the wall’s minimum of 2"/);
+  });
+
+  it('a gap on the grid says nothing about rounding', () => {
+    expect(describeSummary({ ...summary, gap: inches(2) }, 'imperial')).toEqual(['Arranged 12 pieces.']);
+    expect(describeSummary({ ...summary, gap: inches(2), roundedFrom: inches(2) }, 'imperial')).toEqual(['Arranged 12 pieces.']);
+  });
+});
+
 describe('describeFailure', () => {
   it('overflow: how much more room at this gap, and the gap that fits', () => {
     expect(describeFailure(failure, 'imperial')).toEqual({
-      text: 'These pieces need 14" more width and 0" more height at a 2" gap.',
+      text: 'These pieces need 14" more width at a 2" gap.',
       advice: 'Use a smaller gap, or select fewer pieces.',
       gapAction: 'Use a 1 1/4" gap',
       wallAction: null,
@@ -158,13 +182,74 @@ describe('describeFailure', () => {
 
   it('names both gaps of a grid that has two', () => {
     const message = describeFailure({ ...failure, gaps: { gap: inches(1), gapX: inches(1), gapY: inches(3) } }, 'imperial');
-    expect(message.text).toBe('These pieces need 14" more width and 0" more height at gaps of 1" across and 3" up.');
+    expect(message.text).toBe('These pieces need 14" more width at gaps of 1" across and 3" up.');
   });
 
-  it('blocked: fixtures are in the way, and it never offers to grow anything', () => {
-    const message = describeFailure({ ...failure, reason: 'blocked', overflowW: inches(0), gapThatFits: null }, 'imperial');
+  it('never prints a dimension that is not short (G8)', () => {
+    const tall = describeFailure({ ...failure, overflowW: inches(0), overflowH: inches(124.6875), gapThatFits: null }, 'imperial');
+    expect(tall.text).toBe('These pieces need 124 11/16" more height at a 2" gap.');
+    expect(describeFailure({ ...failure, overflowH: inches(3.5) }, 'imperial').text).toBe('These pieces need 14" more width and 3 1/2" more height at a 2" gap.');
+    // Neither is short by a measurable amount: it still reads as a sentence.
+    expect(describeFailure({ ...failure, overflowW: inches(0), overflowH: inches(0) }, 'imperial').text).toBe('These pieces need more room at a 2" gap.');
+    for (const overflowW of [0, 14]) {
+      for (const overflowH of [0, 3.5]) {
+        const { text, advice } = describeFailure({ ...failure, overflowW: inches(overflowW), overflowH: inches(overflowH) }, 'imperial');
+        expect(`${text} ${advice}`).not.toMatch(/(^|\s)0" more/);
+      }
+    }
+  });
+
+  it('one piece that does not fit is larger than the wall: it is named, and nobody is told to select fewer (G8)', () => {
+    const one = describeFailure({ ...failure, pieces: 1, pieceLabel: 'Big canvas', overflowW: inches(0), overflowH: inches(124.6875), gapThatFits: null }, 'imperial');
+    expect(one).toEqual({
+      text: 'Big canvas is larger than the wall.',
+      advice: 'It needs 124 11/16" more height inside the wall’s margins. Make it smaller, or change the wall’s size in Edit wall.',
+      gapAction: null,
+      wallAction: null,
+    });
+    expect(`${one.text} ${one.advice}`).not.toMatch(/fewer|0" more/);
+    // Without a name it is still one piece, and still not "select fewer".
+    expect(describeFailure({ ...failure, pieces: 1 }, 'imperial').text).toBe('This piece is larger than the wall.');
+    expect(describeFailure({ ...failure, pieces: 1 }, 'imperial').advice).toBe('It needs 14" more width inside the wall’s margins. Make it smaller, or change the wall’s size in Edit wall.');
+  });
+
+  it('blocked: says what is in the way, wall features or locked pieces (G8)', () => {
+    const blocked = { ...failure, reason: 'blocked', overflowW: inches(0), gapThatFits: null } as const;
+    expect(describeFailure({ ...blocked, blockers: 'features' }, 'imperial').text).toBe('They’d fit an empty wall, but wall features leave too little clear space.');
+    expect(describeFailure({ ...blocked, blockers: 'pieces' }, 'imperial')).toMatchObject({
+      text: 'They’d fit an empty wall, but locked pieces leave too little clear space.',
+      advice: 'Unlock or move the locked pieces, or select fewer pieces.',
+    });
+    expect(describeFailure({ ...blocked, blockers: 'both' }, 'imperial').text).toBe('They’d fit an empty wall, but wall features and locked pieces leave too little clear space.');
+    // Not known: worded neutrally.
+    expect(describeFailure(blocked, 'imperial').text).toBe('They’d fit an empty wall, but wall features or locked pieces leave too little clear space.');
+    // A run on a selection: what stays put is not only what is locked.
+    const selection = { ...blocked, scope: { kind: 'selection', ids: ['a', 'b'] } } as const;
+    expect(describeFailure({ ...selection, blockers: 'pieces' }, 'imperial')).toMatchObject({
+      text: 'They’d fit an empty wall, but the pieces staying put leave too little clear space.',
+      advice: 'Move the pieces that are staying put, or select fewer pieces.',
+    });
+    // One piece: "it", and no "select fewer".
+    expect(describeFailure({ ...blocked, pieces: 1, blockers: 'pieces' }, 'imperial')).toMatchObject({
+      text: 'It’d fit an empty wall, but locked pieces leave too little clear space.',
+      advice: 'Unlock or move the locked pieces, or place it by hand.',
+    });
+    expect(describeFailure({ ...blocked, pieces: 1, blockers: 'features' }, 'imperial').advice).toBe('Clear some space for it, or place it by hand.');
+  });
+
+  it('blocked: names a keep-clear area in the way beside the rest, never as a wall feature', () => {
+    const blocked = { ...failure, reason: 'blocked', overflowW: inches(0), gapThatFits: null, keepClear: true } as const;
+    const text = (extra: Partial<LayoutFitFailure>): string => describeFailure({ ...blocked, ...extra }, 'imperial').text;
+    expect(text({})).toBe('They’d fit an empty wall, but keep-clear areas leave too little clear space.');
+    expect(text({ blockers: 'features' })).toBe('They’d fit an empty wall, but wall features and keep-clear areas leave too little clear space.');
+    expect(text({ blockers: 'pieces' })).toBe('They’d fit an empty wall, but locked pieces and keep-clear areas leave too little clear space.');
+    expect(text({ blockers: 'both' })).toBe('They’d fit an empty wall, but wall features, keep-clear areas and locked pieces leave too little clear space.');
+  });
+
+  it('blocked: something is in the way, and it never offers to grow anything', () => {
+    const message = describeFailure({ ...failure, reason: 'blocked', overflowW: inches(0), gapThatFits: null, blockers: 'features' }, 'imperial');
     expect(message).toEqual({
-      text: 'They’d fit an empty wall, but fixtures leave too little clear space.',
+      text: 'They’d fit an empty wall, but wall features leave too little clear space.',
       advice: 'Select fewer pieces, or lock some in place and arrange the rest.',
       gapAction: null,
       wallAction: null,
@@ -181,13 +266,13 @@ describe('describeFailure', () => {
     const scope = { kind: 'area', id: 'area1' } as LayoutFitFailure['scope'];
     const inArea = { ...failure, scope, areaName: 'Between the doors' };
     expect(describeFailure(inArea, 'imperial')).toEqual({
-      text: 'These pieces need 14" more width and 0" more height at a 2" gap than Between the doors has.',
+      text: 'These pieces need 14" more width at a 2" gap than Between the doors has.',
       advice: 'Use a smaller gap, move some pieces to another area, or enlarge the area.',
       gapAction: 'Use a 1 1/4" gap',
       wallAction: null,
     });
     expect(describeFailure({ ...inArea, gapThatFits: null, pieces: 1 }, 'imperial')).toMatchObject({
-      text: 'This piece needs 14" more width and 0" more height at a 2" gap than Between the doors has.',
+      text: 'This piece needs 14" more width at a 2" gap than Between the doors has.',
       advice: 'Move some pieces to another area, or enlarge the area.',
       gapAction: null,
     });
@@ -203,7 +288,7 @@ describe('describeFailure', () => {
   it('a whole-wall run over layout areas names the area it could not arrange, and offers the gap but not the wall', () => {
     const wholeWall = { ...failure, areaName: 'Right of the door', pieces: 5 };
     expect(describeFailure(wholeWall, 'imperial')).toEqual({
-      text: 'These pieces need 14" more width and 0" more height at a 2" gap than Right of the door has.',
+      text: 'These pieces need 14" more width at a 2" gap than Right of the door has.',
       advice: 'Use a smaller gap, select fewer pieces, or enlarge the area.',
       gapAction: 'Use a 1 1/4" gap',
       wallAction: null,
@@ -228,12 +313,15 @@ describe('describeFailure', () => {
   });
 
   it('speaks of one piece as one', () => {
-    expect(describeFailure({ ...failure, pieces: 1 }, 'imperial').text).toBe('This piece needs 14" more width and 0" more height at a 2" gap.');
+    expect(describeFailure({ ...failure, pieces: 1 }, 'imperial').text).toBe('This piece is larger than the wall.');
+    // Held to a group's box, one piece is short of the box, not of the wall.
+    const boxed = { ...failure, pieces: 1, scope: { kind: 'group', id: newGroupId(() => 'g') } } as const;
+    expect(describeFailure(boxed, 'imperial').text).toBe('This piece needs 14" more width at a 2" gap than the group’s box has.');
     expect(describeFailure({ ...failure, pieces: 1, reason: 'blocked' }, 'imperial').text).toMatch(/^It’d fit/);
   });
 
   it('uses the display unit', () => {
-    expect(describeFailure(failure, 'metric').text).toBe('These pieces need 356 mm more width and 0 mm more height at a 51 mm gap.');
+    expect(describeFailure(failure, 'metric').text).toBe('These pieces need 356 mm more width at a 51 mm gap.');
   });
 });
 
@@ -292,7 +380,7 @@ describe('describeFailure for a group run', () => {
 
   it('held to the group’s box, it offers the whole wall', () => {
     expect(describeFailure(inBox, 'imperial')).toEqual({
-      text: 'These pieces need 14" more width and 0" more height at a 2" gap than the group’s box has.',
+      text: 'These pieces need 14" more width at a 2" gap than the group’s box has.',
       advice: 'Arrange them within the whole wall, or use a smaller gap.',
       gapAction: 'Use a 1 1/4" gap',
       wallAction: 'Arrange within the whole wall instead',
@@ -306,12 +394,104 @@ describe('describeFailure for a group run', () => {
 
   it('already given the whole wall, it reads like any other failure and offers nothing more', () => {
     const onWall = { ...failure, scope: { kind: 'group', id: group, within: 'wall' } as const };
-    expect(describeFailure(onWall, 'imperial')).toMatchObject({ text: 'These pieces need 14" more width and 0" more height at a 2" gap.', wallAction: null });
+    expect(describeFailure(onWall, 'imperial')).toMatchObject({ text: 'These pieces need 14" more width at a 2" gap.', wallAction: null });
   });
 
   it('labels the undo step with the group’s name', () => {
     expect(layoutCommitLabel(3, 'row', 'Sofa cluster')).toBe('Arrange Sofa cluster: Row');
     expect(layoutCommitLabel(3, 'row')).toBe('Arrange 3 pieces: Row');
+  });
+});
+
+describe('shuffleHints (G7)', () => {
+  const NEVER = 'Arrange with Salon or Symmetric first, then shuffle for another layout.';
+  const salonRun = { mode: 'salon', seed: 2, variants: { index: 2, count: 7 } } as const;
+
+  it('a selection reads everything off the result on show: its mode, and the engine’s own count', () => {
+    // The wall's stored values are another run's and are not looked at.
+    expect(shuffleHints('selection', { lastMode: 'grid', seed: 9 }, salonRun, NEVER)).toEqual({
+      lastMode: 'salon',
+      shuffleMode: 'salon',
+      shuffleBlocked: null,
+      layoutHint: 'Layout 3 of 7',
+    });
+    expect(shuffleHints('selection', { lastMode: 'salon', seed: 9 }, { mode: 'grid', seed: 0 }, NEVER)).toEqual({
+      lastMode: 'grid',
+      shuffleMode: 'salon',
+      shuffleBlocked: 'Grid and Row have one result. Shuffle is for Salon and Symmetric.',
+      layoutHint: null,
+    });
+  });
+
+  it('a selection with no result of its own on show knows nothing, whatever the wall was last arranged with', () => {
+    expect(shuffleHints('selection', { lastMode: 'salon', seed: 4 }, null, NEVER)).toEqual({
+      lastMode: null,
+      shuffleMode: 'salon',
+      shuffleBlocked: NEVER,
+      layoutHint: null,
+    });
+  });
+
+  it('the whole wall falls back to its stored mode for Shuffle, and gives no layout hint without a result', () => {
+    // After an undo of an arrange, or a reload: Shuffle can still follow on, but there is no count to show.
+    expect(shuffleHints('wall', { lastMode: 'salon', seed: 0 }, null, NEVER)).toEqual({ lastMode: 'salon', shuffleMode: 'salon', shuffleBlocked: null, layoutHint: null });
+    expect(shuffleHints('wall', { lastMode: 'symmetric', seed: 1 }, null, NEVER)).toMatchObject({ shuffleMode: 'symmetric', shuffleBlocked: null, layoutHint: null });
+    expect(shuffleHints('wall', { lastMode: null, seed: 0 }, null, NEVER)).toMatchObject({ lastMode: null, shuffleBlocked: NEVER, layoutHint: null });
+    // With its own result on show, the count is the engine's: never "of up to 16".
+    expect(shuffleHints('wall', { lastMode: 'salon', seed: 2 }, salonRun, NEVER).layoutHint).toBe('Layout 3 of 7');
+    for (const stored of [0, 1, 5, 17]) expect(shuffleHints('wall', { lastMode: 'salon', seed: stored }, null, NEVER).layoutHint).toBeNull();
+  });
+
+  it('a group likewise: its own stored mode for Shuffle, a count only from its own result', () => {
+    expect(shuffleHints('group', { lastMode: 'salon', seed: 3 }, null, NEVER)).toEqual({ lastMode: 'salon', shuffleMode: 'salon', shuffleBlocked: null, layoutHint: null });
+    expect(shuffleHints('group', { lastMode: 'salon', seed: 3 }, { mode: 'salon', seed: 3, variants: { index: 3, count: 5 } }, NEVER).layoutHint).toBe('Layout 4 of 5');
+    expect(shuffleHints('group', null, null, NEVER)).toMatchObject({ lastMode: null, shuffleBlocked: NEVER });
+  });
+
+  it('Symmetric: its count when the engine gave one, the one layout it has blocks Shuffle, and Salon without a count says nothing', () => {
+    expect(shuffleHints('selection', null, { mode: 'symmetric', seed: 1, variants: { index: 1, count: 3 } }, NEVER)).toMatchObject({ shuffleMode: 'symmetric', shuffleBlocked: null, layoutHint: 'Layout 2 of 3' });
+    expect(shuffleHints('selection', null, { mode: 'symmetric', seed: 0, variants: { index: 0, count: 1 } }, NEVER)).toMatchObject({ shuffleBlocked: SHUFFLE_ONE_LAYOUT, layoutHint: 'Layout 1 of 1' });
+    expect(shuffleHints('selection', null, { mode: 'symmetric', seed: 1 }, NEVER).layoutHint).toBe('Layout 2');
+    expect(shuffleHints('wall', { lastMode: 'salon', seed: 4 }, { mode: 'salon', seed: 4 }, NEVER).layoutHint).toBeNull();
+    expect(shuffleHints('wall', { lastMode: 'salon', seed: 4 }, { mode: 'salon', seed: 4, variants: { index: 0, count: 0 } }, NEVER).layoutHint).toBeNull();
+  });
+
+  it('an area run is like a group run: its own stored mode, a count only from its own result', () => {
+    expect(shuffleHints('area', { lastMode: 'salon', seed: 3 }, null, NEVER)).toEqual({ lastMode: 'salon', shuffleMode: 'salon', shuffleBlocked: null, layoutHint: null });
+    expect(shuffleHints('area', { lastMode: 'salon', seed: 1 }, { mode: 'salon', seed: 1, variants: { index: 1, count: 4 } }, NEVER).layoutHint).toBe('Layout 2 of 4');
+    expect(shuffleHints('area', { lastMode: 'grid', seed: 0 }, null, NEVER).shuffleBlocked).not.toBeNull();
+  });
+
+  it('the wall over layout areas: never one "Layout N of M", Shuffle steps each area, blocked only when no area has another layout', () => {
+    const area = (count: number, pieces = 3) => ({ id: 'a' as AreaId, name: 'A', pieces, warnings: [], variants: { index: 0, count } });
+    // Stored Salon, nothing on show (after a reload): the hint still says what Shuffle does, with no count.
+    expect(shuffleHints('wall', { lastMode: 'salon', seed: 2 }, null, NEVER, true)).toEqual({ lastMode: 'salon', shuffleMode: 'salon', shuffleBlocked: null, layoutHint: SHUFFLE_STEPS_AREAS });
+    // A Symmetric run in which every area that got pieces has one layout: nothing to shuffle. An area with no pieces does not count.
+    const oneEach = { mode: 'symmetric', seed: 0, areas: [area(1), area(9, 0)] } as const;
+    expect(shuffleHints('wall', { lastMode: 'symmetric', seed: 0 }, oneEach, NEVER, true)).toMatchObject({ shuffleBlocked: SHUFFLE_ONE_LAYOUT, layoutHint: SHUFFLE_STEPS_AREAS });
+    expect(shuffleHints('wall', { lastMode: 'symmetric', seed: 0 }, { ...oneEach, areas: [area(1), area(3)] }, NEVER, true).shuffleBlocked).toBeNull();
+    // Nothing arranged, or Grid last: no hint, and Shuffle is blocked as on any wall.
+    expect(shuffleHints('wall', { lastMode: null, seed: 0 }, null, NEVER, true)).toMatchObject({ layoutHint: null, shuffleBlocked: NEVER });
+    expect(shuffleHints('wall', { lastMode: 'grid', seed: 0 }, null, NEVER, true).layoutHint).toBeNull();
+  });
+});
+
+describe('shownFor (G7)', () => {
+  const selectionRun: LayoutSummary = { ...summary, mode: 'salon', scope: { kind: 'selection', key: 'a\nb' } };
+  const done = { status: 'done', summary: selectionRun, revision: 7 } as const;
+
+  it('is the result when it came from a run on this same scope and the wall has not changed since', () => {
+    expect(shownFor(done, 7, { kind: 'selection', key: 'a\nb' })).toBe(selectionRun);
+  });
+
+  it('is null for another scope, other pieces, a wall that has moved on, or no finished run', () => {
+    expect(shownFor(done, 7, { kind: 'wall', key: '' })).toBeNull();
+    expect(shownFor(done, 7, { kind: 'selection', key: 'a\nc' })).toBeNull();
+    expect(shownFor(done, 7, { kind: 'group', key: 'a\nb' })).toBeNull();
+    // After an undo the revision is another one.
+    expect(shownFor(done, 8, { kind: 'selection', key: 'a\nb' })).toBeNull();
+    expect(shownFor({ status: 'idle' }, 7, { kind: 'selection', key: 'a\nb' })).toBeNull();
+    expect(shownFor({ status: 'running' }, 7, { kind: 'selection', key: 'a\nb' })).toBeNull();
   });
 });
 

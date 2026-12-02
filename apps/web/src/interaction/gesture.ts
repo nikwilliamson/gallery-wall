@@ -23,3 +23,13 @@ export function cancelGesture(): boolean {
   cancel();
   return true;
 }
+
+/**
+ * True while a pointer gesture is in flight (a press or a drag on the canvas, or a drag out
+ * of the library) and has not been cancelled. Keyboard commands that change the document
+ * wait for it to end, and so does an auto-arrange result: a gesture works from the wall as
+ * it was when the pointer went down.
+ */
+export function gestureInFlight(): boolean {
+  return cancelActive !== null;
+}

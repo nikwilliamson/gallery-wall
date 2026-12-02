@@ -74,6 +74,49 @@ export function LockBadge({ id, rect, title = 'Locked', wallHeight, theme, pxPer
 }
 
 /**
+ * A wall feature that is no longer wholly on the wall (G6: the wall was made smaller under
+ * it): a red dashed box round it, casing and all, and a tag that says so, at a fixed size
+ * on screen. The tag sits over the feature's top-left corner, or just inside the box when
+ * that corner is above the wall.
+ */
+export function OffWallMark({ id, rect, wallHeight, theme, pxPerUnit }: Shared & SelectionOutline) {
+  const box = rectToSvg(rect, wallHeight);
+  const px = 1 / pxPerUnit;
+  const text = 'Off the wall';
+  const font = theme.dimensionFontPx;
+  const w = (text.length * font * 0.56 + 10) * px;
+  const h = (font + 6) * px;
+  return (
+    <g data-off-wall-for={id}>
+      <title>This no longer fits on the wall</title>
+      <rect
+        x={box.x}
+        y={box.y}
+        width={box.width}
+        height={box.height}
+        fill="none"
+        stroke={theme.collisionRed}
+        strokeWidth={1.5 * px}
+        strokeDasharray={`${5 * px} ${3 * px}`}
+      />
+      <rect x={box.x} y={box.y + 3 * px} width={w} height={h} rx={3 * px} fill={theme.collisionRed} />
+      <text
+        x={box.x + w / 2}
+        y={box.y + 3 * px + h / 2}
+        textAnchor="middle"
+        dominantBaseline="central"
+        fontSize={font * px}
+        fontFamily={theme.labelFontFamily}
+        fontWeight={600}
+        fill="#ffffff"
+      >
+        {text}
+      </text>
+    </g>
+  );
+}
+
+/**
  * The boundary of the group that is entered (GROUP-2): a faint dotted box a little outside
  * its pieces, so it is plain which pieces a click now picks one at a time.
  */

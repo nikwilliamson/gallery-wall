@@ -16,6 +16,7 @@ import { PLANNING } from '../../interaction/selection';
 import { setPositionRef } from './position';
 
 const fresh = (): DocStore => createDocStore(createEmptyDoc());
+const AREAS_NOTICE = 'A wall can hold up to 20 areas. Remove some before adding more.';
 const labels = (store: DocStore): string[] => store.getState().undoStack.map((e) => e.label);
 const valid = (store: DocStore): boolean => wallDocSchema.safeParse(store.getState().doc).success;
 const r = (x: number, y: number, w: number, h: number) => rect(inches(x), inches(y), inches(w), inches(h));
@@ -109,6 +110,36 @@ describe('addSuggestedAreas', () => {
     expect(valid(store)).toBe(true);
     // Full: nothing more.
     expect(addSuggestedAreas(store)).toEqual([]);
+  });
+
+  it('tells the user, as adding anything past a limit does, when the limit leaves suggestions out (L1)', () => {
+    const store = bareRoom();
+    const ui = createUiStore();
+    for (let i = 0; i < MAX_AREAS - 1; i++) addArea(store, 'clear', r(5 + i, 20, 12, 12));
+    expect(addSuggestedAreas(store, ui)).toHaveLength(1);
+    expect(ui.getState().notice).toBe(AREAS_NOTICE);
+    // With room for all of them, nothing is said.
+    const roomy = bareRoom();
+    const quiet = createUiStore();
+    expect(addSuggestedAreas(roomy, quiet)).toHaveLength(2);
+    expect(quiet.getState().notice).toBeNull();
+  });
+});
+
+describe('the area limit (L1)', () => {
+  it('"Add layout area" past 20 adds nothing, keeps the selection and gives the same kind of notice as a piece or wall feature', () => {
+    const store = fresh();
+    const ui = createUiStore();
+    for (let i = 0; i < MAX_AREAS - 1; i++) addArea(store, 'layout');
+    expect(addAreaAndSelect(store, ui, 'clear')).not.toBeNull();
+    const selection = ui.getState().selection;
+    const steps = store.getState().undoStack.length;
+    expect(addAreaAndSelect(store, ui, 'layout')).toBeNull();
+    expect(ui.getState().notice).toBe(AREAS_NOTICE);
+    expect(ui.getState().selection).toEqual(selection);
+    expect(store.getState().undoStack).toHaveLength(steps);
+    expect(Object.keys(store.getState().doc.areas)).toHaveLength(MAX_AREAS);
+    expect(valid(store)).toBe(true);
   });
 });
 

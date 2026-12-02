@@ -4,7 +4,7 @@ import { layoutSession } from '../../app/layoutSession';
 import { sharedValue } from '../../doc/bulk';
 import { formatDocSize } from '../../doc/display';
 import { isGroupLocked, memberUnits, unitOf, withEffectiveLocks } from '../../doc/groups';
-import { describeSalonSeed, describeSymmetricSeed, LAYOUT_MODE_NAMES, shuffleBlockedReason } from '../../doc/layoutMessages';
+import { LAYOUT_MODE_NAMES, shownFor, shuffleHints } from '../../doc/layoutMessages';
 import type { Group, LayoutMode } from '../../doc/types';
 import { moveGroupTo, removeGroup, renameGroup, ungroupSelection } from '../../store/actions/groups';
 import { setOwned } from '../../store/actions/items';
@@ -33,11 +33,14 @@ function GroupLayout({ group, pinned }: { group: Group; pinned: string | null })
   const mine = layout.status !== 'idle' && layout.groupId === group.id ? layout : ({ status: 'idle' } as const);
   const members = memberUnits(doc, group.id);
   const blocked = pinned ?? (members.length < 2 ? 'A group needs two or more members to arrange.' : null);
-  const variants = mine.status === 'done' && mine.revision === revision && mine.summary.mode === group.layoutMode ? mine.summary.variants : undefined;
-  // Shuffle shows the next layout of the mode the group was last arranged with: Salon's, or Symmetric's when it has more than one.
+  // Shuffle shows the next layout of the mode the group was last arranged with: Salon's, or
+  // Symmetric's when it has more than one. "Layout N of M" comes only from a result of this
+  // group's own run that is still on show (G7).
   const never = 'Arrange the group with Salon or Symmetric first, then shuffle for another layout.';
-  const shuffleBlocked = blocked ?? shuffleBlockedReason(group.layoutMode, variants, never);
-  const shuffleMode: LayoutMode = group.layoutMode === 'symmetric' ? 'symmetric' : 'salon';
+  const shown = shownFor(mine, revision, { kind: 'group', key: group.id });
+  const hints = shuffleHints('group', { lastMode: group.layoutMode, seed: group.layoutSeed }, shown, never);
+  const shuffleBlocked = blocked ?? hints.shuffleBlocked;
+  const { shuffleMode } = hints;
   const run = (mode: LayoutMode, shuffle = false): void => {
     void runAutoLayout(layoutSession, uiStore, { kind: 'group', id: group.id }, mode, { shuffle });
   };
@@ -73,11 +76,9 @@ function GroupLayout({ group, pinned }: { group: Group; pinned: string | null })
         <p data-testid="group-layout-hint" className="min-w-0 text-xs text-muted-foreground">
           {group.layoutMode === null
             ? 'No layout yet'
-            : group.layoutMode === 'salon'
-              ? `Salon · ${describeSalonSeed(group.layoutSeed, variants)}`
-              : group.layoutMode === 'symmetric'
-                ? `Symmetric · ${describeSymmetricSeed(group.layoutSeed, variants)}`
-                : `Arranged as ${LAYOUT_MODE_NAMES[group.layoutMode]}`}
+            : hints.layoutHint !== null
+              ? `${LAYOUT_MODE_NAMES[group.layoutMode]} · ${hints.layoutHint}`
+              : `Arranged as ${LAYOUT_MODE_NAMES[group.layoutMode]}`}
         </p>
       </div>
       <LayoutRunStatus layout={mine} revision={revision} unit={doc.displayUnit} />

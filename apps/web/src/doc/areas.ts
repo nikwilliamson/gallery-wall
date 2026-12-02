@@ -74,9 +74,10 @@ function onWall(doc: WallDoc, r: Rect): Rect {
 }
 
 /**
- * Where a new area goes: 48" x 36", centered across the wall on the centerline height,
- * moved and shrunk to lie inside the layout area (`selectLayoutArea`), or the wall where
- * that is empty.
+ * Where a new area goes: 48" x 36", centered across the wall on the centerline height (to
+ * the nearest 1/8": the middle of a wall an odd number of sixteenths wide is not a whole
+ * sixteenth), moved and shrunk to lie inside the layout area (`selectLayoutArea`), or the
+ * wall where that is empty.
  */
 export function defaultAreaRect(doc: WallDoc): Rect {
   const bounds = selectLayoutArea(doc) ?? wallBounds(doc.wall);
@@ -85,8 +86,8 @@ export function defaultAreaRect(doc: WallDoc): Rect {
   const wall = wallBounds(doc.wall);
   const cx = wall.x + wall.w / 2;
   const cy = doc.constraints.centerlineHeight;
-  const x = Math.min(Math.max(cx - w / 2, bounds.x), bounds.x + bounds.w - w);
-  const y = Math.min(Math.max(cy - h / 2, bounds.y), bounds.y + bounds.h - h);
+  const x = Math.min(Math.max(snapToQuantum(cx - w / 2), bounds.x), bounds.x + bounds.w - w);
+  const y = Math.min(Math.max(snapToQuantum(cy - h / 2), bounds.y), bounds.y + bounds.h - h);
   return onWall(doc, rect(x, y, w, h));
 }
 

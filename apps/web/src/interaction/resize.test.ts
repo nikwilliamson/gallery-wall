@@ -3,6 +3,8 @@ import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { createCanvas, createFrame, createMirror, createObject, createShelf, createTv } from '../doc/defaults';
 import { openingFor } from '../doc/framing';
+import { MAX_DIAGONAL_INCHES, MAX_LENGTH } from '../doc/limits';
+import { diagonalFromOuter } from '../doc/tv';
 import {
   aspectLockedByDefault,
   draggedEdges,
@@ -10,6 +12,7 @@ import {
   HANDLES,
   isCornerHandle,
   lockAspectFor,
+  maxResizeSize,
   MIN_RESIZE,
   minResizeSize,
   placeResized,
@@ -418,7 +421,7 @@ describe('resizeDrag', () => {
 
   it('resizePieceOf reads the piece from the item', () => {
     const frame = createFrame(start, { sizePreset: '16x20' });
-    expect(resizePieceOf(frame, 2)).toEqual({ rect: start, lockByDefault: true, uniform: false, min: { w: 34, h: 34 }, standardSizes: true });
+    expect(resizePieceOf(frame, 2)).toEqual({ rect: start, lockByDefault: true, uniform: false, min: { w: 34, h: 34 }, max: { w: 19200, h: 19200 }, standardSizes: true });
     expect(resizePieceOf(createMirror(rect(0, 0, 384, 384), { shape: 'round' }), 2)).toMatchObject({ uniform: true, standardSizes: false });
     expect(resizePieceOf(createCanvas(start), 2)).toMatchObject({ lockByDefault: false, standardSizes: true });
   });
@@ -530,5 +533,67 @@ describe('resizing an area', () => {
     const at = resizeDrag(piece, 'ne', { x: -inches(24), y: -inches(10) }, plain, { context: null, threshold: 10 }, 2);
     expect(at.rect).toEqual(rect(inches(20), inches(20), inches(16), inches(20)));
     expect(at.sizeName).toBeNull();
+  });
+});
+
+describe('a resize stops at what a saved wall may hold (L1)', () => {
+  const noKeys = { shift: false, alt: false };
+  const off = { context: null, threshold: null };
+  const far = { x: 50 * MAX_LENGTH, y: 50 * MAX_LENGTH };
+
+  it('resizeRect holds each side to `max`, on the grid, with the anchor where it was', () => {
+    const max = { w: 1000, h: 700 };
+    const east = resizeRect(start, 'e', { x: 99999, y: 0 }, { ...free, max });
+    expect(east).toEqual(rect(640, 480, 1000, 320));
+    const corner = resizeRect(start, 'nw', { x: -99999, y: 99999 }, { ...free, max });
+    expect(corner).toMatchObject({ w: 1000, h: 700 });
+    expect([right(corner), corner.y]).toEqual([right(start), start.y]);
+    // About the centre both ends move, two grid steps at a time, and the middle stays.
+    const centred = resizeRect(start, 'e', { x: 99999, y: 0 }, { ...free, fromCenter: true, max });
+    expect(centred.w).toBe(1000);
+    expect(2 * centred.x + centred.w).toBe(2 * start.x + start.w);
+    // Locked: the scale stops where the first side meets its maximum.
+    const kept = resizeRect(start, 'se', { x: 99999, y: -99999 }, { ...locked, max });
+    expect(kept.h).toBe(700);
+    expect(kept.w).toBe(560);
+    // With no maximum nothing changes.
+    expect(resizeRect(start, 'e', { x: 99999, y: 0 }, free).w).toBeGreaterThan(99000);
+  });
+
+  it('no piece is dragged past 100 ft a side, whichever handle and keys', () => {
+    for (const item of [createFrame(start), createCanvas(start), createObject(start), createShelf(rect(640, 480, 576, 12)), createMirror(rect(0, 0, 384, 384), { shape: 'round' })]) {
+      const held = resizePieceOf(item, 2);
+      expect(held.max).toEqual({ w: MAX_LENGTH, h: MAX_LENGTH });
+      for (const handle of HANDLES) {
+        for (const mods of [noKeys, { shift: true, alt: false }, { shift: false, alt: true }]) {
+          const d = handleDirection(handle);
+          const { rect: r } = resizeDrag(held, handle, { x: d.x * far.x, y: d.y * far.y }, mods, off, 2);
+          expect(r.w).toBeLessThanOrEqual(MAX_LENGTH);
+          expect(r.h).toBeLessThanOrEqual(MAX_LENGTH);
+        }
+      }
+    }
+  });
+
+  it('a TV stops at a 200" screen, proportions held or not', () => {
+    const tv = createTv(rect(692, 650, 922, 526), { label: 'TV 1' });
+    const held = resizePieceOf(tv, 2);
+    expect(maxResizeSize(tv, 2)).toEqual(held.max);
+    expect(Math.hypot(held.max?.w ?? 0, held.max?.h ?? 0)).toBeLessThanOrEqual(MAX_DIAGONAL_INCHES * 16);
+    for (const handle of HANDLES) {
+      for (const mods of [noKeys, { shift: true, alt: false }, { shift: true, alt: true }]) {
+        const d = handleDirection(handle);
+        const { rect: r } = resizeDrag(held, handle, { x: d.x * far.x, y: d.y * far.y }, mods, off, 2);
+        expect(diagonalFromOuter(r.w, r.h, tv.bezel)).toBeLessThanOrEqual(MAX_DIAGONAL_INCHES);
+      }
+    }
+    // Held to its proportions it gets most of the way there.
+    const { rect: big } = resizeDrag(held, 'ne', far, noKeys, off, 2);
+    expect(diagonalFromOuter(big.w, big.h, tv.bezel)).toBeGreaterThan(195);
+  });
+
+  it('a piece that is already past the limit is not forced to shrink: its own size is the ceiling', () => {
+    const huge = createCanvas(rect(0, 0, MAX_LENGTH + 320, 320));
+    expect(maxResizeSize(huge, 2)).toEqual({ w: MAX_LENGTH + 320, h: MAX_LENGTH });
   });
 });

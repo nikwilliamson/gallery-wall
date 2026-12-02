@@ -6,7 +6,7 @@ import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { layoutSession } from '../../app/layoutSession';
 import { itemsInArea, layoutAreas, type AreaKind } from '../../doc/areas';
 import { formatDocLength } from '../../doc/display';
-import { describeSalonSeed, describeSymmetricSeed, LAYOUT_MODE_NAMES, shuffleBlockedReason } from '../../doc/layoutMessages';
+import { LAYOUT_MODE_NAMES, shownFor, shuffleHints } from '../../doc/layoutMessages';
 import type { LayoutAreaDoc, LayoutMode } from '../../doc/types';
 import { checkAreaSide } from '../../doc/validate';
 import { moveArea, removeAreaAndDeselect, resizeArea, updateArea } from '../../store/actions/areas';
@@ -45,10 +45,12 @@ function AreaLayout({ area }: { area: LayoutAreaDoc }) {
   const mine = layout.status !== 'idle' && layout.groupId === area.id ? layout : ({ status: 'idle' } as const);
   const pieces = itemsInArea(doc, area.id).length;
   const blocked = pieces === 0 ? 'There are no pieces in this area. Drag some into it first.' : null;
-  const variants = mine.status === 'done' && mine.revision === revision && mine.summary.mode === area.layoutMode ? mine.summary.variants : undefined;
+  // As for a group (G7): "Layout N of M" comes only from a result of this area's own run that is still on show.
   const never = 'Arrange the area with Salon or Symmetric first, then shuffle for another layout.';
-  const shuffleBlocked = blocked ?? shuffleBlockedReason(area.layoutMode, variants, never);
-  const shuffleMode: LayoutMode = area.layoutMode === 'symmetric' ? 'symmetric' : 'salon';
+  const shown = shownFor(mine, revision, { kind: 'area', key: area.id });
+  const hints = shuffleHints('area', { lastMode: area.layoutMode, seed: area.layoutSeed }, shown, never);
+  const shuffleBlocked = blocked ?? hints.shuffleBlocked;
+  const { shuffleMode } = hints;
   const run = (mode: LayoutMode, shuffle = false): void => {
     void runAutoLayout(layoutSession, uiStore, { kind: 'area', id: area.id }, mode, { shuffle });
   };
@@ -63,6 +65,8 @@ function AreaLayout({ area }: { area: LayoutAreaDoc }) {
       <div className="flex flex-col gap-1">
         <LengthField
           label="Gap"
+          // An area's own gap is held to the bound of the wall's spacing rules, as the schema holds it.
+          limit="spacing"
           value={area.gap}
           unit={unit}
           allowZero
@@ -109,11 +113,9 @@ function AreaLayout({ area }: { area: LayoutAreaDoc }) {
         <p data-testid="area-layout-hint" className="min-w-0 text-xs text-muted-foreground">
           {area.layoutMode === null
             ? 'No layout yet'
-            : area.layoutMode === 'salon'
-              ? `Salon · ${describeSalonSeed(area.layoutSeed, variants)}`
-              : area.layoutMode === 'symmetric'
-                ? `Symmetric · ${describeSymmetricSeed(area.layoutSeed, variants)}`
-                : `Arranged as ${LAYOUT_MODE_NAMES[area.layoutMode]}`}
+            : hints.layoutHint !== null
+              ? `${LAYOUT_MODE_NAMES[area.layoutMode]} · ${hints.layoutHint}`
+              : `Arranged as ${LAYOUT_MODE_NAMES[area.layoutMode]}`}
         </p>
       </div>
       <LayoutRunStatus layout={mine} revision={revision} unit={unit} />

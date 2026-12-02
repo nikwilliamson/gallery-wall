@@ -138,6 +138,7 @@ export function FrameStyle({ item, unit, change }: ItemFieldsProps<FrameItem>) {
       <Section title="Frame">
         <LengthField
           label="Moulding"
+          limit="band"
           value={frameWidth}
           unit={unit}
           validate={checkLeavesOpening('that moulding width', (v) => ({ outer: rect, frameWidth: v, mat, rotation }))}
@@ -153,9 +154,10 @@ export function FrameStyle({ item, unit, change }: ItemFieldsProps<FrameItem>) {
             <CheckField label="Same width all round" checked={!split} onChange={toggleUniform} />
             {split ? (
               <>
-                <LengthField label="Mat top" value={mat.top} unit={unit} allowZero validate={checkMat((top) => ({ top }))} onCommit={(top) => setMat({ top })} />
+                <LengthField label="Mat top" limit="band" value={mat.top} unit={unit} allowZero validate={checkMat((top) => ({ top }))} onCommit={(top) => setMat({ top })} />
                 <LengthField
                   label="Mat sides"
+                  limit="band"
                   value={mat.side}
                   unit={unit}
                   allowZero
@@ -164,6 +166,7 @@ export function FrameStyle({ item, unit, change }: ItemFieldsProps<FrameItem>) {
                 />
                 <LengthField
                   label="Mat bottom"
+                  limit="band"
                   value={mat.bottom}
                   unit={unit}
                   allowZero
@@ -174,6 +177,7 @@ export function FrameStyle({ item, unit, change }: ItemFieldsProps<FrameItem>) {
             ) : (
               <LengthField
                 label="Mat width"
+                limit="band"
                 value={mat.side}
                 unit={unit}
                 allowZero

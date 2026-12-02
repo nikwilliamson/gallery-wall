@@ -20,10 +20,11 @@
  * - An area (`resizePieceOfArea`) has free proportions, is never under `MIN_AREA_SIDE` a
  *   side, has no standard sizes, and its dragged edges stop at the wall's.
  */
-import { guidesAt, rect, snapEdges, sx, type DraggedEdges, type Rect, type SnapGuide, type Sx } from '@salon/geometry';
+import { guidesAt, rect, snapEdges, sx, SX_PER_INCH, type DraggedEdges, type Rect, type SnapGuide, type Sx } from '@salon/geometry';
 import type { Box, Point } from '../canvas/viewport';
 import { FLOATER_GAP, frameSize, frameSizeName, nearestFrameSize, openingFor, sizePresetFor } from '../doc/framing';
 import { MIN_AREA_SIDE } from '../doc/areas';
+import { MAX_DIAGONAL_INCHES, MAX_LENGTH } from '../doc/limits';
 import { tvPresetSizes, tvScreenOf } from '../doc/tv';
 import type { GalleryItem, ItemType, LayoutAreaDoc } from '../doc/types';
 import type { SnapContext } from './snap';
@@ -82,14 +83,22 @@ const ceilTo = (n: number, quantum: number): number => Math.ceil(n / quantum) * 
  * - About its middle (`paired`): both ends move by the same whole grid step, so the middle
  *   stays exactly where it is and the size changes two steps at a time.
  * - From one end: the other end goes to the nearest grid line.
+ * At most `max`, where one is given: the moving end stops on the last grid line inside it.
  */
-function sideLength(pos: number, size: number, anchor: Anchor, raw: number, quantum: number, min: number, paired: boolean): number {
-  if (anchor === 'center' || paired) {
+function sideLength(pos: number, size: number, anchor: Anchor, raw: number, quantum: number, min: number, paired: boolean, max = Infinity): number {
+  const centred = anchor === 'center' || paired;
+  let length: number;
+  if (centred) {
     const step = Math.max(roundTo((raw - size) / 2, quantum), ceilTo((min - size) / 2, quantum));
-    return size + 2 * step;
+    length = size + 2 * step;
+  } else {
+    const ended = anchor === 'lo' ? roundTo(pos + raw, quantum) - pos : pos + size - roundTo(pos + size - raw, quantum);
+    length = Math.max(ended, min);
   }
-  const length = anchor === 'lo' ? roundTo(pos + raw, quantum) - pos : pos + size - roundTo(pos + size - raw, quantum);
-  return Math.max(length, min);
+  if (length <= max) return length;
+  // Back by whole steps of the moving end (both ends, about the middle), and never below where it started.
+  const step = centred ? 2 * quantum : quantum;
+  return Math.max(length - Math.ceil((length - max) / step) * step, Math.min(size, length));
 }
 
 /** Where a side that started at `pos`, `size` long begins once it is `length` long. */
@@ -115,6 +124,8 @@ export interface ResizeOptions {
   readonly fromCenter: boolean;
   /** A larger least size per side, where the piece needs one (a frame's moulding and mat). */
   readonly min?: { readonly w: number; readonly h: number };
+  /** The most each side may come to (`maxResizeSize`). Left out: no limit. */
+  readonly max?: { readonly w: number; readonly h: number };
 }
 
 /** `start` at `w` × `h`, with whatever `handle` leaves anchored still where it was. */
@@ -138,10 +149,10 @@ function lockedSizes(start: Box, handle: Handle, opts: ResizeOptions, driver: 'x
   const minH = Math.max(opts.minSize, opts.min?.h ?? 0);
   if (start.w === start.h) return { w: length, h: length };
   if (driver === 'x') {
-    const h = sideLength(start.y, start.h, anchorOf(d.y, opts.fromCenter), (length * start.h) / start.w, opts.quantum, minH, false);
+    const h = sideLength(start.y, start.h, anchorOf(d.y, opts.fromCenter), (length * start.h) / start.w, opts.quantum, minH, false, opts.max?.h);
     return { w: length, h };
   }
-  const w = sideLength(start.x, start.w, anchorOf(d.x, opts.fromCenter), (length * start.w) / start.h, opts.quantum, minW, false);
+  const w = sideLength(start.x, start.w, anchorOf(d.x, opts.fromCenter), (length * start.w) / start.h, opts.quantum, minW, false, opts.max?.w);
   return { w, h: length };
 }
 
@@ -160,9 +171,12 @@ export function resizeRect(start: Rect | Box, handle: Handle, pointerDelta: Poin
   const rawW = start.w + d.x * pointerDelta.x * (ax === 'center' ? 2 : 1);
   const rawH = start.h + d.y * pointerDelta.y * (ay === 'center' ? 2 : 1);
 
+  const maxW = opts.max?.w ?? Infinity;
+  const maxH = opts.max?.h ?? Infinity;
+
   if (!opts.lockAspect) {
-    const w = d.x === 0 ? start.w : sideLength(start.x, start.w, ax, rawW, quantum, minW, false);
-    const h = d.y === 0 ? start.h : sideLength(start.y, start.h, ay, rawH, quantum, minH, false);
+    const w = d.x === 0 ? start.w : sideLength(start.x, start.w, ax, rawW, quantum, minW, false, maxW);
+    const h = d.y === 0 ? start.h : sideLength(start.y, start.h, ay, rawH, quantum, minH, false, maxH);
     return placeResized(start, handle, fromCenter, w, h, quantum);
   }
 
@@ -171,16 +185,19 @@ export function resizeRect(start: Rect | Box, handle: Handle, pointerDelta: Poin
   const least = Math.max(minW / start.w, minH / start.h);
   const scaleX = d.x === 0 ? -Infinity : rawW / start.w;
   const scaleY = d.y === 0 ? -Infinity : rawH / start.h;
-  const scale = Math.max(scaleX, scaleY, least);
+  // The most that keeps both sides within their maximum; the least wins if the two ever cross.
+  const most = Math.min(maxW / start.w, maxH / start.h);
+  const scale = Math.max(Math.min(Math.max(scaleX, scaleY), most), least);
   const driver = scaleX >= scaleY ? 'x' : 'y';
   // When either side is anchored at its middle, the driven side moves two steps at a time
   // too, so that a square piece can stay square with both on the grid.
   const paired = ax === 'center' || ay === 'center';
   const floor = square ? Math.max(minW, minH) : driver === 'x' ? minW : minH;
+  const ceiling = square ? Math.min(maxW, maxH) : driver === 'x' ? maxW : maxH;
   const length =
     driver === 'x'
-      ? sideLength(start.x, start.w, ax, scale * start.w, quantum, floor, paired)
-      : sideLength(start.y, start.h, ay, scale * start.h, quantum, floor, paired);
+      ? sideLength(start.x, start.w, ax, scale * start.w, quantum, floor, paired, ceiling)
+      : sideLength(start.y, start.h, ay, scale * start.h, quantum, floor, paired, ceiling);
   const { w, h } = lockedSizes(start, handle, opts, driver, length);
   return placeResized(start, handle, fromCenter, w, h, quantum);
 }
@@ -208,6 +225,8 @@ export interface ResizePiece {
   readonly uniform: boolean;
   /** The least size each side may take: 1", or more for a piece with moulding, mat or a frame. */
   readonly min: { readonly w: number; readonly h: number };
+  /** The most each side may come to (`maxResizeSize`). Left out: no limit. */
+  readonly max?: { readonly w: number; readonly h: number };
   /** Snaps to the standard frame sizes, and names the one it is on. */
   readonly standardSizes: boolean;
   /**
@@ -265,6 +284,27 @@ export function minResizeSize(item: GalleryItem, quantum: number, minSize: numbe
   return { w: Math.min(w, item.rect.w), h: Math.min(h, item.rect.h) };
 }
 
+/**
+ * The largest size the piece may be resized to: what a saved wall may hold (`doc/limits.ts`),
+ * so no drag makes a wall that will not open again. Any piece: 100 ft a side. A TV: the
+ * outline in its present proportions whose corner-to-corner is the schema's 200" diagonal,
+ * so its screen, which is inside that, is never more whichever sides are dragged. As with
+ * the least size, a piece that is already bigger (imported so) is not forced to shrink:
+ * its own size is then the ceiling.
+ */
+export function maxResizeSize(item: GalleryItem, quantum: number): { w: number; h: number } {
+  let w: number = MAX_LENGTH;
+  let h: number = MAX_LENGTH;
+  if (item.type === 'tv') {
+    const diagonal = MAX_DIAGONAL_INCHES * SX_PER_INCH;
+    const scale = diagonal / Math.hypot(item.rect.w, item.rect.h);
+    w = Math.floor((item.rect.w * scale) / quantum) * quantum;
+    h = Math.floor((item.rect.h * scale) / quantum) * quantum;
+  }
+  if (isRound(item)) w = h = Math.min(w, h);
+  return { w: Math.max(w, item.rect.w), h: Math.max(h, item.rect.h) };
+}
+
 /** A piece that is as wide as it is tall by its nature: a round mirror, a circle object. */
 export function isRound(item: GalleryItem): boolean {
   return (item.type === 'mirror' && item.shape === 'round') || (item.type === 'object' && item.shape === 'circle');
@@ -276,6 +316,7 @@ export function resizePieceOf(item: GalleryItem, quantum: number): ResizePiece {
     lockByDefault: aspectLockedByDefault(item.type),
     uniform: isRound(item),
     min: minResizeSize(item, quantum),
+    max: maxResizeSize(item, quantum),
     standardSizes: item.type === 'frame' || item.type === 'canvas',
     ...(item.type === 'tv' ? tvResize(item) : {}),
   };
@@ -414,6 +455,7 @@ function snapToGuides(
     ({ w, h } = lockedSizes(piece.rect, handle, opts, useX ? 'x' : 'y', useX ? w : h));
   }
   if (w < Math.max(opts.minSize, piece.min.w) || h < Math.max(opts.minSize, piece.min.h)) return null;
+  if (w > (opts.max?.w ?? Infinity) || h > (opts.max?.h ?? Infinity)) return null;
   return placeResized(piece.rect, handle, opts.fromCenter, w, h, opts.quantum);
 }
 
@@ -431,11 +473,25 @@ export function resizeDrag(held: ResizePiece, handle: Handle, travel: Point, mod
   // With an inset, everything below works on what is inside it; `outer` puts the band back.
   const inset = held.inset ?? 0;
   const piece: ResizePiece =
-    inset === 0 ? held : { ...held, rect: outset(held.rect, -inset), min: { w: held.min.w - 2 * inset, h: held.min.h - 2 * inset } };
+    inset === 0
+      ? held
+      : {
+          ...held,
+          rect: outset(held.rect, -inset),
+          min: { w: held.min.w - 2 * inset, h: held.min.h - 2 * inset },
+          ...(held.max === undefined ? {} : { max: { w: held.max.w - 2 * inset, h: held.max.h - 2 * inset } }),
+        };
   const outer = (r: Rect): Rect => (inset === 0 ? r : outset(r, inset));
 
   const lockAspect = lockAspectFor(piece, handle, mods.shift);
-  const opts: ResizeOptions = { lockAspect, minSize: sx(MIN_RESIZE), quantum: sx(quantum), fromCenter: mods.alt, min: piece.min };
+  const opts: ResizeOptions = {
+    lockAspect,
+    minSize: sx(MIN_RESIZE),
+    quantum: sx(quantum),
+    fromCenter: mods.alt,
+    min: piece.min,
+    ...(piece.max === undefined ? {} : { max: piece.max }),
+  };
   const base = resizeRect(piece.rect, handle, travel, opts);
   const nameOf = (r: Rect): string | null => {
     if (piece.standardSizes) return standardSizeName(r.w, r.h);
@@ -458,7 +514,8 @@ export function resizeDrag(held: ResizePiece, handle: Handle, travel: Point, mod
     const standard = piece.standardSizes
       ? nearestFrameSize(dragged.w, dragged.h, threshold, free)
       : nearestNamedSize(piece.presets ?? [], dragged.w, dragged.h, threshold, free);
-    if (standard !== null && standard.w >= held.min.w && standard.h >= held.min.h) {
+    const fits = standard !== null && standard.w <= (held.max?.w ?? Infinity) && standard.h <= (held.max?.h ?? Infinity);
+    if (standard !== null && fits && standard.w >= held.min.w && standard.h >= held.min.h) {
       const snapped = placeResized(piece.rect, handle, mods.alt, standard.w - 2 * inset, standard.h - 2 * inset, quantum);
       return done(snapped, guidesOn(snapped));
     }

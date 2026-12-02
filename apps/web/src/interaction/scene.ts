@@ -2,7 +2,7 @@
  * What the pointer state machine needs to know about the wall, taken from the doc when a
  * press starts: every piece's bounding box, whether it is locked and how it may move. Pure.
  */
-import { wallBounds } from '@salon/geometry';
+import { fixtureRect, wallBounds } from '@salon/geometry';
 import type { Box } from '../canvas/viewport';
 import { areaList } from '../doc/areas';
 import { fixtureBody, fixtureList, POSITION_QUANTUM } from '../doc/fixtures';
@@ -55,6 +55,11 @@ export interface ScenePiece {
   readonly carrier?: string;
   /** Set with `carrier`: a lock holds that unit, so it does not move and neither does this piece. */
   readonly carrierLocked?: boolean;
+  /**
+   * A fixture with casing: its rect with the casing included, which is what has to stay on
+   * the wall when it is dragged. Left out, `rect` is all there is of it.
+   */
+  readonly outer?: Box;
 }
 
 export interface Scene {
@@ -122,7 +127,14 @@ export function sceneOf(doc: WallDoc, setup: WallEditAccess = PLANNING, enteredG
     };
   });
   const fixtures = fixtureList(doc).map(
-    (f): ScenePiece => ({ id: f.id, kind: 'fixture', rect: fixtureBody(f), locked: fixturesLocked, axes: f.type === 'door' ? 'x' : 'xy' }),
+    (f): ScenePiece => ({
+      id: f.id,
+      kind: 'fixture',
+      rect: fixtureBody(f),
+      locked: fixturesLocked,
+      axes: f.type === 'door' ? 'x' : 'xy',
+      ...(f.type !== 'fixture' && f.casingWidth > 0 ? { outer: fixtureRect(f) } : {}),
+    }),
   );
   const areas = areaList(doc).map((area): ScenePiece => ({ id: area.id, kind: 'area', rect: area.rect, locked: false, axes: 'xy' }));
   return { pieces: [...items, ...fixtures, ...areas], wall: wallBounds(doc.wall), quantum: POSITION_QUANTUM, snap: snapSourceOf(doc), ...(entered === null ? {} : { entered }) };

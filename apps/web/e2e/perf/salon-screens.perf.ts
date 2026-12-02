@@ -4,10 +4,11 @@ import { fileURLToPath } from 'node:url';
 import { expect, test } from '@playwright/test';
 
 /**
- * M1.10 screenshots for a person to judge (docs/spikes/M1.10-salon.md). For each of the eight
- * "Salon:" fixture walls, runs Salon on the debug page for seeds 0-4, which are the five
- * best-ranked distinct layouts, and saves the contact sheet to
- * docs/spikes/M1.10/<wall>-top5.png, best first.
+ * Salon screenshots for a person to judge (docs/spikes/salon-r3.md; the M1.10 set in
+ * docs/spikes/M1.10 was made by the same script). For each of the eight "Salon:" fixture walls
+ * and the four walls added in round 3, runs Salon on the debug page for seeds 0-4, which are the
+ * five best-ranked distinct layouts, and saves the contact sheet to
+ * docs/spikes/salon-r3/<wall>-top5.png, best first.
  *
  * Not part of `pnpm e2e`. From apps/web:
  *   pnpm exec playwright test -c playwright.perf.config.ts salon-screens
@@ -15,7 +16,7 @@ import { expect, test } from '@playwright/test';
  */
 
 const here = dirname(fileURLToPath(import.meta.url));
-const OUT = process.env.SALON_SHOTS_DIR ?? resolve(here, '../../../../docs/spikes/M1.10');
+const OUT = process.env.SALON_SHOTS_DIR ?? resolve(here, '../../../../docs/spikes/salon-r3');
 
 const WALLS: ReadonlyArray<readonly [slug: string, fixture: string, columns: number]> = [
   ['1-clear', 'Salon: clear wall', 3],
@@ -26,11 +27,15 @@ const WALLS: ReadonlyArray<readonly [slug: string, fixture: string, columns: num
   ['6-window', 'Salon: window, 25 frames', 3],
   ['7-door-mid', 'Salon: door mid-wall', 3],
   ['8-sofa', 'Salon: sofa', 3],
+  ['9-six-large', 'Salon: six large frames', 3],
+  ['10-eighteen-small', 'Salon: eighteen small frames', 3],
+  ['11-two-windows', 'Salon: two windows', 3],
+  ['12-locked-frame', 'Salon: locked frame off-center', 3],
 ];
 const TOP = 5;
 
 test('Salon: top five layouts on each fixture wall', async ({ page }) => {
-  test.setTimeout(120_000);
+  test.setTimeout(240_000);
   mkdirSync(OUT, { recursive: true });
   const errors: string[] = [];
   page.on('pageerror', (err) => errors.push(err.message));

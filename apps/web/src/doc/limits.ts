@@ -70,3 +70,57 @@ export function limitProblems(doc: CountedDoc, adding: Adding = {}): string[] {
 export function withinLimits(doc: CountedDoc, adding: Adding = {}): boolean {
   return limitProblems(doc, adding).length === 0;
 }
+
+const HELD: ReadonlyArray<[keyof CountedDoc, number, string]> = [
+  ['items', MAX_ITEMS, 'pieces'],
+  ['fixtures', MAX_FIXTURES, 'wall features'],
+  ['groups', MAX_GROUPS, 'groups'],
+  ['areas', MAX_AREAS, 'areas'],
+];
+
+/**
+ * What to tell the user when adding `adding` to `doc` would take a count past its limit:
+ * "A wall can hold up to 500 pieces. Remove some before adding more." Null when it fits.
+ * Every action that adds pieces, wall features, groups or areas asks this first and,
+ * given a sentence, adds nothing and shows it (`uiStore.notice`). Only what is being added
+ * is looked at: a wall that is somehow over a limit already can still be added to in the
+ * others.
+ */
+export function addingProblem(doc: CountedDoc, adding: Adding): string | null {
+  for (const [name, max, what] of HELD) {
+    const more = adding[name] ?? 0;
+    if (more > 0 && Object.keys(doc[name]).length + more > max) return `A wall can hold up to ${max} ${what}. Remove some before adding more.`;
+  }
+  return null;
+}
+
+/** The same question about a doc that was worked out whole (a duplicate, a new group): `next` is `doc` with things added. */
+export function growthProblem(doc: CountedDoc, next: CountedDoc): string | null {
+  const more = (name: keyof CountedDoc): number => Math.max(0, Object.keys(next[name]).length - Object.keys(doc[name]).length);
+  return addingProblem(doc, { items: more('items'), fixtures: more('fixtures'), groups: more('groups'), areas: more('areas') });
+}
+
+/** Said when a copy or a move would land further from the wall than a saved wall may hold anything. */
+export const TOO_FAR_NOTICE = 'That would put a piece more than 200 ft from the wall’s corner. Bring it closer first.';
+
+interface Box {
+  readonly x: number;
+  readonly y: number;
+  readonly w: number;
+  readonly h: number;
+}
+
+/** A coordinate the schema accepts: within `MAX_POSITION` of the wall's corner, either way. */
+export function positionWithinLimits(at: { readonly x: number; readonly y: number }): boolean {
+  return Math.abs(at.x) <= MAX_POSITION && Math.abs(at.y) <= MAX_POSITION;
+}
+
+/** A rect the schema accepts for a piece or a wall feature: its corner near enough, each side from 1/16" to `MAX_LENGTH`. */
+export function rectWithinLimits(r: Box): boolean {
+  return positionWithinLimits(r) && r.w >= 1 && r.h >= 1 && r.w <= MAX_LENGTH && r.h <= MAX_LENGTH;
+}
+
+/** `n` held within `MAX_POSITION` of the wall's corner. */
+export function clampPosition(n: number): number {
+  return Math.max(-MAX_POSITION, Math.min(MAX_POSITION, n));
+}

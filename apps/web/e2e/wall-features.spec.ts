@@ -179,8 +179,12 @@ test('a new wall opens in onboarding, and setting up the room leaves the wall wi
   await expect(page.locator('svg [data-selection-for]')).toHaveCount(1);
   await screenshot(page, 'm1.2-fixtures.png');
 
-  // Leaving onboarding was not an undo step: the last one is the last edit made in it.
+  // Leaving onboarding was not an undo step: the last one is the last edit made in it. That
+  // is a wall edit, so planning's Undo stops short of it (G5) and Edit wall's takes it back.
+  await expect(undo(page)).toHaveAttribute('aria-disabled', 'true');
+  await openEditWall(page);
   await undo(page).click();
+  await closeEditWall(page);
   await expect(fixtures(page)).toHaveCount(3);
   await layers(page).getByRole('button', { name: 'Supply vent' }).click();
   await expect(field(inspector(page), 'Center, from left wall')).not.toHaveValue('110"');
@@ -461,6 +465,9 @@ test('no layout zone is drawn, and a frame hangs beside and above a door without
   await closeEditWall(page);
   await expect(inspector(page).getByRole('heading', { name: 'Wall', exact: true })).toBeVisible();
   await expect(layers(page).getByRole('button')).toHaveText(['Frame 1']);
+  // The door comes back where it was removed: in Edit wall (G5).
+  await expect(undo(page)).toHaveAttribute('aria-disabled', 'true');
+  await openEditWall(page);
   await undo(page).click();
   await expect(fixtures(page)).toHaveCount(1);
   await expect(items(page)).toHaveCount(1);

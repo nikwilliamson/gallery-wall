@@ -327,6 +327,11 @@ describe('interaction machine: Alt-drag copies', () => {
     expect(run([down('a', ['a'], { alt: true }), up]).effects).toEqual([]);
     expect(run([down('a', ['a'], { alt: true }), moveBy(80, 0), moveBy(0, 0), up]).effects).toEqual([]);
     expect(run([down('a', ['a'], { alt: true }), moveBy(80, 0), cancel, up]).effects).toEqual([]);
+    // G3: the same with the piece one of several selected, and with the pointer moving on after the Escape.
+    const after = run([down('a', ['a', 'c'], { alt: true }), moveBy(80, 0), cancel, moveBy(120, 40), up]);
+    expect(after).toEqual({ state: IDLE, effects: [] });
+    // And when the press itself selected it.
+    expect(run([down('a', [], { alt: true }), moveBy(80, 0), cancel, moveBy(120, 40), up]).effects).toEqual([{ type: 'select', ids: ['a'] }]);
   });
 });
 
@@ -664,6 +669,51 @@ describe('interaction machine: resizing', () => {
   });
 });
 
+describe('interaction machine: Shift-click on a wall feature in planning (G4)', () => {
+  const planning: Scene = { ...scene, pieces: scene.pieces.map((p) => (p.kind === 'fixture' ? { ...p, locked: true } : p)) };
+  const press = (id: string, selection: string[], mods: Partial<typeof NO_MODS>): InteractionEvent => ({
+    type: 'down',
+    screen: { x: 100, y: 100 },
+    wall: { x: 230, y: 250 },
+    target: { kind: 'piece', id },
+    mods: { ...NO_MODS, ...mods },
+    selection,
+    scene: planning,
+  });
+  const up: InteractionEvent = { type: 'up' };
+  const effectsOf = (events: InteractionEvent[]) => events.reduce<{ state: InteractionState; effects: InteractionEffect[] }>((acc, event) => {
+    const next = reduce(acc.state, event);
+    return { state: next.state, effects: [...acc.effects, ...next.effects] };
+  }, { state: IDLE, effects: [] });
+
+  it('toggles the feature into the selection and keeps what was selected, with Shift and with Cmd/Ctrl', () => {
+    for (const mods of [{ shift: true }, { toggle: true }]) {
+      expect(effectsOf([press('switch', ['a'], mods), up])).toEqual({ state: IDLE, effects: [{ type: 'select', ids: ['a', 'switch'] }] });
+      expect(effectsOf([press('switch', ['a', 'b'], mods), up]).effects).toEqual([{ type: 'select', ids: ['a', 'b', 'switch'] }]);
+      expect(effectsOf([press('switch', [], mods), up]).effects).toEqual([{ type: 'select', ids: ['switch'] }]);
+    }
+  });
+
+  it('a second Shift-click takes it out again and leaves the rest', () => {
+    expect(effectsOf([press('switch', ['a', 'switch'], { shift: true }), up]).effects).toEqual([{ type: 'select', ids: ['a'] }]);
+    expect(effectsOf([press('switch', ['switch'], { shift: true }), up]).effects).toEqual([{ type: 'select', ids: [] }]);
+  });
+
+  it('nothing is selected or dropped on the press itself, and a drift of the hand under the threshold is still a click', () => {
+    const pressed = reduce(IDLE, press('switch', ['a'], { shift: true }));
+    expect(pressed.effects).toEqual([]);
+    const drift: InteractionEvent = { type: 'move', screen: { x: 102, y: 100 }, wall: { x: 232, y: 250 } };
+    expect(effectsOf([press('switch', ['a'], { shift: true }), drift, up]).effects).toEqual([{ type: 'select', ids: ['a', 'switch'] }]);
+  });
+
+  it('a drag from it with Shift draws a marquee that adds to the selection: the pieces stay selected and the feature does not move', () => {
+    const far: InteractionEvent = { type: 'move', screen: { x: 140, y: 100 }, wall: { x: 270, y: 250 } };
+    const { effects } = effectsOf([press('switch', ['a'], { shift: true }), far, up]);
+    expect(effects.filter((e) => e.type === 'move' || e.type === 'duplicate')).toEqual([]);
+    for (const effect of effects) if (effect.type === 'select') expect(effect.ids).toContain('a');
+  });
+});
+
 describe('interaction machine: wall features outside Edit wall', () => {
   /** The same wall as the planner sees it while planning: `sceneOf` has every fixture locked. */
   const planning: Scene = { ...scene, pieces: scene.pieces.map((p) => (p.kind === 'fixture' ? { ...p, locked: true } : p)) };
@@ -985,5 +1035,33 @@ describe('interaction machine: areas', () => {
     // Never under the minimum side, and never past the wall.
     expect(run([grab('ne'), drag(-1000, -1000)]).state).toMatchObject({ rect: rect(80, 160, 192, 192) });
     expect(run([grab('ne'), drag(5000, 5000)]).state).toMatchObject({ rect: rect(80, 160, 1920, 1340) });
+  });
+
+  it('a drag or resize of an area is cancelled like a piece\'s when the doc changes under it (G1): no move, no resize', () => {
+    // The pointer hook sends `cancel` for any gesture once the doc's revision moves on, and the release after it is ignored.
+    const piece: ResizePiece = { rect: rect(80, 160, 440, 200), lockByDefault: false, uniform: false, min: { w: 192, h: 192 }, standardSizes: false, within: withAreas.wall };
+    const grab: InteractionEvent = { type: 'down', screen: { x: 50, y: 50 }, wall: { x: 520, y: 360 }, target: { kind: 'handle', id: 'left', handle: 'ne', piece }, selection: ['left'], scene: withAreas };
+    const drag: InteractionEvent = { type: 'move', screen: { x: 210, y: 10 }, wall: { x: 560, y: 370 } };
+    for (const gesture of [[on('left', ['left']), moveBy(80, -40)], [grab, drag]]) {
+      const midway = run(gesture);
+      expect(['moving', 'resizing']).toContain(midway.state.mode);
+      const after = run([...gesture, cancel, up]);
+      expect(after.state).toEqual(IDLE);
+      expect(after.effects.filter((e) => e.type === 'move' || e.type === 'resize')).toEqual([]);
+    }
+    // A piece's drag goes the same way: nothing to tell them apart.
+    expect(run([on('a', ['a']), moveBy(80, -40), cancel, up]).effects.filter((e) => e.type === 'move')).toEqual([]);
+  });
+
+  it('Shift-click on a wall feature (G4) and "an area is selected alone" agree: the feature toggles, and only a selected area is let go', () => {
+    const planning: Scene = { ...withAreas, pieces: withAreas.pieces.map((p) => (p.kind === 'fixture' ? { ...p, locked: true } : p)) };
+    const shiftOn = (id: string, selection: readonly string[]): readonly string[] => selectionAfter([down(id, selection, { shift: true }, planning), up], selection);
+    // With pieces selected the feature joins them (G4), and a second Shift-click takes it out again.
+    expect(shiftOn('switch', ['a', 'b'])).toEqual(['a', 'b', 'switch']);
+    expect(shiftOn('switch', ['a', 'switch'])).toEqual(['a']);
+    // With an area selected, the area cannot share the selection: the feature replaces it.
+    expect(shiftOn('switch', ['left'])).toEqual(['switch']);
+    // And a Shift-click on an area with a feature selected takes the area alone.
+    expect(shiftOn('left', ['switch'])).toEqual(['left']);
   });
 });

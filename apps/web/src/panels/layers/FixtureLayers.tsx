@@ -32,11 +32,13 @@ export function FixtureLayers() {
                 const ui = uiStore.getState();
                 const click = resolveClick(docStore.getState().doc, ui, f.id);
                 if (click === null) return;
-                // A wall feature is never in a group: picking one leaves whatever group was entered, and what was picked in it.
-                const within = ui.enteredGroupId !== null;
+                // With Shift or Cmd/Ctrl the feature toggles in or out and the rest of the selection stays, entered group and all (G4).
+                // An area is only ever selected alone, so one that was selected is let go.
+                const additive = e.shiftKey || e.metaKey || e.ctrlKey;
+                if (additive) return ui.setSelection(clickSelection(withoutAreaIds(docStore.getState().doc, ui.selection), click.target, true));
+                // A wall feature is never in a group: picking one alone leaves whatever group was entered.
                 ui.setEnteredGroup(click.enteredGroupId);
-                const doc = docStore.getState().doc;
-                ui.setSelection(clickSelection(within ? [] : withoutAreaIds(doc, ui.selection), click.target, e.shiftKey || e.metaKey || e.ctrlKey));
+                ui.setSelection([click.target]);
               }}
               className={`flex h-7 w-full items-center gap-2 pr-3 pl-3 text-left text-sm outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset ${
                 selected ? 'bg-primary/10 text-primary' : ''

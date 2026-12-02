@@ -173,7 +173,7 @@ describe('runCommand', () => {
     expect(stores.ui.getState().selection).toEqual(['switch']);
   });
 
-  it('in Edit wall the arrows nudge a wall feature and Delete removes it; undo works in planning afterwards', () => {
+  it('in Edit wall the arrows nudge a wall feature and Delete removes it; undo takes them back there, and not from planning (G5)', () => {
     const stores = setup();
     stores.wallEdit.getState().openEdit();
     select(stores, 'switch');
@@ -181,9 +181,14 @@ describe('runCommand', () => {
     expect(Object.values(stores.doc.getState().doc.fixtures)[0]).toMatchObject({ rect: { x: inches(100) + 2 } });
     expect(runCommand('delete', stores)).toBe(true);
     expect(stores.doc.getState().doc.fixtures).toEqual({});
-    // Closing Edit wall is not an undo step, and undo is not editing: both steps come back.
+    // Closing Edit wall is not an undo step. In planning the wall's edits are out of Undo's reach: the key says why.
     stores.wallEdit.getState().close();
     expect(stores.doc.getState().undoStack.map((e) => e.label)).toEqual(['Nudge Switch', 'Remove Switch']);
+    expect(runCommand('undo', stores)).toBe(true);
+    expect(stores.doc.getState().doc.fixtures).toEqual({});
+    expect(stores.ui.getState().notice).toBe('Open Edit wall to undo changes to the wall.');
+    // With the wall open again both steps come back, and one goes on again.
+    stores.wallEdit.getState().openEdit();
     runCommand('undo', stores);
     runCommand('undo', stores);
     expect(Object.values(stores.doc.getState().doc.fixtures)[0]).toMatchObject({ rect: { x: inches(100) } });
@@ -278,6 +283,42 @@ describe('commands with an area selected', () => {
     const stores = withAnArea();
     runCommand('selectAll', stores);
     expect(stores.ui.getState().selection).toEqual(['a', 'c']);
+  });
+});
+
+describe('while a pointer gesture is in flight (G1)', () => {
+  const DOC_COMMANDS: Command[] = ['undo', 'redo', 'delete', 'nudgeRight', 'nudgeUpFar', 'duplicate', 'group', 'ungroup', 'rotate', 'toggleLock', 'alignLeft', 'bringToFront', 'sendToBack', 'selectAll'];
+
+  it('no keyboard command changes the document or the selection, and the key is still ours', () => {
+    const stores = setup();
+    // One step to undo and one to redo.
+    select(stores, 'a');
+    runCommand('nudgeRight', stores);
+    stores.doc.getState().commit('Rename wall', (d) => {
+      d.name = 'Hall';
+    });
+    stores.doc.getState().undo();
+    select(stores, 'a', 'c');
+    const before = stores.doc.getState();
+    const end = beginGesture(() => {});
+    try {
+      for (const command of DOC_COMMANDS) {
+        expect(runCommand(command, stores), command).toBe(true);
+        expect(stores.doc.getState().doc, command).toBe(before.doc);
+        expect(stores.doc.getState().revision, command).toBe(before.revision);
+        expect(stores.doc.getState().undoStack, command).toBe(before.undoStack);
+        expect(stores.doc.getState().redoStack, command).toBe(before.redoStack);
+        expect(stores.ui.getState().selection, command).toEqual(['a', 'c']);
+      }
+    } finally {
+      end();
+    }
+    // Once the gesture is over the same keys work again.
+    runCommand('undo', stores);
+    expect(stores.doc.getState().undoStack).toHaveLength(0);
+    runCommand('redo', stores);
+    runCommand('redo', stores);
+    expect(stores.doc.getState().doc.name).toBe('Hall');
   });
 });
 

@@ -1,6 +1,6 @@
 import { contains, rect, separation, sx, type Rect, type Sx } from '@salon/geometry';
 import { describe, expect, it } from 'vitest';
-import { gateWallEqual, gateWallMixed, gateWallMixedMedium } from '../src/fixtures';
+import { gateWallEqual, gateWallMixed, gateWallMixedMedium, realisticQaSix } from '../src/fixtures';
 import { layoutGrid } from '../src/grid';
 import { createRng } from '../src/rng';
 import type {
@@ -354,18 +354,35 @@ describe('layoutGrid: obstacles', () => {
 
   it('prefers a grid with no skipped cells over a better-shaped one with a skipped cell', () => {
     const four = equalItems(4, 100, 100);
-    const z = rect(0, 0, 400, 500);
+    const z = rect(0, 0, 400, 460);
     const o = options(20);
-    // Without the obstacle the 2x2 grid wins.
+    // Without the obstacles the 2x2 grid wins.
     const free = expectOk(layoutGrid(four, [], z, o), four, [], z, o);
     expect(shapeOf(free.placements)).toEqual({ cols: 2, rows: 2 });
 
-    // Blocks a left-column cell of every 2- and 3-column grid; the single column is clear.
-    const obstacles: Obstacle[] = [{ id: 'o', rect: rect(70, 290, 10, 10), clearance: sx(20) }];
+    // One each side, at mid height: they block a cell of every 2- and 3-column grid centered on the zone, and
+    // leave no clear space that holds a 2 x 2 (200 between them, 205 above and below). The single column is clear.
+    const obstacles: Obstacle[] = [
+      { id: 'left', rect: rect(70, 225, 10, 10), clearance: sx(20) },
+      { id: 'right', rect: rect(320, 225, 10, 10), clearance: sx(20) },
+    ];
     const result = expectOk(layoutGrid(four, obstacles, z, o), four, obstacles, z, o);
     expect(result.warnings).toEqual([]);
     expect(xsOf(result.placements)).toEqual([150]);
-    expect(ysOf(result.placements)).toEqual([380, 260, 140, 20]);
+    expect(ysOf(result.placements)).toEqual([360, 240, 120, 0]);
+  });
+
+  it('moves the 2 x 2 beside a single obstacle rather than stand the four in a column (L3)', () => {
+    const four = equalItems(4, 100, 100);
+    const z = rect(0, 0, 400, 500);
+    const o = options(20);
+    // Blocks a left-column cell of every 2- and 3-column grid centered on the zone; the single column is clear,
+    // and so are the 300 to the right of the obstacle, which hold the 2 x 2 (220) whole.
+    const obstacles: Obstacle[] = [{ id: 'o', rect: rect(70, 290, 10, 10), clearance: sx(20) }];
+    const result = expectOk(layoutGrid(four, obstacles, z, o), four, obstacles, z, o);
+    expect(result.warnings).toEqual([]);
+    expect(xsOf(result.placements)).toEqual([140, 260]);
+    expect(ysOf(result.placements)).toEqual([260, 140]);
   });
 
   it('ignores an obstacle that is far enough from every cell', () => {
@@ -707,14 +724,31 @@ describe('layoutGrid: clear-region fallback', () => {
     const tv: Obstacle[] = [{ id: 'tv', rect: rect(400, 350, 1200, 300), clearance: sx(0) }];
     const result = expectOk(layoutGrid(six, tv, zone, opts), six, tv, zone, opts);
     // Beside it, a block is at least 0.4 of the zone's width from the center. Above it, one row of
-    // six at y 650..750 is 0.2 of the height away (3 x 2 would be 0.26); below, the same. Above wins the tie.
-    expect(xsOf(result.placements)).toEqual([650, 770, 890, 1010, 1130, 1250]);
-    expect(ysOf(result.placements)).toEqual([650]);
+    // six at y 650..750 is 0.2 of the height away, but a row 700 x 100 is not well-shaped in a 2:1 zone
+    // and 3 x 2 is (L3): 3 x 2 at y 650..870 is 0.26 of the height away; below, the same. Above wins the tie.
+    expect(xsOf(result.placements)).toEqual([830, 950, 1070]);
+    expect(ysOf(result.placements)).toEqual([770, 650]);
     expect(result.warnings).toEqual([
       {
         code: 'off-centerline',
-        detail: 'The grid is 12 1/2" above the centerline, in the nearest clear space that holds it.',
-        distance: 200,
+        detail: 'The grid is 16 1/4" above the centerline, in the nearest clear space that holds it.',
+        distance: 260,
+      },
+    ]);
+  });
+
+  it('still takes one row of six above the obstacle when no clear space holds a well-shaped block', () => {
+    // 1400 wide and 600 tall: 300 is left on each side and 200 above and below, so 3 x 2 (340 x 220) fits nowhere.
+    const tv: Obstacle[] = [{ id: 'tv', rect: rect(300, 200, 1400, 600), clearance: sx(0) }];
+    const result = expectOk(layoutGrid(six, tv, zone, opts), six, tv, zone, opts);
+    // Beside it, 2 cols x 3 rows is 0.425 of the width away; the row above is 0.35 of the height away.
+    expect(xsOf(result.placements)).toEqual([650, 770, 890, 1010, 1130, 1250]);
+    expect(ysOf(result.placements)).toEqual([800]);
+    expect(result.warnings).toEqual([
+      {
+        code: 'off-centerline',
+        detail: 'The grid is 21 7/8" above the centerline, in the nearest clear space that holds it.',
+        distance: 350,
       },
     ]);
   });
@@ -766,5 +800,126 @@ describe('layoutGrid: clear-region fallback', () => {
     const result = layoutGrid(equalItems(1, 50, 50), all, z, opts);
     if (result.ok) throw new Error('expected a failure');
     expect(result).toMatchObject({ reason: 'blocked', largestClear: { w: 0, h: 0 }, needed: { w: 50, h: 50 } });
+  });
+});
+
+describe('layoutGrid: a well-shaped grid beats a tall column or a badly shaped block (L3)', () => {
+  const gap = 2 * IN;
+  /** The clear spaces of the 14' x 9' wall: the 33 3/4" between the door and the window is the one nearest the middle. */
+  const between = rect(55.75 * IN, 5 * IN, 33.75 * IN, 88 * IN);
+
+  it("six 8x10s on the 14' x 9' wall with a door and a window: 3 cols x 2 rows in clear space, not one column of six", () => {
+    const fx = realisticQaSix;
+    const opts = options(gap, { anchorY: sx(58 * IN) });
+    const result = expectOk(layoutGrid(fx.items, fx.obstacles, fx.zone, opts), fx.items, fx.obstacles, fx.zone, opts);
+    // No skipped cells, and on the centerline: only the middle of the wall is given up.
+    expect(result.warnings).toEqual([]);
+    const shape = shapeOf(result.placements);
+    expect([
+      [2, 3],
+      [3, 2],
+    ]).toContainEqual([shape.cols, shape.rows]);
+    expect(shape).toEqual({ cols: 3, rows: 2 });
+    // 28" x 22", centered in the space between the door and the window and on the 58" centerline.
+    expect(xsOf(result.placements).map((x) => x / IN)).toEqual([58.625, 68.625, 78.625]);
+    expect(ysOf(result.placements).map((y) => y / IN)).toEqual([59, 47]);
+    for (const p of result.placements) expect(contains(between, rect(p.x, p.y, 8 * IN, 10 * IN))).toBe(true);
+    // The block is 11 3/8" left of the wall's middle: slightly off-center, where the old column was dead on it.
+    const mid = (Math.min(...result.placements.map((p) => p.x)) + Math.max(...result.placements.map((p) => p.x)) + 8 * IN) / 2;
+    expect((fx.zone.x + fx.zone.w / 2 - mid) / IN).toBe(11.375);
+  });
+
+  it('twelve equal frames on a clear wall are still 3 rows x 4 cols, centered', () => {
+    const items = equalItems(12, 8 * IN, 10 * IN);
+    const zone = rect(3 * IN, 3 * IN, 138 * IN, 90 * IN);
+    const opts = options(gap, { anchorY: sx(58 * IN) });
+    const result = expectOk(layoutGrid(items, [], zone, opts), items, [], zone, opts);
+    expect(result.warnings).toEqual([]);
+    expect(shapeOf(result.placements)).toEqual({ cols: 4, rows: 3 });
+    const xs = xsOf(result.placements);
+    expect(xs[0]).toBe(72 * IN - (38 * IN) / 2);
+  });
+
+  it('a narrow tall wall where only a column fits still gets the column', () => {
+    const items = equalItems(4, 8 * IN, 10 * IN);
+    // 12" wide: two columns need 18".
+    const zone = rect(0, 0, 12 * IN, 90 * IN);
+    const opts = options(gap);
+    const result = expectOk(layoutGrid(items, [], zone, opts), items, [], zone, opts);
+    expect(result.warnings).toEqual([]);
+    expect(shapeOf(result.placements)).toEqual({ cols: 1, rows: 4 });
+    expect(xsOf(result.placements)).toEqual([2 * IN]);
+  });
+
+  it('goes to another clear region, off the centerline, for a well-shaped block, and says how far', () => {
+    const six = equalItems(6, 8 * IN, 10 * IN);
+    const zone = rect(0, 0, 100 * IN, 100 * IN);
+    // Two cupboards from 30" up leave a 12" strip between them at the centerline, and the full width below them.
+    const cupboards: Obstacle[] = [
+      { id: 'left', rect: rect(0, 30 * IN, 44 * IN, 70 * IN), clearance: sx(0) },
+      { id: 'right', rect: rect(56 * IN, 30 * IN, 44 * IN, 70 * IN), clearance: sx(0) },
+    ];
+    const opts = options(gap, { anchorY: sx(60 * IN) });
+    const result = expectOk(layoutGrid(six, cupboards, zone, opts), six, cupboards, zone, opts);
+    // The strip holds one column of six on the centerline (the old answer). 3 x 2 only fits below the cupboards.
+    expect(shapeOf(result.placements)).toEqual({ cols: 3, rows: 2 });
+    expect(xsOf(result.placements).map((x) => x / IN)).toEqual([36, 46, 56]);
+    expect(ysOf(result.placements).map((y) => y / IN)).toEqual([20, 8]);
+    expect(result.warnings).toEqual([
+      { code: 'off-centerline', detail: 'The grid is 41" below the centerline, in the nearest clear space that holds it.', distance: -41 * IN },
+    ]);
+  });
+
+  it('keeps the column when no well-shaped block without skips fits anywhere: the old ranking stands', () => {
+    const six = equalItems(6, 8 * IN, 10 * IN);
+    const zone = rect(0, 0, 100 * IN, 100 * IN);
+    // The same cupboards down to 20": below them 2 rows no longer fit, and 2 cols x 3 rows fits nowhere either.
+    const cupboards: Obstacle[] = [
+      { id: 'left', rect: rect(0, 20 * IN, 44 * IN, 80 * IN), clearance: sx(0) },
+      { id: 'right', rect: rect(56 * IN, 20 * IN, 44 * IN, 80 * IN), clearance: sx(0) },
+    ];
+    const opts = options(gap, { anchorY: sx(60 * IN) });
+    const result = expectOk(layoutGrid(six, cupboards, zone, opts), six, cupboards, zone, opts);
+    expect(shapeOf(result.placements)).toEqual({ cols: 1, rows: 6 });
+    expect(xsOf(result.placements)).toEqual([46 * IN]);
+    expect(result.warnings).toEqual([]);
+  });
+
+  it('a column of three loses to 2 x 2 even in a tall zone where the column has the better aspect', () => {
+    const three = equalItems(3, 8 * IN, 10 * IN);
+    // 36" x 80": the column (8" x 34") and the 2 x 2 block (18" x 22") are both within a factor of 2 of its shape.
+    const zone = rect(0, 0, 36 * IN, 80 * IN);
+    const opts = options(gap);
+    const result = expectOk(layoutGrid(three, [], zone, opts), three, [], zone, opts);
+    expect(shapeOf(result.placements)).toEqual({ cols: 2, rows: 2 });
+    expect(result.warnings).toEqual([]);
+    // Two pieces are left alone: a column of two is not a tall single column.
+    const two = equalItems(2, 8 * IN, 10 * IN);
+    const narrow = rect(0, 0, 20 * IN, 80 * IN);
+    expect(shapeOf(expectOk(layoutGrid(two, [], narrow, opts), two, [], narrow, opts).placements)).toEqual({ cols: 1, rows: 2 });
+  });
+
+  it('a deliberate row of three stays a row where a 2 x 2 also fits', () => {
+    const three = equalItems(3, 11 * IN, 14 * IN);
+    const zone = rect(3 * IN, 3 * IN, 138 * IN, 90 * IN);
+    const opts = options(gap, { anchorY: sx(58 * IN) });
+    const result = expectOk(layoutGrid(three, [], zone, opts), three, [], zone, opts);
+    expect(shapeOf(result.placements)).toEqual({ cols: 3, rows: 1 });
+    expect(result.warnings).toEqual([]);
+  });
+
+  it('a row of three tall, narrow pieces that is taller than it is wide is not such a row: it loses to 2 x 2', () => {
+    // 4" x 30" pieces: the row is 16" x 30". Zone 30" x 100": row and 2 x 2 (10" x 62") are both within a factor of 2.
+    const three = equalItems(3, 4 * IN, 30 * IN);
+    const zone = rect(0, 0, 30 * IN, 100 * IN);
+    const opts = options(gap);
+    const result = expectOk(layoutGrid(three, [], zone, opts), three, [], zone, opts);
+    expect(shapeOf(result.placements)).toEqual({ cols: 2, rows: 2 });
+  });
+
+  it('is deterministic on these walls', () => {
+    const fx = realisticQaSix;
+    const opts = options(gap, { anchorY: sx(58 * IN) });
+    expect(layoutGrid(fx.items, fx.obstacles, fx.zone, opts)).toEqual(layoutGrid(fx.items, fx.obstacles, fx.zone, opts));
   });
 });

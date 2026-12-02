@@ -27,6 +27,7 @@ pnpm e2e              # Playwright, against a production build served under a su
 The first `pnpm e2e` needs a browser: `pnpm --filter @salon/web exec playwright install chromium`.
 
 `#/debug` is the layout engine's own page: a wall as JSON in, the arrangement out.
+`#/frames` draws every frame in the retailer list (`items/frameInventory.csv`) as the planner would, for checking the list.
 
 ## Layout
 

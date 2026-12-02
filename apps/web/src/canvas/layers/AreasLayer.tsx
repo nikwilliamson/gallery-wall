@@ -2,6 +2,7 @@ import { memo, useId } from 'react';
 import type { LayoutAreaDoc } from '../../doc/types';
 import type { CanvasTheme } from '../theme';
 import { rectToSvg } from '../viewport';
+import { areaTabTop } from './areaTab';
 
 /** A rough width for a line of the tab's text, in screen pixels: there is no measuring SVG text before it is drawn. */
 const textWidthPx = (text: string, fontPx: number): number => text.length * fontPx * 0.56;
@@ -43,6 +44,8 @@ function AreaShape({
   const pad = theme.areaTabPadPx * px;
   const tabW = textWidthPx(text, theme.areaTabFontPx) * px + 2 * pad;
   const tabH = (theme.areaTabFontPx + 7) * px;
+  // Above the outline, where the frames inside cannot cover it; just inside it when that would leave the wall.
+  const tab = areaTabTop(box.y, tabH);
   const kindName = clear ? 'Keep-clear area' : 'Layout area';
   return (
     <g
@@ -79,10 +82,10 @@ function AreaShape({
         strokeWidth={theme.areaHitPx * px}
         pointerEvents={interactive ? 'stroke' : 'none'}
       />
-      <g data-part="area-tab" pointerEvents={interactive ? 'all' : 'none'}>
+      <g data-part="area-tab" data-tab-outside={tab.outside ? 'true' : 'false'} pointerEvents={interactive ? 'all' : 'none'}>
         <rect
           x={box.x}
-          y={box.y}
+          y={tab.y}
           width={tabW}
           height={tabH}
           fill={theme.areaTabFill}
@@ -92,7 +95,7 @@ function AreaShape({
         />
         <text
           x={box.x + pad}
-          y={box.y + tabH / 2}
+          y={tab.y + tabH / 2}
           dominantBaseline="central"
           fontSize={font}
           fontFamily={theme.labelFontFamily}
@@ -111,7 +114,9 @@ function AreaShape({
  * the centerline and the gallery pieces. Planning marks, not part of the wall: the canvas
  * leaves them out of a picture of the wall (PNG export). Each carries `data-kind="area"`,
  * `data-id` and `data-area-kind` for hit-testing; only its outline and its name tab take
- * the pointer, so everything inside it is pressed and marquee-selected as before.
+ * the pointer, so everything inside it is pressed and marquee-selected as before. The tab
+ * sits just above the outline, left-aligned with it (`areaTabTop`), so frames inside the
+ * area do not cover it; next to the ceiling it goes just inside.
  *
  * `part` names the group instead of `data-layer` when these are drawn inside another
  * layer: the moving layer, while an area is dragged.

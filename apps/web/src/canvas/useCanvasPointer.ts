@@ -71,6 +71,10 @@ function handleAt(e: ReactPointerEvent<HTMLElement>): PointerTarget | null {
  * a group stands for the group, unless that group is entered. A press on a piece outside
  * the entered group leaves that group there and then (one level, or to the wall), and the
  * selection made inside it goes with it, so the press starts from a clean slate.
+ *
+ * Except a Shift- or Cmd/Ctrl-press on a wall feature (G4): that toggles the feature in or
+ * out of the selection and nothing else, so it neither leaves the group nor drops what is
+ * selected in it. A wall feature is in no group, and it never moves with the pieces.
  */
 function targetAt(e: ReactPointerEvent<HTMLElement>): PointerTarget {
   const handle = handleAt(e);
@@ -80,7 +84,8 @@ function targetAt(e: ReactPointerEvent<HTMLElement>): PointerTarget {
   const { doc } = docStore.getState();
   const click = raw === null ? null : resolveClick(doc, ui, raw);
   if (click === null) return { kind: 'empty' };
-  if (click.enteredGroupId !== liveEnteredGroup(doc, ui.enteredGroupId)) {
+  const togglesFeature = (e.shiftKey || e.metaKey || e.ctrlKey) && Object.hasOwn(doc.fixtures, click.target);
+  if (!togglesFeature && click.enteredGroupId !== liveEnteredGroup(doc, ui.enteredGroupId)) {
     ui.setSelection([]);
     ui.setEnteredGroup(click.enteredGroupId);
   }
@@ -114,6 +119,14 @@ export function useCanvasPointer(view: Size | null, enabled: boolean): CanvasPoi
    * Alt change how a resize behaves.
    */
   const keys = useRef<HeldKeys>({ snapOff: false, shift: false, alt: false });
+  /**
+   * The doc's revision when the pointer went down. Everything the gesture knows (the scene,
+   * the piece being resized, the limits) was read from that doc, so once the doc has changed
+   * under it (an undo, an auto-arrange result, another wall opened) the gesture is cancelled:
+   * nothing is committed and the preview goes.
+   */
+  const startRevision = useRef<number | null>(null);
+  const docChanged = (): boolean => startRevision.current !== null && docStore.getState().revision !== startRevision.current;
 
   /** How far a guide pulls right now, in wall units, or null while snapping is off. */
   const snapNow = (): number | null => {
@@ -195,6 +208,7 @@ export function useCanvasPointer(view: Size | null, enabled: boolean): CanvasPoi
       transient.setSnap(null);
       transient.setMarquee(null);
       transient.setHoverLocked(null);
+      transient.setHovered(null);
     },
     [],
   );
@@ -214,7 +228,9 @@ export function useCanvasPointer(view: Size | null, enabled: boolean): CanvasPoi
     endGesture.current?.();
     endGesture.current = null;
     if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
-    dispatch({ type });
+    // A release over a doc that changed since the press commits nothing.
+    dispatch({ type: docChanged() ? 'cancel' : type });
+    startRevision.current = null;
   };
 
   /** A locked piece under an idle pointer shows its lock badge, and a piece its group holds shows the group's (LOCK-2). */
@@ -222,7 +238,10 @@ export function useCanvasPointer(view: Size | null, enabled: boolean): CanvasPoi
     const id = idAt(e);
     const { doc } = docStore.getState();
     const item = id === null ? undefined : doc.items[id as ItemId];
-    transientStore.getState().setHoverLocked(item !== undefined && isEffectivelyLocked(doc, item.id) ? item.id : null);
+    const transient = transientStore.getState();
+    transient.setHoverLocked(item !== undefined && isEffectivelyLocked(doc, item.id) ? item.id : null);
+    // Hover-to-measure: the object under a mouse or pen. A finger has no hover.
+    transient.setHovered(e.pointerType === 'touch' ? null : id);
   };
 
   return {
@@ -230,6 +249,8 @@ export function useCanvasPointer(view: Size | null, enabled: boolean): CanvasPoi
       if (!enabled || e.button !== 0 || pointer.current !== null) return;
       const at = points(e);
       if (at === null) return;
+      // A press is the start of something else: the hover measurement goes until the pointer next moves freely.
+      transientStore.getState().setHovered(null);
       // Worked out first: a press outside the entered group leaves it, which changes the selection and the scene.
       const target = targetAt(e);
       dispatch({
@@ -245,6 +266,11 @@ export function useCanvasPointer(view: Size | null, enabled: boolean): CanvasPoi
       pointer.current = e.pointerId;
       e.currentTarget.setPointerCapture(e.pointerId);
       keys.current = heldKeys(e);
+      startRevision.current = docStore.getState().revision;
+      // The doc changing under the gesture cancels it there and then, so the preview does not linger.
+      const endWatch = docStore.subscribe(() => {
+        if (docChanged() && state.current.mode !== 'idle') dispatch({ type: 'cancel' });
+      });
       // Escape cancels the gesture; the pointer is still down, and what it does next is ignored.
       const endEscape = beginGesture(() => dispatch({ type: 'cancel' }));
       // Pressing or letting go of a modifier mid-drag takes effect where the pointer is:
@@ -256,6 +282,7 @@ export function useCanvasPointer(view: Size | null, enabled: boolean): CanvasPoi
         if (lastMove.current !== null) dispatch(moveEvent(lastMove.current));
       });
       endGesture.current = () => {
+        endWatch();
         endKeys();
         endEscape();
       };
@@ -263,6 +290,7 @@ export function useCanvasPointer(view: Size | null, enabled: boolean): CanvasPoi
     onPointerMove(e) {
       if (pointer.current === null) return hover(e);
       if (pointer.current !== e.pointerId) return;
+      if (docChanged()) return dispatch({ type: 'cancel' });
       const at = points(e);
       if (at === null) return;
       keys.current = heldKeys(e);
@@ -272,6 +300,7 @@ export function useCanvasPointer(view: Size | null, enabled: boolean): CanvasPoi
     onPointerUp: (e) => finish(e, 'up'),
     onPointerCancel: (e) => finish(e, 'cancel'),
     onPointerLeave() {
+      transientStore.getState().setHovered(null);
       transientStore.getState().setHoverLocked(null);
     },
     onDoubleClick(e) {

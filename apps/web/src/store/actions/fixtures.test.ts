@@ -9,6 +9,12 @@ import { createDocStore, type DocStore } from '../docStore';
 import { createUiStore } from '../uiStore';
 import { addFixture, addWallFeature, moveFixture, removeFixture, updateFixture } from './fixtures';
 
+/** The id of a wall feature that was added: null only on a wall that is full of them (L1). */
+const added = <T,>(id: T | null): T => {
+  if (id === null) throw new Error('the wall feature was not added');
+  return id;
+};
+
 const fresh = (): DocStore => createDocStore(createEmptyDoc());
 const labels = (store: DocStore): string[] => store.getState().undoStack.map((e) => e.label);
 const id = (raw: string): FixtureId => raw as FixtureId;
@@ -155,8 +161,8 @@ describe('addWallFeature', () => {
   it('adds at the default position, selects it, and is one undo step', () => {
     const store = fresh();
     const ui = createUiStore();
-    const doorId = addWallFeature(store, ui, 'door');
-    const plateId = addWallFeature(store, ui, 'switch-single');
+    const doorId = added(addWallFeature(store, ui, 'door'));
+    const plateId = added(addWallFeature(store, ui, 'switch-single'));
 
     const { fixtures } = store.getState().doc;
     expect(fixtures[doorId]).toMatchObject({ type: 'door', x: inches(7.5), label: 'Door' });
@@ -171,8 +177,8 @@ describe('addWallFeature', () => {
   it('numbers a second fixture of the same kind and moves it clear of the first', () => {
     const store = fresh();
     const ui = createUiStore();
-    const a = addWallFeature(store, ui, 'outlet');
-    const b = addWallFeature(store, ui, 'outlet');
+    const a = added(addWallFeature(store, ui, 'outlet'));
+    const b = added(addWallFeature(store, ui, 'outlet'));
     const { fixtures } = store.getState().doc;
     const first = fixtures[a];
     const second = fixtures[b];
@@ -210,8 +216,8 @@ describe('a door style', () => {
   it('comes from the library entry: folding doors are added, selected and named', () => {
     const store = fresh();
     const ui = createUiStore();
-    const single = addWallFeature(store, ui, 'folding-door');
-    const pair = addWallFeature(store, ui, 'double-folding-door');
+    const single = added(addWallFeature(store, ui, 'folding-door'));
+    const pair = added(addWallFeature(store, ui, 'double-folding-door'));
     const { fixtures } = store.getState().doc;
     expect(fixtures[single]).toMatchObject({ type: 'door', style: 'folding', x: inches(6.25), width: inches(30) });
     // The single's casing ends at 38 1/2"; 4" on, plus the pair's own 2 1/4" casing.

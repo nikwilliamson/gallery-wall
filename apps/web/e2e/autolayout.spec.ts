@@ -211,6 +211,70 @@ test('a locked piece does not move, nothing lands within the gap of it, and the 
   expect(errors).toEqual([]);
 });
 
+test('after a run on selected pieces, Shuffle and the layout count are that selection’s, not the wall’s (G7)', async ({ page }) => {
+  const sizes: Array<[number, number]> = [
+    [16, 20],
+    [8, 10],
+    [11, 14],
+    [8, 8],
+    [10, 8],
+    [5, 7],
+  ];
+  const frames = sizes.map(([w, h], i): SeedFrame => ({ x: 20 + i * 20, y: 30, w, h }));
+  const errors = await openWall(page, frames);
+  const hint = panel(page).getByTestId('layout-hint');
+  const shuffle = panel(page).getByRole('button', { name: 'Shuffle' });
+
+  // The whole wall, as a Grid: Shuffle has nothing to follow on from.
+  await modeButton(page, 'Grid').click();
+  await expect(status(page)).toContainText('Arranged 6 pieces.');
+  const all = await placed(page);
+  await expect(shuffle).toBeDisabled();
+
+  // Four of the six, selected and arranged with Salon.
+  const empty = await wallPoint(page, 4, 4);
+  await page.mouse.click(empty.x, empty.y);
+  for (const [i, p] of all.slice(0, 4).entries()) {
+    const at = await wallPoint(page, p.x + p.w / 2, p.y + p.h / 2);
+    if (i > 0) await page.keyboard.down('Shift');
+    await page.mouse.click(at.x, at.y);
+    if (i > 0) await page.keyboard.up('Shift');
+  }
+  await expect(scopeRadio(page, 'Selected pieces')).toHaveAttribute('aria-checked', 'true');
+  await expect(hint).toHaveText('4 pieces to arrange');
+  await expect(shuffle).toBeDisabled();
+  await expect(shuffle).toHaveAttribute('data-blocked', /Salon or Symmetric first/);
+  await modeButton(page, 'Salon').click();
+  await expect(status(page)).toContainText('Arranged 4 pieces.');
+
+  // The selection's own count, and its Shuffle: the wall is still on its Grid.
+  await expect(hint).toHaveText(/^Layout 1 of \d+$/);
+  await expect(modeButton(page, 'Salon')).toHaveAttribute('data-last', 'true');
+  await expect(shuffle).toBeEnabled();
+  await shuffle.click();
+  // (The engine counts the pool afresh on each run, so only the position is pinned.)
+  await expect(hint).toHaveText(/^Layout 2 of \d+$/);
+  await expect(status(page)).toContainText('Arranged 4 pieces.');
+  const second = (await hint.textContent()) ?? '';
+
+  // "Whole wall" for the same selection shows the wall's own state: Grid, no Shuffle, no layout count.
+  await scopeRadio(page, 'Whole wall').click();
+  await expect(hint).toHaveText('6 pieces to arrange');
+  await expect(modeButton(page, 'Grid')).toHaveAttribute('data-last', 'true');
+  await expect(modeButton(page, 'Salon')).not.toHaveAttribute('data-last', 'true');
+  await expect(shuffle).toBeDisabled();
+  await scopeRadio(page, 'Selected pieces').click();
+  await expect(hint).toHaveText(second);
+
+  // Undo the shuffle: no layout hint at all until the next run.
+  await undo(page).click();
+  await expect(hint).toHaveText('4 pieces to arrange');
+  await expect(hint).not.toContainText('Layout');
+  await modeButton(page, 'Salon').click();
+  await expect(hint).toHaveText(/^Layout 1 of \d+$/);
+  expect(errors).toEqual([]);
+});
+
 test('with four of twelve selected, "Selected pieces" moves only those four', async ({ page }) => {
   const errors = await openWall(page, tidy(12));
   const before = await placed(page);
@@ -282,7 +346,7 @@ test('frames that do not fit: nothing moves, the message says by how much, and "
   await expect(status(page)).toHaveAttribute('data-status', 'failed');
   await expect(status(page)).toHaveAttribute('data-reason', 'overflow');
   await expect(status(page)).toContainText('Nothing was moved.');
-  await expect(status(page)).toContainText('These pieces need 4" more width and 0" more height at a 5" gap.');
+  await expect(status(page)).toContainText('These pieces need 4" more width at a 5" gap.');
   await expect(status(page)).not.toContainText(/zone|grow/i);
   expect(byId(await placed(page))).toEqual(before);
   await expect(undo(page)).toBeDisabled();
@@ -322,7 +386,7 @@ test('a row the door is in the way of: blocked, not short of room, and the gap t
   await modeButton(page, 'Row').click();
   await expect(status(page)).toHaveAttribute('data-status', 'failed');
   await expect(status(page)).toHaveAttribute('data-reason', 'blocked');
-  await expect(status(page)).toContainText('They’d fit an empty wall, but fixtures leave too little clear space.');
+  await expect(status(page)).toContainText('They’d fit an empty wall, but wall features leave too little clear space.');
   await expect(status(page)).toContainText('Use a smaller gap, or select fewer pieces.');
   await expect(status(page)).not.toContainText(/more width|zone|grow/i);
   expect(byId(await placed(page))).toEqual(before);
@@ -349,11 +413,55 @@ test('frames blocked by what is on the wall: the blocked wording, and no gap to 
   await modeButton(page, 'Grid').click();
   await expect(status(page)).toHaveAttribute('data-status', 'failed');
   await expect(status(page)).toHaveAttribute('data-reason', 'blocked');
-  await expect(status(page)).toContainText('They’d fit an empty wall, but fixtures leave too little clear space.');
+  // A door, a switch and a vent are on this wall as well as the locked piece: both are named (G8).
+  await expect(status(page)).toContainText('They’d fit an empty wall, but wall features and locked pieces leave too little clear space.');
   await expect(status(page)).toContainText('Select fewer pieces, or lock some in place and arrange the rest.');
   await expect(status(page).getByRole('button')).toHaveCount(0);
   expect(byId(await placed(page))).toEqual(before);
   await expect(undo(page)).toBeDisabled();
+  expect(errors).toEqual([]);
+});
+
+test('G8 wording: a locked piece in the way is called a locked piece', async ({ page }) => {
+  // No wall features here. A locked piece over most of the wall leaves no clear run that holds the
+  // row: Row looks beside, above and below an obstacle before it gives up.
+  const frames: SeedFrame[] = [
+    { x: 46, y: 10, w: 95, h: 82, locked: true },
+    { x: 4, y: 30, w: 16, h: 20 },
+    { x: 24, y: 32, w: 16, h: 20 },
+    { x: 4, y: 60, w: 16, h: 20 },
+    { x: 24, y: 62, w: 16, h: 20 },
+  ];
+  const errors = await openWall(page, frames);
+  await modeButton(page, 'Row').click();
+  await expect(status(page)).toHaveAttribute('data-status', 'failed');
+  await expect(status(page)).toHaveAttribute('data-reason', 'blocked');
+  await expect(status(page)).toContainText('They’d fit an empty wall, but locked pieces leave too little clear space.');
+  await expect(status(page)).not.toContainText(/fixtures|wall features/);
+  await expect(status(page)).toContainText('Unlock or move the locked pieces, or select fewer pieces.');
+  expect(errors).toEqual([]);
+});
+
+test('G8 wording: a gap typed off the 1/8" grid is rounded up, and the status says which gap was used', async ({ page }) => {
+  const errors = await openWall(page, tidy(6));
+  await gapField(page).fill('1 15/16');
+  await gapField(page).press('Enter');
+  await modeButton(page, 'Grid').click();
+  await expect(status(page)).toHaveAttribute('data-status', 'done');
+  await expect(status(page)).toContainText('Used a 2" gap (rounded up from 1 15/16").');
+  // 2" is the wall's minimum: nothing is too close, and the status does not claim it is.
+  await expect(status(page)).not.toContainText('under the wall’s minimum');
+  await expect(marks(page)).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test('G8 wording: one piece bigger than the wall is named, with only the dimension it is short of', async ({ page }) => {
+  const errors = await openWall(page, [{ x: 20, y: 0, w: 30, h: 220 }]);
+  await modeButton(page, 'Grid').click();
+  await expect(status(page)).toHaveAttribute('data-status', 'failed');
+  await expect(status(page)).toContainText('Frame 1 is larger than the wall.');
+  await expect(status(page)).toContainText(/It needs [\d /]+" more height inside the wall’s margins\./);
+  await expect(status(page)).not.toContainText(/fewer|more width|(^|[^\d])0" more/);
   expect(errors).toEqual([]);
 });
 
@@ -381,20 +489,22 @@ test('Salon arranges twelve mixed frames and Shuffle gives another layout', asyn
   await expectClean(page);
   const first = byId(await placed(page));
   expect(first).not.toEqual(before);
-  await expect(panel(page).getByTestId('layout-hint')).toHaveText(/^Layout 1 of (up to )?\d+$/);
+  await expect(panel(page).getByTestId('layout-hint')).toHaveText(/^Layout 1 of \d+$/);
 
   const shuffle = panel(page).getByRole('button', { name: 'Shuffle' });
   await expect(shuffle).toBeEnabled();
   await shuffle.click();
-  await expect(panel(page).getByTestId('layout-hint')).toHaveText(/^Layout 2 of (up to )?\d+$/);
+  await expect(panel(page).getByTestId('layout-hint')).toHaveText(/^Layout 2 of \d+$/);
   await expectClean(page);
   const second = byId(await placed(page));
   expect(second).not.toEqual(first);
 
-  // Undo takes back the shuffle, then the first run.
+  // Undo takes back the shuffle, then the first run. With no result on show there is no layout
+  // count to give (G7: never a guessed "of up to 16"), and Shuffle can still follow on.
   await undo(page).click();
   expect(byId(await placed(page))).toEqual(first);
-  await expect(panel(page).getByTestId('layout-hint')).toHaveText(/^Layout 1 of (up to )?\d+$/);
+  await expect(panel(page).getByTestId('layout-hint')).toHaveText('12 pieces to arrange');
+  await expect(shuffle).toBeEnabled();
   await undo(page).click();
   expect(byId(await placed(page))).toEqual(before);
   expect(errors).toEqual([]);

@@ -3,7 +3,8 @@
  *
  * One run: build the request from the doc, hand it to the engine (in the app, the layout
  * worker), and when the answer arrives
- *   - drop it if a newer run replaced this one, or if the doc changed while it was out;
+ *   - drop it if a newer run replaced this one, if the doc changed while it was out, or if
+ *     a pointer gesture is in flight when it lands;
  *   - show the engine's error if it threw;
  *   - show the fit failure if the pieces don't fit, and move nothing;
  *   - otherwise re-check the placements here with `validatePlacements` and, only if they
@@ -54,7 +55,7 @@
  *
  * The engine is injected, so all of this is tested with a fake one. No React.
  */
-import { sx } from '@salon/geometry';
+import { separation, sx, type Rect } from '@salon/geometry';
 import { validatePlacements, type AreasFailure, type AreasResult, type LayoutFailure, type LayoutResult, type Violation } from '@salon/layout';
 import { areaOf } from '../doc/areas';
 import { groupOf } from '../doc/groups';
@@ -92,6 +93,12 @@ export interface LayoutSessionDeps {
   readonly ui: UiStore;
   /** Runs one job, latest wins: a job replaced by a newer one resolves as superseded. Never rejects. */
   readonly runLayout: (job: LayoutJob) => Promise<LayoutOutcome>;
+  /**
+   * Whether a pointer gesture is in flight just now. A result that arrives during one is
+   * dropped: the drag was started on the wall as it was, and moving every piece under it
+   * would make its release land somewhere nobody chose. Left out: never.
+   */
+  readonly gestureInFlight?: () => boolean;
   /** Clock for "running since", in milliseconds. */
   readonly now?: () => number;
   /** Where an invalid engine result is reported. It must never happen, so it is loud. */
@@ -127,6 +134,70 @@ export function seedFor(zone: Pick<LayoutZone, 'lastMode' | 'seed'>, mode: Layou
   if (zone.lastMode !== mode) return 0;
   if (!shuffle) return zone.seed;
   return poolSize !== undefined && poolSize > 0 ? (((zone.seed + 1) % poolSize) + poolSize) % poolSize : zone.seed + 1;
+}
+
+/**
+ * What a run is on, within its kind: the pieces a selection run would move, a group's,
+ * shelf's or area's id, nothing for the wall. Two runs with the same kind and key are runs on the
+ * same thing, so the second may follow on from the first (Shuffle), and the panel shows the
+ * first's layout count beside it.
+ */
+export function layoutScopeKey(doc: WallDoc, scope: LayoutScope): string {
+  if (scope.kind === 'wall') return '';
+  if (scope.kind !== 'selection') return scope.id;
+  return movablePieces(doc, scope)
+    .movable.map((unit) => unit.id)
+    .sort()
+    .join('\n');
+}
+
+/**
+ * The gap a run really used (G8). The engine places on a grid, so a gap typed off it
+ * (1 15/16" on the 1/8" grid) comes out rounded up (2"); that is the gap to hold against the
+ * wall's minimum, and to tell the user about. Pieces of an odd size can still end closer
+ * than the rounded gap, so the smallest gap between two arranged pieces wins when it is
+ * the smaller.
+ */
+export function gapUsed(asked: Sx, quantum: number, placed: readonly Rect[]): { gap: Sx; roundedFrom?: Sx } {
+  const q = quantum > 0 ? quantum : 1;
+  const rounded = Math.ceil(asked / q) * q;
+  let smallest = Infinity;
+  for (let i = 0; i < placed.length; i++) {
+    for (let j = i + 1; j < placed.length; j++) {
+      const a = placed[i];
+      const b = placed[j];
+      if (a !== undefined && b !== undefined) smallest = Math.min(smallest, separation(a, b));
+    }
+  }
+  const gap = sx(Math.max(asked, Math.min(rounded, smallest)));
+  return gap > asked && rounded !== asked ? { gap, roundedFrom: asked } : { gap };
+}
+
+/**
+ * What stands in the space a blocked run was to go in: the obstacles that reach into its
+ * zone, told apart by what the doc says they are. A piece that is staying put (locked, or
+ * outside the selection) is an item; everything else is the wall's: a door, a window, a
+ * fixture, a band of trim.
+ */
+export function blockersOf(doc: WallDoc, request: Pick<BuiltLayoutRequest, 'obstacles' | 'zone'>): 'features' | 'pieces' | 'both' | undefined {
+  const { zone } = request;
+  let features = false;
+  let pieces = false;
+  for (const o of request.obstacles) {
+    const reach = o.clearance ?? 0;
+    const reaches = o.rect.x - reach < zone.x + zone.w && o.rect.x + o.rect.w + reach > zone.x && o.rect.y - reach < zone.y + zone.h && o.rect.y + o.rect.h + reach > zone.y;
+    // A keep-clear area is neither: `keepClearOf` names it.
+    if (!reaches || o.role === 'void') continue;
+    if (Object.hasOwn(doc.items, o.id)) pieces = true;
+    else features = true;
+  }
+  return features && pieces ? 'both' : pieces ? 'pieces' : features ? 'features' : undefined;
+}
+
+/** Whether a keep-clear area reaches into the zone of a blocked run: the message names it beside the other blockers. */
+export function keepClearOf(request: Pick<BuiltLayoutRequest, 'obstacles' | 'zone'>): boolean {
+  const { zone } = request;
+  return request.obstacles.some((o) => o.role === 'void' && o.rect.x < zone.x + zone.w && o.rect.x + o.rect.w > zone.x && o.rect.y < zone.y + zone.h && o.rect.y + o.rect.h > zone.y);
 }
 
 /**
@@ -188,15 +259,7 @@ export function createLayoutSession(deps: LayoutSessionDeps): LayoutSession {
    */
   let shown: { readonly revision: number; readonly kind: LayoutScope['kind']; readonly key: string; readonly mode: LayoutMode; readonly seed: number } | null = null;
 
-  /** What a run is on, within its kind: the pieces a selection run would move, a group's, shelf's or area's id, nothing for the wall. */
-  const keyOf = (scope: LayoutScope): string => {
-    if (scope.kind === 'wall') return '';
-    if (scope.kind !== 'selection') return scope.id;
-    return movablePieces(doc.getState().doc, scope)
-      .movable.map((unit) => unit.id)
-      .sort()
-      .join('\n');
-  };
+  const keyOf = (scope: LayoutScope): string => layoutScopeKey(doc.getState().doc, scope);
 
   /** Whose inspector the run reports in: the group's, the shelf's or the area's. Undefined for a run on the wall. */
   const ownerOf = (scope: LayoutScope): LayoutRunOwner | undefined => (scope.kind === 'group' || scope.kind === 'shelf' || scope.kind === 'area' ? scope.id : undefined);
@@ -276,9 +339,14 @@ export function createLayoutSession(deps: LayoutSessionDeps): LayoutSession {
       const group = scope.kind !== 'group' ? undefined : groupOf(before.doc, scope.id);
       const area = scope.kind !== 'area' ? undefined : areaOf(before.doc, scope.id);
       const key = keyOf(scope);
-      // The result on show, when it came from a run of this kind on this same thing.
+      // The result on show, when it came from a run of this kind on this same thing. One the
+      // wall has moved on from (an undo, an edit) is not on show any more: the panel has
+      // stopped showing it, and a run does not follow on from it.
       const last = ui.getState().layout;
-      const same = last.status === 'done' && shown !== null && shown.revision === last.revision && shown.kind === scope.kind && shown.key === key ? shown : null;
+      const same =
+        last.status === 'done' && last.revision === before.revision && shown !== null && shown.revision === last.revision && shown.kind === scope.kind && shown.key === key
+          ? shown
+          : null;
       // A shelf run is always the one Row: it keeps no seed. A selection's is kept only here.
       const stored =
         scope.kind === 'shelf'
@@ -339,7 +407,8 @@ export function createLayoutSession(deps: LayoutSessionDeps): LayoutSession {
       // A newer run owns the panel now; this one says nothing.
       if (isSuperseded(outcome) || mine !== current) return 'superseded';
       // The doc changed while the engine was working: the answer is for a wall that is gone.
-      if (doc.getState().revision !== before.revision) {
+      // Or a drag is in flight: the pieces are not moved out from under it (run it again).
+      if (doc.getState().revision !== before.revision || deps.gestureInFlight?.() === true) {
         ui.getState().setLayout({ status: 'idle' });
         return 'stale';
       }
@@ -360,6 +429,11 @@ export function createLayoutSession(deps: LayoutSessionDeps): LayoutSession {
         ...(opts.rowAlign === undefined ? {} : { rowAlign: opts.rowAlign }),
       };
       if (!result.ok) {
+        const only = request.blocks.length === 1 ? request.blocks[0] : undefined;
+        const onlyItem = only === undefined ? undefined : before.doc.items[only.id as keyof typeof before.doc.items];
+        const pieceLabel = only === undefined ? undefined : onlyItem !== undefined ? itemName(onlyItem) : groupOf(before.doc, only.id)?.name;
+        const blockers = result.reason === 'blocked' ? blockersOf(before.doc, request) : undefined;
+        const keepClear = result.reason === 'blocked' && keepClearOf(request);
         ui.getState().setLayout({
           status: 'failed',
           revision: before.revision,
@@ -375,6 +449,9 @@ export function createLayoutSession(deps: LayoutSessionDeps): LayoutSession {
             gapThatFits: result.suggestion.gapThatFits,
             ...(area === undefined ? {} : { areaName: area.name }),
             ...(request.areas === undefined || !isAreasFailure(result) ? {} : areasFailure(request, result)),
+            ...(pieceLabel === undefined ? {} : { pieceLabel }),
+            ...(blockers === undefined ? {} : { blockers }),
+            ...(keepClear ? { keepClear } : {}),
           },
         });
         return 'failed';
@@ -404,6 +481,17 @@ export function createLayoutSession(deps: LayoutSessionDeps): LayoutSession {
       const kept = single?.variants === undefined ? seed : single.variants.index;
       commit(request, mode, kept, placements, scope.kind === 'area' ? options.areaGap : undefined, perArea === undefined ? [] : areaSeedsToWrite(request.areas ?? [], perArea, seed));
       const after = doc.getState();
+      // The gap really used: the one asked for, rounded up to the grid the pieces were placed on.
+      // Over layout areas, the one asked for is the smallest own gap among the areas that got pieces.
+      const sizes = new Map(items.map((item) => [item.id, item]));
+      const used = gapUsed(
+        perArea === undefined ? request.minItemGap : smallestGapUsed(request.areas ?? [], perArea, request.minItemGap),
+        opts.quantum ?? 1,
+        placements.flatMap((p) => {
+          const size = sizes.get(p.id);
+          return size === undefined ? [] : [{ x: p.x, y: p.y, w: size.w, h: size.h }];
+        }),
+      );
       shown = { revision: after.revision, kind: scope.kind, key, mode, seed: kept };
       // A group run leaves the selection as it is: the group, or whatever is picked inside it. So does a shelf run: the shelf.
       if (scope.kind === 'wall' || scope.kind === 'selection') ui.getState().setSelection(request.movable as SelectableId[]);
@@ -418,8 +506,7 @@ export function createLayoutSession(deps: LayoutSessionDeps): LayoutSession {
           ...(scope.kind === 'area' ? { areaId: scope.id } : {}),
           pieces: items.length,
           lockedLeft: request.lockedInScope,
-          // The smallest gap between two arranged pieces: over areas, among the areas that got some.
-          gap: perArea === undefined ? request.minItemGap : smallestGapUsed(request.areas ?? [], perArea, request.minItemGap),
+          ...used,
           // Pieces on one shelf go by the shelf's gap, which is the one they were just spaced at.
           minGap: scope.kind === 'shelf' ? request.minItemGap : after.doc.constraints.minGap,
           centerlineHeight: after.doc.constraints.centerlineHeight,
@@ -428,6 +515,7 @@ export function createLayoutSession(deps: LayoutSessionDeps): LayoutSession {
           ...(single?.variants === undefined ? {} : { variants: single.variants }),
           ...(perArea === undefined ? {} : { areas: perArea }),
           ...(request.skippedAreas === undefined ? {} : { skippedAreas: true }),
+          scope: { kind: scope.kind, key },
         },
       });
       return 'committed';

@@ -7,6 +7,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { selectCollisions, severityByItem } from '../doc/collisions';
 import { describeWall, formatDocSize } from '../doc/display';
 import { fixtureList } from '../doc/fixtures';
+import { isFeatureOffWall } from '../doc/offWall';
 import { groupOf } from '../doc/groups';
 import { canEditFixtures } from '../interaction/selection';
 import { useDocStore } from '../store/useDocStore';
@@ -14,7 +15,7 @@ import { useTransientStore } from '../store/useTransientStore';
 import { uiStore, useUiStore } from '../store/useUiStore';
 import { useWallEditStore } from '../wallEdit/useWallEditStore';
 import { GestureOverlay } from './layers/GestureOverlay';
-import { LockBadge } from './layers/GuidesLayer';
+import { LockBadge, OffWallMark } from './layers/GuidesLayer';
 import { cueX, SCALE_CUE_KINDS, type ScaleCueKind } from './scaleCue';
 import { setCanvasSurface } from './surface';
 import { canvasTheme } from './theme';
@@ -142,15 +143,16 @@ export function Canvas() {
     if (fit !== null && viewport === null) uiStore.getState().setViewport(fit);
   }, [fit, viewport]);
 
-  const { spaceHeld, panning, handlers: panHandlers } = usePanZoom(surface, limits);
+  const { spaceHeld, panning, spaceDown, handlers: panHandlers } = usePanZoom(surface, limits);
   // While space is held the primary button pans, so it does not select or move anything.
   const objectHandlers = useCanvasPointer(view, !spaceHeld);
   // A press on the scale cue slides it along the floor and is nothing else: no selection, no marquee.
   const cueDrag = useScaleCueDrag(wallW);
   const handlers = {
     onPointerDown(e: ReactPointerEvent<HTMLElement>): void {
-      if (!spaceHeld && cueDrag.onPointerDown(e)) return;
-      panHandlers.onPointerDown(e);
+      // With Space down (wherever focus was when it went down) or the middle button, the press pans and is nothing else.
+      if (!spaceDown() && cueDrag.onPointerDown(e)) return;
+      if (panHandlers.onPointerDown(e)) return;
       objectHandlers.onPointerDown(e);
     },
     onPointerMove(e: ReactPointerEvent<HTMLElement>): void {
@@ -188,6 +190,8 @@ export function Canvas() {
   const fixtureCursor = fixturesEditable ? '' : '[&_[data-kind=fixture]]:cursor-default';
   // The lock badge on each selected wall feature while they are locked.
   const lockedFixtures = fixturesEditable ? [] : fixtureList(doc).filter((f) => (selection as readonly string[]).includes(f.id));
+  // Wall features the wall no longer holds (it was made smaller under them): flagged, in either mode.
+  const offWall = useMemo(() => fixtureList(doc).filter((f) => isFeatureOffWall(f, wallBounds(doc.wall))), [doc]);
   const enteredName = enteredGroupId === null ? null : (groupOf(doc, enteredGroupId)?.name ?? null);
   const cueKind = cue.kind;
   const cueAt = cueKind === null ? null : (cueDrag.previewX ?? cueX(cueKind, cue[cueKind], wallW));
@@ -231,6 +235,9 @@ export function Canvas() {
             label={label}
             overlay={
               <>
+                {offWall.map((f) => (
+                  <OffWallMark key={f.id} id={f.id} rect={fixtureRect(f)} wallHeight={wallH} theme={canvasTheme} pxPerUnit={viewport.zoom} />
+                ))}
                 {lockedFixtures.map((f) => (
                   <LockBadge
                     key={f.id}

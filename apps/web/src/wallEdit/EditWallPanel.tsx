@@ -6,6 +6,9 @@ import { useUiStore } from '../store/useUiStore';
 import { wallEditStore } from './useWallEditStore';
 import { firstInvalidField, WallControls } from './WallControls';
 
+/** The top bar's "Edit wall" button, which opened this panel and gets focus back when it closes. */
+export const EDIT_WALL_BUTTON_ID = 'edit-wall-button';
+
 /**
  * Edit wall: one panel, docked beside the canvas in place of the inspector, with every wall
  * control in a single scrolling column. There are no steps. While it is open the wall is
@@ -23,6 +26,15 @@ export function EditWallPanel() {
   // The panel announces itself and starts keyboard users at its top.
   useEffect(() => {
     heading.current?.focus();
+    // Closing (Done, or Escape with focus on one of the panel's buttons) takes what had focus
+    // off the page. Focus then goes back to the button that opens the panel, not to nowhere.
+    // Focus that is somewhere else already (the canvas, the top bar's own button) stays there.
+    return () => {
+      queueMicrotask(() => {
+        const active = document.activeElement;
+        if (active === null || active === document.body) document.getElementById(EDIT_WALL_BUTTON_ID)?.focus();
+      });
+    };
   }, []);
   const done = (): void => {
     // A field still showing an error has not been saved: stay until it is fixed or cleared.

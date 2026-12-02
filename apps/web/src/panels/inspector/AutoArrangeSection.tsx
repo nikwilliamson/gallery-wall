@@ -5,14 +5,15 @@ import { Label } from '@/components/ui/label';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { layoutSession } from '../../app/layoutSession';
 import { layoutAreas } from '../../doc/areas';
-import { describeSalonSeed, describeSymmetricSeed, SHUFFLE_STEPS_AREAS, shuffleBlockedReason } from '../../doc/layoutMessages';
+import { shownFor, shuffleHints } from '../../doc/layoutMessages';
 import { usableAreas } from '../../doc/toAreasRequest';
 import type { LayoutScope, RowAlign } from '../../doc/toLayoutRequest';
-import { MAX_AREAS } from '../../doc/limits';
+import { addingProblem } from '../../doc/limits';
 import { suggestAreas } from '../../doc/suggestAreas';
 import type { LayoutMode } from '../../doc/types';
 import { addAreaAndSelect, addSuggestedAreas } from '../../store/actions/areas';
 import { runAutoLayout, scopeChoice } from '../../store/actions/layout';
+import { layoutScopeKey } from '../../store/layoutSession';
 import { docStore, useDocStore } from '../../store/useDocStore';
 import { uiStore, useUiStore } from '../../store/useUiStore';
 import { CheckField } from './fields';
@@ -79,7 +80,8 @@ function Choice<T extends string>({
 function AreaButtons() {
   const doc = useDocStore((s) => s.doc);
   const suggested = useMemo(() => suggestAreas(doc).length, [doc]);
-  const full = doc.areaOrder.length >= MAX_AREAS ? `A wall holds up to ${MAX_AREAS} areas. Remove one to add another.` : null;
+  // The sentence adding one would give (`addingProblem`), shown on the disabled buttons.
+  const full = addingProblem(doc, { areas: 1 });
   const nothingToSuggest = full ?? (suggested === 0 ? 'Nothing to suggest: every clear stretch of wall that is big enough already has a layout area.' : null);
   const add = (kind: 'layout' | 'clear'): void => {
     addAreaAndSelect(docStore, uiStore, kind);
@@ -103,7 +105,7 @@ function AreaButtons() {
           </Button>
         </span>
         <span title={nothingToSuggest ?? `Add ${suggested === 1 ? 'the layout area' : `${suggested} layout areas`} the doors and windows leave room for`}>
-          <Button variant="outline" size="xs" disabled={nothingToSuggest !== null} data-blocked={nothingToSuggest ?? undefined} onClick={() => addSuggestedAreas(docStore)}>
+          <Button variant="outline" size="xs" disabled={nothingToSuggest !== null} data-blocked={nothingToSuggest ?? undefined} onClick={() => addSuggestedAreas(docStore, uiStore)}>
             <Sparkles data-icon="inline-start" />
             Suggest areas
           </Button>
@@ -145,7 +147,6 @@ export function AutoArrangeSection({ collapsible }: { collapsible: boolean }) {
   const scope: LayoutScope = scopeKind === 'selection' ? { kind: 'selection', ids: choice.selectedIds } : { kind: 'wall' };
   const pieces = scopeKind === 'selection' ? choice.selectedIds.length : choice.wallCount;
   const gap = layoutGap ?? doc.constraints.minGap;
-  const { lastMode, seed } = doc.zone;
   const open = !collapsible || panelOpen;
   const hasLayoutAreas = layoutAreas(doc).length > 0;
   // A whole-wall run over layout areas steps each area through its own pool: there is no one "Layout N of M".
@@ -159,14 +160,15 @@ export function AutoArrangeSection({ collapsible }: { collapsible: boolean }) {
   };
   // A group's own run reports in that group's inspector, not here.
   const wallLayout = layout.status !== 'idle' && layout.groupId !== undefined ? ({ status: 'idle' } as const) : layout;
-  // The engine's own count belongs to the run that is still on screen; after that, the seed is all there is.
-  const shown = wallLayout.status === 'done' && wallLayout.revision === revision && wallLayout.summary.mode === lastMode ? wallLayout.summary : undefined;
-  // Over areas the most layouts any area has says whether Shuffle has anything to show.
-  const areaPools = (shown?.areas ?? []).flatMap((area) => (area.pieces > 0 && area.variants !== undefined ? [area.variants.count] : []));
-  const variants = areasRun ? (areaPools.length === 0 ? undefined : { index: 0, count: Math.max(...areaPools) }) : shown?.variants;
-  // Shuffle shows the next layout of the mode last used: Salon's, or Symmetric's when it has more than one.
-  const shuffleBlocked = nothing ?? shuffleBlockedReason(lastMode, variants, 'Arrange with Salon or Symmetric first, then shuffle for another layout.');
-  const shuffleMode: LayoutMode = lastMode === 'symmetric' ? 'symmetric' : 'salon';
+  // Shuffle and "Layout N of M" belong to the scope the panel is on (G7). A result still on
+  // screen from a run on this same scope says it all; a selection run writes nothing to the
+  // wall, so for "Selected pieces" that result is the only source. For the whole wall the
+  // stored mode still says whether Shuffle has something to follow on from. Over layout
+  // areas each area steps through its own pool, so there is no one count to give.
+  const shown = shownFor(wallLayout, revision, { kind: scope.kind, key: layoutScopeKey(doc, scope) });
+  const hints = shuffleHints(scopeKind, doc.zone, shown, 'Arrange with Salon or Symmetric first, then shuffle for another layout.', areasRun);
+  const { lastMode, shuffleMode } = hints;
+  const shuffleBlocked = nothing ?? hints.shuffleBlocked;
   const Chevron = open ? ChevronDown : ChevronRight;
 
   return (
@@ -267,14 +269,7 @@ export function AutoArrangeSection({ collapsible }: { collapsible: boolean }) {
               </Button>
             </span>
             <p data-testid="layout-hint" className="min-w-0 text-xs text-muted-foreground">
-              {nothing ??
-                (lastMode === 'salon' || lastMode === 'symmetric'
-                  ? areasRun
-                    ? SHUFFLE_STEPS_AREAS
-                    : lastMode === 'salon'
-                      ? describeSalonSeed(seed, variants)
-                      : describeSymmetricSeed(seed, variants)
-                  : `${pieces} ${pieces === 1 ? 'piece' : 'pieces'} to arrange`)}
+              {nothing ?? hints.layoutHint ?? `${pieces} ${pieces === 1 ? 'piece' : 'pieces'} to arrange`}
             </p>
           </div>
           <LayoutRunStatus layout={wallLayout} revision={revision} unit={unit} />

@@ -146,6 +146,30 @@ describe('snapping with areas', () => {
     expect(ctx.statics).toEqual([]);
     expect(readoutsFor({ x: inches(30), y: inches(30), w: inches(40), h: inches(30) }, ctx).left).toMatchObject({ distance: inches(30), toKind: 'wall', mark: 'plain' });
   });
+
+  it('an area is never the nearest thing a gap readout measures to, moving or at rest, and has no readouts of its own', () => {
+    // Frame a (20".."28" x 44".."54") with a keep-clear area 2" to its right and a layout area 2" above it.
+    const base = wall();
+    const one = withArea(base, createArea(base, 'clear', rect(inches(30), inches(40), inches(12), inches(20)), 'KC', () => 'kc'));
+    const doc = withArea(one, createArea(one, 'layout', rect(inches(16), inches(56), inches(20), inches(10)), 'LA', () => 'la'));
+    const ctx = context(sceneOf(doc), ['a']);
+    expect(ctx.statics.map((t) => t.id).sort()).toEqual(['b', 'switch']);
+    const moving = readoutsFor(doc.items[id('a')]!.rect, ctx);
+    const resting = restingReadouts(doc, 'a');
+    for (const out of [moving, resting]) {
+      expect(out?.right).toMatchObject({ toId: 'wall' });
+      expect(out?.top).toMatchObject({ toId: 'wall' });
+      expect(Object.values(out ?? {}).some((r) => r?.toId === 'kc' || r?.toId === 'la')).toBe(false);
+    }
+    expect(restingReadouts(doc, 'kc')).toBeNull();
+  });
+
+  it('an area is no obstacle to moving a piece: the limits are the wall\'s alone', () => {
+    const base = wall();
+    const doc = withArea(base, createArea(base, 'clear', rect(inches(30), inches(40), inches(12), inches(20)), 'KC', () => 'kc'));
+    const piece = sceneOf(doc).pieces.filter((p) => p.id === 'a');
+    expect(moveLimits(piece, sceneOf(doc).wall)).toEqual(moveLimits(sceneOf(base).pieces.filter((p) => p.id === 'a'), sceneOf(base).wall));
+  });
 });
 
 describe('snapOffset', () => {

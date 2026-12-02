@@ -1,7 +1,7 @@
 /** The Salon entry point: the engine contract on ordinary and on awkward inputs. */
 import { rect, sx } from '@salon/geometry';
 import { describe, expect, it } from 'vitest';
-import { distribute, salonClear, salonDoorLeft, validatePlacements, type LayoutItem, type LayoutResult } from '../src';
+import { distribute, salonClear, salonDoorLeft, salonDoorMid, salonTv, validatePlacements, type LayoutItem, type LayoutResult } from '../src';
 import { layoutSalon, variantIndex } from '../src/salon/layout';
 import { GAP, IN, item, obstacle, salonOpts, voidArea } from './salon.helpers';
 
@@ -65,6 +65,32 @@ describe('layoutSalon', () => {
     if (!result.ok) throw new Error('expected a Salon success');
     expect(result.placements).toHaveLength(items.length);
     expect(validatePlacements(items, result.placements, [keep], zone, GAP)).toEqual([]);
+  });
+
+  it('a large keep-clear void on the natural anchor: seeds 0-4 are valid, complete and keep out of it', () => {
+    // The TV wall's TV, as a keep-clear area: nothing is built round it, and nothing goes in it.
+    const tv = salonTv.obstacles[0]!;
+    const keep = voidArea('keep', tv.rect, tv.clearance);
+    for (let seed = 0; seed < 5; seed++) {
+      const result = distribute(salonTv.items, [keep], salonTv.zone, salonOpts(seed));
+      if (!result.ok) throw new Error(`expected a Salon success for seed ${seed}`);
+      expect(result.placements).toHaveLength(salonTv.items.length);
+      expect(validatePlacements(salonTv.items, result.placements, [keep], salonTv.zone, GAP)).toEqual([]);
+    }
+  });
+
+  it('door mid-wall: no frame above the door in seeds 0-4 (a door is not a short centerpiece)', () => {
+    const door = salonDoorMid.obstacles[0]!.rect;
+    const sizes = new Map(salonDoorMid.items.map((it) => [it.id, it]));
+    for (let seed = 0; seed < 5; seed++) {
+      const result = distribute(salonDoorMid.items, salonDoorMid.obstacles, salonDoorMid.zone, salonOpts(seed));
+      if (!result.ok) throw new Error(`expected a Salon success for seed ${seed}`);
+      for (const p of result.placements) {
+        const w = sizes.get(p.id)!.w;
+        // Every frame is wholly left or wholly right of the door: none is over it.
+        expect(p.x + w <= door.x || p.x >= door.x + door.w, `seed ${seed}, ${p.id}`).toBe(true);
+      }
+    }
   });
 
   it('seed picks from the ranked pool and wraps at its size', () => {

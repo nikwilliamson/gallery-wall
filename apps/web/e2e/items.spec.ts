@@ -454,8 +454,13 @@ test('Delete removes the selected piece, and a fixture only in Edit wall; undo r
   await page.keyboard.press('Delete');
   await expect(page.locator('svg [data-kind="fixture"]')).toHaveCount(1);
 
-  // The inspector's Remove button is the pointer route.
+  // The inspector's Remove button is the pointer route. First the wall goes back to bare
+  // (adding the outlet is a wall edit, undone in Edit wall: G5), then the piece comes back.
+  await expect(undo(page)).toHaveAttribute('aria-disabled', 'true');
+  await openEditWall(page);
   await undo(page).click();
+  await expect(page.locator('svg [data-kind="fixture"]')).toHaveCount(0);
+  await closeEditWall(page);
   await undo(page).click();
   await expect(items(page)).toHaveCount(1);
   await items(page).click();

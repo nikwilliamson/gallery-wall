@@ -52,6 +52,14 @@ describe('defaultAreaRect', () => {
     expect(defaultAreaRect(createEmptyDoc())).toEqual(r(48, 40, 48, 36));
   });
 
+  it('is on the grid on a wall an odd number of sixteenths wide, or with a centerline off it', () => {
+    const doc = createEmptyDoc({ width: sx(3841) });
+    doc.constraints = { ...doc.constraints, centerlineHeight: sx(913) };
+    const area = defaultAreaRect(doc);
+    expect([area.x % 2, area.y % 2]).toEqual([0, 0]);
+    expect(Math.abs(area.x + area.w / 2 - 3841 / 2)).toBeLessThanOrEqual(1);
+  });
+
   it('is moved down to lie inside the layout area when the centerline is high', () => {
     const doc = createEmptyDoc();
     doc.constraints = { ...doc.constraints, centerlineHeight: inches(90) };

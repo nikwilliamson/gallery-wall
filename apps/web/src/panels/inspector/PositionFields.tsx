@@ -12,6 +12,7 @@ import {
   VERTICAL_REFS,
 } from '../../doc/position';
 import type { Rect } from '../../doc/types';
+import { checkPositionLimit } from '../../doc/validate';
 import { setPositionRef } from '../../store/actions/position';
 import { docStore, useDocStore } from '../../store/useDocStore';
 import { LengthField } from './LengthField';
@@ -83,6 +84,7 @@ export function PositionFields({
   allowNegative = false,
   disabled = false,
   hint,
+  validate,
 }: {
   /** The item or fixture id the reference is saved under. */
   id: string;
@@ -97,6 +99,8 @@ export function PositionFields({
   disabled?: boolean;
   /** A short note under the rows. */
   hint?: string;
+  /** A check on where a typed distance would put `rect`: a sentence for the user, or null if it is fine. */
+  validate?: (to: Rect) => string | null;
 }) {
   const doc = useDocStore((s) => s.doc);
   const wall = wallBounds(doc.wall);
@@ -104,6 +108,13 @@ export function PositionFields({
   const ref = positionRefOf(doc, id);
   const at = readPosition(rect, wall, ref);
   const sign = allowNegative ? { allowNegative: true } : { allowZero: true };
+  /** Where the typed distance would put it: whatever the caller asks (its reason is the more telling one), then the position limit. */
+  const check = (axis: 'x' | 'y') => {
+    const corner = checkPositionLimit(axis, unit);
+    return (to: Rect): string | null => validate?.(to) ?? corner(to);
+  };
+  const checkX = check('x');
+  const checkY = check('y');
 
   return (
     <div data-testid="position-fields" className="flex flex-col gap-2">
@@ -112,7 +123,9 @@ export function PositionFields({
         value={at.x.value}
         unit={unit}
         {...sign}
+        limit={null}
         disabled={disabled}
+        validate={(distance) => checkX(placeAt(rect, wall, 'x', ref.x, distance))}
         onCommit={(distance) => onMove(placeAt(rect, wall, 'x', ref.x, distance))}
         before={
           <ReferenceSelector
@@ -131,7 +144,9 @@ export function PositionFields({
           value={at.y.value}
           unit={unit}
           {...sign}
+          limit={null}
           disabled={disabled}
+          validate={(distance) => checkY(placeAt(rect, wall, 'y', ref.y, distance))}
           onCommit={(distance) => onMove(placeAt(rect, wall, 'y', ref.y, distance))}
           before={
             <ReferenceSelector

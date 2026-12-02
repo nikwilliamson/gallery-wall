@@ -53,6 +53,7 @@ export function CanvasStyle({ item, unit, change }: ItemFieldsProps<CanvasItem>)
         <>
           <LengthField
             label="Floater width"
+            limit="band"
             value={floater.width}
             unit={unit}
             validate={floaterFits((width) => ({ w: rect.w, h: rect.h, width }))}

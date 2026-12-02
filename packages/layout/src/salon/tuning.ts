@@ -75,6 +75,68 @@ export const DISTANCE_NORMS: readonly number[] = [4, 2, 8];
 /** One variant in this many starts its first frame on the target's bottom edge instead of its middle (heavy-low layouts). */
 export const LOW_START_EVERY = 5;
 
+// --- Bands ------------------------------------------------------------------
+
+/** Two frames share a shelf across a band only if their heights differ by at most this many gaps. More fills bands better and steps their shelves. */
+export const SHELF_MATE_SLACK = 1;
+
+/** Empty area beside a frame narrower than its band costs this many times the empty area at a band's end. Higher keeps gaps uniform at the price of a less even rim. */
+export const SLACK_COST = 3;
+
+/** Up to this many frames the partition search also moves frames two at a time. Above it only single moves and swaps: pairs cost the cube of a band's size. */
+export const PAIR_MOVES_UNTIL = 16;
+
+/** Passes of move-and-swap over the bands before the partition is taken as it is. More finds squarer clusters, slower. */
+export const BAND_PASSES = 6;
+
+/** Around a centerpiece: cost, as a share of the area involved, of one side's columns being wider than the other's. */
+export const SIDE_WIDTH_COST = 1;
+
+/** Around a centerpiece: cost per square sixteenth of frame area one side has more than the other. */
+export const SIDE_MASS_COST = 0.5;
+
+/**
+ * Around a centerpiece: two frames of the same size, each at least `TWIN_SHARE` of the largest
+ * frame's area, cost this share of their area when they are on the same side. Two big twins flank
+ * the obstacle; small ones may stack.
+ */
+export const TWIN_SHARE = 0.6;
+export const TWIN_COST = 1;
+
+/** Around a centerpiece a column that stops short costs this many times what it does elsewhere: the obstacle's edge shows it up. */
+export const SIDE_SHORT_COST = 2;
+
+/** A row above a centerpiece: cost, as a share of the area involved, of the row being longer or shorter than what it spans. */
+export const TOP_SPAN_COST = 3;
+
+/** Cost per sixteenth the bands overflow the region, in square sixteenths: large enough that fitting always wins. */
+export const OVERFLOW_COST = 1e6;
+
+/** Band counts tried: from 2 up to the square root of the frame count plus this. More gives wider (or taller) clusters to choose from. */
+export const BANDS_EXTRA = 3;
+
+/**
+ * Frame orders tried per band count: `BAND_ORDER_WORK / frame count`, between the two limits. The
+ * first is plain largest-first, the rest are jittered by `ORDER_JITTER`. Each order is one start
+ * for the move-and-swap search, so more finds better partitions and more distinct ones.
+ */
+export const BAND_ORDER_WORK = 96;
+export const BAND_ORDERS_MIN = 3;
+export const BAND_ORDERS_MAX = 8;
+
+/** Up to this many frames every band count is tried; above it only those whose cluster would come out within `BAND_ASPECT` (width : height). */
+export const BAND_SHAPES_UNTIL = 16;
+export const BAND_ASPECT: readonly [number, number] = [0.6, 3];
+
+/** Banded layouts are made for up to this many frames. Past it the greedy packer works alone, as before. */
+export const BANDED_UNTIL = 120;
+
+/** Columns tried on the left and right of a centerpiece, as [left, right]. */
+export const SIDE_COLUMNS: ReadonlyArray<readonly [number, number]> = [[1, 1], [2, 2], [1, 2], [2, 1], [3, 3]];
+
+/** Trial moves all banded variants of one call may make between them. Bounds their cost for any input. */
+export const BAND_EVALUATIONS = 60_000;
+
 // --- Greedy cost (lower is better) -------------------------------------------
 
 /** Cost per sixteenth a frame sticks out of the target box. Higher keeps the outline; too high leaves frames unplaced inside. */
@@ -147,31 +209,62 @@ export const JUSTIFY_HOLD = 1.5;
 /** Weights of the score that ranks finished layouts. Fitted by hand to would-hang judgements (S1b). */
 export const SCORE_WEIGHTS = {
   /** Frame area (with half a gap around each) over the bounding box: compactness. */
-  fill: 6,
+  fill: 4,
+  /** No small obstacle (a switch, a vent) inside the cluster's bounding box: 1 less the share of its keep-out that is. */
+  clear: 3,
+  /** Share of stacked neighbours that line up, or of side-by-side ones, whichever is larger (shape.ts). */
+  tidy: 5,
+  /** How shallow the notches in the outer edge are, seen from each side (shape.ts). */
+  outline: 5,
+  /** Share of frame area in plain rows or columns that straight cuts take apart (shape.ts). */
+  structure: 5,
+  /** Around a centerpiece: the left and right blocks alike in width, height and position. */
+  mirror: 3,
   /** Share of the bounding-box outline with a frame edge on it: an even outer edge. */
-  edge: 3,
+  edge: 0.5,
   /** Mean sides covered by neighbours, two full sides scoring 1. */
-  attached: 3,
+  attached: 2,
   /** The worst-held frame: 1 when every frame has one full side covered. */
   straggler: 3,
   /** Bounding-box center height against the plan's anchor height. */
-  height: 3,
+  height: 6,
   /** Largest frame near the middle of the cluster. */
-  anchor: 2,
+  anchor: 4,
   /** Bounding box centered on the plan's axis. */
   center: 1.5,
   /** Bounding-box proportions inside `ASPECT_RANGE`. */
-  aspect: 1,
+  aspect: 4,
   /** Left/right mass about the axis. */
   balance: 0.5,
-  /** Share of frame edges on a line shared with another frame. */
-  alignment: 0.5,
+  /** Share of frames lined up with another frame: both edges, or the center line, per axis. */
+  alignment: 2,
   /** Share of facing neighbours at exactly the gap. */
-  gaps: 0.5,
+  gaps: 2,
 } as const;
 
+/** `outline`: a notch deeper than this share of the cluster's size counts no more than one this deep. */
+export const OUTLINE_DEPTH = 0.2;
+
+/** `structure`: rounds of straight cuts allowed: 3 takes apart rows of little stacks, 2 only plain rows of frames. */
+export const STRUCTURE_CUTS = 3;
+
+/** `tidy`: frames up to this many gaps apart are neighbours. */
+export const NEIGHBOUR_GAPS = 2;
+
+/** `structure`: rows that stop short of the cluster's length by this share of it, on average, score nothing. */
+export const STRUCTURE_SHORT = 0.25;
+
+/** `attached` and `straggler`: a neighbour up to this many gaps further off than the gap still holds a frame (a short frame in a centered row). */
+export const HELD_SLACK = 1;
+
+/** `height`: a cluster centered this share of the zone's height off the anchor height scores nothing. */
+export const HEIGHT_REACH = 1 / 6;
+
+/** `straggler`: the worst-held frame scores full marks once this much of one side is covered. Lower forgives a small frame beside a smaller one. */
+export const STRAGGLER_SIDES = 0.6;
+
 /** Bounding-box proportions (width : height) that score full marks for `aspect`. */
-export const ASPECT_RANGE: readonly [number, number] = [0.9, 2.2];
+export const ASPECT_RANGE: readonly [number, number] = [0.8, 2.2];
 
 /** A cluster filling this share of its region on either axis is not marked down for its proportions: the wall forced them. */
 export const ASPECT_FORCED = 0.9;
@@ -180,6 +273,14 @@ export const ASPECT_FORCED = 0.9;
 export const GAPS_NEAR = 3;
 
 // --- Pool ---------------------------------------------------------------------
+
+/**
+ * A greedy layout's score counts at this share when the pool is ranked. Judged by eye, greedy
+ * layouts are hangable less often than banded ones with the same score: the score does not see
+ * all of what makes them worse. 1 ranks the two kinds on the score alone; lower leaves the greedy
+ * layouts as the later shuffles and as the fallback when no banded layout fits.
+ */
+export const GREEDY_HANDICAP = 0.94;
 
 /** Distinct layouts kept, best first. Shuffle cycles through this many at most. */
 export const POOL_SIZE = 16;
