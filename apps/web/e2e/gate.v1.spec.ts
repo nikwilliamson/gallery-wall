@@ -2,7 +2,7 @@
  * The v1 gate (docs/PLAN.md M1.15, docs/gate-v1.md): ONE journey through the planner, by
  * the UI alone, as a person would make it.
  *
- *   wizard with a door, a switch and a vent → add 12 frames → Salon → zero red or amber
+ *   set up the room with a door, a switch and a vent → add 12 frames → Salon → zero red or amber
  *   collisions → reload and the wall is restored → JSON export re-imports to an identical doc.
  *
  * It runs against the local build with the rest of the suite, and against the deployed site
@@ -11,7 +11,7 @@
  * a downloaded file, or the SVG's own attributes.
  */
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { canvasSettled, clearSavedWalls, fileButton, fileDownload, importJsonFile, pieceRects, screenshot, wallSetupPanel, type PieceRect } from './helpers';
+import { canvasSettled, clearSavedWalls, editWallPanel, fileButton, fileDownload, importJsonFile, onboardingPanel, pieceRects, screenshot, type PieceRect } from './helpers';
 
 const SX = 16;
 const WALL = { w: 144, h: 96 };
@@ -64,7 +64,7 @@ function comparable(json: string): Record<string, unknown> {
   return { ...doc, id: '(id)', name: '(name)', createdAt: '(time)', updatedAt: '(time)' };
 }
 
-test('v1 gate: wall setup with a door, a switch and a vent, 12 frames, Salon, no collisions, reload, export and re-import', async ({ page }) => {
+test('v1 gate: a room set up with a door, a switch and a vent, 12 frames, Salon, no collisions, reload, export and re-import', async ({ page }) => {
   test.setTimeout(120_000);
   const errors: string[] = [];
   page.on('pageerror', (err) => errors.push(err.message));
@@ -75,27 +75,31 @@ test('v1 gate: wall setup with a door, a switch and a vent, 12 frames, Salon, no
   await clearSavedWalls(page);
   const started = Date.now();
 
-  // ── 1. A new wall opens in wall setup ────────────────────────────────────────────────
+  // ── 1. A new wall opens in onboarding: set up the room ───────────────────────────────
   await page.goto('./#/');
-  const setup = wallSetupPanel(page);
-  await expect(setup).toBeVisible();
+  const setup = onboardingPanel(page);
+  await expect(setup.getByRole('heading', { name: 'Set up your room' })).toBeVisible();
+  // What opens is the example room. This wall is a plain 12' × 8' one: start from the blank wall.
+  await expect(page.getByTestId('wall-size')).toHaveText('280" × 99"');
+  await setup.getByRole('button', { name: 'Start from a blank wall' }).click();
+  await expect(fixtures(page)).toHaveCount(0);
+  await expect(items(page)).toHaveCount(0);
 
-  // Size: 12' × 8'.
-  await type(field(setup, 'Width'), "12'");
-  await type(field(setup, 'Height'), "8'");
+  // Size: 12' × 8'. Everything about the wall is in this one panel; the wall's own size is under "Size".
+  const size = setup.getByRole('region', { name: 'Size' });
+  await type(field(size, 'Width'), "12'");
+  await type(field(size, 'Height'), "8'");
   await expect(page.getByTestId('wall-size')).toHaveText('144" × 96"');
-  await setup.getByRole('button', { name: 'Next' }).click();
 
   // Trim: a 5" baseboard.
   await setup.getByRole('checkbox', { name: 'Baseboard', exact: true }).check();
   await type(field(setup, 'Baseboard height'), String(BASEBOARD));
   await expect(page.locator('svg [data-trim="baseboard"]')).toHaveCount(1);
-  await setup.getByRole('button', { name: 'Next' }).click();
 
   // Wall features: a door, a single switch and a supply vent, each put where it is on the real wall.
   for (const feature of ['door', 'switch-single', 'vent-supply']) await library(page).locator(`[data-feature="${feature}"]`).click();
   await expect(fixtures(page)).toHaveCount(3);
-  const row = (name: string): Locator => setup.getByRole('group', { name });
+  const row = (name: string): Locator => setup.getByRole('group', { name, exact: true });
   const place = async (name: string, left: number, bottom?: number): Promise<void> => {
     await row(name).getByRole('button', { name, exact: true }).click();
     await type(field(row(name), 'Left edge, from left wall'), String(left));
@@ -104,9 +108,14 @@ test('v1 gate: wall setup with a door, a switch and a vent, 12 frames, Salon, no
   await place('Door', 8);
   await place('Single switch', 52, 46);
   await place('Supply vent', 110, 84);
-  await setup.getByRole('button', { name: 'Next' }).click();
-  await expect(setup.getByText('Door, Single switch, Supply vent')).toBeVisible();
-  await setup.getByRole('button', { name: 'Done' }).click();
+  // The panel lists the three features.
+  const listed = setup.getByRole('list', { name: 'On this wall' }).getByRole('group');
+  expect(await listed.evaluateAll((els) => els.map((el) => el.getAttribute('aria-label')))).toEqual(['Door', 'Single switch', 'Supply vent']);
+
+  // On to the frames, which this journey adds from the library instead: skip, and setup is over.
+  await setup.getByRole('button', { name: 'Next: choose your frames' }).click();
+  await expect(setup.getByRole('heading', { name: 'Choose your frames' })).toBeVisible();
+  await setup.getByRole('button', { name: 'Skip', exact: true }).click();
   await expect(setup).toHaveCount(0);
   await expect(inspector(page)).toBeVisible();
   await canvasSettled(page);
@@ -148,7 +157,7 @@ test('v1 gate: wall setup with a door, a switch and a vent, 12 frames, Salon, no
   await expect(bodies).toHaveCount(2);
   const lightSwitch = await boxOf(bodies.nth(0));
   const vent = await boxOf(bodies.nth(1));
-  // The wall features are where wall setup put them (the door's casing stands outside its 8" opening).
+  // The wall features are where the room step put them (the door's casing stands outside its 8" opening).
   expect(door.x).toBeLessThan(8);
   expect(door.y).toBe(0);
   expect([lightSwitch.x, lightSwitch.y]).toEqual([52, 46]);
@@ -186,7 +195,8 @@ test('v1 gate: wall setup with a door, a switch and a vent, 12 frames, Salon, no
   await expect(saved(page)).toHaveText('Saved');
   await page.reload();
   await expect(items(page)).toHaveCount(12);
-  await expect(wallSetupPanel(page)).toHaveCount(0);
+  await expect(onboardingPanel(page)).toHaveCount(0);
+  await expect(editWallPanel(page)).toHaveCount(0);
   await canvasSettled(page);
   expect(byId(await pieceRects(page))).toEqual(byId(arranged));
   await expect(fixtures(page)).toHaveCount(3);

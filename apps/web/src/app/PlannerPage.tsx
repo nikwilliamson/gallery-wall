@@ -7,8 +7,9 @@ import { LeftPanel } from '../panels/LeftPanel';
 import { runCommand } from '../store/commands';
 import { docStore } from '../store/useDocStore';
 import { uiStore } from '../store/useUiStore';
-import { useWizardStore, wizardStore } from '../wizard/useWizardStore';
-import { WallWizard } from '../wizard/WallWizard';
+import { useWallEditStore, wallEditStore } from '../wallEdit/useWallEditStore';
+import { EditWallPanel } from '../wallEdit/EditWallPanel';
+import { OnboardingPanel } from '../wallEdit/OnboardingPanel';
 import { useDocStore } from '../store/useDocStore';
 import { isApplePlatform } from './platform';
 import { dismissNotice } from './session';
@@ -65,7 +66,7 @@ function useKeyboardShortcuts(): void {
         arrowsTaken: takesArrowKeys(e.target),
       });
       if (command === null) return;
-      if (runCommand(command, { doc: docStore, ui: uiStore, wizard: wizardStore })) e.preventDefault();
+      if (runCommand(command, { doc: docStore, ui: uiStore, wallEdit: wallEditStore })) e.preventDefault();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
@@ -91,14 +92,16 @@ function Notice({ message }: { message: string }) {
 }
 
 /**
- * The planner: top bar, then library and layers, the canvas, and the inspector. It is in
- * one of two states: planning (the default), or wall setup while the wizard panel has the
- * inspector's place. Wall features can be added and changed only in wall setup.
+ * The planner: top bar, then library and layers, the canvas, and the right-hand panel. That
+ * panel is the inspector while planning (the default), the Edit wall panel while the wall is
+ * being edited, and the onboarding panel while a wall made in this visit is being set up
+ * (`wallEdit/wallEditStore.ts`). Wall features can be added and changed only in Edit wall
+ * and on onboarding's first step.
  */
 export function PlannerPage() {
   const phase = useSession((s) => s.phase);
   const notice = useSession((s) => s.notice);
-  const wizardOpen = useWizardStore((s) => s.open);
+  const mode = useWallEditStore((s) => s.mode);
   const name = useDocStore((s) => s.doc.name);
   useKeyboardShortcuts();
 
@@ -124,17 +127,17 @@ export function PlannerPage() {
       <div className="flex h-dvh min-w-[900px] flex-col overflow-hidden text-foreground">
         <TopBar />
         {notice !== null && <Notice message={notice} />}
-        {/* The wizard takes the inspector's place, a little wider, and the canvas stays live beside it. */}
+        {/* Edit wall and onboarding take the inspector's place, a little wider, and the canvas stays live beside them. */}
         <div
           className={`grid min-h-0 flex-1 ${
-            wizardOpen ? 'grid-cols-[260px_minmax(0,1fr)_340px]' : 'grid-cols-[260px_minmax(0,1fr)_260px]'
+            mode !== 'planning' ? 'grid-cols-[260px_minmax(0,1fr)_340px]' : 'grid-cols-[260px_minmax(0,1fr)_260px]'
           }`}
         >
           <LeftPanel />
           <main aria-label="Canvas" className="min-h-0 min-w-0">
             <Canvas />
           </main>
-          {wizardOpen ? <WallWizard /> : <Inspector />}
+          {mode === 'edit' ? <EditWallPanel /> : mode === 'onboarding' ? <OnboardingPanel /> : <Inspector />}
         </div>
         <ShortcutsDialog />
       </div>

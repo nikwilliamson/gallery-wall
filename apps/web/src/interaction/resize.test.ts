@@ -293,7 +293,7 @@ describe('resizeDrag', () => {
     ],
     wall,
     quantum: 2,
-    snap: { fixtures: [], layoutArea: null, centerlineHeight: sx(912), minGap: sx(32) },
+    snap: { fixtures: [], layoutArea: null, centerlineHeight: sx(912), minGap: sx(32), fixtureClearance: sx(48) },
   };
   const context = snapContext(scene, ['me'], false);
 

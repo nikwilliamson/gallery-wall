@@ -8,11 +8,11 @@ import { KEYMAP, type Command } from '../interaction/keymap';
 import { runCommand, type CommandStores } from './commands';
 import { createDocStore } from './docStore';
 import { createUiStore } from './uiStore';
-import { createWizardStore } from '../wizard/wizardStore';
+import { createWallEditStore } from '../wallEdit/wallEditStore';
 
 const id = (raw: string): ItemId => newItemId(() => raw);
 
-/** Frames `a`, `b` (locked) and `c`, and a switch. Planning: wall setup is closed. */
+/** Frames `a`, `b` (locked) and `c`, and a switch. Planning: the wall is not open for editing. */
 function setup(): CommandStores {
   const doc = createEmptyDoc();
   for (const [name, x] of [
@@ -26,7 +26,7 @@ function setup(): CommandStores {
   }
   const plate = newFixtureId(() => 'switch');
   doc.fixtures[plate] = { type: 'fixture', id: plate, label: 'Switch', preset: 'switch-single', shape: 'rect', rect: rect(inches(100), inches(46), 44, 72) };
-  return { doc: createDocStore(doc), ui: createUiStore(), wizard: createWizardStore() };
+  return { doc: createDocStore(doc), ui: createUiStore(), wallEdit: createWallEditStore() };
 }
 
 const select = (stores: CommandStores, ...ids: string[]): void => stores.ui.getState().setSelection(ids as ItemId[]);
@@ -172,16 +172,16 @@ describe('runCommand', () => {
     expect(stores.ui.getState().selection).toEqual(['switch']);
   });
 
-  it('in wall setup the arrows nudge a wall feature and Delete removes it; undo works in planning afterwards', () => {
+  it('in Edit wall the arrows nudge a wall feature and Delete removes it; undo works in planning afterwards', () => {
     const stores = setup();
-    stores.wizard.getState().start('features');
+    stores.wallEdit.getState().openEdit();
     select(stores, 'switch');
     expect(runCommand('nudgeRight', stores)).toBe(true);
     expect(Object.values(stores.doc.getState().doc.fixtures)[0]).toMatchObject({ rect: { x: inches(100) + 2 } });
     expect(runCommand('delete', stores)).toBe(true);
     expect(stores.doc.getState().doc.fixtures).toEqual({});
-    // Leaving wall setup is not an undo step, and undo is not editing: both steps come back.
-    stores.wizard.getState().close();
+    // Closing Edit wall is not an undo step, and undo is not editing: both steps come back.
+    stores.wallEdit.getState().close();
     expect(stores.doc.getState().undoStack.map((e) => e.label)).toEqual(['Nudge Switch', 'Remove Switch']);
     runCommand('undo', stores);
     runCommand('undo', stores);
@@ -190,21 +190,21 @@ describe('runCommand', () => {
     expect(Object.values(stores.doc.getState().doc.fixtures)[0]).toMatchObject({ rect: { x: inches(100) + 2 } });
   });
 
-  it('Escape leaves wall setup, after a gesture and the selection have had their turn', () => {
+  it('Escape closes Edit wall, after a gesture and the selection have had their turn', () => {
     const stores = setup();
-    stores.wizard.getState().start('features');
+    stores.wallEdit.getState().openEdit();
     select(stores, 'switch');
     const cancel = vi.fn();
     beginGesture(cancel);
     expect(runCommand('escape', stores)).toBe(true);
     expect(cancel).toHaveBeenCalledTimes(1);
-    expect(stores.wizard.getState().open).toBe(true);
+    expect(stores.wallEdit.getState().open).toBe(true);
     expect(stores.ui.getState().selection).toEqual(['switch']);
     expect(runCommand('escape', stores)).toBe(true);
     expect(stores.ui.getState().selection).toEqual([]);
-    expect(stores.wizard.getState().open).toBe(true);
+    expect(stores.wallEdit.getState().open).toBe(true);
     expect(runCommand('escape', stores)).toBe(true);
-    expect(stores.wizard.getState().open).toBe(false);
+    expect(stores.wallEdit.getState().open).toBe(false);
     // Nothing left to do: the key is the browser's again. None of it was an undo step.
     expect(runCommand('escape', stores)).toBe(false);
     expect(stores.doc.getState().canUndo).toBe(false);

@@ -75,7 +75,7 @@ export function useLibraryDrag(orientation: Orientation): {
     const rect = { x: placing.position.x, y: placing.position.y, w: placing.size.w, h: placing.size.h };
     transient.setPlacing({ pieceId: placing.pieceId, shape: pieceOutline(piece), rect });
     const { snap, guides } = placing;
-    transient.setSnap(snap === null ? null : { guides, readouts: readoutsFor(rect, snap.statics, snap.wall, guides) });
+    transient.setSnap(snap === null ? null : { guides, readouts: readoutsFor(rect, snap, guides) });
   };
 
   const end = (type: 'up' | 'cancel'): void => {

@@ -19,15 +19,15 @@ import {
 } from './actions/selection';
 import { liveEnteredGroup } from '../interaction/selection';
 import { parentGroupId } from '../doc/groups';
-import type { WizardStore } from '../wizard/wizardStore';
+import type { WallEditStore } from '../wallEdit/wallEditStore';
 import type { DocStore } from './docStore';
 import type { UiStore } from './uiStore';
 
 export interface CommandStores {
   readonly doc: DocStore;
   readonly ui: UiStore;
-  /** Wall setup: open or not. Nudge and Delete leave wall features alone while it is closed. */
-  readonly wizard: WizardStore;
+  /** Whether the wall is open for editing. Nudge and Delete leave wall features alone while it is not. */
+  readonly wallEdit: WallEditStore;
 }
 
 /**
@@ -35,17 +35,17 @@ export interface CommandStores {
  * the caller should stop the browser doing its own thing with it (Cmd+D bookmarks, Cmd+A
  * selects the page's text); false leaves the key to the browser.
  */
-export function runCommand(command: Command, { doc, ui, wizard }: CommandStores): boolean {
+export function runCommand(command: Command, { doc, ui, wallEdit }: CommandStores): boolean {
   if (isNudge(command)) {
     // An arrow key with pieces selected is always ours, even when a locked piece or a wall feature stays put.
-    nudgeSelection(doc, ui, NUDGE_DELTAS[command], wizard.getState());
+    nudgeSelection(doc, ui, NUDGE_DELTAS[command], wallEdit.getState());
     return ui.getState().selection.length > 0;
   }
   // Ours whenever a gallery piece is selected, so the browser never acts on the chord then.
   if (isAlign(command)) return alignSelection(doc, ui, ALIGN_COMMAND_EDGES[command]) || selectionUnits(doc.getState().doc, ui.getState().selection).length > 0;
   switch (command) {
     // Undo and redo are history, not editing: they step back through earlier wall-feature
-    // edits in planning too. Entering and leaving wall setup is never a step.
+    // edits in planning too. Opening and closing Edit wall is never a step.
     case 'undo':
       doc.getState().undo();
       return true;
@@ -53,14 +53,14 @@ export function runCommand(command: Command, { doc, ui, wizard }: CommandStores)
       doc.getState().redo();
       return true;
     case 'delete':
-      return deleteSelection(doc, ui, wizard.getState());
+      return deleteSelection(doc, ui, wallEdit.getState());
     case 'escape': {
       // One thing per press, in this order, so it is always clear what the next Escape does:
       //   1. a gesture in flight is cancelled;
       //   2. otherwise the selection is cleared;
       //   3. otherwise the entered group is left, one level (a nested group to the group
       //      around it, that group to the wall);
-      //   4. otherwise wall setup is left.
+      //   4. otherwise Edit wall (or onboarding's room step) is left.
       // (In a text field the key never gets here.)
       if (cancelGesture()) return true;
       if (ui.getState().selection.length > 0) {
@@ -74,8 +74,8 @@ export function runCommand(command: Command, { doc, ui, wizard }: CommandStores)
       }
       // A stale entered group (its group was undone away) is dropped without using up the key.
       if (ui.getState().enteredGroupId !== null) ui.getState().setEnteredGroup(null);
-      if (!wizard.getState().open) return false;
-      wizard.getState().close();
+      if (!wallEdit.getState().open) return false;
+      wallEdit.getState().close();
       return true;
     }
     case 'selectAll':

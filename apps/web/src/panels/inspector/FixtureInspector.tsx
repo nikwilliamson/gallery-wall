@@ -7,7 +7,7 @@ import { canEditFixtures } from '../../interaction/selection';
 import { removeFixture } from '../../store/actions/fixtures';
 import { docStore } from '../../store/useDocStore';
 import { uiStore } from '../../store/useUiStore';
-import { useWizardStore, wizardStore } from '../../wizard/useWizardStore';
+import { useWallEditStore, wallEditStore } from '../../wallEdit/useWallEditStore';
 import { FixtureFields } from './FixtureFields';
 
 /** The header's type tag: "Door", "Folding door", "Folding doors", "Window" or "Fixture". */
@@ -16,9 +16,9 @@ export function kindOf(fixture: Fixture): string {
   return fixture.type === 'window' ? 'Window' : 'Fixture';
 }
 
-/** Removes a wall feature. Only in wall setup: outside it the feature is part of the wall and this does nothing. */
+/** Removes a wall feature. Only while the wall is open for editing: otherwise the feature is part of the wall and this does nothing. */
 export function removeAndDeselect(id: FixtureId): void {
-  if (!canEditFixtures(wizardStore.getState())) return;
+  if (!canEditFixtures(wallEditStore.getState())) return;
   removeFixture(docStore, id);
   const ui = uiStore.getState();
   ui.setSelection(ui.selection.filter((selected) => selected !== id));
@@ -27,10 +27,10 @@ export function removeAndDeselect(id: FixtureId): void {
 /**
  * Shown in the inspector when a door, window or small fixture is selected. The inspector
  * is on screen while planning, when wall features are locked: this shows the feature's
- * details read-only and offers the way to change them, wall setup.
+ * details read-only and offers the way to change them, the Edit wall panel.
  */
 export function FixtureInspector({ fixture }: { fixture: Fixture }) {
-  const editable = useWizardStore(canEditFixtures);
+  const editable = useWallEditStore(canEditFixtures);
   return (
     <section aria-labelledby="fixture-heading" className="flex flex-col gap-2.5 p-3">
       <div className="flex items-baseline justify-between gap-2">
@@ -54,11 +54,11 @@ export function FixtureInspector({ fixture }: { fixture: Fixture }) {
         <div className="flex flex-col items-start gap-2 border-t pt-2.5">
           <p data-testid="wall-feature-note" className="flex items-center gap-1.5 text-xs text-muted-foreground">
             <Lock className="size-3.5 shrink-0" aria-hidden />
-            Part of the wall. Edit it in wall setup.
+            Part of the wall. Change it in Edit wall.
           </p>
-          {/* Opens at the wall features, with this one still selected. Not an undo step. */}
-          <Button variant="outline" size="sm" onClick={() => wizardStore.getState().start('features')}>
-            Edit in wall setup
+          {/* Opens the Edit wall panel with this feature still selected, so its fields are unfolded there and scrolled into view. Not an undo step. */}
+          <Button variant="outline" size="sm" onClick={() => wallEditStore.getState().openEdit()}>
+            Edit wall
           </Button>
         </div>
       )}

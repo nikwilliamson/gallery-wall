@@ -6,7 +6,7 @@ import { positionRefOf } from '../../doc/position';
 import { createDoor, createFixtureFromPreset } from '../../doc/presets';
 import { parseDoc } from '../../doc/schema';
 import type { FixtureId, ItemId, WallDoc } from '../../doc/types';
-import { WALL_SETUP } from '../../interaction/selection';
+import { EDITING_WALL } from '../../interaction/selection';
 import { createDocStore, type DocStore } from '../docStore';
 import { createUiStore } from '../uiStore';
 import { addFixture, removeFixture } from './fixtures';
@@ -154,7 +154,7 @@ describe('removing', () => {
     setPositionRef(store, 'plate', 'y', 'center');
     const before = docOf(store);
     ui.getState().setSelection(['a', 'plate'] as ItemId[]);
-    expect(deleteSelection(store, ui, WALL_SETUP)).toBe(true);
+    expect(deleteSelection(store, ui, EDITING_WALL)).toBe(true);
     expect(docOf(store).positionRefs).toEqual({ b: { x: 'center' } });
     store.getState().undo();
     expect(docOf(store)).toEqual(before);

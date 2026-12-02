@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { fileURLToPath } from 'node:url';
-import { canvasSettled, clearSavedWalls, enterWallSetup } from './helpers';
+import { canvasSettled, clearSavedWalls, openEditWall, gotoBlankWall } from './helpers';
 
 /** Each test starts with no saved walls. */
 test.beforeEach(async ({ page }) => {
@@ -41,12 +41,12 @@ async function type(target: Locator, text: string): Promise<void> {
   await target.press('Enter');
 }
 
-/** A new wall with the wizard skipped: the plain planner, 144" × 96". */
+/** A new blank wall with onboarding skipped: the plain planner, 144" × 96". */
 async function openPlanner(page: Page): Promise<string[]> {
   const errors: string[] = [];
   page.on('pageerror', (err) => errors.push(err.message));
   await page.setViewportSize({ width: 1280, height: 720 });
-  await page.goto('./#/');
+  await gotoBlankWall(page);
   await expect(wallRect(page)).toBeVisible();
   await page.getByRole('button', { name: 'Skip setup' }).click();
   await expect(inspector(page)).toBeVisible();
@@ -241,8 +241,8 @@ test('one undo reverts a reference change, and undoing a typed move puts the pie
 
 test('a switch plate reads by its bottom edge until it is switched to its center', async ({ page }) => {
   await openPlanner(page);
-  // A wall feature's position is typed in wall setup; the step shows the selected feature's fields.
-  const panel = await enterWallSetup(page);
+  // A wall feature's position is typed in Edit wall; the step shows the selected feature's fields.
+  const panel = await openEditWall(page);
   await library(page).locator('[data-feature="switch-single"]').click();
   await expect(field(panel, 'Name')).toHaveValue('Single switch');
 
@@ -274,7 +274,7 @@ test('a switch plate reads by its bottom edge until it is switched to its center
 
 test('a door has only the horizontal row; a window reads its sill as its bottom edge', async ({ page }) => {
   await openPlanner(page);
-  const panel = await enterWallSetup(page);
+  const panel = await openEditWall(page);
   const hint = panel.getByText('Measured to the opening, not the casing.');
 
   await library(page).locator('[data-feature="door"]').click();

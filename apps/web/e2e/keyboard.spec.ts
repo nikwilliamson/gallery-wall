@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { KEYMAP } from '../src/interaction/keymap';
-import { clearSavedWalls, fileCommand, leaveWallSetup, pieceRects, wallSetupPanel } from './helpers';
+import { clearSavedWalls, fileCommand, closeEditWall, pieceRects, onboardingPanel, gotoBlankWall } from './helpers';
 
 test.beforeEach(async ({ page }) => {
   await clearSavedWalls(page);
@@ -18,9 +18,9 @@ const mod = process.platform === 'darwin' ? 'Meta' : 'Control';
 async function openPlanner(page: Page): Promise<string[]> {
   const errors: string[] = [];
   page.on('pageerror', (err) => errors.push(err.message));
-  await page.goto('./#/');
-  await expect(wallSetupPanel(page)).toBeVisible();
-  await leaveWallSetup(page);
+  await gotoBlankWall(page);
+  await expect(onboardingPanel(page)).toBeVisible();
+  await closeEditWall(page);
   return errors;
 }
 
@@ -243,12 +243,12 @@ test('arrow keys on a set of radio buttons change the choice and leave the selec
 test('a brand-new wall says what to do next, until there is a piece on it', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (err) => errors.push(err.message));
-  await page.goto('./#/');
+  await gotoBlankWall(page);
   const hint = page.getByTestId('empty-hint');
-  // Not during wall setup: that panel has its own instructions.
-  await expect(wallSetupPanel(page)).toBeVisible();
+  // Not during onboarding: that panel has its own instructions.
+  await expect(onboardingPanel(page)).toBeVisible();
   await expect(hint).toHaveCount(0);
-  await leaveWallSetup(page);
+  await closeEditWall(page);
   await expect(hint).toHaveText('Click a size to add a frame, or drag it onto the wall.');
   await expect(layers(page)).toContainText('Nothing is on this wall yet.');
 

@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { fileURLToPath } from 'node:url';
-import { canvasSettled, clearSavedWalls, pressAndDrag, type ScreenPoint } from './helpers';
+import { canvasSettled, clearSavedWalls, pressAndDrag, type ScreenPoint, gotoBlankWall } from './helpers';
 
 test.beforeEach(async ({ page }) => {
   await clearSavedWalls(page);
@@ -42,12 +42,12 @@ async function wallPoint(page: Page, xIn: number, yIn: number): Promise<ScreenPo
   return { x: wall.x + xIn * pxPerInch, y: wall.y + (WALL.h - yIn) * pxPerInch };
 }
 
-/** A new wall with the wizard skipped: the plain planner, 144" x 96", gap 2", centerline 57". */
+/** A new blank wall with onboarding skipped: the plain planner, 144" x 96", gap 2", centerline 58". */
 async function openPlanner(page: Page): Promise<string[]> {
   const errors: string[] = [];
   page.on('pageerror', (err) => errors.push(err.message));
   await page.setViewportSize({ width: 1280, height: 720 });
-  await page.goto('./#/');
+  await gotoBlankWall(page);
   await expect(wallRect(page)).toBeVisible();
   await page.getByRole('button', { name: 'Skip setup' }).click();
   await expect(inspector(page)).toBeVisible();
@@ -168,15 +168,15 @@ test('holding Cmd/Ctrl while dragging turns snapping off, live, and the frame la
   expect(errors).toEqual([]);
 });
 
-test('a frame’s center snaps to the 57" centerline', async ({ page }) => {
+test('a frame’s center snaps to the 58" centerline', async ({ page }) => {
   const errors = await openPlanner(page);
   await addFrame(page, 40, 20);
 
-  // Centered on 57" the 8 x 10 has its corner at 52". Aim 0.4" high, well away from the wall's center.
-  await pressAndDrag(page, await centreOf(page, 40, 20), await centreOf(page, 100, 52.4));
+  // Centered on 58" the 8 x 10 has its corner at 53". Aim 0.4" high, well away from the wall's center.
+  await pressAndDrag(page, await centreOf(page, 40, 20), await centreOf(page, 100, 53.4));
   await expect(guides(page, 'centerline')).toHaveCount(1);
   await page.mouse.up();
-  await expect(fromFloor(page)).toHaveValue('52"');
+  await expect(fromFloor(page)).toHaveValue('53"');
   expect(errors).toEqual([]);
 });
 

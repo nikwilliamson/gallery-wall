@@ -1,8 +1,8 @@
-import { sx, type GapReadouts, type SnapGuide } from '@salon/geometry';
+import { sx, type SnapGuide } from '@salon/geometry';
 import { useMemo } from 'react';
 import { formatDocLength } from '../../doc/display';
-import type { ItemId, WallDoc } from '../../doc/types';
-import { gapGuideSide, readoutState, restingReadouts, SIDES, type Side } from '../../interaction/snap';
+import type { FixtureId, ItemId, WallDoc } from '../../doc/types';
+import { gapGuideSide, restingReadouts, SIDES, type MarkedReadouts, type Side } from '../../interaction/snap';
 import { useTransientStore } from '../../store/useTransientStore';
 import { layoutDimension } from '../dimension';
 import type { CanvasTheme } from '../theme';
@@ -18,7 +18,8 @@ type Mark = 'exact' | 'under' | 'plain';
 
 /**
  * One measurement: a line between two edges with a tick at each end and a label. `exact`
- * (the standard gap) is in the guide colour and `under` in amber; the rest are neutral.
+ * (the standard gap to a piece, the fixture clearance to a wall feature) is in the guide
+ * colour and `under` in amber; the rest are neutral (`readoutMark`).
  * Presentation attributes only (A-29).
  */
 function Dimension({
@@ -95,7 +96,7 @@ function GapGuide({ guide, unit, ...shared }: Shared & { guide: SnapGuide; unit:
   return <Dimension data-guide="gap" data-side={side} from={from} to={to} text={text} mark="exact" {...shared} />;
 }
 
-function Readouts({ readouts, doc, ...shared }: Shared & { readouts: GapReadouts; doc: WallDoc }) {
+function Readouts({ readouts, doc, ...shared }: Shared & { readouts: MarkedReadouts; doc: WallDoc }) {
   return (
     <>
       {SIDES.map((side: Side) => {
@@ -106,10 +107,11 @@ function Readouts({ readouts, doc, ...shared }: Shared & { readouts: GapReadouts
             key={side}
             data-readout={side}
             data-to={readout.toId}
+            data-to-kind={readout.toKind}
             from={readout.from}
             to={readout.to}
             text={formatDocLength(readout.distance, doc.displayUnit)}
-            mark={readoutState(readout, doc.constraints.minGap)}
+            mark={readout.mark}
             {...shared}
           />
         );
@@ -121,18 +123,24 @@ function Readouts({ readouts, doc, ...shared }: Shared & { readouts: GapReadouts
 /**
  * Smart guides and gap readouts (SNAP-1, SNAP-2). While a piece or a selection is dragged,
  * or a library piece is held over the wall, it draws the lines the moving box has snapped
- * to and the gap on each of its four sides; at rest, the four gaps of a single selected
- * piece. It reads the transient store itself, so a frame of a drag re-renders this and
+ * to and the gap on each of its four sides, to the nearest thing of any kind: a gallery
+ * piece, a wall feature or the wall's edge. At rest, the four gaps of a single selected
+ * piece, and of a single selected wall feature while the wall is open for editing
+ * (`fixturesEditable`): in planning a wall feature is part of the wall and shows none. It reads the transient store itself, so a frame of a drag re-renders this and
  * nothing else on the wall.
  */
-export function SnapOverlay({ doc, selection, ...shared }: Shared & { doc: WallDoc; selection: readonly string[] }) {
+export function SnapOverlay({ doc, selection, fixturesEditable, ...shared }: Shared & { doc: WallDoc; selection: readonly string[]; fixturesEditable: boolean }) {
   const guides = useTransientStore((s) => s.guides);
   const live = useTransientStore((s) => s.readouts);
   const inGesture = useTransientStore((s) => s.moving !== null || s.placing !== null || s.resizing !== null);
   const only = selection.length === 1 ? selection[0] : undefined;
   const resting = useMemo(
-    () => (only === undefined || doc.items[only as ItemId] === undefined ? null : restingReadouts(doc, only)),
-    [doc, only],
+    () => {
+      if (only === undefined) return null;
+      const shows = doc.items[only as ItemId] !== undefined || (fixturesEditable && doc.fixtures[only as FixtureId] !== undefined);
+      return shows ? restingReadouts(doc, only) : null;
+    },
+    [doc, only, fixturesEditable],
   );
   const readouts = inGesture ? live : resting;
   return (

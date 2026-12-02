@@ -7,7 +7,7 @@ import { createSampleDoc } from '../../doc/testing';
 import type { GroupId, ItemId, WallDoc } from '../../doc/types';
 import { createDocStore, type DocStore } from '../docStore';
 import { createUiStore } from '../uiStore';
-import { addItem, addLibraryPiece, moveItem, placeLibraryPiece, removeItem, updateItem } from './items';
+import { addItem, addItems, addLibraryPiece, moveItem, placeLibraryPiece, removeItem, updateItem } from './items';
 
 const id = (raw: string): ItemId => newItemId(() => raw);
 const gid = (raw: string): GroupId => raw as GroupId;
@@ -27,6 +27,32 @@ function withAll(): DocStore {
   for (const item of [frame, canvas, mirror]) addItem(store, item);
   return store;
 }
+
+describe('addItems', () => {
+  it('adds several at once, front of the z-order in the order given, as one undo step', () => {
+    const store = fresh();
+    addItem(store, frame);
+    expect(addItems(store, [canvas, mirror], 'Add 2 pieces')).toEqual(['canvas', 'mirror']);
+    expect(docOf(store).itemOrder).toEqual(['frame', 'canvas', 'mirror']);
+    expect(labels(store)).toEqual(['Add Frame 1', 'Add 2 pieces']);
+    valid(store);
+    store.getState().undo();
+    expect(docOf(store).itemOrder).toEqual(['frame']);
+    expect(Object.keys(docOf(store).items)).toEqual(['frame']);
+    store.getState().redo();
+    expect(docOf(store).items).toEqual({ frame, canvas, mirror });
+  });
+
+  it('skips an id already on the wall or given twice, and with nothing new is not an undo step', () => {
+    const store = fresh();
+    addItem(store, frame);
+    expect(addItems(store, [frame, canvas, canvas], 'Add pieces')).toEqual(['canvas']);
+    expect(docOf(store).itemOrder).toEqual(['frame', 'canvas']);
+    expect(addItems(store, [frame, canvas], 'Add pieces')).toEqual([]);
+    expect(addItems(store, [], 'Add pieces')).toEqual([]);
+    expect(labels(store)).toEqual(['Add Frame 1', 'Add pieces']);
+  });
+});
 
 describe('addItem', () => {
   it('adds the item and puts it at the front of the z-order, one undo step each', () => {
@@ -266,7 +292,7 @@ describe('addLibraryPiece', () => {
       type: 'frame',
       label: 'Frame 1',
       sizePreset: '16x20',
-      rect: rect(inches(64), inches(47), inches(16), inches(20)),
+      rect: rect(inches(64), inches(48), inches(16), inches(20)),
     });
     expect(docOf(store).itemOrder).toEqual([added]);
     expect(ui.getState().selection).toEqual([added]);
@@ -337,8 +363,8 @@ describe('TVs', () => {
     const first = addLibraryPiece(store, ui, 'tv:65', 'portrait');
     expect(first).not.toBeNull();
     const added = Object.values(docOf(store).items)[0];
-    // Centred on the 144" wall (1152) and the 57" centerline (912), corner on the 1/8" grid.
-    expect(added).toMatchObject({ type: 'tv', label: 'TV 1', rect: rect(692, 650, 922, 526), diagonalInches: 65, locked: false });
+    // Centred on the 144" wall (1152) and the 58" centerline (928), corner on the 1/8" grid.
+    expect(added).toMatchObject({ type: 'tv', label: 'TV 1', rect: rect(692, 666, 922, 526), diagonalInches: 65, locked: false });
     expect(ui.getState().selection).toEqual([first]);
     expect(labels(store)).toEqual(['Add TV 1']);
     addLibraryPiece(store, ui, 'tv:43', 'landscape');

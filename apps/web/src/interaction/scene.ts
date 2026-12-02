@@ -8,7 +8,7 @@ import { fixtureBody, fixtureList, POSITION_QUANTUM } from '../doc/fixtures';
 import { unitOf } from '../doc/groups';
 import { itemList } from '../doc/items';
 import type { WallDoc } from '../doc/types';
-import { canEditFixtures, liveEnteredGroup, PLANNING, resolveClick, resolveDoubleClick, type WallSetupState } from './selection';
+import { canEditFixtures, liveEnteredGroup, PLANNING, resolveClick, resolveDoubleClick, type WallEditAccess } from './selection';
 import { snapSourceOf, type SnapSource } from './snap';
 
 export type PieceKind = 'item' | 'fixture';
@@ -20,7 +20,7 @@ export interface ScenePiece {
   readonly rect: Box;
   /**
    * A locked piece can be selected but not moved: a locked item (SEL-1), and every fixture
-   * outside wall setup (`canEditFixtures`).
+   * outside Edit wall (`canEditFixtures`).
    */
   readonly locked: boolean;
   /** `'x'`: a door, which slides along the floor and never moves up or down. */
@@ -71,7 +71,7 @@ export function unitPieces(scene: Scene, id: string): ScenePiece[] {
 export const EMPTY_SCENE: Scene = { pieces: [], wall: { x: 0, y: 0, w: 0, h: 0 }, quantum: POSITION_QUANTUM };
 
 /**
- * The scene for a press. `setup` says whether wall setup is open: outside it every fixture
+ * The scene for a press. `setup` says whether the wall is open for editing: outside it every fixture
  * is locked, which is what keeps a drag from moving one. Left out, it is planning, so a
  * caller that forgets can never unlock anything. `enteredGroupId` is the group whose
  * members are picked one by one (GROUP-2); left out, an item in a group stands for its
@@ -81,7 +81,7 @@ export const EMPTY_SCENE: Scene = { pieces: [], wall: { x: 0, y: 0, w: 0, h: 0 }
  * for a piece of a group, whether any piece of that group is effectively locked (LOCK-2).
  * A piece on a locked shelf is effectively locked too.
  */
-export function sceneOf(doc: WallDoc, setup: WallSetupState = PLANNING, enteredGroupId: string | null = null): Scene {
+export function sceneOf(doc: WallDoc, setup: WallEditAccess = PLANNING, enteredGroupId: string | null = null): Scene {
   const fixturesLocked = !canEditFixtures(setup);
   const entered = liveEnteredGroup(doc, enteredGroupId);
   const pinned = new Map<string, boolean>();

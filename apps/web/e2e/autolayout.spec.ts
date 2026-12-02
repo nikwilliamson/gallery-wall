@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { fileURLToPath } from 'node:url';
-import { canvasSettled, clearSavedWalls, seedWall, type ScreenPoint, type SeedFrame } from './helpers';
+import { canvasSettled, clearSavedWalls, seedWall, type ScreenPoint, type SeedFrame, gotoBlankWall, openEditWall } from './helpers';
 
 test.beforeEach(async ({ page }) => {
   await clearSavedWalls(page);
@@ -101,9 +101,9 @@ async function openWall(page: Page, frames: readonly SeedFrame[], options: { fix
     if (msg.type() === 'error' && msg.text().includes('Auto-distribute')) errors.push(msg.text());
   });
   await page.setViewportSize({ width: 1280, height: 800 });
-  await page.goto('./#/');
+  await gotoBlankWall(page);
   await expect(wallRect(page)).toBeVisible();
-  // A new wall opens in wall setup, the one state its door and fixtures can be added in.
+  // A new wall opens in onboarding, on the step where its door and fixtures can be added.
   if (options.fixtures === true) {
     for (const feature of ['door', 'switch-single', 'vent-supply']) await library(page).locator(`[data-feature="${feature}"]`).click();
     await expect(page.locator('svg [data-kind="fixture"]')).toHaveCount(3);
@@ -249,14 +249,14 @@ test('with four of twelve selected, "Selected pieces" moves only those four', as
   expect(errors).toEqual([]);
 });
 
-test('Row puts five small frames in one line, centered on 57"', async ({ page }) => {
+test('Row puts five small frames in one line, centered on the 58" centerline', async ({ page }) => {
   // Three upright and two on their sides, so their tops and bottoms differ.
   const frames = tidy(5, 7, 7).map((f, i): SeedFrame => (i % 2 === 0 ? { ...f, w: 5 } : { ...f, h: 5 }));
   const errors = await openWall(page, frames, { fixtures: true });
   await modeButton(page, 'Row').click();
   await expect(status(page)).toContainText('Arranged 5 pieces.');
   const after = await placed(page);
-  expect(after.map((p) => p.y + p.h / 2)).toEqual([57, 57, 57, 57, 57]);
+  expect(after.map((p) => p.y + p.h / 2)).toEqual([58, 58, 58, 58, 58]);
   expect(new Set(after.map((p) => p.y + p.h)).size).toBe(2);
   await expectClean(page);
 
@@ -305,7 +305,8 @@ test('frames that do not fit: nothing moves, the message says by how much, and "
   const empty = await wallPoint(page, 132, 70);
   await page.mouse.click(empty.x, empty.y);
   await expect(outlines(page)).toHaveCount(0);
-  await expect(inspector(page).getByRole('textbox', { name: 'Minimum gap', exact: true })).toHaveValue('2"');
+  const wall = await openEditWall(page);
+  await expect(wall.getByRole('textbox', { name: 'Minimum gap', exact: true })).toHaveValue('2"');
   expect(errors).toEqual([]);
 });
 

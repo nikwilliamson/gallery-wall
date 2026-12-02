@@ -8,7 +8,7 @@ import { chordsFor } from '../interaction/keymap';
 import { AUTO_ARRANGE_ID } from '../panels/inspector/AutoArrangeSection';
 import { docStore, useDocStore } from '../store/useDocStore';
 import { uiStore } from '../store/useUiStore';
-import { useWizardStore, wizardStore } from '../wizard/useWizardStore';
+import { useWallEditStore, wallEditStore } from '../wallEdit/useWallEditStore';
 import { FileMenu, WALL_NAME_FIELD_ID } from './FileMenu';
 import { isApplePlatform } from './platform';
 import { useSession } from './useSession';
@@ -142,33 +142,34 @@ function SaveStatus() {
 }
 
 /**
- * Enters wall setup at its first step, the one place the wall's size, trim and features
+ * Opens the Edit wall panel, the one place the wall's size, trim, spacing and features
  * (doors, windows, switches…) are changed. While it is open the button shows pressed, and
- * pressing it again leaves, like Done. Neither is an undo step.
+ * pressing it again closes it, like Done. Neither is an undo step. Pressed during
+ * onboarding, it leaves onboarding for the panel.
  */
-function WallSetup() {
-  const open = useWizardStore((s) => s.open);
+function EditWall() {
+  const open = useWallEditStore((s) => s.mode === 'edit');
   return (
     <Button
       variant="outline"
       size="sm"
       aria-pressed={open}
-      title={open ? 'Leave wall setup' : 'Size, trim, doors, windows and fixtures'}
+      title={open ? 'Close Edit wall' : 'Size, trim, spacing, doors, windows and fixtures'}
       className={open ? 'border-primary/40 bg-primary/10 text-primary hover:bg-primary/15 hover:text-primary' : undefined}
-      onClick={() => (open ? wizardStore.getState().close() : wizardStore.getState().start())}
+      onClick={() => (open ? wallEditStore.getState().close() : wallEditStore.getState().openEdit())}
     >
-      Wall setup
+      Edit wall
     </Button>
   );
 }
 
 /**
  * Takes the user to "Arrange automatically" in the inspector: unfolds it if a selected piece
- * has it folded, scrolls it into view and puts focus on its first control. While the wall
- * wizard has the inspector's place there is nowhere to go, so it waits.
+ * has it folded, scrolls it into view and puts focus on its first control. While Edit wall
+ * or onboarding has the inspector's place there is nowhere to go, so it waits.
  */
 function ArrangeButton() {
-  const wizardOpen = useWizardStore((s) => s.open);
+  const busy = useWallEditStore((s) => s.mode);
   const reveal = (): void => {
     uiStore.getState().setLayoutPanelOpen(true);
     // After the panel has unfolded.
@@ -179,8 +180,8 @@ function ArrangeButton() {
     });
   };
   return (
-    <span title={wizardOpen ? 'Finish wall setup first' : 'Grid, Row or Salon: arrange the pieces in one go'}>
-      <Button variant="outline" size="sm" disabled={wizardOpen} onClick={reveal}>
+    <span title={busy === 'edit' ? 'Close Edit wall first' : busy === 'onboarding' ? 'Finish or skip setup first' : 'Grid, Row or Salon: arrange the pieces in one go'}>
+      <Button variant="outline" size="sm" disabled={busy !== 'planning'} onClick={reveal}>
         <LayoutDashboard data-icon="inline-start" />
         Arrange automatically
       </Button>
@@ -194,7 +195,7 @@ export function TopBar() {
       <h1 className="text-sm font-semibold tracking-tight">Salon</h1>
       <FileMenu />
       <WallName />
-      <WallSetup />
+      <EditWall />
       <ArrangeButton />
       <div className="ml-auto flex items-center gap-3">
         <History />

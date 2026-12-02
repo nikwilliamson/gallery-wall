@@ -14,7 +14,7 @@ import { duplicatePieces, movePieces } from '../store/actions/selection';
 import { docStore } from '../store/useDocStore';
 import { transientStore } from '../store/useTransientStore';
 import { uiStore } from '../store/useUiStore';
-import { wizardStore } from '../wizard/useWizardStore';
+import { wallEditStore } from '../wallEdit/useWallEditStore';
 import { heldKeys, watchHeldKeys, type HeldKeys } from './snapModifier';
 import { screenToWall, type Point, type Size } from './viewport';
 
@@ -119,7 +119,7 @@ export function useCanvasPointer(view: Size | null, enabled: boolean): CanvasPoi
   });
 
   /** The wall as the machine sees it now: which pieces stand for a group, and what is locked. */
-  const scene = () => sceneOf(docStore.getState().doc, wizardStore.getState(), uiStore.getState().enteredGroupId);
+  const scene = () => sceneOf(docStore.getState().doc, wallEditStore.getState(), uiStore.getState().enteredGroupId);
 
   const dispatch = (event: InteractionEvent): void => {
     const { state: next, effects } = reduce(state.current, event);
@@ -128,8 +128,8 @@ export function useCanvasPointer(view: Size | null, enabled: boolean): CanvasPoi
       if (effect.type === 'select') uiStore.getState().setSelection(effect.ids as Array<ItemId | FixtureId | GroupId>);
       else if (effect.type === 'key') uiStore.getState().toggleKeyObject(effect.id as ItemId | GroupId);
       else if (effect.type === 'enter') uiStore.getState().setEnteredGroup(effect.id as GroupId | null);
-      // The scene already left wall features out unless wall setup is open; the action checks again.
-      else if (effect.type === 'move') movePieces(docStore, effect.ids, effect.delta, wizardStore.getState());
+      // The scene already left wall features out unless the wall is open for editing; the action checks again.
+      else if (effect.type === 'move') movePieces(docStore, effect.ids, effect.delta, wallEditStore.getState());
       else if (effect.type === 'duplicate') duplicatePieces(docStore, uiStore, effect.ids, effect.delta);
       // One commit, labelled "Resize Frame 3"; a frame's size preset follows the new size.
       else if (effect.type === 'resize') updateItem(docStore, effect.id as ItemId, { rect: effect.rect });
@@ -147,7 +147,7 @@ export function useCanvasPointer(view: Size | null, enabled: boolean): CanvasPoi
       transient.setSnap(
         snap === null || box === null
           ? null
-          : { guides, readouts: readoutsFor({ ...box, x: box.x + delta.x, y: box.y + delta.y }, snap.statics, snap.wall, guides) },
+          : { guides, readouts: readoutsFor({ ...box, x: box.x + delta.x, y: box.y + delta.y }, snap, guides) },
       );
     } else {
       collisions.current = null;
@@ -223,7 +223,7 @@ export function useCanvasPointer(view: Size | null, enabled: boolean): CanvasPoi
         target,
         mods: { shift: e.shiftKey, toggle: e.metaKey || e.ctrlKey, alt: e.altKey },
         selection: uiStore.getState().selection,
-        // Outside wall setup the scene has every wall feature locked: it selects but does not drag.
+        // Outside Edit wall the scene has every wall feature locked: it selects but does not drag.
         scene: scene(),
       });
       if (state.current.mode === 'idle') return;

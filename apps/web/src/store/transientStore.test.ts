@@ -116,7 +116,7 @@ describe('transientStore: marquee, hover and placing', () => {
 
 describe('transientStore: guides and gap readouts', () => {
   const guide = { axis: 'x', pos2: 800, kind: 'edge', from: sx(0), to: sx(100) } as const;
-  const readout = { distance: sx(32), toId: 'a', from: { x: sx(100), y: sx(50) }, to: { x: sx(68), y: sx(50) } };
+  const readout = { distance: sx(32), toId: 'a', toKind: 'piece', mark: 'exact', from: { x: sx(100), y: sx(50) }, to: { x: sx(68), y: sx(50) } } as const;
 
   it('starts with none, holds them, and clears them', () => {
     const store = createTransientStore();
@@ -158,6 +158,13 @@ describe('transientStore: guides and gap readouts', () => {
     expect(store.getState().readouts).not.toBe(one);
     store.getState().setSnap({ guides: [], readouts: { left: { ...readout, toId: 'b' } } });
     expect(store.getState().readouts).toEqual({ left: { ...readout, toId: 'b' } });
+    // The same measurement marked differently, or to another kind of thing, is a change too.
+    const before = store.getState().readouts;
+    store.getState().setSnap({ guides: [], readouts: { left: { ...readout, toId: 'b', mark: 'under' } } });
+    expect(store.getState().readouts).not.toBe(before);
+    const marked = store.getState().readouts;
+    store.getState().setSnap({ guides: [], readouts: { left: { ...readout, toId: 'b', mark: 'under', toKind: 'feature' } } });
+    expect(store.getState().readouts).not.toBe(marked);
   });
 });
 

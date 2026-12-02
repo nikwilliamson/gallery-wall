@@ -4,17 +4,17 @@ import type { FixtureId } from '../../doc/types';
 import { canEditFixtures, clickSelection, resolveClick } from '../../interaction/selection';
 import { docStore, useDocStore } from '../../store/useDocStore';
 import { uiStore, useUiStore } from '../../store/useUiStore';
-import { useWizardStore } from '../../wizard/useWizardStore';
+import { useWallEditStore } from '../../wallEdit/useWallEditStore';
 
 /**
  * The fixtures on the wall, by name. Clicking a row selects that fixture; Shift- or
- * Cmd/Ctrl-click toggles it. Outside wall setup each row carries a padlock: the feature is
+ * Cmd/Ctrl-click toggles it. Outside Edit wall each row carries a padlock: the feature is
  * part of the wall and can be found and read here, not changed.
  */
 export function FixtureLayers() {
   const fixturesById = useDocStore((s) => s.doc.fixtures);
   const selection = useUiStore((s) => s.selection);
-  const locked = !useWizardStore(canEditFixtures);
+  const locked = !useWallEditStore(canEditFixtures);
   const fixtures = Object.values(fixturesById);
 
   if (fixtures.length === 0) return null;
@@ -43,7 +43,7 @@ export function FixtureLayers() {
             >
               <span className="min-w-0 flex-1 truncate">{f.label}</span>
               {locked && (
-                <span data-part="lock" title="Part of the wall. Edit it in wall setup." className="flex size-6 shrink-0 items-center justify-center text-muted-foreground">
+                <span data-part="lock" title="Part of the wall. Change it in Edit wall." className="flex size-6 shrink-0 items-center justify-center text-muted-foreground">
                   <Lock className="size-3.5" aria-hidden />
                 </span>
               )}

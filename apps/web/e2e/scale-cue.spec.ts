@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { canvasSettled, clearSavedWalls, fileCommand, fileDownload, leaveWallSetup, openFileMenu, openRecent, pieceRects, pressAndDrag, screenshot, wallSetupPanel } from './helpers';
+import { canvasSettled, clearSavedWalls, fileCommand, fileDownload, closeEditWall, openFileMenu, openRecent, pieceRects, pressAndDrag, screenshot, onboardingPanel, gotoBlankWall } from './helpers';
 
 test.beforeEach(async ({ page }) => {
   await clearSavedWalls(page);
@@ -20,9 +20,9 @@ async function openPlanner(page: Page): Promise<string[]> {
   const errors: string[] = [];
   page.on('pageerror', (err) => errors.push(err.message));
   await page.setViewportSize({ width: 1280, height: 800 });
-  await page.goto('./#/');
-  await expect(wallSetupPanel(page)).toBeVisible();
-  await leaveWallSetup(page);
+  await gotoBlankWall(page);
+  await expect(onboardingPanel(page)).toBeVisible();
+  await closeEditWall(page);
   return errors;
 }
 
@@ -164,7 +164,7 @@ test('each wall remembers its own scale cue', async ({ page }) => {
 
   // A new wall starts without one.
   await fileCommand(page, 'New wall');
-  await leaveWallSetup(page);
+  await closeEditWall(page);
   await expect(cueLayer(page)).toHaveCount(0);
   await toggle(page, 'Person').click();
   await expect(cue(page)).toHaveAttribute('data-cue', 'person');

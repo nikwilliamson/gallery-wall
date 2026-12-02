@@ -177,7 +177,10 @@ describe('wall manager', () => {
     addFrame(store);
     const result = await walls.newWall();
     if (!result.ok) throw new Error(result.errors.join());
-    expect(result.doc).toMatchObject({ id: 'new1', name: 'Untitled wall 2', createdAt: NOW, itemOrder: [] });
+    expect(result.doc).toMatchObject({ id: 'new1', name: 'Untitled wall 2', createdAt: NOW });
+    // A new wall is the example room: its TV and no frames.
+    expect(result.doc.wall.width).toBe(inches(280));
+    expect(Object.values(result.doc.items).map((item) => item.type)).toEqual(['tv']);
     expect(store.getState().doc).toBe(result.doc);
     expect(opened).toEqual([['new1', 'new']]);
     // The first wall kept its frame; both are saved.

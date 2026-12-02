@@ -1,7 +1,7 @@
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { useId, useRef, useState, type ReactNode } from 'react';
 import { canEditFixtures } from '../interaction/selection';
-import { useWizardStore } from '../wizard/useWizardStore';
+import { useWallEditStore } from '../wallEdit/useWallEditStore';
 import { FixtureLayers, useHasFixtures } from './layers/FixtureLayers';
 import { ItemLayers, useHasItems } from './layers/ItemLayers';
 import { useLayerRowKeys } from './layers/useLayerRowKeys';
@@ -65,7 +65,7 @@ function LibraryGroup({
 
 /**
  * The left pane: the library on top, layers below. While planning the library has gallery
- * pieces (frames, canvases, mirrors) and nothing else. In wall setup it also has the wall
+ * pieces (frames, canvases, mirrors) and nothing else. In Edit wall it also has the wall
  * features (doors, windows, fixtures), first, since they are what that state is for: it is
  * the one place they are added from. The gallery pieces start folded then, to give that list
  * the room; one click unfolds them. Layers always lists both, so a wall feature can be found
@@ -73,7 +73,7 @@ function LibraryGroup({
  * the height, and layers get the rest.
  */
 export function LeftPanel() {
-  const wallSetup = useWizardStore(canEditFixtures);
+  const wallSetup = useWallEditStore(canEditFixtures);
   const hasFixtures = useHasFixtures();
   const hasItems = useHasItems();
   const layers = useRef<HTMLElement>(null);

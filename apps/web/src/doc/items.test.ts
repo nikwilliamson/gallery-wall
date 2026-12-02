@@ -116,14 +116,14 @@ describe('centre and orientation helpers', () => {
 
 describe('defaultItemRect', () => {
   it('centres on the layout area across the wall and on the centerline up it', () => {
-    // 144" wall, 3" margins: the area is centred on 72"; the centerline is 57".
-    expect(defaultItemRect(createEmptyDoc(), W, H)).toEqual(rect(inches(64), inches(47), W, H));
+    // 144" wall, 3" margins: the area is centred on 72"; the centerline is 58".
+    expect(defaultItemRect(createEmptyDoc(), W, H)).toEqual(rect(inches(64), inches(48), W, H));
   });
 
   it('holds a tall piece inside the layout area', () => {
     const doc = createEmptyDoc({ height: inches(80) });
     doc.wall = { ...doc.wall, trim: { ...doc.wall.trim, baseboard: { height: inches(6), keepOut: true } } };
-    // Area runs 9" to 77"; a 60" piece centred on 57" would reach 87", so it is held to top out at 77".
+    // Area runs 9" to 77"; a 60" piece centred on 58" would reach 88", so it is held to top out at 77".
     expect(defaultItemRect(doc, W, inches(60))).toEqual(rect(inches(64), inches(17), W, inches(60)));
   });
 
@@ -140,13 +140,25 @@ describe('defaultItemRect', () => {
   });
 
   it('does not land on a switch: it steps right until it is outside the clearance', () => {
-    const plate = createFixtureFromPreset('switch-single', { x: inches(72), y: inches(57) });
+    const plate = createFixtureFromPreset('switch-single', { x: inches(72), y: inches(58) });
     const doc = withFixtures(createEmptyDoc(), [plate]);
     const at = defaultItemRect(doc, W, H);
-    expect(at.y).toBe(inches(47));
+    expect(at.y).toBe(inches(48));
     expect(at.x).toBeGreaterThan(inches(64));
     expect(separation(at, plate.rect)).toBeGreaterThanOrEqual(doc.constraints.fixtureClearance);
     expect(separation(rect(at.x - PLACEMENT_STEP, at.y, W, H), plate.rect)).toBeLessThan(doc.constraints.fixtureClearance);
+  });
+
+  it('keeps the minimum gap from a locked piece, which is already hanging, and only steps off an unlocked one', () => {
+    const doc = createEmptyDoc();
+    const first = defaultItemRect(doc, W, H);
+    // A locked piece where the new one would go: the new one lands 2" to its right.
+    withItems(doc, [createFrame(first, { locked: true })]);
+    expect(defaultItemRect(doc, W, H)).toEqual(rect(first.x + W + doc.constraints.minGap, first.y, W, H));
+    // The same piece unlocked is only stepped off.
+    const loose = createEmptyDoc();
+    withItems(loose, [createFrame(first)]);
+    expect(defaultItemRect(loose, W, H).x).toBe(first.x + PLACEMENT_STEP);
   });
 
   it('wraps to the left of the area when everything to the right is taken', () => {
@@ -154,14 +166,14 @@ describe('defaultItemRect', () => {
     const door = createDoor(inches(63), { id: 'door', width: inches(78), casingWidth: inches(3) });
     const doc = withFixtures(createEmptyDoc(), [door]);
     const at = defaultItemRect(doc, W, H);
-    expect(at).toEqual(rect(inches(3), inches(47), W, H));
+    expect(at).toEqual(rect(inches(3), inches(48), W, H));
     expect(at.x + at.w + doc.constraints.fixtureClearance).toBeLessThanOrEqual(inches(60));
   });
 
   it('settles for being off the fixture when no spot is outside its clearance', () => {
     // A 30" wall: the area runs 3" to 27". With a switch at 22", a 16" piece fits beside it only at
     // the far left, 1 5/8" away: off the switch, but inside its 3" clearance.
-    const plate = createFixtureFromPreset('switch-single', { x: inches(22), y: inches(57) });
+    const plate = createFixtureFromPreset('switch-single', { x: inches(22), y: inches(58) });
     const doc = withFixtures(createEmptyDoc({ width: inches(30) }), [plate]);
     const at = defaultItemRect(doc, W, H);
     expect(at.x).toBe(inches(3));
@@ -172,7 +184,7 @@ describe('defaultItemRect', () => {
   it('goes at the starting spot when the whole row is covered', () => {
     const door = createDoor(inches(3), { id: 'door', width: inches(138), casingWidth: inches(3) });
     const doc = withFixtures(createEmptyDoc(), [door]);
-    expect(defaultItemRect(doc, W, H)).toEqual(rect(inches(64), inches(47), W, H));
+    expect(defaultItemRect(doc, W, H)).toEqual(rect(inches(64), inches(48), W, H));
   });
 
   it('still gives a spot on a wall too small for the piece or its margins', () => {

@@ -137,7 +137,7 @@ describe('layout session with a fake engine', () => {
         lockedLeft: 0,
         gap: inches(2),
         minGap: inches(2),
-        centerlineHeight: inches(57),
+        centerlineHeight: inches(58),
         warnings: [{ code: 'off-centerline', detail: 'moved' }],
       },
     });
@@ -457,7 +457,7 @@ describe('layout session with the real engine', () => {
     const { store, session } = setup(addFrames(doorWall(), pile(5, 5, 7)), realEngine);
     expect(await session.run(WALL, 'row', { rowAlign: 'center' })).toBe('committed');
     const centers = Object.values(store.getState().doc.items).map((item) => item.rect.y + item.rect.h / 2);
-    expect(new Set(centers)).toEqual(new Set([inches(57)]));
+    expect(new Set(centers)).toEqual(new Set([inches(58)]));
   });
 
   it('too many frames: a typed failure, nothing moved; the gap that fits then fits', async () => {

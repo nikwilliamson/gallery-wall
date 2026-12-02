@@ -5,9 +5,7 @@ import type { Sx } from '../../doc/types';
 import { checkCenterline, checkSpacing } from '../../doc/validate';
 import { setConstraints, setWallColor, setWallHeight, setWallWidth } from '../../store/actions/wall';
 import { docStore, useDocStore } from '../../store/useDocStore';
-import { Section } from './fields';
 import { FIELD_LABEL, FIELD_ROW, LengthField } from './LengthField';
-import { TrimFields } from './TrimFields';
 
 const setWidth = (width: Sx): void => setWallWidth(docStore, width);
 const setHeight = (height: Sx): void => setWallHeight(docStore, height);
@@ -55,7 +53,7 @@ function ColorField({ value, onCommit }: { value: string; onCommit: (color: stri
   );
 }
 
-/** Width and height of the wall. Shared with the wall wizard's first step. */
+/** Width and height of the wall. */
 export function WallSizeFields() {
   const wall = useDocStore((s) => s.doc.wall);
   const unit = useDocStore((s) => s.doc.displayUnit);
@@ -68,7 +66,8 @@ export function WallSizeFields() {
   );
 }
 
-function SpacingFields() {
+/** The wall's four spacing rules: minimum gap, edge margin, fixture clearance and centerline height. */
+export function SpacingFields() {
   const wall = useDocStore((s) => s.doc.wall);
   const unit = useDocStore((s) => s.doc.displayUnit);
   const c = useDocStore((s) => s.doc.constraints);
@@ -111,25 +110,8 @@ function SpacingFields() {
   );
 }
 
-/** Shown in the inspector when nothing is selected. */
-export function WallSettings() {
+/** The wall's colour, as a swatch that opens the browser's picker. */
+export function WallColorField() {
   const color = useDocStore((s) => s.doc.wall.color);
-
-  return (
-    <>
-      <section aria-labelledby="wall-settings-heading" className="flex flex-col gap-2.5 p-3">
-        <h3 id="wall-settings-heading" className="text-sm font-medium">
-          Wall settings
-        </h3>
-        <WallSizeFields />
-        <ColorField value={color} onCommit={setColor} />
-      </section>
-      <Section title="Trim">
-        <TrimFields />
-      </Section>
-      <Section title="Spacing">
-        <SpacingFields />
-      </Section>
-    </>
-  );
+  return <ColorField value={color} onCommit={setColor} />;
 }

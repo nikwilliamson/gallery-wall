@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { fileURLToPath } from 'node:url';
-import { canvasSettled, clearSavedWalls, pressAndDrag, type ScreenPoint, addWallFeature } from './helpers';
+import { canvasSettled, clearSavedWalls, pressAndDrag, type ScreenPoint, addWallFeature, gotoBlankWall } from './helpers';
 
 test.beforeEach(async ({ page }) => {
   await clearSavedWalls(page);
@@ -83,12 +83,12 @@ async function dragHandle(page: Page, name: HandleName, dxIn: number, dyIn: numb
   await pressAndDrag(page, from, { x: from.x + dxIn * scale, y: from.y - dyIn * scale });
 }
 
-/** A new wall with the wizard skipped: the plain planner, 144" x 96". */
+/** A new blank wall with onboarding skipped: the plain planner, 144" x 96". */
 async function openPlanner(page: Page): Promise<string[]> {
   const errors: string[] = [];
   page.on('pageerror', (err) => errors.push(err.message));
   await page.setViewportSize({ width: 1280, height: 720 });
-  await page.goto('./#/');
+  await gotoBlankWall(page);
   await expect(wallRect(page)).toBeVisible();
   await page.getByRole('button', { name: 'Skip setup' }).click();
   await expect(inspector(page)).toBeVisible();

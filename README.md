@@ -2,6 +2,8 @@
 
 A to-scale gallery wall planner. Describe a wall (its size, trim, doors, windows, switches and vents), add your pieces at their real sizes, and arrange them by hand or automatically until nothing collides and it looks right. It runs in the browser, keeps everything in that browser, and needs no account.
 
+A new wall opens as an example room and walks you through two steps: **Set up your room** (change the example to your wall, or start from a blank one) and **Choose your frames** (say how many of each size you have, and have them arranged for you). Both can be skipped. After that, **Edit wall** in the top bar is where the wall itself is changed: one panel with its size, trim, spacing and wall features. Doors, switches and the rest are part of the wall while you plan, and can only be moved there.
+
 **Live:** https://nikwilliamson.github.io/gallery-wall/
 
 ## Run it
@@ -37,7 +39,7 @@ apps/web            the planner (React, SVG canvas, Zustand, IndexedDB)
   src/interaction   the pointer state machine, keymap, snapping
   src/canvas        the wall drawn as SVG, in layers
   src/panels        library, layers, inspector
-  src/wizard        wall setup
+  src/wallEdit      the Edit wall panel and new-wall onboarding
   src/app           start-up, saved walls, File menu, exports
   src/worker        the engine in a Web Worker
   e2e               Playwright specs

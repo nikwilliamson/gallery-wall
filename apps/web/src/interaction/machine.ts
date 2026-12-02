@@ -14,15 +14,15 @@
  * - drag a piece to move it and, if it is selected, everything movable selected with it;
  *   with Alt held when the press starts, the drag moves copies and leaves the originals;
  * - click empty wall to clear the selection, or drag from it to draw a marquee;
- * - a wall feature outside wall setup is part of the wall (the scene has it locked): a click
+ * - a wall feature outside Edit wall is part of the wall (the scene has it locked): a click
  *   selects it, and a drag that starts on it draws a marquee as on empty wall;
  * - drag a piece out of the library onto the wall (`placingFromLibrary`);
  * - drag one of the eight handles of the one selected, unlocked gallery item to resize it
  *   (`resizing`): Shift flips the aspect lock, Alt resizes about the centre, and the size
  *   snaps to the standard sizes and the dragged edges to the smart guides.
  *
- * A move or a library drag that includes gallery items snaps to smart guides (SNAP-1): the
- * snap index is built when the drag starts, and each `move` event says how far a line
+ * A move or a library drag snaps to smart guides (SNAP-1), wall features included while the
+ * wall is open for editing: the snap index is built when the drag starts, and each `move` event says how far a line
  * pulls just then (`snap`), or that snapping is off (the modifier is held).
  */
 import type { Rect, SnapGuide } from '@salon/geometry';
@@ -135,8 +135,10 @@ export type InteractionState =
       readonly anchor: Point;
       readonly startWall: Point;
       readonly delta: Point;
-      /** What the drag snaps to, or null if it does not snap (only fixtures are moving). */
+      /** What the drag snaps to, or null if it does not snap (a door moving with something that is not one). */
       readonly snap: SnapContext | null;
+      /** `'x'`: only doors are moving, so the set snaps across the wall and never up or down. */
+      readonly snapAxes: 'x' | 'xy';
       /** The bounding box of the moving pieces where the drag started: the box that snaps. */
       readonly box: Box | null;
       /** The guides the set is on at `delta`. */
@@ -256,11 +258,11 @@ type Moving = Extract<InteractionState, { mode: 'moving' }>;
 const NO_GUIDES: readonly SnapGuide[] = [];
 
 /** The drag's offset and guides with the pointer `travel` from where it went down. */
-function dragTo(drag: Pick<Moving, 'limits' | 'anchor' | 'scene' | 'snap' | 'box'>, travel: Point, threshold: number | null | undefined): Pick<Moving, 'delta' | 'guides'> {
-  const { limits, anchor, scene, snap, box } = drag;
+function dragTo(drag: Pick<Moving, 'limits' | 'anchor' | 'scene' | 'snap' | 'snapAxes' | 'box'>, travel: Point, threshold: number | null | undefined): Pick<Moving, 'delta' | 'guides'> {
+  const { limits, anchor, scene, snap, snapAxes, box } = drag;
   const delta = dragDelta(limits, anchor, travel, scene.quantum);
   if (snap === null || box === null || threshold === null || threshold === undefined) return { delta, guides: NO_GUIDES };
-  const snapped = snapOffset(snap, box, delta, threshold, scene.quantum, limits);
+  const snapped = snapOffset(snap, box, delta, threshold, scene.quantum, limits, snapAxes);
   return { delta: snapped.offset, guides: snapped.guides };
 }
 
@@ -268,7 +270,7 @@ function dragTo(drag: Pick<Moving, 'limits' | 'anchor' | 'scene' | 'snap' | 'box
  * The drag a press turns into, or null if the pressed unit does not drag. A plain drag
  * moves every unlocked unit in the selection, and starts only from an unlocked one: a
  * locked piece selects but never moves (SEL-1), a group with a locked piece in it stays
- * whole where it is (LOCK-2), and outside wall setup the scene has every fixture locked,
+ * whole where it is (LOCK-2), and outside Edit wall the scene has every fixture locked,
  * so one selected along with gallery pieces stays behind. An Alt-drag copies every
  * gallery item and group in the selection, locked or not (the originals stay put either
  * way), and never a fixture.
@@ -296,10 +298,15 @@ function startMoving(press: Pressing, wall: Point, threshold: number | null | un
     .filter((m) => picked(m) && !carried(m))
     .map((m) => m.unit ?? m.id)
     .filter((unit, i, all) => all.indexOf(unit) === i);
-  // Snapping is for hanging pieces: a drag of fixtures alone, or one that takes a door
-  // along (which keeps to the floor, so the set does not move as one box), stays on the grid.
-  const snaps = movers.some((m) => m.kind === 'item') && movers.every((m) => m.axes === 'xy');
-  const drag = { limits, anchor, scene, snap: snaps ? snapContext(scene, ids, copy) : null, box: boundsOf(movers.map((m) => m.rect)) };
+  // A set that moves as one box snaps: gallery pieces, and wall features too (their own
+  // targets; see `snapContext`). Doors keep to the floor, so a set of doors alone snaps
+  // across the wall only, and a door moving with anything else does not move as one box:
+  // that set stays on the grid.
+  const free = movers.every((m) => m.axes === 'xy');
+  const floorOnly = movers.length > 0 && movers.every((m) => m.axes === 'x');
+  const snaps = free || floorOnly;
+  const snapAxes = floorOnly ? ('x' as const) : ('xy' as const);
+  const drag = { limits, anchor, scene, snap: snaps ? snapContext(scene, ids, copy) : null, snapAxes, box: boundsOf(movers.map((m) => m.rect)) };
   return {
     mode: 'moving',
     ids,
@@ -390,7 +397,7 @@ export function reduce(state: InteractionState, event: InteractionEvent): Reduct
           guides: NO_GUIDES,
         });
       }
-      // A fixture the scene has locked (wall setup is closed) is part of the wall: nothing
+      // A fixture the scene has locked (the wall is not open for editing) is part of the wall: nothing
       // changes yet. A release selects it as a click would; a drag draws a marquee.
       if (unitPieces(scene, target.id).some((p) => p.kind === 'fixture' && p.locked)) {
         return stay({

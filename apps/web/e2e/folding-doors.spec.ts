@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { fileURLToPath } from 'node:url';
 import { createEmptyDoc } from '../src/doc/defaults';
-import { addWallFeature, enterWallSetup, leaveWallSetup, canvasSettled, clearSavedWalls } from './helpers';
+import { addWallFeature, openEditWall, closeEditWall, canvasSettled, clearSavedWalls, gotoBlankWall, editWallPanel, onboardingPanel } from './helpers';
 
 test.beforeEach(async ({ page }) => {
   await clearSavedWalls(page);
@@ -13,7 +13,6 @@ async function screenshot(page: Page, name: string): Promise<void> {
   await page.screenshot({ path: fileURLToPath(new URL(`../../../docs/screenshots/${name}`, import.meta.url)) });
 }
 
-const wizard = (page: Page): Locator => page.getByRole('complementary', { name: 'Wall setup' });
 const inspector = (page: Page): Locator => page.getByRole('complementary', { name: 'Inspector' });
 const library = (page: Page): Locator => page.getByRole('region', { name: 'Library' });
 const fixtures = (page: Page): Locator => page.locator('svg [data-kind="fixture"]');
@@ -22,11 +21,11 @@ const wallRect = (page: Page): Locator => page.locator('svg [data-layer="wall"] 
 const undo = (page: Page): Locator => page.getByRole('button', { name: 'Undo' });
 const field = (scope: Locator, name: string): Locator => scope.getByRole('textbox', { name, exact: true });
 /**
- * Where the selected door's details are: its row in the wall features step while wall setup
- * is open (the only state a door can be changed in), the inspector, read-only, while planning.
+ * Where the selected door's details are: its row under Wall features while Edit wall is open
+ * (the only state a door can be changed in), the inspector, read-only, while planning.
  * One or the other is on screen, never both.
  */
-const details = (page: Page): Locator => wizard(page).locator('[data-added][data-selected="true"]').or(inspector(page));
+const details = (page: Page): Locator => editWallPanel(page).locator('[data-added][data-selected="true"]').or(inspector(page));
 const typeControl = (page: Page): Locator => details(page).getByRole('combobox', { name: 'Type' });
 const kindTag = (page: Page): Locator => details(page).locator('[data-part="kind"]');
 const panels = (door: Locator): Locator => door.locator('[data-part="panel"]');
@@ -42,11 +41,11 @@ async function box(locator: Locator): Promise<{ x: number; y: number; width: num
   return b;
 }
 
-/** A new wall with the wizard skipped: the plain planner. */
+/** A new blank wall with onboarding skipped: the plain planner. */
 async function openPlanner(page: Page): Promise<string[]> {
   const errors: string[] = [];
   page.on('pageerror', (err) => errors.push(err.message));
-  await page.goto('./#/');
+  await gotoBlankWall(page);
   await expect(wallRect(page)).toBeVisible();
   await page.getByRole('button', { name: 'Skip setup' }).click();
   await expect(inspector(page)).toBeVisible();
@@ -54,7 +53,7 @@ async function openPlanner(page: Page): Promise<string[]> {
   return errors;
 }
 
-/** Adds a wall feature from the library. The list is only there in wall setup: enter it first. */
+/** Adds a wall feature from the library. The list is only there while Edit wall is open: open it first. */
 const addFromLibrary = (page: Page, feature: string): Promise<void> =>
   library(page).locator(`[data-feature="${feature}"]`).click();
 
@@ -67,7 +66,7 @@ async function doorFields(page: Page): Promise<Record<string, string>> {
 
 test('a single folding door from the library is 30" × 80" and drawn as two panels', async ({ page }) => {
   const errors = await openPlanner(page);
-  await enterWallSetup(page);
+  await openEditWall(page);
   const entry = library(page).locator('[data-feature="folding-door"]');
   await expect(entry).toContainText('Single folding door');
   await expect(entry.locator('[data-part="size"]')).toHaveText('30" × 80"');
@@ -112,7 +111,7 @@ test('a single folding door from the library is 30" × 80" and drawn as two pane
 
 test('double folding doors from the library are 60" × 80" and drawn as four panels meeting in the middle', async ({ page }) => {
   const errors = await openPlanner(page);
-  await enterWallSetup(page);
+  await openEditWall(page);
   const entry = library(page).locator('[data-feature="double-folding-door"]');
   await expect(entry).toContainText('Double folding doors');
   await expect(entry.locator('[data-part="size"]')).toHaveText('60" × 80"');
@@ -143,13 +142,11 @@ test('double folding doors from the library are 60" × 80" and drawn as four pan
   expect(errors).toEqual([]);
 });
 
-test('the wall wizard offers both folding doors after the door', async ({ page }) => {
-  await page.goto('./#/');
-  const w = wizard(page);
-  await expect(w).toBeVisible();
-  await w.getByRole('button', { name: 'Next' }).click();
-  await w.getByRole('button', { name: 'Next' }).click();
-  // The wizard's add list is the library's "Wall features", there while wall setup is open.
+test('onboarding’s room step offers both folding doors after the door', async ({ page }) => {
+  // A new wall opens in onboarding, on the step where wall features are added: no steps to click through.
+  const w = await gotoBlankWall(page);
+  await expect(w.getByRole('heading', { name: 'Set up your room' })).toBeVisible();
+  // The add list is the library's "Wall features", there while the wall is open for editing.
   const entries = library(page).getByRole('list', { name: 'Wall features' }).locator('[data-feature] > span:first-child');
   expect((await entries.allTextContents()).slice(0, 4)).toEqual(['Door', 'Single folding door', 'Double folding doors', 'Window']);
 
@@ -165,13 +162,13 @@ test('the wall wizard offers both folding doors after the door', async ({ page }
   await single.getByRole('button', { name: 'Folding door', exact: true }).click();
   await expect(field(single, 'Left edge, from left wall')).toHaveValue('6 1/4"');
   await expect(w.getByRole('combobox', { name: 'Type' })).toHaveValue('folding');
-  await w.getByRole('button', { name: 'Next' }).click();
-  await expect(w.getByText('Folding door, Folding doors')).toBeVisible();
+  // Both are listed, by name and kind.
+  await expect(w.getByRole('list', { name: 'On this wall' }).locator('[data-part="kind"]')).toHaveText(['Folding door', 'Folding doors']);
 });
 
 test('changing a hinged door to folding keeps its size and position, and one undo restores it', async ({ page }) => {
   const errors = await openPlanner(page);
-  await enterWallSetup(page);
+  await openEditWall(page);
   await addFromLibrary(page, 'door');
   const door = fixtures(page);
   const opening = door.locator('[data-part="opening"]');
@@ -256,7 +253,7 @@ test('a frame inside a folding door’s clearance is amber and one overlapping i
 
 test('a folding door keeps its style across a reload', async ({ page }) => {
   const errors = await openPlanner(page);
-  await enterWallSetup(page);
+  await openEditWall(page);
   await addFromLibrary(page, 'door');
   await addFromLibrary(page, 'folding-door');
   await addFromLibrary(page, 'door');
@@ -268,7 +265,8 @@ test('a folding door keeps its style across a reload', async ({ page }) => {
 
   await page.reload();
   await expect(fixtures(page)).toHaveCount(3);
-  await expect(wizard(page)).toHaveCount(0);
+  await expect(editWallPanel(page)).toHaveCount(0);
+  await expect(onboardingPanel(page)).toHaveCount(0);
   await expect(page.getByRole('alert')).toHaveCount(0);
   expect(await styles()).toEqual(['hinged', 'folding', 'double-folding']);
   await expect(panels(fixtures(page).nth(1))).toHaveCount(2);
@@ -316,9 +314,10 @@ test('a wall saved before doors had a style still loads, with a hinged door', as
   page.on('pageerror', (err) => errors.push(err.message));
   await page.goto('./#/');
   await expect(wallRect(page)).toBeVisible();
-  // Loaded, not replaced by a fresh wall: no notice, no wizard, and the door is there.
+  // Loaded, not replaced by a fresh wall: no notice, no onboarding, and the door is there.
   await expect(page.getByRole('alert')).toHaveCount(0);
-  await expect(wizard(page)).toHaveCount(0);
+  await expect(editWallPanel(page)).toHaveCount(0);
+  await expect(onboardingPanel(page)).toHaveCount(0);
   const door = fixtures(page);
   await expect(door).toHaveCount(1);
   await expect(door).toHaveAttribute('data-door-style', 'hinged');
@@ -335,11 +334,11 @@ test('a wall saved before doors had a style still loads, with a hinged door', as
 
 test('hinged, folding and double folding doors are told apart on one wall', async ({ page }) => {
   const errors = await openPlanner(page);
-  await type(field(inspector(page), 'Width'), "16'");
+  const wall16 = await openEditWall(page);
+  await type(field(wall16, 'Width'), "16'");
   await expect(page.getByTestId('wall-size')).toHaveText('192" × 96"');
   await canvasSettled(page);
 
-  await enterWallSetup(page);
   await addFromLibrary(page, 'door');
   await addFromLibrary(page, 'folding-door');
   await addFromLibrary(page, 'double-folding-door');
@@ -348,7 +347,7 @@ test('hinged, folding and double folding doors are told apart on one wall', asyn
   await type(field(details(page), 'Left edge, from left wall'), '66');
   await fixtures(page).nth(2).locator('[data-part="opening"]').click({ position: { x: 6, y: 6 } });
   await type(field(details(page), 'Left edge, from left wall'), '118');
-  await leaveWallSetup(page);
+  await closeEditWall(page);
 
   // Nothing selected, so the picture is of the wall alone.
   const wall = await box(wallRect(page));

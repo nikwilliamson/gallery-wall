@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { canvasSettled, clearSavedWalls } from './helpers';
+import { canvasSettled, clearSavedWalls, gotoBlankWall } from './helpers';
 
 /**
  * Symmetric (M1.13, LAYOUT-6): matching pairs mirrored either side of a center line with the
@@ -58,7 +58,7 @@ async function openWall(page: Page, sizes: readonly string[]): Promise<string[]>
     if (msg.type() === 'error' && msg.text().includes('Auto-distribute')) errors.push(msg.text());
   });
   await page.setViewportSize({ width: 1280, height: 800 });
-  await page.goto('./#/');
+  await gotoBlankWall(page);
   await expect(wallRect(page)).toBeVisible();
   await page.getByRole('button', { name: 'Skip setup' }).click();
   await expect(inspector(page)).toBeVisible();

@@ -50,7 +50,7 @@ export const DEFAULT_CONSTRAINTS: Constraints = {
   minGap: inches(2),
   edgeMargin: inches(3),
   fixtureClearance: inches(3),
-  centerlineHeight: inches(57),
+  centerlineHeight: inches(58),
 };
 
 /**

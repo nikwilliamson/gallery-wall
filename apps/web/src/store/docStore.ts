@@ -48,6 +48,12 @@ export interface DocState {
   commit(label: string, recipe: (draft: Draft<WallDoc>) => void, options?: CommitOptions): void;
   undo(): void;
   redo(): void;
+  /**
+   * Folds the last `count` undo steps into one, under `label`: one Undo then takes all of
+   * them back, and one Redo puts them all on again. The doc is not touched. Does nothing
+   * with fewer than two steps asked for, or fewer than `count` on the stack.
+   */
+  mergeLast(count: number, label: string): void;
   /** Swaps in another doc (load, import, new) and clears both history stacks. */
   replaceDoc(doc: WallDoc): void;
 }
@@ -141,6 +147,19 @@ export function createDocStore(initial: WallDoc, deps: DocStoreDeps = {}): DocSt
       });
     },
 
+    mergeLast(count, label) {
+      const { undoStack } = get();
+      if (!Number.isInteger(count) || count < 2 || undoStack.length < count) return;
+      const tail = undoStack.slice(-count);
+      const entry: HistoryEntry = {
+        label,
+        patches: tail.flatMap((e) => e.patches),
+        // Undone in reverse: the last step's inverse first.
+        inversePatches: [...tail].reverse().flatMap((e) => e.inversePatches),
+      };
+      open = null;
+      set({ undoStack: [...undoStack.slice(0, -count), entry] });
+    },
     replaceDoc(doc) {
       open = null;
       set({

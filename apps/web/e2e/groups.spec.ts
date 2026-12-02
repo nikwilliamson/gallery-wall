@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { fileURLToPath } from 'node:url';
-import { canvasSettled, clearSavedWalls, pressAndDrag, seedWall, type ScreenPoint, type SeedFrame } from './helpers';
+import { canvasSettled, clearSavedWalls, pressAndDrag, seedWall, type ScreenPoint, type SeedFrame, gotoBlankWall } from './helpers';
 
 test.beforeEach(async ({ page }) => {
   await clearSavedWalls(page);
@@ -122,7 +122,7 @@ async function openWall(page: Page, frames: readonly SeedFrame[]): Promise<strin
     if (msg.type() === 'error' && msg.text().includes('Auto-distribute')) errors.push(msg.text());
   });
   await page.setViewportSize({ width: 1280, height: 800 });
-  await page.goto('./#/');
+  await gotoBlankWall(page);
   await expect(wallRect(page)).toBeVisible();
   await page.getByRole('button', { name: 'Skip setup' }).click();
   await expect(inspector(page)).toBeVisible();

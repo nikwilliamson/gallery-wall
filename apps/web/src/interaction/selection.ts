@@ -172,23 +172,24 @@ export function selectedFixtureIds(doc: WallDoc, selection: readonly string[]): 
 }
 
 /**
- * Whether the planner is in wall setup. The wall wizard's store is one of these; nothing
- * here knows about the wizard beyond that. It is UI state: never saved, never an undo step.
+ * Whether the wall itself is open for editing. The wall-edit store (`wallEdit/wallEditStore.ts`)
+ * is one of these: `open` is true in Edit wall and on onboarding's room step. Nothing here
+ * knows more about those panels than that. It is UI state: never saved, never an undo step.
  */
-export interface WallSetupState {
-  /** True while the wall setup panel is open. */
+export interface WallEditAccess {
+  /** True while Edit wall, or onboarding's room step, is showing. */
   readonly open: boolean;
 }
 
-/** The planning state: wall setup is closed. */
-export const PLANNING: WallSetupState = { open: false };
-/** Wall setup is open. */
-export const WALL_SETUP: WallSetupState = { open: true };
+/** The planning state: the wall is not open for editing. */
+export const PLANNING: WallEditAccess = { open: false };
+/** The wall is open for editing. */
+export const EDITING_WALL: WallEditAccess = { open: true };
 
 /**
  * THE rule for wall features (doors, windows, switches, vents, custom fixtures: every
  * `Fixture`): they are part of the wall, so they can be added, moved, resized, restyled,
- * renamed and removed only while wall setup is open. In planning they are locked. They can
+ * renamed and removed only while the wall is open for editing. In planning they are locked. They can
  * still be selected and read, and a choice that moves nothing (the position reference) is
  * still allowed.
  *
@@ -197,16 +198,16 @@ export const WALL_SETUP: WallSetupState = { open: true };
  * inspector's fields and the library. Undo and redo do not ask: stepping back through
  * earlier fixture edits while planning is history, not editing.
  */
-export function canEditFixtures(setup: WallSetupState): boolean {
+export function canEditFixtures(setup: WallEditAccess): boolean {
   return setup.open;
 }
 
 /**
  * Whether a move may move the item or fixture `id`: a gallery item unless it is
  * effectively locked (its own lock, or a locked group around it; LOCK-1, LOCK-2), a
- * fixture only in wall setup. False for an id the doc does not have.
+ * fixture only in Edit wall. False for an id the doc does not have.
  */
-export function isPieceMovable(doc: WallDoc, setup: WallSetupState, id: string): boolean {
+export function isPieceMovable(doc: WallDoc, setup: WallEditAccess, id: string): boolean {
   if (Object.hasOwn(doc.items, id)) return !isEffectivelyLocked(doc, id);
   return doc.fixtures[id as FixtureId] !== undefined && canEditFixtures(setup);
 }
@@ -215,9 +216,9 @@ export function isPieceMovable(doc: WallDoc, setup: WallSetupState, id: string):
  * The items and fixtures a move of `selection` moves, in selection order. A selected
  * group gives all its leaves, or none of them when any one is effectively locked: a group
  * moves rigidly or not at all. A selected item moves unless it is effectively locked, and
- * a fixture only in wall setup. No id comes out twice.
+ * a fixture only in Edit wall. No id comes out twice.
  */
-export function movableIds(doc: WallDoc, selection: readonly string[], setup: WallSetupState): Array<ItemId | FixtureId> {
+export function movableIds(doc: WallDoc, selection: readonly string[], setup: WallEditAccess): Array<ItemId | FixtureId> {
   const out: Array<ItemId | FixtureId> = [];
   const seen = new Set<string>();
   const add = (id: ItemId | FixtureId): void => {
@@ -238,14 +239,14 @@ export function movableIds(doc: WallDoc, selection: readonly string[], setup: Wa
 
 /**
  * The part of a selection that Delete removes, as the items and fixtures that go: what a
- * move would move. Locked items, groups a lock holds, and fixtures outside wall setup stay.
+ * move would move. Locked items, groups a lock holds, and fixtures outside Edit wall stay.
  */
-export function removableIds(doc: WallDoc, selection: readonly string[], setup: WallSetupState): Array<ItemId | FixtureId> {
+export function removableIds(doc: WallDoc, selection: readonly string[], setup: WallEditAccess): Array<ItemId | FixtureId> {
   return movableIds(doc, selection, setup);
 }
 
-/** The selected fixtures that stay as they are because wall setup is closed. Empty in wall setup. */
-export function lockedFixtureIds(doc: WallDoc, selection: readonly string[], setup: WallSetupState): FixtureId[] {
+/** The selected fixtures that stay as they are because the wall is not open for editing. Empty while it is. */
+export function lockedFixtureIds(doc: WallDoc, selection: readonly string[], setup: WallEditAccess): FixtureId[] {
   return canEditFixtures(setup) ? [] : selectedFixtureIds(doc, selection);
 }
 

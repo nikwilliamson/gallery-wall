@@ -130,7 +130,7 @@ export const CUSTOM_FIXTURE_SIZE: Sx = inches(6);
 
 export const CUSTOM_FIXTURE_NAMES = { rect: 'Custom rectangle', circle: 'Custom circle' } as const;
 
-/** Everything the library and the wall wizard offer to add, in display order. */
+/** Everything the library offers to add while the wall is open for editing, in display order. */
 export type WallFeatureId =
   | 'door'
   | 'folding-door'

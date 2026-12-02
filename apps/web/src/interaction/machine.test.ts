@@ -486,7 +486,7 @@ describe('placePosition', () => {
 
 describe('interaction machine: snapping', () => {
   /** The scene above with something to snap to: a 32-unit standard gap and a centerline at 912. */
-  const snappy: Scene = { ...scene, snap: { fixtures: [], layoutArea: null, centerlineHeight: sx(912), minGap: sx(32) } };
+  const snappy: Scene = { ...scene, snap: { fixtures: [], layoutArea: null, centerlineHeight: sx(912), minGap: sx(32), fixtureClearance: sx(48) } };
   /** A move that also says how far a guide pulls (wall units), or null for "the modifier is held". */
   const moveSnap = (dx: number, dy: number, snap: number | null): InteractionEvent => ({
     type: 'move',
@@ -537,8 +537,9 @@ describe('interaction machine: snapping', () => {
     expect(state).toMatchObject({ copy: true, delta: { x: 400, y: 0 } });
   });
 
-  it('leaves a drag of fixtures, or one that takes a door along, on the grid', () => {
-    expect(run([down('switch', [], {}, snappy), moveSnap(784, 0, 6)]).state).toMatchObject({ snap: null, delta: { x: 196, y: 0 } });
+  it('leaves a drag that takes a door along with something else on the grid; fixtures alone have a context of their own', () => {
+    // Nothing is in reach of the switch 196 to the right, so it stays where the grid puts it; what it would snap to is tested below.
+    expect(run([down('switch', [], {}, snappy), moveSnap(784, 0, 6)]).state).toMatchObject({ snap: { subject: { kind: 'feature' } }, delta: { x: 196, y: 0 } });
     expect(run([down('a', ['a', 'door'], {}, snappy), moveSnap(784, 0, 6)]).state).toMatchObject({ snap: null, delta: { x: 196, y: 0 } });
   });
 
@@ -568,7 +569,7 @@ describe('interaction machine: snapping', () => {
 describe('interaction machine: resizing', () => {
   /** `a` is 100 x 100 at (100, 200). A frame: locked by default, 1" floor, standard sizes. */
   const piece: ResizePiece = { rect: rect(100, 200, 100, 100), lockByDefault: true, uniform: false, min: { w: 16, h: 16 }, standardSizes: true };
-  const snappy: Scene = { ...scene, snap: { fixtures: [], layoutArea: null, centerlineHeight: sx(912), minGap: sx(32) } };
+  const snappy: Scene = { ...scene, snap: { fixtures: [], layoutArea: null, centerlineHeight: sx(912), minGap: sx(32), fixtureClearance: sx(48) } };
   const grab = (handle: Handle, id = 'a', on: Scene = scene, held: ResizePiece = piece): InteractionEvent => ({
     type: 'down',
     screen: { x: 50, y: 50 },
@@ -663,7 +664,7 @@ describe('interaction machine: resizing', () => {
   });
 });
 
-describe('interaction machine: wall features outside wall setup', () => {
+describe('interaction machine: wall features outside Edit wall', () => {
   /** The same wall as the planner sees it while planning: `sceneOf` has every fixture locked. */
   const planning: Scene = { ...scene, pieces: scene.pieces.map((p) => (p.kind === 'fixture' ? { ...p, locked: true } : p)) };
   const press = (target: string | null, selection: readonly string[] = [], m: Partial<Mods> = {}): InteractionEvent => down(target, selection, m, planning);
@@ -703,8 +704,8 @@ describe('interaction machine: wall features outside wall setup', () => {
     const moved = run([press('a', ['a', 'c', 'switch', 'door']), moveBy(80, -40)]);
     expect(moved.state).toMatchObject({ mode: 'moving', ids: ['a', 'c'], floorBound: [], delta: { x: 20, y: 10 } });
     expect(run([up], moved.state).effects).toEqual([{ type: 'move', ids: ['a', 'c'], delta: { x: 20, y: 10 } }]);
-    // With the door left out the set is one box again, so it snaps (in wall setup a door in the set keeps it to the grid).
-    const snappy: Scene = { ...planning, snap: { fixtures: [], layoutArea: null, centerlineHeight: sx(912), minGap: sx(32) } };
+    // With the door left out the set is one box again, so it snaps (in Edit wall a door in the set keeps it to the grid).
+    const snappy: Scene = { ...planning, snap: { fixtures: [], layoutArea: null, centerlineHeight: sx(912), minGap: sx(32), fixtureClearance: sx(48) } };
     expect(run([down('a', ['a', 'door'], {}, snappy), moveBy(80, 0)]).state).toMatchObject({ mode: 'moving', ids: ['a'], snap: expect.anything() });
     expect(run([down('a', ['a', 'door'], {}, { ...snappy, pieces: scene.pieces }), moveBy(80, 0)]).state).toMatchObject({ mode: 'moving', ids: ['a', 'door'], snap: null });
   });
@@ -712,6 +713,54 @@ describe('interaction machine: wall features outside wall setup', () => {
   it('an Alt-drag from one copies nothing, and one from a gallery piece never copies it', () => {
     expect(run([press('switch', ['a', 'switch'], { alt: true }), moveBy(80, 0), up]).effects.some((e) => e.type === 'duplicate')).toBe(false);
     expect(run([press('a', ['a', 'switch'], { alt: true }), moveBy(80, 0), up]).effects).toEqual([{ type: 'duplicate', ids: ['a'], delta: { x: 20, y: 0 } }]);
+  });
+});
+
+describe('interaction machine: wall features snap while the wall is open for editing', () => {
+  /** The scene as it is in Edit wall (fixtures unlocked), with something to snap to. */
+  const editing: Scene = { ...scene, snap: { fixtures: [], layoutArea: null, centerlineHeight: sx(912), minGap: sx(32), fixtureClearance: sx(48) } };
+  const press = (target: string, selection: readonly string[] = [target]): InteractionEvent => down(target, selection, {}, editing);
+  /** A move `dx, dy` wall units from the press, saying how far a guide pulls, or null for "the modifier is held". */
+  const moveSnap = (dx: number, dy: number, snap: number | null): InteractionEvent => ({
+    type: 'move',
+    screen: { x: 50 + 4 * dx, y: 50 - 4 * dy },
+    wall: { x: 110 + dx, y: 210 + dy },
+    snap,
+  });
+
+  it('a dragged switch snaps to a piece’s edge and shows the guide; Cmd/Ctrl keeps it to the grid', () => {
+    // The switch (220..260 across) dragged 36 right: its right edge is 4 short of `b`'s left edge (300).
+    const { state } = run([press('switch'), moveSnap(36, 0, 6)]);
+    expect(state).toMatchObject({ mode: 'moving', ids: ['switch'], snapAxes: 'xy', delta: { x: 40, y: 0 } });
+    if (state.mode !== 'moving') throw new Error('not moving');
+    expect(state.snap?.subject).toEqual({ kind: 'feature', casing: 0 });
+    // To a wall feature, a piece is an edges-only source: the index calls that 'fixture-edge'.
+    expect(state.guides.map((g) => `${g.axis}:${g.kind}:${g.pos2}`)).toContain('x:fixture-edge:600');
+    expect(reduce(state, moveSnap(36, 0, null)).state).toMatchObject({ delta: { x: 36, y: 0 }, guides: [] });
+    expect(run([up], state).effects).toEqual([{ type: 'move', ids: ['switch'], delta: { x: 40, y: 0 } }]);
+  });
+
+  it('a switch snaps to another feature’s edge, and never to a standard gap from a piece', () => {
+    // 936 right: the switch's right edge is 4 short of the door opening's left edge (1200).
+    const beside = run([press('switch'), moveSnap(936, 0, 6)]).state;
+    expect(beside).toMatchObject({ delta: { x: 940, y: 0 } });
+    if (beside.mode !== 'moving') throw new Error('not moving');
+    expect(beside.guides.map((g) => `${g.axis}:${g.kind}:${g.pos2}`)).toContain('x:edge:2400');
+    // 6 right: its right edge (266) is 2 short of the standard gap from `b` (268). A piece would stick there; a wall feature does not.
+    const near = run([press('switch'), moveSnap(6, 0, 3)]).state;
+    expect(near).toMatchObject({ delta: { x: 6, y: 0 } });
+    if (near.mode !== 'moving') throw new Error('not moving');
+    expect(near.guides.some((g) => g.kind === 'gap')).toBe(false);
+  });
+
+  it('a door snaps across the wall only, and a door moving with something else stays on the grid', () => {
+    // The door (1200..1680) dragged 596 left and 50 up: its left edge is 4 right of `c`'s right edge (600), and it stays on the floor.
+    const { state } = run([press('door'), moveSnap(-596, 50, 6)]);
+    expect(state).toMatchObject({ mode: 'moving', ids: ['door'], floorBound: ['door'], snapAxes: 'x', delta: { x: -600, y: 0 } });
+    if (state.mode !== 'moving') throw new Error('not moving');
+    expect(state.guides.length).toBeGreaterThan(0);
+    expect(state.guides.every((g) => g.axis === 'x')).toBe(true);
+    expect(run([press('door', ['door', 'switch']), moveSnap(20, 0, 6)]).state).toMatchObject({ mode: 'moving', ids: ['switch', 'door'], snap: null });
   });
 });
 

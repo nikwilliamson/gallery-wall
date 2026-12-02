@@ -5,7 +5,7 @@
  */
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { addWallFeature, clearSavedWalls, enterWallSetup, fileCommand, leaveWallSetup, openFileMenu, wallSetupPanel } from './helpers';
+import { addWallFeature, clearSavedWalls, closeEditWall, editWallPanel, fileCommand, gotoBlankWall, onboardingPanel, openEditWall, openFileMenu } from './helpers';
 
 // Menus and dialogs fade in. With motion reduced they are at full strength at once, so axe never
 // measures a colour halfway through a fade.
@@ -43,11 +43,11 @@ async function audit(page: Page, state: string): Promise<void> {
 
 /** A set-up wall with a door and a switch, four frames (two of them overlapping), one selected. */
 async function openPlannerWithPieces(page: Page): Promise<void> {
-  await page.goto('./#/');
-  await expect(wallSetupPanel(page)).toBeVisible();
+  await gotoBlankWall(page);
+  await expect(onboardingPanel(page)).toBeVisible();
   await addWallFeature(page, 'door');
   await addWallFeature(page, 'switch-single');
-  await leaveWallSetup(page);
+  await closeEditWall(page);
   const left = page.getByRole('textbox', { name: 'Left edge, from left wall' });
   for (const [i, x] of [60, 80, 100].entries()) {
     await library(page).locator('[data-piece="frame:8x10"]').click();
@@ -66,34 +66,60 @@ test('axe: the planner with a few pieces, one selected and two colliding', async
   await page.getByRole('radio', { name: 'Person' }).click();
   await expect(page.locator('svg [data-layer="scale-cue"]')).toHaveCount(1);
   await audit(page, 'the planner');
-  // Nothing selected: the wall's own settings and the full arrange panel.
+  // Nothing selected: the wall's summary and the full arrange panel.
   await page.getByTestId('canvas').focus();
   await page.keyboard.press('Escape');
-  await expect(page.getByRole('heading', { name: 'Wall settings' })).toBeVisible();
+  await expect(page.getByTestId('wall-summary')).toBeVisible();
   await audit(page, 'the planner, nothing selected');
 });
 
-test('axe: a brand-new wall in wall setup, on each of its steps', async ({ page }) => {
+test('axe: a brand-new wall in onboarding, on both of its steps', async ({ page }) => {
+  // The wall a first visit really opens: the example room, with its features and its TV.
   await page.goto('./#/');
-  const panel = wallSetupPanel(page);
-  await expect(panel).toBeVisible();
-  await audit(page, 'wall setup, size');
-  await panel.getByRole('button', { name: 'Next' }).click();
-  await panel.getByRole('checkbox', { name: 'Baseboard', exact: true }).check();
-  await audit(page, 'wall setup, trim');
-  await panel.getByRole('button', { name: 'Next' }).click();
-  await addWallFeature(page, 'door');
-  await addWallFeature(page, 'vent-supply');
+  const panel = onboardingPanel(page);
+  await expect(panel.getByRole('heading', { name: 'Set up your room' })).toBeVisible();
+  await audit(page, 'onboarding, the room');
+  // A feature selected, so its fields are unfolded; trim switched on; and an error showing.
+  await panel.getByRole('group', { name: 'Door', exact: true }).getByRole('button', { name: 'Door', exact: true }).click();
   await expect(panel.locator('[data-selected="true"]')).toHaveCount(1);
-  await audit(page, 'wall setup, wall features');
-  await panel.getByRole('button', { name: 'Next' }).click();
-  await audit(page, 'wall setup, summary');
+  await panel.getByRole('checkbox', { name: 'Crown', exact: true }).check();
+  await panel.getByRole('region', { name: 'Size' }).getByRole('textbox', { name: 'Width', exact: true }).fill('-3');
+  await panel.getByRole('region', { name: 'Size' }).getByRole('textbox', { name: 'Width', exact: true }).press('Enter');
+  await expect(panel.getByRole('alert')).toBeVisible();
+  await audit(page, 'onboarding, the room with a feature selected and an error');
+  await panel.getByRole('region', { name: 'Size' }).getByRole('textbox', { name: 'Width', exact: true }).press('Escape');
+
+  // The confirmation before a changed wall is replaced by a starting point.
+  await panel.getByRole('button', { name: 'Start from a blank wall' }).click();
+  await expect(page.getByRole('alertdialog')).toBeVisible();
+  await audit(page, 'onboarding, the start-again confirmation');
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Cancel' }).click();
+  await expect(page.getByRole('alertdialog')).toHaveCount(0);
+
+  await panel.getByRole('button', { name: 'Next: choose your frames' }).click();
+  await expect(panel.getByRole('heading', { name: 'Choose your frames' })).toBeVisible();
+  await audit(page, 'onboarding, the frames, nothing chosen');
+  // Some chosen, one turned, a custom size, the other kinds unfolded, and over the cap so its message shows.
+  const row = (name: string): Locator => panel.getByRole('group', { name, exact: true });
+  for (const name of ['5 × 7 frame', '8 × 10 frame', '11 × 14 frame']) {
+    await row(name).getByRole('textbox', { name: 'Quantity' }).fill('20');
+  }
+  await row('11 × 14 frame').getByRole('button', { name: 'Landscape' }).click();
+  await panel.getByRole('button', { name: 'Add custom size' }).click();
+  await panel.getByRole('button', { name: 'More pieces' }).click();
+  await expect(panel.getByRole('group', { name: 'Round mirror', exact: true })).toBeVisible();
+  await expect(panel.getByTestId('picker-problem')).toBeVisible();
+  await audit(page, 'onboarding, the frames, filled in and over the cap');
 });
 
-test('axe: wall setup reopened on a wall with pieces', async ({ page }) => {
+test('axe: Edit wall opened on a wall with pieces', async ({ page }) => {
   await openPlannerWithPieces(page);
-  await enterWallSetup(page);
-  await audit(page, 'wall setup over a planned wall');
+  const panel = await openEditWall(page);
+  await audit(page, 'Edit wall over a planned wall, a piece selected');
+  // With a wall feature selected: its row unfolded to every field.
+  await panel.getByRole('group', { name: 'Single switch', exact: true }).getByRole('button', { name: 'Single switch', exact: true }).click();
+  await expect(panel.locator('[data-selected="true"]')).toHaveCount(1);
+  await audit(page, 'Edit wall, a wall feature selected');
 });
 
 test('axe: the File menu, its list of walls, and its dialogs', async ({ page }) => {
@@ -146,19 +172,22 @@ test('the page has its landmarks and headings', async ({ page }) => {
   await expect(page.getByRole('img', { name: /^Untitled wall: wall 144" wide by 96" high, 4 pieces, \d with a collision warning$/ })).toBeVisible();
   await expect(page.getByRole('group', { name: 'Wall canvas' })).toHaveAccessibleDescription(/listed in the Layers panel/);
 
-  await enterWallSetup(page, { step: 'first' });
-  await expect(page.getByRole('complementary', { name: 'Wall setup' })).toHaveCount(1);
-  await expect(page.getByRole('heading', { name: 'Wall setup', level: 2 })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'How big is the wall?', level: 3 })).toBeFocused();
+  // Edit wall takes the inspector's place: one landmark, its heading focused, and a heading for each block of controls.
+  await openEditWall(page);
+  await expect(editWallPanel(page)).toHaveCount(1);
+  await expect(page.getByRole('complementary', { name: 'Inspector' })).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Edit wall', level: 2 })).toBeFocused();
+  for (const name of ['Size', 'Trim', 'Spacing', 'Wall features']) await expect(editWallPanel(page).getByRole('heading', { name, exact: true, level: 3 })).toBeVisible();
+  await closeEditWall(page);
 });
 
 test('Tab reaches every control in reading order, and each shows where focus is', async ({ page }) => {
   await openPlannerWithPieces(page);
   // Start from the top of the page.
-  // Nothing selected, so the inspector shows the whole arrange panel and the wall's settings.
+  // Nothing selected, so the inspector shows the whole arrange panel and the wall's summary.
   await page.getByTestId('canvas').focus();
   await page.keyboard.press('Escape');
-  await expect(page.getByRole('heading', { name: 'Wall settings' })).toBeVisible();
+  await expect(page.getByTestId('wall-summary')).toBeVisible();
   const file = page.getByRole('banner').getByRole('button', { name: 'File' });
   await file.focus();
   // Arrive at it by keyboard, as a keyboard user does: a focus set by script shows no ring.
@@ -198,7 +227,7 @@ test('Tab reaches every control in reading order, and each shows where focus is'
   expect(seen.filter((s) => !s.ring)).toEqual([]);
   // The stops that matter are all there.
   const names = seen.map((s) => s.name);
-  for (const expected of ['File', 'Wall name', 'Wall setup', 'Arrange automatically', 'Undo', 'Imperial', 'Portrait', 'Wall canvas', 'Person', 'Zoom in', 'Fit wall to view', 'Salon']) {
+  for (const expected of ['File', 'Wall name', 'Edit wall', 'Arrange automatically', 'Undo', 'Imperial', 'Portrait', 'Wall canvas', 'Person', 'Zoom in', 'Fit wall to view', 'Salon']) {
     expect(names, expected).toContain(expected);
   }
   // Each piece's row, and its lock, in Layers.

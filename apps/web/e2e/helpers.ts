@@ -3,8 +3,8 @@ import { expect, type Locator, type Page } from '@playwright/test';
 /**
  * Waits until the wall has been fitted to the canvas pane as it is now.
  *
- * The pane changes width when the wall wizard closes (the wizard column is wider than the
- * inspector's), and the canvas only hears about that from its ResizeObserver, a frame
+ * The pane changes width when Edit wall or onboarding closes (their column is wider than
+ * the inspector's), and the canvas only hears about that from its ResizeObserver, a frame
  * later. A test that measures the wall straight after "Skip setup" can catch the frame in
  * between, with the wall still fitted to the old pane, and then click or scroll at a point
  * that is no longer where it measured. The `<svg>` is sized from the measured pane, so the
@@ -138,60 +138,122 @@ export async function seedWall(page: Page, frames: readonly SeedFrame[], fixture
   );
 }
 
-/** The wall setup panel, which has the inspector's place while the planner is in wall setup. */
-export const wallSetupPanel = (page: Page): Locator => page.getByRole('complementary', { name: 'Wall setup' });
+/** The Edit wall panel, which has the inspector's place while the wall is being edited: every wall control in one column. */
+export const editWallPanel = (page: Page): Locator => page.getByRole('complementary', { name: 'Edit wall' });
 
-/** The top bar's "Wall setup" button. Exact, so it is never "Edit in wall setup" in the inspector. */
-export const wallSetupButton = (page: Page): Locator => page.getByRole('banner').getByRole('button', { name: 'Wall setup', exact: true });
+/** The onboarding panel, which a wall made in this visit opens in: "Set up your room", then "Choose your frames". */
+export const onboardingPanel = (page: Page): Locator => page.getByRole('complementary', { name: 'New wall' });
+
+/** The top bar's "Edit wall" button. Scoped to the top bar, so it is never the inspector's own "Edit wall". */
+export const editWallButton = (page: Page): Locator => page.getByRole('banner').getByRole('button', { name: 'Edit wall', exact: true });
+
+/** The wall's surface as drawn: its `width` and `height` attributes are the wall's size in sixteenths of an inch. */
+const wallSurface = (page: Page): Locator => page.locator('svg [data-layer="wall"] [data-part="surface"]');
 
 /**
- * Puts the planner in wall setup, the only state in which wall features (doors, windows,
- * switches, vents…) can be added, moved, edited or removed, and returns its panel. It opens
- * from the top bar if it is not open already, and by default goes on to the wall features
- * step, where the selected feature's fields are; `step: 'first'` stays where it opened.
- * The canvas is a little narrower beside the panel: this waits for the wall to be re-fitted.
+ * With onboarding's first step showing: switches the new wall from the example room to the
+ * blank 12' × 8' wall, by the panel's own "Start from a blank wall" button, and waits for
+ * the wall to be redrawn and re-fitted. Onboarding stays open, on its first step, where wall
+ * features can be added. Nothing has been changed yet, so there is no confirmation.
+ *
+ * This is how the specs written for a 144" × 96" wall get one: through the UI, the way a
+ * person would, with no switch in the app for tests.
  */
-export async function enterWallSetup(page: Page, options: { step?: 'features' | 'first' } = {}): Promise<Locator> {
-  const panel = wallSetupPanel(page);
-  if ((await panel.count()) === 0) await wallSetupButton(page).click();
+export async function startFromBlankWall(page: Page): Promise<Locator> {
+  const panel = onboardingPanel(page);
   await expect(panel).toBeVisible();
-  if (options.step !== 'first') {
-    const features = panel.locator('[data-step="features"]');
-    // From size or trim; the last step has no Next, only Back.
-    for (let i = 0; i < 2 && (await features.count()) === 0; i++) {
-      if ((await panel.locator('[data-step="done"]').count()) > 0) await panel.getByRole('button', { name: 'Back' }).click();
-      else await panel.getByRole('button', { name: 'Next' }).click();
-    }
-    await expect(features).toBeVisible();
-  }
+  const blank = panel.getByRole('button', { name: 'Start from a blank wall' });
+  await blank.click();
+  await expect(blank).toHaveAttribute('aria-pressed', 'true');
+  await expect(wallSurface(page)).toHaveAttribute('width', String(144 * 16));
+  await expect(wallSurface(page)).toHaveAttribute('height', String(96 * 16));
   await canvasSettled(page);
   return panel;
 }
 
-/** Leaves wall setup for planning, by the panel's own button (Skip setup, or Done on the last step). Does nothing if it is not open. */
-export async function leaveWallSetup(page: Page): Promise<void> {
-  const panel = wallSetupPanel(page);
+/**
+ * Opens the planner on a brand-new wall (the test starts with no saved walls) and makes it
+ * the blank 12' × 8' wall. Onboarding is left open on its first step: call `skipSetup`, or
+ * click "Skip setup", to go on to planning.
+ */
+export async function gotoBlankWall(page: Page): Promise<Locator> {
+  await page.goto('./#/');
+  return startFromBlankWall(page);
+}
+
+/** Leaves onboarding for planning by "Skip setup" (step 1) or "Skip" (step 2). Does nothing if onboarding is not open. */
+export async function skipSetup(page: Page): Promise<void> {
+  const panel = onboardingPanel(page);
   if ((await panel.count()) === 0) return;
-  await panel.getByRole('button', { name: /^(Skip setup|Done)$/ }).click();
+  await panel.getByRole('button', { name: /^(Skip setup|Skip)$/ }).click();
   await expect(panel).toHaveCount(0);
   await expect(page.getByRole('complementary', { name: 'Inspector' })).toBeVisible();
   await canvasSettled(page);
 }
 
 /**
- * Adds a wall feature by its library id (`door`, `switch-single`, `vent-return`…): enters
- * wall setup if the planner is not in it, clicks the entry under "Wall features" in the
- * library, and leaves again if it was this call that entered. The new feature is selected.
- * Called while wall setup is already open, it stays open, at the step it was on.
+ * A brand-new wall, in planning: the blank 12' × 8' wall, with onboarding skipped. What
+ * most specs start from. `wall: 'example'` keeps the example room a new wall really starts as.
+ */
+export async function openPlanner(page: Page, options: { wall?: 'blank' | 'example' } = {}): Promise<void> {
+  await page.goto('./#/');
+  if (options.wall === 'example') await expect(onboardingPanel(page)).toBeVisible();
+  else await startFromBlankWall(page);
+  await skipSetup(page);
+}
+
+/**
+ * Opens the wall for editing, the only state in which wall features (doors, windows,
+ * switches, vents…) can be added, moved, edited or removed, and returns the panel that holds
+ * the wall's controls: Edit wall, opened from the top bar if it is not open already, or
+ * onboarding's first step if that is what is showing. The canvas is a little narrower beside
+ * the panel: this waits for the wall to be re-fitted.
+ */
+export async function openEditWall(page: Page): Promise<Locator> {
+  const onboarding = onboardingPanel(page);
+  if ((await onboarding.locator('[data-step="room"]').count()) > 0) {
+    await canvasSettled(page);
+    return onboarding;
+  }
+  const panel = editWallPanel(page);
+  if ((await panel.count()) === 0) await editWallButton(page).click();
+  await expect(panel).toBeVisible();
+  await canvasSettled(page);
+  return panel;
+}
+
+/** Closes Edit wall by its Done button, or leaves onboarding by its skip button. Does nothing if neither is open. */
+export async function closeEditWall(page: Page): Promise<void> {
+  if ((await onboardingPanel(page).count()) > 0) return skipSetup(page);
+  const panel = editWallPanel(page);
+  if ((await panel.count()) === 0) return;
+  await panel.getByRole('button', { name: 'Done', exact: true }).click();
+  await expect(panel).toHaveCount(0);
+  await expect(page.getByRole('complementary', { name: 'Inspector' })).toBeVisible();
+  await canvasSettled(page);
+}
+
+/**
+ * Adds a wall feature by its library id (`door`, `switch-single`, `vent-return`…): opens
+ * Edit wall if the wall is not open for editing, clicks the entry under "Wall features" in
+ * the library, and closes again if it was this call that opened. The new feature is selected.
+ * Called while Edit wall (or onboarding's first step) is already open, it stays open.
  */
 export async function addWallFeature(page: Page, feature: string): Promise<void> {
-  const entered = (await wallSetupPanel(page).count()) === 0;
-  if (entered) await enterWallSetup(page);
+  const opened = (await editWallPanel(page).count()) === 0 && (await onboardingPanel(page).locator('[data-step="room"]').count()) === 0;
+  if (opened) await openEditWall(page);
   const fixtures = page.locator('svg [data-kind="fixture"]');
   const before = await fixtures.count();
   await page.getByRole('region', { name: 'Library' }).locator(`[data-feature="${feature}"]`).click();
   await expect(fixtures).toHaveCount(before + 1);
-  if (entered) await leaveWallSetup(page);
+  if (opened) await closeEditWall(page);
+}
+
+/** Types into one of the Edit wall panel's length fields (by its exact label) and commits it with Enter. */
+export async function setWallField(panel: Locator, name: string, value: string): Promise<void> {
+  const field = panel.getByRole('textbox', { name, exact: true });
+  await field.fill(value);
+  await field.press('Enter');
 }
 
 /** Set SALON_SCREENSHOTS=1 to refresh the pictures in docs/screenshots while the tests run. */

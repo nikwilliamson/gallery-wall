@@ -9,13 +9,14 @@ import { FixtureInspector } from './FixtureInspector';
 import { GroupInspector } from './GroupInspector';
 import { ItemInspector } from './ItemInspector';
 import { SelectionSummary } from './SelectionSummary';
-import { WallSettings } from './WallSettings';
+import { WallSummary } from './WallSummary';
 
 /**
  * The right pane. "Arrange automatically" comes first, whatever is selected (folded to its
  * heading while one thing is). Then: with one gallery piece, group or fixture selected it
  * shows that; with several, a summary of the selection; with nothing selected (or a
- * selection that no longer exists, after an undo) it shows the wall's own settings.
+ * selection that no longer exists, after an undo) it shows a short read-only summary of the
+ * wall, with the way to the Edit wall panel, where the wall's settings are.
  */
 export function Inspector() {
   const selection = useUiStore((s) => s.selection);
@@ -40,7 +41,7 @@ export function Inspector() {
       ) : fixture !== undefined ? (
         <FixtureInspector fixture={fixture} />
       ) : (
-        <WallSettings />
+        <WallSummary />
       )}
     </aside>
   );

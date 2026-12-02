@@ -12,7 +12,7 @@ import { groupSelection, ungroupSelection } from '../../store/actions/groups';
 import { deleteSelection, rotatePieces, setItemsLocked } from '../../store/actions/selection';
 import { docStore, useDocStore } from '../../store/useDocStore';
 import { uiStore } from '../../store/useUiStore';
-import { useWizardStore, wizardStore } from '../../wizard/useWizardStore';
+import { useWallEditStore, wallEditStore } from '../../wallEdit/useWallEditStore';
 import { ArrangeSection } from './ArrangeSection';
 import { BulkFields } from './BulkFields';
 
@@ -26,11 +26,11 @@ import { BulkFields } from './BulkFields';
  */
 export function SelectionSummary({ ids }: { ids: readonly string[] }) {
   const doc = useDocStore((s) => s.doc);
-  const setup = useWizardStore((s) => s);
+  const setup = useWallEditStore((s) => s);
   // Each selected piece and group, once; and every gallery piece they stand for.
   const units = selectionUnits(doc, ids);
   const items = units.flatMap((u) => u.leaves);
-  // Wall features in the selection: outside wall setup they never move and Delete leaves them.
+  // Wall features in the selection: outside Edit wall they never move and Delete leaves them.
   const fixedFeatures = lockedFixtureIds(doc, ids, setup).length;
   const rects = [
     ...units.map((u) => u.rect),
@@ -136,7 +136,7 @@ export function SelectionSummary({ ids }: { ids: readonly string[] }) {
           size="sm"
           // Nothing to remove when only locked pieces and wall features are selected.
           disabled={removableIds(doc, ids, setup).length === 0}
-          onClick={() => deleteSelection(docStore, uiStore, wizardStore.getState())}
+          onClick={() => deleteSelection(docStore, uiStore, wallEditStore.getState())}
         >
           Remove
         </Button>

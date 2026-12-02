@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { fileURLToPath } from 'node:url';
-import { canvasSettled, clearSavedWalls, pressAndDrag, type ScreenPoint, addWallFeature, enterWallSetup, leaveWallSetup } from './helpers';
+import { canvasSettled, clearSavedWalls, pressAndDrag, type ScreenPoint, addWallFeature, openEditWall, closeEditWall, gotoBlankWall } from './helpers';
 
 test.beforeEach(async ({ page }) => {
   await clearSavedWalls(page);
@@ -48,11 +48,11 @@ async function wallPoint(page: Page, xIn: number, yIn: number): Promise<ScreenPo
   return { x: wall.x + xIn * pxPerInch, y: wall.y + (WALL.h - yIn) * pxPerInch };
 }
 
-/** A new wall with the wizard skipped: the plain planner. */
+/** A new blank wall with onboarding skipped: the plain planner. */
 async function openPlanner(page: Page): Promise<string[]> {
   const errors: string[] = [];
   page.on('pageerror', (err) => errors.push(err.message));
-  await page.goto('./#/');
+  await gotoBlankWall(page);
   await expect(wallRect(page)).toBeVisible();
   await page.getByRole('button', { name: 'Skip setup' }).click();
   await expect(inspector(page)).toBeVisible();
@@ -518,8 +518,8 @@ test('Delete removes the selection but leaves a locked piece and, while planning
   await expect(fixtures(page)).toHaveCount(1);
   expect(await xs(page)).toEqual([20, 40, 60]);
 
-  // In wall setup the same Delete takes the outlet with the frames, still as one step.
-  await enterWallSetup(page);
+  // In Edit wall the same Delete takes the outlet with the frames, still as one step.
+  await openEditWall(page);
   await pressAndDrag(page, await wallPoint(page, 15, 60), await wallPoint(page, 70, 40));
   await page.mouse.up();
   await plate(page).click({ modifiers: ['Shift'] });
@@ -531,7 +531,7 @@ test('Delete removes the selection but leaves a locked piece and, while planning
   await expect(items(page)).toHaveCount(3);
   await expect(fixtures(page)).toHaveCount(1);
   expect(await xs(page)).toEqual([20, 40, 60]);
-  await leaveWallSetup(page);
+  await closeEditWall(page);
 
   // The inspector's Remove button does remove a locked piece.
   await clickAt(page, await frameCentre(page, 40, 44));
@@ -695,7 +695,7 @@ test('a one-finger drag moves a piece, and on empty wall draws the marquee', asy
   await context.close();
 });
 
-test('at a 720 px high window the library has gallery pieces while planning and both groups in wall setup, each folds away, and layers keep their share', async ({ page }) => {
+test('at a 720 px high window the library has gallery pieces while planning and both groups in Edit wall, each folds away, and layers keep their share', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 720 });
   await openPlanner(page);
   const lib = library(page);
@@ -711,8 +711,8 @@ test('at a 720 px high window the library has gallery pieces while planning and 
   await expect(lib.locator('[data-piece="frame:5x7"]')).toBeInViewport({ ratio: 1 });
   expect(await layersShare()).toBeGreaterThanOrEqual(0.33);
 
-  // Wall setup: the wall features come first and have the room; the gallery pieces are folded under them.
-  await enterWallSetup(page);
+  // Edit wall: the wall features come first and have the room; the gallery pieces are folded under them.
+  await openEditWall(page);
   await expect(features).toBeInViewport({ ratio: 1 });
   await expect(pieces).toBeInViewport({ ratio: 1 });
   await expect(pieces).toHaveAttribute('aria-expanded', 'false');
@@ -741,7 +741,7 @@ test('at a 720 px high window the library has gallery pieces while planning and 
   await expect(lib.locator('[data-feature="door"]')).toBeInViewport({ ratio: 1 });
 
   // Back in planning the wall features are gone and the gallery pieces are unfolded again.
-  await leaveWallSetup(page);
+  await closeEditWall(page);
   await expect(features).toHaveCount(0);
   await expect(pieces).toHaveAttribute('aria-expanded', 'true');
   await expect(lib.locator('[data-piece="frame:5x7"]')).toBeInViewport({ ratio: 1 });

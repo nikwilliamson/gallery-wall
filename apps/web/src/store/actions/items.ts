@@ -46,6 +46,25 @@ export function addItem(store: DocStore, item: GalleryItem): void {
   });
 }
 
+/**
+ * Adds several ready-made items at once, front of the z-order, in the order given: one undo
+ * step under `label`. Ids already in use are skipped. The shelf rule is applied in the same
+ * commit. Returns the ids that were added.
+ */
+export function addItems(store: DocStore, items: readonly GalleryItem[], label: string): ItemId[] {
+  const { doc } = store.getState();
+  const fresh = items.filter((item, i) => doc.items[item.id] === undefined && items.findIndex((other) => other.id === item.id) === i);
+  if (fresh.length === 0) return [];
+  store.getState().commit(label, (draft) => {
+    for (const item of fresh) {
+      draft.items[item.id] = castDraft(item);
+      draft.itemOrder.push(item.id);
+    }
+    editItems(draft, settleShelves);
+  });
+  return fresh.map((item) => item.id);
+}
+
 /** What every item type can have changed. */
 interface SharedChange {
   label?: string;

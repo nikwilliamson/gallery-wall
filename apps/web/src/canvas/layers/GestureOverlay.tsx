@@ -175,12 +175,12 @@ function Placing(shared: Shared) {
  * multi-selection being dragged, and the size readout of a piece being resized. Each part reads the transient store itself, so these are
  * the only parts of the canvas that re-render on each frame of a gesture.
  */
-export function GestureOverlay({ doc, selection, ...shared }: Shared & { doc: WallDoc; selection: readonly string[] }) {
+export function GestureOverlay({ doc, selection, fixturesEditable, ...shared }: Shared & { doc: WallDoc; selection: readonly string[]; fixturesEditable: boolean }) {
   const marquee = useTransientStore((s) => s.marquee);
   return (
     <>
       <Placing {...shared} />
-      <SnapOverlay doc={doc} selection={selection} {...shared} />
+      <SnapOverlay doc={doc} selection={selection} fixturesEditable={fixturesEditable} {...shared} />
       {marquee !== null && <Marquee box={marquee} {...shared} />}
       <MoveReadout doc={doc} {...shared} />
       <ResizeReadout doc={doc} {...shared} />

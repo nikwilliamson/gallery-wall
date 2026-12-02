@@ -30,7 +30,7 @@ function TrimGroup({
 
 /**
  * Baseboard, crown and chair rail: each can be switched on and off, sized, and set to count
- * as a keep-out or not. Used by the inspector's wall settings and by the wall wizard.
+ * as a keep-out or not. Used by the Edit wall panel and by onboarding's first step.
  */
 export function TrimFields() {
   const wall = useDocStore((s) => s.doc.wall);

@@ -49,7 +49,7 @@ describe('buildLayoutRequest', () => {
     ]);
     // 3" margins left, right and top; at the bottom, 3" above the 4" baseboard.
     expect(request.zone).toEqual(rect(inches(3), inches(7), inches(138), inches(86)));
-    expect(request.opts).toEqual({ mode: 'grid', gap: inches(2), anchorY: inches(57), seed: 0, quantum: 2 });
+    expect(request.opts).toEqual({ mode: 'grid', gap: inches(2), anchorY: inches(58), seed: 0, quantum: 2 });
     expect(request.minItemGap).toBe(inches(2));
     expect(request.lockedInScope).toBe(0);
   });
@@ -137,7 +137,7 @@ describe('buildLayoutRequest', () => {
     // Other modes have one gap.
     const row = buildLayoutRequest(doc, WALL, { mode: 'row', seed: 0, gap: inches(2), gapX: inches(1), gapY: inches(4), rowAlign: 'top' });
     if (!row.ok) throw new Error('expected a request');
-    expect(row.opts).toEqual({ mode: 'row', gap: inches(2), rowAlign: 'top', anchorY: inches(57), seed: 0, quantum: 2 });
+    expect(row.opts).toEqual({ mode: 'row', gap: inches(2), rowAlign: 'top', anchorY: inches(58), seed: 0, quantum: 2 });
     expect(row.obstacles.at(-1)?.clearance).toBe(inches(2));
   });
 

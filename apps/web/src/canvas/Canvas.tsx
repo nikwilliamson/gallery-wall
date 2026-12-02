@@ -12,7 +12,7 @@ import { canEditFixtures } from '../interaction/selection';
 import { useDocStore } from '../store/useDocStore';
 import { useTransientStore } from '../store/useTransientStore';
 import { uiStore, useUiStore } from '../store/useUiStore';
-import { useWizardStore } from '../wizard/useWizardStore';
+import { useWallEditStore } from '../wallEdit/useWallEditStore';
 import { GestureOverlay } from './layers/GestureOverlay';
 import { LockBadge } from './layers/GuidesLayer';
 import { cueX, SCALE_CUE_KINDS, type ScaleCueKind } from './scaleCue';
@@ -88,8 +88,8 @@ export function Canvas() {
   const enteredGroupId = useUiStore((s) => s.enteredGroupId);
   const notice = useUiStore((s) => s.notice);
   const cue = useUiStore((s) => s.scaleCue);
-  // Planning or wall setup: outside wall setup the wall features are locked.
-  const fixturesEditable = useWizardStore(canEditFixtures);
+  // Outside Edit wall (and onboarding's room step) the wall features are locked.
+  const fixturesEditable = useWallEditStore(canEditFixtures);
   // The drag's offset, the guides, the marquee and the library ghost are deliberately not
   // read here: they change on every pointer move, and the moving layer and the overlay
   // follow them without this re-rendering.
@@ -242,7 +242,7 @@ export function Canvas() {
                     pxPerUnit={viewport.zoom}
                   />
                 ))}
-                <GestureOverlay doc={doc} selection={selection} wallHeight={wallH} theme={canvasTheme} pxPerUnit={viewport.zoom} />
+                <GestureOverlay doc={doc} selection={selection} fixturesEditable={fixturesEditable} wallHeight={wallH} theme={canvasTheme} pxPerUnit={viewport.zoom} />
               </>
             }
           />
@@ -281,8 +281,8 @@ export function Canvas() {
         </p>
         {/* A quiet reminder of the state: wall features can be changed now. */}
         {fixturesEditable && (
-          <p data-testid="wall-setup-tag" className="rounded-md bg-primary/10 px-2 py-1 font-medium text-primary">
-            Wall setup
+          <p data-testid="wall-edit-tag" className="rounded-md bg-primary/10 px-2 py-1 font-medium text-primary">
+            Editing wall
           </p>
         )}
         {/* A quiet reminder that clicks now pick this group's pieces one at a time. */}

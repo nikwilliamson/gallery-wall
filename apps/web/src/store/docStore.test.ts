@@ -370,3 +370,55 @@ describe('docStore coalescing', () => {
     expect(store.getState().undoStack).toHaveLength(2);
   });
 });
+
+describe('mergeLast', () => {
+  const rename = (store: DocStore, name: string): void => store.getState().commit(`Rename to ${name}`, (d) => void (d.name = name));
+
+  it('folds the last steps into one: one undo takes them all back, one redo puts them all on', () => {
+    const store = createDocStore(createSampleDoc(), { now: tickingClock() });
+    const start = snapshot(store.getState().doc);
+    rename(store, 'A');
+    const afterA = snapshot(store.getState().doc);
+    rename(store, 'B');
+    rename(store, 'C');
+    const afterC = snapshot(store.getState().doc);
+    const revision = store.getState().revision;
+
+    store.getState().mergeLast(2, 'B and C');
+    // The doc is untouched, and so is its revision: nothing on screen changed.
+    expect(store.getState().doc).toEqual(afterC);
+    expect(store.getState().revision).toBe(revision);
+    expect(store.getState().undoStack.map((e) => e.label)).toEqual(['Rename to A', 'B and C']);
+
+    store.getState().undo();
+    expect(store.getState().doc).toEqual(afterA);
+    store.getState().redo();
+    expect(store.getState().doc).toEqual(afterC);
+    store.getState().undo();
+    store.getState().undo();
+    expect(store.getState().doc).toEqual(start);
+    expect(store.getState().canUndo).toBe(false);
+  });
+
+  it('does nothing with fewer than two steps asked for, or fewer on the stack than asked for', () => {
+    const store = createDocStore(createSampleDoc(), { now: tickingClock() });
+    rename(store, 'A');
+    const stack = store.getState().undoStack;
+    store.getState().mergeLast(2, 'nope');
+    store.getState().mergeLast(1, 'nope');
+    store.getState().mergeLast(0, 'nope');
+    store.getState().mergeLast(1.5, 'nope');
+    expect(store.getState().undoStack).toBe(stack);
+  });
+
+  it('a merged step does not take a later coalescing commit into it', () => {
+    let ms = 0;
+    const store = createDocStore(createSampleDoc(), { now: tickingClock(), nowMs: () => ms });
+    store.getState().commit('Nudge', (d) => void (d.name = 'A'), { coalesceKey: 'k' });
+    store.getState().commit('Nudge', (d) => void (d.name = 'B'));
+    store.getState().mergeLast(2, 'Both');
+    ms += 10;
+    store.getState().commit('Nudge', (d) => void (d.name = 'C'), { coalesceKey: 'k' });
+    expect(store.getState().undoStack.map((e) => e.label)).toEqual(['Both', 'Nudge']);
+  });
+});

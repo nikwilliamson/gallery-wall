@@ -124,9 +124,11 @@ const clampInto = (n: number, min: number, max: number): number => Math.max(min,
  * 1/8" grid. From there it looks along the wall for a clear spot, a step of 1" at a time:
  * right as far as the layout area goes, then from the area's left edge back up to where it
  * started. The first spot wins that is
- *   1. outside every door, window and fixture's clearance, and not square on top of a piece
- *      already there (same centre or same top-left corner); failing that,
- *   2. at least off every door, window and fixture, and not square on a piece.
+ *   1. outside every door, window and fixture's clearance, the minimum gap away from every
+ *      LOCKED piece (a locked piece is one that is already hanging, like a mounted TV: the
+ *      new one should not land on it), and not square on top of a piece already there
+ *      (same centre or same top-left corner); failing that,
+ *   2. at least off every door, window, fixture and locked piece, and not square on a piece.
  * If the whole row is taken, it goes at the starting spot: nothing ever refuses a piece (A-7).
  * Trim is left to the collision warnings, since no sideways step gets a piece off a band.
  */
@@ -145,7 +147,15 @@ export function defaultItemRect(doc: WallDoc, w: Sx, h: Sx): Rect {
   for (let x = Math.ceil(minX / POSITION_QUANTUM) * POSITION_QUANTUM; x < startX; x += PLACEMENT_STEP) xs.push(x);
 
   const pieces = Object.values(doc.items).map((item) => item.rect);
-  const blockers = selectKeepOuts(doc).filter((o) => o.kind !== 'trim');
+  const { minGap } = doc.constraints;
+  const blockers = [
+    ...selectKeepOuts(doc)
+      .filter((o) => o.kind !== 'trim')
+      .map((o) => ({ rect: o.rect, clearance: o.clearance })),
+    ...Object.values(doc.items)
+      .filter((item) => item.locked)
+      .map((item) => ({ rect: item.rect, clearance: minGap })),
+  ];
   const offPieces = (r: Rect): boolean => !pieces.some((p) => coincides(r, p));
   const tests: Array<(r: Rect) => boolean> = [
     (r) => offPieces(r) && blockers.every((o) => separation(r, o.rect) >= o.clearance),

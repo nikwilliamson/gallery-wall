@@ -531,6 +531,20 @@ describe('snapEdges: resizing', () => {
     expect(guidesAt(level, idx, {})).toEqual([]);
   });
 
+  it('drops a gap snap on x that the y snap takes out of overlap', () => {
+    // Found by the property below. Dragging the top-right corner of a 20 x 18 box at the origin:
+    // n0's left edge less the gap (50 - 32 = 18) is 2 from the right edge, but the top edge
+    // snaps down to n1's top (16), after which the box no longer faces n0 on y. The right
+    // edge must then take n1's right edge (16), a line that still holds, not the lost gap.
+    const idx = index([box('n0', 50, 16, 16, 16), box('n1', 0, 0, 16, 16)]);
+    const start = rect(0, 0, 20, 18);
+    const { dx, dy } = snapEdges(start, { x: 'hi', y: 'hi' }, idx, T);
+    expect(dy).toBe(-2);
+    expect(dx).toBe(-4);
+    const guides = guidesAt(rect(0, 0, 20 + dx, 18 + dy), idx, { x: 'hi', y: 'hi' });
+    expect(guides.some((g) => g.axis === 'x')).toBe(true);
+  });
+
   it('property: a snapped edge is on the grid, within the threshold, and on a line it reports', () => {
     const neighbors = fc.array(
       fc.record({ x: fc.integer({ min: 0, max: 1000 }), y: fc.integer({ min: 0, max: 700 }), w: fc.integer({ min: 8, max: 200 }), h: fc.integer({ min: 8, max: 200 }) }),
@@ -557,6 +571,7 @@ describe('snapEdges: resizing', () => {
         if (dx !== 0) expect(guides.some((g) => g.axis === 'x')).toBe(true);
         if (dy !== 0) expect(guides.some((g) => g.axis === 'y')).toBe(true);
       }),
+      { numRuns: 2000, seed: 1541250709 },
     );
   });
 });

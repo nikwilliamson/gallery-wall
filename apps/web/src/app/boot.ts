@@ -3,14 +3,14 @@
  * store and keep it saved. Plain TS with the repository and store passed in, so it runs
  * against the memory repository in tests.
  */
-import { createEmptyDoc } from '../doc/defaults';
+import { createDefaultWall } from '../doc/defaultRoom';
 import type { WallDoc } from '../doc/types';
 import { startAutosave, type AutosaveOptions } from '../persistence/autosave';
 import type { DocRepository } from '../persistence/repository';
 import type { DocStore } from '../store/docStore';
 
 export interface BootOptions {
-  /** Makes the wall used when nothing can be loaded. Default: `createEmptyDoc()`. */
+  /** Makes the wall used when nothing can be loaded. Default: `createDefaultWall()`, the example room. */
   createDoc?: () => WallDoc;
   /** Called with the doc object each time it has been written to the repository. */
   onSaved?: (doc: WallDoc) => void;
@@ -59,7 +59,7 @@ export async function bootPlanner(repo: DocRepository, store: DocStore, opts: Bo
   const source = doc === null ? 'created' : 'loaded';
 
   if (doc === null) {
-    doc = (opts.createDoc ?? createEmptyDoc)();
+    doc = (opts.createDoc ?? createDefaultWall)();
     try {
       await repo.save(doc);
       onSaved?.(doc);

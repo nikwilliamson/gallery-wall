@@ -12,7 +12,8 @@ import { cancelGesture } from '../interaction/gesture';
 import { bindScaleCue, forgetScaleCue } from '../store/scaleCuePrefs';
 import { docStore } from '../store/useDocStore';
 import { uiStore } from '../store/useUiStore';
-import { wizardStore } from '../wizard/useWizardStore';
+import { wallEditStore } from '../wallEdit/useWallEditStore';
+import { createDefaultWall } from '../doc/defaultRoom';
 import { bootPlanner } from './boot';
 import { safeLocalStorage } from './platform';
 import { createWallManager, type WallManager } from './walls';
@@ -63,14 +64,16 @@ export function startSession(): Promise<void> {
   started ??= (async () => {
     const { repo, notice } = openRepository();
     const boot = await bootPlanner(repo, docStore, {
+      // A first wall is the example room, not a blank rectangle.
+      createDoc: createDefaultWall,
       onSaved: (doc) => sessionStore.setState({ savedDoc: doc, saveFailed: false }),
       onSaveError: (e) => {
         console.error('Saving the wall failed', e);
         sessionStore.setState((s) => ({ saveFailed: true, notice: s.notice ?? SAVE_FAILED }));
       },
     });
-    // A wall made just now is a blank 12' x 8' rectangle: walk the user through describing theirs.
-    if (boot.source === 'created') wizardStore.getState().start();
+    // A wall made just now is the example room: walk the user through making it theirs, then choosing frames.
+    if (boot.source === 'created') wallEditStore.getState().startOnboarding();
 
     const storage = safeLocalStorage();
     // The scale cue is a per-wall preference kept beside the walls, not in them.
@@ -84,8 +87,8 @@ export function startSession(): Promise<void> {
         cancelGesture();
         uiStore.getState().reset();
         sessionStore.setState({ savedDoc: doc, saveFailed: false });
-        if (how === 'new') wizardStore.getState().start();
-        else wizardStore.getState().close();
+        if (how === 'new') wallEditStore.getState().startOnboarding();
+        else wallEditStore.getState().close();
       },
       onRemoved: (id) => forgetScaleCue(storage, id),
     });

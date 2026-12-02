@@ -2,7 +2,7 @@
  * Edits to whatever is selected: move, nudge, lock, duplicate, reorder, delete. Each is
  * one `commit`, so one undo step, however many pieces it touches. Every one of them leaves
  * a locked item where it is (LOCK-1), and the three that could touch a fixture (move, nudge,
- * delete) take the wall setup state and leave fixtures alone outside wall setup
+ * delete) take the wall-edit state and leave fixtures alone outside Edit wall
  * (`canEditFixtures` in `interaction/selection.ts`).
  *
  * Ids here may name groups as well as items. A group stands for all its pieces and is
@@ -25,7 +25,7 @@ import { carriedIds, withItemsMoved } from '../../doc/shelves';
 import type { FixtureId, GroupId, ItemId, WallDoc } from '../../doc/types';
 import { boundsOf, limitDelta, moveLimits } from '../../interaction/move';
 import { sceneOf } from '../../interaction/scene';
-import { liveSelection, movableIds, removableIds, selectAllIds, selectedItems, type WallSetupState } from '../../interaction/selection';
+import { liveSelection, movableIds, removableIds, selectAllIds, selectedItems, type WallEditAccess } from '../../interaction/selection';
 import type { CommitOptions, DocStore } from '../docStore';
 import type { UiStore } from '../uiStore';
 import { removeFixtureFromDraft } from './fixtures';
@@ -48,7 +48,7 @@ function describePieces(doc: WallDoc, ids: readonly string[]): string {
 /**
  * Moves every piece named by `ids` by `delta` (wall units, +y up), as one undo step.
  * Locked items and unknown ids are left out, and so is every fixture unless `setup` says
- * wall setup is open; a door keeps to the floor. A group id moves all the group's pieces,
+ * the wall is open for editing; a door keeps to the floor. A group id moves all the group's pieces,
  * or none when a lock holds one of them. A shelf that moves carries its children, each
  * once, however the selection named them. Nothing on the wall blocks a move (A-7). The
  * shelf rule is applied in the same commit. Returns the ids of the items and fixtures
@@ -58,7 +58,7 @@ export function movePieces(
   store: DocStore,
   ids: readonly string[],
   delta: Offset,
-  setup: WallSetupState,
+  setup: WallEditAccess,
   options: CommitOptions & { verb?: string } = {},
 ): Array<ItemId | FixtureId> {
   const { doc } = store.getState();
@@ -95,10 +95,10 @@ export function movePieces(
 /**
  * Nudges the movable part of the selection by `delta` (SNAP-5). The selection keeps at
  * least 1" of itself on the wall, as a drag does. Presses that follow each other within
- * the store's coalescing window are one undo step. Outside wall setup a selected fixture
+ * the store's coalescing window are one undo step. Outside Edit wall a selected fixture
  * stays where it is. False when nothing moved.
  */
-export function nudgeSelection(store: DocStore, ui: UiStore, delta: Offset, setup: WallSetupState): boolean {
+export function nudgeSelection(store: DocStore, ui: UiStore, delta: Offset, setup: WallEditAccess): boolean {
   const { doc } = store.getState();
   const ids = movableIds(doc, ui.getState().selection, setup);
   if (ids.length === 0) return false;
@@ -262,13 +262,13 @@ export function duplicateSelection(store: DocStore, ui: UiStore, idGen?: IdGener
 
 /**
  * Delete/Backspace: removes every unlocked selected item, every selected group that no
- * lock holds (with all its members) and, in wall setup only, every selected fixture, as
+ * lock holds (with all its members) and, in Edit wall only, every selected fixture, as
  * one undo step. A locked item is not deleted by a keystroke, nor is a group with a
- * locked piece in it, and outside wall setup neither is a fixture: they stay, and stay
+ * locked piece in it, and outside Edit wall neither is a fixture: they stay, and stay
  * selected. (The inspector's Remove button is the way to remove a locked piece without
  * unlocking it.) False when nothing was removed.
  */
-export function deleteSelection(store: DocStore, ui: UiStore, setup: WallSetupState): boolean {
+export function deleteSelection(store: DocStore, ui: UiStore, setup: WallEditAccess): boolean {
   const { doc } = store.getState();
   const selection = ui.getState().selection;
   const removing = removableIds(doc, selection, setup);

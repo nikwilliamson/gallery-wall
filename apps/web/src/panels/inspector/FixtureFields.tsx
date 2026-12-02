@@ -6,7 +6,7 @@ import { checkCasing, checkDiameterFits, checkHeightFits, checkWidthFits, type C
 import { updateFixture, type FixtureChange } from '../../store/actions/fixtures';
 import { canEditFixtures } from '../../interaction/selection';
 import { docStore, useDocStore } from '../../store/useDocStore';
-import { useWizardStore, wizardStore } from '../../wizard/useWizardStore';
+import { useWallEditStore, wallEditStore } from '../../wallEdit/useWallEditStore';
 import { Input } from '@/components/ui/input';
 import { TextField } from './fields';
 import { FieldRow, SELECT_CLASS } from './itemFields';
@@ -16,7 +16,7 @@ import { PositionFields } from './PositionFields';
 interface FieldsProps<F extends Fixture> {
   fixture: F;
   ctx: CheckContext;
-  /** Shown, not editable: the fixture is locked because wall setup is closed. The reference selectors still work. */
+  /** Shown, not editable: the fixture is locked because the wall is not open for editing. The reference selectors still work. */
   readOnly: boolean;
   change: (change: FixtureChange) => void;
 }
@@ -178,7 +178,7 @@ function ReadOnlyName({ value }: { value: string }) {
 
 /**
  * Every field of one fixture: name, type (a door), position and size. They are editable
- * only while wall setup is open (`canEditFixtures`): the wall wizard shows them for the
+ * only while the wall is open for editing (`canEditFixtures`): the Edit wall panel shows them for the
  * selected feature, and the inspector, which is only on screen while planning, shows them
  * read-only. Read-only, every box is disabled and nothing is committed; the position's
  * reference selectors still work, since choosing what to measure to moves nothing.
@@ -186,12 +186,12 @@ function ReadOnlyName({ value }: { value: string }) {
 export function FixtureFields({ fixture }: { fixture: Fixture }) {
   const wall = useDocStore((s) => s.doc.wall);
   const unit = useDocStore((s) => s.doc.displayUnit);
-  const readOnly = !useWizardStore(canEditFixtures);
+  const readOnly = !useWallEditStore(canEditFixtures);
   const ctx: CheckContext = { wall: wallBounds(wall), unit };
   // Checked again when a change arrives, not only when the fields are drawn: a box that had
-  // focus when wall setup closed commits on blur, after the lock is back on.
+  // focus when Edit wall closed commits on blur, after the lock is back on.
   const change = (c: FixtureChange): void => {
-    if (canEditFixtures(wizardStore.getState())) updateFixture(docStore, fixture.id as FixtureId, c);
+    if (canEditFixtures(wallEditStore.getState())) updateFixture(docStore, fixture.id as FixtureId, c);
   };
   const shared = { ctx, readOnly, change };
 

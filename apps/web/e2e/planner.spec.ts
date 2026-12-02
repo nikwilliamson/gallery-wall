@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { canvasSettled } from './helpers';
+import { canvasSettled, closeEditWall, editWallPanel, gotoBlankWall, openEditWall } from './helpers';
 
 /** Each test starts with no saved walls. The debug route never opens IndexedDB, so nothing blocks the delete. */
 test.beforeEach(async ({ page }) => {
@@ -24,20 +24,22 @@ test.beforeEach(async ({ page }) => {
 async function openPlanner(page: Page): Promise<string[]> {
   const errors: string[] = [];
   page.on('pageerror', (err) => errors.push(err.message));
-  await page.goto('./#/');
+  await gotoBlankWall(page);
   await expect(page.getByRole('main', { name: 'Canvas' })).toBeVisible();
   await expect(wallRect(page)).toBeVisible();
-  // A brand-new wall opens the wall wizard (see wizard.spec.ts). These tests are about the planner behind it.
+  // A brand-new wall opens in onboarding (see onboarding.spec.ts). These tests are about the planner behind it, on a blank 12' × 8' wall.
   await page.getByRole('button', { name: 'Skip setup' }).click();
-  // The pane widens when the wizard goes; wait for the wall to be re-fitted before measuring it.
+  // The pane widens when onboarding goes; wait for the wall to be re-fitted before measuring it.
   await expect(page.getByRole('complementary', { name: 'Inspector' })).toBeVisible();
   await canvasSettled(page);
   return errors;
 }
 
 const wallRect = (page: Page): Locator => page.locator('svg [data-layer="wall"] [data-part="surface"]');
-const widthField = (page: Page): Locator => page.getByRole('textbox', { name: 'Width', exact: true });
-const heightField = (page: Page): Locator => page.getByRole('textbox', { name: 'Height', exact: true });
+// The wall's size is typed in the Edit wall panel (`openEditWall`); the planning inspector only shows it.
+const widthField = (page: Page): Locator => editWallPanel(page).getByRole('textbox', { name: 'Width', exact: true });
+const heightField = (page: Page): Locator => editWallPanel(page).getByRole('textbox', { name: 'Height', exact: true });
+const summary = (page: Page): Locator => page.getByTestId('wall-summary');
 
 async function box(locator: Locator): Promise<{ x: number; y: number; width: number; height: number }> {
   const b = await locator.boundingBox();
@@ -63,13 +65,17 @@ test('shows three panes and the wall drawn to scale', async ({ page }) => {
   await expect(page.getByRole('complementary', { name: 'Inspector' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Library' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Layers' })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Wall settings' })).toBeVisible();
+  // With nothing selected the inspector shows the wall at a glance; its settings are in Edit wall.
+  await expect(summary(page).getByRole('heading', { name: 'Wall' })).toBeVisible();
+  await expect(summary(page).locator('[data-part="size"]')).toHaveText('144" × 96"');
 
-  // The default wall is 144" x 96".
+  // The blank wall is 144" x 96".
   expect(await aspect(page)).toBeCloseTo(144 / 96, 2);
+  await expect(page.getByTestId('wall-size')).toHaveText('144" × 96"');
+  await openEditWall(page);
   await expect(widthField(page)).toHaveValue('144"');
   await expect(heightField(page)).toHaveValue('96"');
-  await expect(page.getByTestId('wall-size')).toHaveText('144" × 96"');
+  await closeEditWall(page);
   await expect(page.getByTestId('zoom-level')).toHaveText('100%');
 
   // Layers are in PRD order, back to front, and the wall takes its colour as an attribute.
@@ -91,17 +97,22 @@ test('shows three panes and the wall drawn to scale', async ({ page }) => {
 test('an edited wall width is drawn, saved and restored after a reload', async ({ page }) => {
   const errors = await openPlanner(page);
 
+  await openEditWall(page);
   await setWidth(page, "10'");
   await expect(widthField(page)).toHaveValue('120"');
   await expect(page.getByTestId('wall-size')).toHaveText('120" × 96"');
   await expect.poll(() => aspect(page)).toBeCloseTo(120 / 96, 2);
   await expect(page.getByTestId('save-status')).toHaveText('Saved');
 
+  // A reload opens the wall in planning: the summary has the new size, and so does Edit wall.
   await page.reload();
   await expect(wallRect(page)).toBeVisible();
+  await expect(summary(page).locator('[data-part="size"]')).toHaveText('120" × 96"');
+  await canvasSettled(page);
+  expect(await aspect(page)).toBeCloseTo(120 / 96, 2);
+  await openEditWall(page);
   await expect(widthField(page)).toHaveValue('120"');
   await expect(heightField(page)).toHaveValue('96"');
-  expect(await aspect(page)).toBeCloseTo(120 / 96, 2);
   // Loading is not an undoable step.
   await expect(page.getByRole('button', { name: 'Undo' })).toBeDisabled();
   expect(errors).toEqual([]);
@@ -113,6 +124,9 @@ test('undo restores the previous width and redo reapplies it', async ({ page }) 
   const redo = page.getByRole('button', { name: 'Redo' });
   await expect(undo).toBeDisabled();
 
+  // Opening Edit wall is not an undo step.
+  await openEditWall(page);
+  await expect(undo).toBeDisabled();
   await setWidth(page, "10'");
   await expect(widthField(page)).toHaveValue('120"');
 
@@ -138,6 +152,9 @@ test('switching to metric reformats every readout in millimetres', async ({ page
   await expect(page.getByRole('radio', { name: 'Imperial' })).toBeChecked();
 
   await page.getByRole('radio', { name: 'Metric' }).click();
+  await expect(summary(page).locator('[data-part="size"]')).toHaveText('3658 mm × 2438 mm');
+  await expect(summary(page).locator('[data-part="centerline"]')).toHaveText('1473 mm');
+  await openEditWall(page);
   await expect(widthField(page)).toHaveValue('3658 mm');
   await expect(heightField(page)).toHaveValue('2438 mm');
   await expect(page.getByTestId('wall-size')).toHaveText('3658 mm × 2438 mm');
@@ -151,20 +168,23 @@ test('switching to metric reformats every readout in millimetres', async ({ page
   await expect(page.getByTestId('save-status')).toHaveText('Saved');
   await page.reload();
   await expect(page.getByRole('radio', { name: 'Metric' })).toBeChecked();
+  await expect(summary(page).locator('[data-part="size"]')).toHaveText('3000 mm × 2438 mm');
+  await openEditWall(page);
   await expect(widthField(page)).toHaveValue('3000 mm');
 });
 
 test('a width that is not positive is rejected with a message and the wall is unchanged', async ({ page }) => {
   await openPlanner(page);
+  await openEditWall(page);
 
   for (const bad of ['0', '-20', 'wide']) {
     await setWidth(page, bad);
-    await expect(page.getByRole('complementary', { name: 'Inspector' }).getByRole('alert')).toBeVisible();
+    await expect(editWallPanel(page).getByRole('alert')).toBeVisible();
     await expect(widthField(page)).toHaveAttribute('aria-invalid', 'true');
     await expect(page.getByTestId('wall-size')).toHaveText('144" × 96"');
   }
   await setWidth(page, '0');
-  await expect(page.getByRole('complementary', { name: 'Inspector' }).getByRole('alert')).toHaveText(
+  await expect(editWallPanel(page).getByRole('alert')).toHaveText(
     'Enter a size greater than zero',
   );
   await expect(page.getByRole('button', { name: 'Undo' })).toBeDisabled();
@@ -172,7 +192,7 @@ test('a width that is not positive is rejected with a message and the wall is un
   // Escape throws the draft away.
   await widthField(page).press('Escape');
   await expect(widthField(page)).toHaveValue('144"');
-  await expect(page.getByRole('complementary', { name: 'Inspector' }).getByRole('alert')).toHaveCount(0);
+  await expect(editWallPanel(page).getByRole('alert')).toHaveCount(0);
 });
 
 test('the wall name is edited in place and undone as one step', async ({ page }) => {
@@ -271,7 +291,7 @@ test('a damaged saved wall shows a dismissible notice and a fresh wall', async (
   await openPlanner(page);
   const notice = page.getByRole('alert');
   await expect(notice).toContainText('could not be opened, so a new wall was started');
-  await expect(widthField(page)).toHaveValue('144"');
+  await expect(page.getByTestId('wall-size')).toHaveText('144" × 96"');
   await expect(page.getByTestId('save-status')).toHaveText('Saved');
 
   await notice.getByRole('button', { name: 'Dismiss' }).click();

@@ -4,17 +4,17 @@ import { canEditFixtures } from '../../interaction/selection';
 import { addWallFeature } from '../../store/actions/fixtures';
 import { docStore, useDocStore } from '../../store/useDocStore';
 import { uiStore } from '../../store/useUiStore';
-import { wizardStore } from '../../wizard/useWizardStore';
+import { wallEditStore } from '../../wallEdit/useWallEditStore';
 
-/** Adds only in wall setup. The list is not drawn outside it; this is the same rule asked again. */
+/** Adds only in Edit wall. The list is not drawn outside it; this is the same rule asked again. */
 const add = (feature: WallFeatureId): void => {
-  if (canEditFixtures(wizardStore.getState())) addWallFeature(docStore, uiStore, feature);
+  if (canEditFixtures(wallEditStore.getState())) addWallFeature(docStore, uiStore, feature);
 };
 
 /**
  * Doors, windows, the fixture presets and the two custom shapes. Clicking one adds it to
  * the wall at a sensible default position and selects it. The library shows this list only
- * in wall setup, and it is the one place wall features are added from.
+ * in Edit wall, and it is the one place wall features are added from.
  */
 export function WallFeatures() {
   const unit = useDocStore((s) => s.doc.displayUnit);

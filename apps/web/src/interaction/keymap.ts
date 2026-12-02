@@ -216,7 +216,7 @@ export const COMMAND_INFO: Record<Command, { readonly section: ShortcutSection; 
   selectAll: { section: 'Edit', label: 'Select every unlocked piece' },
   duplicate: { section: 'Edit', label: 'Duplicate' },
   delete: { section: 'Edit', label: 'Delete' },
-  escape: { section: 'Edit', label: 'Cancel a drag, clear the selection, leave a group or wall setup' },
+  escape: { section: 'Edit', label: 'Cancel a drag, clear the selection, leave a group or Edit wall' },
   nudgeLeft: { section: 'Move and arrange', label: 'Nudge by 1/8"' },
   nudgeRight: { section: 'Move and arrange', label: 'Nudge by 1/8"' },
   nudgeUp: { section: 'Move and arrange', label: 'Nudge by 1/8"' },

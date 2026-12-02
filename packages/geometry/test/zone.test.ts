@@ -69,7 +69,8 @@ describe('defaultZone: symmetric about the centerline', () => {
       },
       { type: 'fixture', id: 'switch', label: 'Switch', preset: 'switch', shape: 'rect', rect: r(54, 46, 3, 5) },
     ];
-    const c = DEFAULT_CONSTRAINTS;
+    // The 57" centerline the first case uses, whatever the default is.
+    const c = { ...DEFAULT_CONSTRAINTS, centerlineHeight: centerline };
     const blockers = keepOuts(wallData, fixtures, c).filter((o) => o.kind !== 'fixture');
     const zone = defaultZone(wallBounds(wallData), blockers, c.centerlineHeight, c.edgeMargin);
     expect(zone).toEqual(r(50, 21, 91, 72));

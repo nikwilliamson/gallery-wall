@@ -140,7 +140,7 @@ export function FileMenu() {
         >
           <DropdownMenuItem
             onSelect={() => {
-              // A new wall opens in wall setup, whose first step takes the focus.
+              // A new wall opens in onboarding, whose first step takes the focus.
               afterClose.current = { takesFocus: true, run: () => undefined };
               void walls().newWall().then(report('A new wall could not be started', nothingChanged));
             }}

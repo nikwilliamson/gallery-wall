@@ -2,7 +2,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import { fileURLToPath } from 'node:url';
 import { FRAME_SIZES } from '../src/doc/framing';
 import { CANVAS_PIECES, MIRROR_PIECES } from '../src/doc/library';
-import { addWallFeature, canvasSettled, enterWallSetup, leaveWallSetup } from './helpers';
+import { addWallFeature, canvasSettled, openEditWall, closeEditWall, gotoBlankWall, editWallPanel, onboardingPanel } from './helpers';
 
 /** Each test starts with no saved walls. The debug route never opens IndexedDB, so nothing blocks the delete. */
 test.beforeEach(async ({ page }) => {
@@ -86,11 +86,11 @@ async function dragTo(page: Page, from: { x: number; y: number }, to: { x: numbe
   await page.mouse.move(to.x, to.y, { steps: 4 });
 }
 
-/** A new wall with the wizard skipped: the plain planner. */
+/** A new blank wall with onboarding skipped: the plain planner. */
 async function openPlanner(page: Page): Promise<string[]> {
   const errors: string[] = [];
   page.on('pageerror', (err) => errors.push(err.message));
-  await page.goto('./#/');
+  await gotoBlankWall(page);
   await expect(wallRect(page)).toBeVisible();
   await page.getByRole('button', { name: 'Skip setup' }).click();
   await expect(inspector(page)).toBeVisible();
@@ -109,11 +109,11 @@ test('clicking a size adds a frame and selects it, and the inspector shows the o
   await expect(panel.getByRole('heading', { name: 'Frame 1' })).toBeVisible();
   await expect(layers(page).getByRole('button', { name: 'Frame 1' })).toHaveAttribute('aria-pressed', 'true');
 
-  // It arrives at its real size, centred across the wall on the 57" centerline, already matted for 11 × 14.
+  // It arrives at its real size, centred across the wall on the 58" centerline, already matted for 11 × 14.
   await expect(field(panel, 'Width')).toHaveValue('16"');
   await expect(field(panel, 'Height')).toHaveValue('20"');
   await expect(fromLeft(page)).toHaveValue('64"');
-  await expect(fromFloor(page)).toHaveValue('47"');
+  await expect(fromFloor(page)).toHaveValue('48"');
   await expect(panel.getByRole('combobox', { name: 'Standard size' })).toHaveValue('16x20');
   await expect(opening(page)).toHaveText('Opening: 11" × 14"');
   await expect(items(page).locator('[data-part="moulding"]')).toHaveAttribute('width', String(16 * SX_PER_INCH));
@@ -163,7 +163,7 @@ test('clicking a size adds a frame and selects it, and the inspector shows the o
   await expect(field(panel, 'Width')).toHaveValue('20"');
   await expect(field(panel, 'Height')).toHaveValue('16"');
   await expect(fromLeft(page)).toHaveValue('62"');
-  await expect(fromFloor(page)).toHaveValue('49"');
+  await expect(fromFloor(page)).toHaveValue('50"');
   await expect(panel.getByRole('combobox', { name: 'Standard size' })).toHaveValue('16x20');
   await type(field(panel, 'Width'), '21');
   await expect(panel.getByRole('combobox', { name: 'Standard size' })).toHaveValue('custom');
@@ -200,7 +200,7 @@ test('the library lists every standard and A-series frame size, the canvases and
   await expect(piece(page, 'mirror:rect').locator('[data-part="size"]')).toHaveText('24" × 36"');
   await expect(piece(page, 'mirror:round').locator('[data-part="size"]')).toHaveText('24" dia.');
   await expect(piece(page, 'mirror:oval').locator('[data-part="size"]')).toHaveText('20" × 30"');
-  // Gallery pieces are all the library has while planning: wall features are only there in wall setup.
+  // Gallery pieces are all the library has while planning: wall features are only there in Edit wall.
   await expect(library(page).getByRole('heading', { level: 3 })).toHaveText(['Gallery pieces']);
 
   // Landscape turns the whole section, and what it hands out.
@@ -398,7 +398,7 @@ test('a frame dragged onto a switch is marked red, within its clearance amber, a
   // Clicking empty wall clears the selection; clicking a piece selects it.
   const corner = await wallPoint(page, 10, 85);
   await page.mouse.click(corner.x, corner.y);
-  await expect(inspector(page).getByRole('heading', { name: 'Wall settings' })).toBeVisible();
+  await expect(inspector(page).getByRole('heading', { name: 'Wall', exact: true })).toBeVisible();
   await expect(page.locator('svg [data-selection-for]')).toHaveCount(0);
   await frame.first().click();
   await expect(inspector(page).getByRole('heading', { name: 'Frame 1' })).toBeVisible();
@@ -406,7 +406,7 @@ test('a frame dragged onto a switch is marked red, within its clearance amber, a
   expect(errors).toEqual([]);
 });
 
-test('Delete removes the selected piece, and a fixture only in wall setup; undo restores it; not while typing in a field', async ({ page }) => {
+test('Delete removes the selected piece, and a fixture only in Edit wall; undo restores it; not while typing in a field', async ({ page }) => {
   await openPlanner(page);
   await piece(page, 'canvas:16x20').click();
   await expect(items(page)).toHaveCount(1);
@@ -424,7 +424,7 @@ test('Delete removes the selected piece, and a fixture only in wall setup; undo 
   await items(page).click();
   await page.keyboard.press('Delete');
   await expect(items(page)).toHaveCount(0);
-  await expect(inspector(page).getByRole('heading', { name: 'Wall settings' })).toBeVisible();
+  await expect(inspector(page).getByRole('heading', { name: 'Wall', exact: true })).toBeVisible();
   await undo(page).click();
   await expect(items(page)).toHaveCount(1);
   await expect(items(page).locator('[data-part="label"]')).toHaveText('Seascap');
@@ -440,13 +440,13 @@ test('Delete removes the selected piece, and a fixture only in wall setup; undo 
   await page.keyboard.press('Delete');
   await page.keyboard.press('Backspace');
   await expect(page.locator('svg [data-kind="fixture"]')).toHaveCount(1);
-  // In wall setup it works on a fixture too.
-  await enterWallSetup(page);
+  // In Edit wall it works on a fixture too.
+  await openEditWall(page);
   await page.keyboard.press('Delete');
   await expect(page.locator('svg [data-kind="fixture"]')).toHaveCount(0);
   await undo(page).click();
   await expect(page.locator('svg [data-kind="fixture"]')).toHaveCount(1);
-  await leaveWallSetup(page);
+  await closeEditWall(page);
 
   // With nothing selected it does nothing.
   const empty = await wallPoint(page, 10, 85);
@@ -471,14 +471,14 @@ test('a wall with a matted frame, a floated canvas, a round mirror and a collisi
     await type(fromFloor(page), floor);
   };
 
-  await inspector(page).getByRole('checkbox', { name: 'Baseboard', exact: true }).check();
-  // The door and the switch go on in wall setup, where the selected one's position is typed.
-  const setup = await enterWallSetup(page);
+  // The baseboard, the door and the switch go on in Edit wall, where the selected feature's position is typed.
+  const setup = await openEditWall(page);
+  await setup.getByRole('checkbox', { name: 'Baseboard', exact: true }).check();
   await library(page).locator('[data-feature="door"]').click();
   await library(page).locator('[data-feature="switch-single"]').click();
   // The switch's center at 56": its left edge at 54 5/8".
   await type(field(setup, 'Left edge, from left wall'), '54.625');
-  await leaveWallSetup(page);
+  await closeEditWall(page);
 
   // A matted 16 × 20 in walnut beside the door, with a small landscape frame above the door.
   await piece(page, 'frame:16x20').click();
@@ -517,7 +517,8 @@ test('a wall with a matted frame, a floated canvas, a round mirror and a collisi
   await expect(page.getByTestId('save-status')).toHaveText('Saved');
   await page.reload();
   await expect(items(page)).toHaveCount(5);
-  await expect(page.getByRole('complementary', { name: 'Wall setup' })).toHaveCount(0);
+  await expect(editWallPanel(page)).toHaveCount(0);
+  await expect(onboardingPanel(page)).toHaveCount(0);
   const after = await items(page).evaluateAll((els) =>
     els.map((el) => [el.getAttribute('data-type'), el.getAttribute('data-collision'), el.getBoundingClientRect().x.toFixed(0)]),
   );

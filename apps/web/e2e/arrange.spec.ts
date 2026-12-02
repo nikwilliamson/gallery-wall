@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { fileURLToPath } from 'node:url';
-import { canvasSettled, clearSavedWalls, type ScreenPoint } from './helpers';
+import { canvasSettled, clearSavedWalls, type ScreenPoint, gotoBlankWall, openEditWall, closeEditWall } from './helpers';
 
 test.beforeEach(async ({ page }) => {
   await clearSavedWalls(page);
@@ -43,12 +43,12 @@ async function wallPoint(page: Page, xIn: number, yIn: number): Promise<ScreenPo
   return { x: wall.x + xIn * scale, y: wall.y + (WALL.h - yIn) * scale };
 }
 
-/** A new wall with the wizard skipped: the plain planner, 144" x 96", margins 3". */
+/** A new blank wall with onboarding skipped: the plain planner, 144" x 96", margins 3". */
 async function openPlanner(page: Page): Promise<string[]> {
   const errors: string[] = [];
   page.on('pageerror', (err) => errors.push(err.message));
   await page.setViewportSize({ width: 1280, height: 720 });
-  await page.goto('./#/');
+  await gotoBlankWall(page);
   await expect(wallRect(page)).toBeVisible();
   await page.getByRole('button', { name: 'Skip setup' }).click();
   await expect(inspector(page)).toBeVisible();
@@ -202,7 +202,9 @@ test('with a key object, Align left moves the others to it and it does not move'
 test('a single frame aligns to the wall or to the layout area, whichever is chosen', async ({ page }) => {
   const errors = await openPlanner(page);
   // A 4" baseboard: with the 3" margins the layout area is 3"..141" across and 7"..93" up.
-  await inspector(page).getByRole('checkbox', { name: 'Baseboard', exact: true }).check();
+  const wall = await openEditWall(page);
+  await wall.getByRole('checkbox', { name: 'Baseboard', exact: true }).check();
+  await closeEditWall(page);
   await addFrame(page, 20, 30);
   const where = async (): Promise<[number, number]> => {
     const [frame] = await placed(page);

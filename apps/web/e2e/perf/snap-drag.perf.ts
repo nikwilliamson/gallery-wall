@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { canvasSettled, clearSavedWalls } from '../helpers';
+import { canvasSettled, clearSavedWalls, gotoBlankWall } from '../helpers';
 
 /**
  * Spike S3: what one frame of a drag costs on a wall with 200 pieces, snapping on
@@ -123,7 +123,8 @@ function breakdown(events: TraceEvent[]): string {
 test('S3: frame cost of dragging one piece across a wall of 200', async ({ page, browser }) => {
   test.setTimeout(120_000);
   await clearSavedWalls(page);
-  await page.goto('./#/');
+  // The blank wall, as when these numbers were first recorded: no wall features, nothing but the 200 pieces.
+  await gotoBlankWall(page);
   await page.getByRole('button', { name: 'Skip setup' }).click();
   await page.getByRole('region', { name: 'Library' }).locator('[data-piece="frame:8x10"]').click();
   await expect(page.locator('svg [data-kind="item"]')).toHaveCount(1);

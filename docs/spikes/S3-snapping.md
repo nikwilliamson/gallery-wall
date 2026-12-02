@@ -34,6 +34,10 @@ The trace numbers cannot separate these stages: the noise swamps them. The fixes
 
 Not needed: throttling the collision recompute to animation frames (it is now cheaper than the snap index lookup).
 
+## Re-measured, 2026-12-02
+
+After readouts were changed to measure to the nearest thing of any kind and wall features were given snapping of their own (`docs/PLAN.md`, scope changes of 2026-12-02 (4)), the same script, once, same machine: frame mean 2.81 ms, p95 5.72 ms, max 8.76 ms; handler mean 0.78 ms; rendering mean 1.32 ms (357 moves, snapping on). Inside the noise described above, and not worse than the figures in the table. The per-frame work added is one lookup per readout to say what kind of thing it measures to.
+
 ## If more headroom is wanted
 
 Paint is the remaining cost and it scales with the number of pieces, because an SVG repaints as one surface when the moving group's transform changes. The lever is to split the canvas into two stacked `<svg>` elements, static wall underneath and moving layer plus guides on top, so the static one is a cached texture during a drag. That is a canvas restructure and belongs in its own change. Re-measure in Safari and on a phone before deciding.

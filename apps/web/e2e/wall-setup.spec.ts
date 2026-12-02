@@ -1,13 +1,13 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { fileURLToPath } from 'node:url';
 import { WALL_FEATURES } from '../src/doc/presets';
-import { addWallFeature, canvasSettled, clearSavedWalls, enterWallSetup, leaveWallSetup, pressAndDrag, wallSetupButton, wallSetupPanel } from './helpers';
+import { addWallFeature, canvasSettled, clearSavedWalls, closeEditWall, editWallButton, editWallPanel, gotoBlankWall, onboardingPanel, openEditWall, pressAndDrag } from './helpers';
 
 /**
  * The planner's two states. Planning (the default): wall features (doors, windows, switches,
  * vents, custom fixtures) are part of the wall, so they can be selected and read but not
- * added, moved, edited or removed. Wall setup (the wizard panel is open): they behave as
- * anything else on the wall does.
+ * added, moved, edited or removed. Edit wall (the Edit wall panel is open, or onboarding is
+ * on its room step): they behave as anything else on the wall does.
  */
 test.beforeEach(async ({ page }) => {
   await clearSavedWalls(page);
@@ -20,7 +20,7 @@ async function screenshot(page: Page, name: string): Promise<void> {
 }
 
 const SX_PER_INCH = 16;
-const NOTE = 'Part of the wall. Edit it in wall setup.';
+const NOTE = 'Part of the wall. Change it in Edit wall.';
 
 const inspector = (page: Page): Locator => page.getByRole('complementary', { name: 'Inspector' });
 const library = (page: Page): Locator => page.getByRole('region', { name: 'Library' });
@@ -33,7 +33,10 @@ const undo = (page: Page): Locator => page.getByRole('button', { name: 'Undo' })
 const field = (scope: Locator, name: string): Locator => scope.getByRole('textbox', { name, exact: true });
 const plate = (page: Page): Locator => page.locator('svg [data-kind="fixture"][data-type="fixture"] [data-part="body"]');
 const opening = (page: Page): Locator => page.locator('svg [data-type="door"] [data-part="opening"]');
-const editInSetup = (page: Page): Locator => inspector(page).getByRole('button', { name: 'Edit in wall setup' });
+/** The inspector's own way to the Edit wall panel, shown for a selected wall feature. */
+const editInSetup = (page: Page): Locator => inspector(page).getByRole('button', { name: 'Edit wall', exact: true });
+/** The wall's own size fields in the Edit wall panel (a selected feature has a Width of its own further down). */
+const wallSize = (page: Page): Locator => editWallPanel(page).getByRole('region', { name: 'Size' });
 
 interface ScreenBox {
   x: number;
@@ -68,14 +71,14 @@ async function type(target: Locator, text: string): Promise<void> {
   await target.press('Enter');
 }
 
-/** A new wall with the wizard skipped: planning. */
+/** A new blank wall with onboarding skipped: planning. */
 async function openPlanner(page: Page): Promise<string[]> {
   const errors: string[] = [];
   page.on('pageerror', (err) => errors.push(err.message));
-  await page.goto('./#/');
+  await gotoBlankWall(page);
   await expect(wallRect(page)).toBeVisible();
-  await expect(wallSetupPanel(page)).toBeVisible();
-  await leaveWallSetup(page);
+  await expect(onboardingPanel(page)).toBeVisible();
+  await closeEditWall(page);
   return errors;
 }
 
@@ -85,7 +88,7 @@ const addFrame = async (page: Page): Promise<void> => {
   await expect(items(page)).toHaveCount(before + 1);
 };
 
-test('wall features are in the library only in wall setup', async ({ page }) => {
+test('wall features are in the library only while Edit wall is open', async ({ page }) => {
   const errors = await openPlanner(page);
 
   // Planning: gallery pieces and nothing else. No heading, no note, no entry anywhere on the page.
@@ -94,35 +97,33 @@ test('wall features are in the library only in wall setup', async ({ page }) => 
   await expect(page.locator('[data-feature]')).toHaveCount(0);
   await expect(page.getByRole('button', { name: /^(Door|Return vent|Window|Single switch)\b/ })).toHaveCount(0);
   await expect(library(page).getByText(/door|vent/i)).toHaveCount(0);
-  await expect(wallSetupButton(page)).toHaveAttribute('aria-pressed', 'false');
-  await expect(page.getByTestId('wall-setup-tag')).toHaveCount(0);
+  await expect(editWallButton(page)).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.getByTestId('wall-edit-tag')).toHaveCount(0);
 
-  // Wall setup: the whole list, above the gallery pieces, from the first step on.
-  await enterWallSetup(page, { step: 'first' });
-  await expect(wallSetupButton(page)).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.getByTestId('wall-setup-tag')).toHaveText('Wall setup');
+  // Edit wall: the whole list, above the gallery pieces.
+  await openEditWall(page);
+  await expect(editWallButton(page)).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('wall-edit-tag')).toHaveText('Editing wall');
   await expect(library(page).getByRole('button', { name: /Wall features|Gallery pieces/ })).toHaveText(['Wall features', 'Gallery pieces']);
   await expect(library(page).locator('[data-feature]')).toHaveCount(WALL_FEATURES.length);
   for (const name of ['Door', 'Single folding door', 'Double folding doors', 'Window', 'Return vent', 'Custom rectangle', 'Custom circle']) {
     await expect(library(page).locator('[data-feature]').getByText(name, { exact: true })).toHaveCount(1);
   }
   // It is the one add list: the panel has none of its own.
-  await expect(wallSetupPanel(page).locator('[data-feature]')).toHaveCount(0);
-  await enterWallSetup(page);
-  await expect(wallSetupPanel(page).locator('[data-feature]')).toHaveCount(0);
+  await expect(editWallPanel(page).locator('[data-feature]')).toHaveCount(0);
 
-  // Adding from it works, and selects the feature with every field in the step.
+  // Adding from it works, and selects the feature with every field in its row.
   await library(page).locator('[data-feature="vent-return"]').click();
   await expect(fixtures(page)).toHaveCount(1);
-  const row = wallSetupPanel(page).getByRole('group', { name: 'Return vent' });
+  const row = editWallPanel(page).getByRole('group', { name: 'Return vent' });
   await expect(row).toHaveAttribute('data-selected', 'true');
   await expect(field(row, 'Width')).toHaveValue('20"');
 
   // Back in planning the entries are gone again.
-  await leaveWallSetup(page);
+  await closeEditWall(page);
   await expect(page.locator('[data-feature]')).toHaveCount(0);
   await expect(library(page).getByText('Wall features')).toHaveCount(0);
-  await expect(page.getByTestId('wall-setup-tag')).toHaveCount(0);
+  await expect(page.getByTestId('wall-edit-tag')).toHaveCount(0);
   expect(errors).toEqual([]);
 });
 
@@ -175,7 +176,7 @@ test('in planning a switch cannot be dragged, deleted or edited, and says where 
   expect(errors).toEqual([]);
 });
 
-test('"Edit in wall setup" opens the wall features with the switch selected, where it can be dragged, resized and removed', async ({ page }) => {
+test('the inspector’s "Edit wall" opens the panel with the switch selected and in view, where it can be dragged, resized and removed', async ({ page }) => {
   const errors = await openPlanner(page);
   await addWallFeature(page, 'switch-single');
   await addWallFeature(page, 'outlet');
@@ -183,15 +184,17 @@ test('"Edit in wall setup" opens the wall features with the switch selected, whe
   await expect(inspector(page).getByRole('heading', { name: 'Single switch' })).toBeVisible();
 
   await editInSetup(page).click();
-  const setup = wallSetupPanel(page);
-  await expect(setup.getByText('Step 3 of 4')).toBeVisible();
+  const setup = editWallPanel(page);
+  await expect(setup).toBeVisible();
   await expect(inspector(page)).toHaveCount(0);
-  await expect(page.getByTestId('wall-setup-tag')).toBeVisible();
-  // Still selected, on the wall and in the step, and no longer padlocked.
+  await expect(page.getByTestId('wall-edit-tag')).toBeVisible();
+  // Still selected, on the wall and in the panel, and no longer padlocked.
   await expect(outlines(page)).toHaveCount(1);
   await expect(page.locator('svg [data-lock-for]')).toHaveCount(0);
   const row = setup.getByRole('group', { name: 'Single switch' });
   await expect(row).toHaveAttribute('data-selected', 'true');
+  // Its row is far down the one column: it has been scrolled into view.
+  await expect(row).toBeInViewport();
   await expect(row.getByRole('button', { name: 'Single switch' })).toHaveAttribute('aria-pressed', 'true');
   // Its full fields are there, enabled; the other feature is a compact row that selects on click.
   for (const name of ['Name', 'Left edge, from left wall', 'Bottom edge, from floor', 'Width', 'Height']) await expect(field(row, name)).toBeEnabled();
@@ -203,10 +206,13 @@ test('"Edit in wall setup" opens the wall features with the switch selected, whe
   await row.getByRole('button', { name: 'Single switch' }).click();
   await screenshot(page, 'wall-setup-editing.png');
 
-  // Now it drags.
+  // Now it drags. (Cmd/Ctrl held: a wall feature snaps to guides like a piece does, and this
+  // is about the drag alone. The snapping is in edit-wall.spec.ts.)
   await canvasSettled(page);
   const before = await box(plate(page).first());
+  await page.keyboard.down('ControlOrMeta');
   await dragBy(page, plate(page).first(), 90, -45);
+  await page.keyboard.up('ControlOrMeta');
   const moved = await box(plate(page).first());
   // On the 1/8" grid, so within a pixel of where the pointer went.
   expect(Math.abs(moved.x - before.x - 90)).toBeLessThan(1.5);
@@ -237,7 +243,7 @@ test('"Edit in wall setup" opens the wall features with the switch selected, whe
   expect(errors).toEqual([]);
 });
 
-test('leaving wall setup, by Done or by Escape, locks the wall features again', async ({ page }) => {
+test('closing Edit wall, by Done or by Escape, locks the wall features again', async ({ page }) => {
   await openPlanner(page);
   await addWallFeature(page, 'switch-single');
 
@@ -252,10 +258,9 @@ test('leaving wall setup, by Done or by Escape, locks the wall features again', 
     return there && JSON.stringify(await rectOf(plate(page))) === JSON.stringify(before);
   };
 
-  // Done, from the last step.
-  const setup = await enterWallSetup(page);
+  // Done.
+  const setup = await openEditWall(page);
   await dragBy(page, plate(page), 40, 0);
-  await setup.getByRole('button', { name: 'Next' }).click();
   await setup.getByRole('button', { name: 'Done' }).click();
   await expect(setup).toHaveCount(0);
   await canvasSettled(page);
@@ -263,19 +268,17 @@ test('leaving wall setup, by Done or by Escape, locks the wall features again', 
   await expect(inspector(page).getByTestId('wall-feature-note')).toBeVisible();
 
   // Escape: with something selected it clears the selection first; the second one leaves.
-  await enterWallSetup(page);
+  await openEditWall(page);
   await plate(page).click();
   await expect(outlines(page)).toHaveCount(1);
   await page.keyboard.press('Escape');
   await expect(outlines(page)).toHaveCount(0);
   await expect(setup).toBeVisible();
   // In a text field Escape belongs to the field, and never leaves.
-  await setup.getByRole('button', { name: 'Back' }).click();
-  await setup.getByRole('button', { name: 'Back' }).click();
-  await field(setup, 'Width').fill('20');
-  await field(setup, 'Width').press('Escape');
-  await expect(field(setup, 'Width')).toHaveValue('144"');
-  await field(setup, 'Width').press('Escape');
+  await field(wallSize(page), 'Width').fill('20');
+  await field(wallSize(page), 'Width').press('Escape');
+  await expect(field(wallSize(page), 'Width')).toHaveValue('144"');
+  await field(wallSize(page), 'Width').press('Escape');
   await expect(setup).toBeVisible();
   // A gesture in flight takes the Escape too.
   await page.getByTestId('canvas').focus();
@@ -290,18 +293,19 @@ test('leaving wall setup, by Done or by Escape, locks the wall features again', 
   await canvasSettled(page);
   expect(await unchangedBy()).toBe(true);
 
-  // Leaving keeps what was selected: a feature selected in setup is still selected, now read-only.
-  await enterWallSetup(page);
+  // Closing keeps what was selected: a feature selected in Edit wall is still selected, now read-only.
+  await openEditWall(page);
   await plate(page).click();
-  await leaveWallSetup(page);
+  await closeEditWall(page);
   await expect(outlines(page)).toHaveCount(1);
   await expect(inspector(page).getByRole('heading', { name: 'Single switch' })).toBeVisible();
   await expect(field(inspector(page), 'Width')).toBeDisabled();
 
-  // The top bar's button leaves as well as enters, and none of the coming and going was an undo step.
-  await wallSetupButton(page).click();
-  await expect(setup.getByText('Step 1 of 4')).toBeVisible();
-  await wallSetupButton(page).click();
+  // The top bar's button closes as well as opens, and none of the coming and going was an undo step.
+  await editWallButton(page).click();
+  await expect(setup).toBeVisible();
+  await expect(editWallButton(page)).toHaveAttribute('aria-pressed', 'true');
+  await editWallButton(page).click();
   await expect(setup).toHaveCount(0);
   await undo(page).click();
   await undo(page).click();
@@ -387,11 +391,11 @@ test('what a locked door is measured to can still be chosen in planning, and mov
   expect(await rectOf(opening(page))).toEqual(door);
 });
 
-test('gallery pieces can still be added, moved and removed during wall setup', async ({ page }) => {
+test('gallery pieces can still be added, moved and removed while Edit wall is open', async ({ page }) => {
   await openPlanner(page);
   await addFrame(page);
   await addWallFeature(page, 'door');
-  await enterWallSetup(page);
+  await openEditWall(page);
   const frame = items(page).first();
 
   const before = await box(frame);
@@ -401,7 +405,7 @@ test('gallery pieces can still be added, moved and removed during wall setup', a
   expect(moved.y - before.y).toBeLessThan(-20);
   await expect(outlines(page)).toHaveCount(1);
 
-  // With the door: in wall setup both move, the door along the floor only.
+  // With the door: in Edit wall both move, the door along the floor only.
   const door = await box(opening(page));
   await opening(page).click({ modifiers: ['Shift'] });
   await expect(outlines(page)).toHaveCount(2);
@@ -420,26 +424,30 @@ test('gallery pieces can still be added, moved and removed during wall setup', a
   await expect(items(page)).toHaveCount(1);
 });
 
-test('a new wall opens in wall setup, and a reload while planning stays in planning', async ({ page }) => {
+test('a new wall opens with the wall open for editing, and a reload while planning stays in planning', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (err) => errors.push(err.message));
-  await page.goto('./#/');
+  await gotoBlankWall(page);
   await expect(wallRect(page)).toBeVisible();
-  // Nobody asked: a wall made just now starts in wall setup, at its first step.
-  const setup = wallSetupPanel(page);
-  await expect(setup.getByText('Step 1 of 4')).toBeVisible();
-  await expect(wallSetupButton(page)).toHaveAttribute('aria-pressed', 'true');
+  // Nobody asked: a wall made just now starts in onboarding, on the step where the wall is
+  // set up. Wall features can be added there, as in Edit wall, though the top bar's button
+  // is not pressed: this is not that panel.
+  const setup = onboardingPanel(page);
+  await expect(setup.getByText('Step 1 of 2')).toBeVisible();
+  await expect(editWallButton(page)).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.getByTestId('wall-edit-tag')).toHaveText('Editing wall');
   await expect(library(page).locator('[data-feature="door"]')).toBeVisible();
   await addWallFeature(page, 'door');
   await expect(setup).toBeVisible();
-  await leaveWallSetup(page);
+  await closeEditWall(page);
 
   await expect(page.getByTestId('save-status')).toHaveText('Saved');
   await page.reload();
   await expect(fixtures(page)).toHaveCount(1);
   await expect(inspector(page)).toBeVisible();
   await expect(setup).toHaveCount(0);
-  await expect(wallSetupButton(page)).toHaveAttribute('aria-pressed', 'false');
+  await expect(editWallPanel(page)).toHaveCount(0);
+  await expect(editWallButton(page)).toHaveAttribute('aria-pressed', 'false');
   await expect(page.locator('[data-feature]')).toHaveCount(0);
   // And the door is locked.
   await canvasSettled(page);
@@ -449,10 +457,11 @@ test('a new wall opens in wall setup, and a reload while planning stays in plann
   await opening(page).click();
   await expect(editInSetup(page)).toBeVisible();
 
-  // A reload during wall setup comes back to planning too: the state is not saved with the wall.
-  await enterWallSetup(page);
+  // A reload while Edit wall is open comes back to planning too: the state is not saved with the wall.
+  await openEditWall(page);
   await page.reload();
   await expect(inspector(page)).toBeVisible();
+  await expect(editWallPanel(page)).toHaveCount(0);
   await expect(setup).toHaveCount(0);
   expect(errors).toEqual([]);
 });
@@ -482,8 +491,8 @@ test('the Layers panel lists wall features in their own group, padlocked while p
   await expect(inspector(page).getByRole('heading', { name: 'Door' })).toBeVisible();
   await screenshot(page, 'wall-setup-planning.png');
 
-  // In wall setup the padlocks are gone.
-  await enterWallSetup(page);
+  // In Edit wall the padlocks are gone.
+  await openEditWall(page);
   await expect(rows).toHaveCount(2);
   await expect(layers(page).locator('[data-part="lock"]')).toHaveCount(0);
   await expect(rows.first()).not.toHaveAttribute('data-locked');

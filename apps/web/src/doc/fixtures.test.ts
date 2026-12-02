@@ -164,7 +164,7 @@ describe('default placement', () => {
   });
 
   it('puts a custom fixture on the centerline', () => {
-    expect(defaultCustomRect(wallWith())).toEqual(r(69, 54, 6, 6));
+    expect(defaultCustomRect(wallWith())).toEqual(r(69, 55, 6, 6));
   });
 
   it('numbers repeated labels', () => {

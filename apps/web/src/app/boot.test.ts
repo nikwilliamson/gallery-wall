@@ -50,7 +50,7 @@ describe('bootPlanner', () => {
     await boot.stop();
   });
 
-  it('creates and saves an empty wall when there are none', async () => {
+  it('creates and saves a new wall, the example room, when there are none', async () => {
     const repo = createMemoryRepository();
     const store = placeholderStore();
     const saved: WallDoc[] = [];
@@ -61,8 +61,10 @@ describe('bootPlanner', () => {
     expect(boot.source).toBe('created');
     expect(boot.error).toBeNull();
     expect(doc.id).not.toBe(docId('placeholder'));
-    expect(doc.wall.width).toBe(inches(144));
-    expect(doc.items).toEqual({});
+    // The example room: 280" wide, its five wall features and the TV, and no frames.
+    expect(doc.wall.width).toBe(inches(280));
+    expect(Object.keys(doc.fixtures)).toHaveLength(5);
+    expect(Object.values(doc.items).map((item) => item.type)).toEqual(['tv']);
     expect(await repo.list()).toEqual([{ id: doc.id, name: doc.name, updatedAt: doc.updatedAt }]);
     expect(saved[0]).toBe(doc);
     await boot.stop();

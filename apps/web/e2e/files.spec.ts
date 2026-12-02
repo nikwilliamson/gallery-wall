@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { pngDimensions } from '../src/app/exportImage';
-import { canvasSettled, clearSavedWalls, fileButton, fileCommand, fileDownload, importJsonFile, leaveWallSetup, openFileMenu, openRecent, pieceRects, wallSetupPanel } from './helpers';
+import { canvasSettled, clearSavedWalls, fileButton, fileCommand, fileDownload, importJsonFile, closeEditWall, openFileMenu, openRecent, pieceRects, onboardingPanel, gotoBlankWall, startFromBlankWall } from './helpers';
 
 test.beforeEach(async ({ page }) => {
   await clearSavedWalls(page);
@@ -12,16 +12,16 @@ const wallName = (page: Page): Locator => page.getByRole('textbox', { name: 'Wal
 const saved = (page: Page): Locator => page.getByTestId('save-status');
 const problem = (page: Page): Locator => page.getByTestId('file-problem');
 
-/** A brand-new wall, out of wall setup, with page errors collected. */
+/** A brand-new blank wall, out of onboarding, with page errors collected. */
 async function openPlanner(page: Page): Promise<string[]> {
   const errors: string[] = [];
   page.on('pageerror', (err) => errors.push(err.message));
   page.on('console', (msg) => {
     if (msg.type() === 'error') errors.push(msg.text());
   });
-  await page.goto('./#/');
-  await expect(wallSetupPanel(page)).toBeVisible();
-  await leaveWallSetup(page);
+  await gotoBlankWall(page);
+  await expect(onboardingPanel(page)).toBeVisible();
+  await closeEditWall(page);
   return errors;
 }
 
@@ -81,21 +81,27 @@ test('the tab is named after the wall, and there is an icon without a request fo
   expect(errors).toEqual([]);
 });
 
-test('New wall starts a fresh wall in wall setup, and Open recent goes back: each wall keeps its own pieces', async ({ page }) => {
+test('New wall starts a fresh wall in onboarding, and Open recent goes back: each wall keeps its own pieces', async ({ page }) => {
   const errors = await openPlanner(page);
   await rename(page, 'First wall');
   await addFrames(page, '8x10', '11x14');
   const firstRects = await pieceRects(page);
 
   await fileCommand(page, 'New wall');
-  // A new wall opens in wall setup, empty, under a name of its own.
-  await expect(wallSetupPanel(page)).toBeVisible();
+  // A new wall opens in onboarding under a name of its own. It is the example room: none of the
+  // other wall's frames, only the room's own TV.
+  await expect(onboardingPanel(page)).toBeVisible();
   await expect(wallName(page)).toHaveValue('Untitled wall');
-  await expect(items(page)).toHaveCount(0);
+  await expect(page.getByTestId('wall-size')).toHaveText('280" × 99"');
+  await expect(items(page)).toHaveCount(1);
+  await expect(items(page)).toHaveAttribute('data-type', 'tv');
   await expect(page).toHaveTitle('Untitled wall — Salon');
   // The history was the other wall's.
   await expect(page.getByRole('button', { name: 'Undo' })).toBeDisabled();
-  await leaveWallSetup(page);
+  // The rest of this test counts frames: make the second wall a blank one too.
+  await startFromBlankWall(page);
+  await expect(items(page)).toHaveCount(0);
+  await closeEditWall(page);
   await rename(page, 'Second wall');
   await addFrames(page, '5x7', '5x7', '16x20');
   await expect(saved(page)).toHaveText('Saved');
@@ -109,8 +115,8 @@ test('New wall starts a fresh wall in wall setup, and Open recent goes back: eac
   await expect(items(page)).toHaveCount(2);
   await canvasSettled(page);
   expect(await pieceRects(page)).toEqual(firstRects);
-  // An opened wall is a set-up wall: no wall setup.
-  await expect(wallSetupPanel(page)).toHaveCount(0);
+  // An opened wall is a set-up wall: no onboarding.
+  await expect(onboardingPanel(page)).toHaveCount(0);
   await expect(saved(page)).toHaveText('Saved');
   expect((await recentWalls(page)).open).toEqual(['First wall']);
 
@@ -136,11 +142,12 @@ test('an edit made just before switching walls is saved, not lost to the autosav
   await addFrames(page, '8x10');
   // Straight to the menu: the half-second debounce has not fired yet.
   await fileCommand(page, 'New wall');
-  await expect(wallSetupPanel(page)).toBeVisible();
+  await expect(onboardingPanel(page)).toBeVisible();
   const walls = await storedWalls(page);
   expect(walls.map((w) => [w.name, w.itemOrder.length]).sort()).toEqual([
     ['First wall', 1],
-    ['Untitled wall', 0],
+    // The new wall is the example room, whose TV is its one piece.
+    ['Untitled wall', 1],
   ]);
   expect(errors).toEqual([]);
 });
@@ -167,7 +174,7 @@ test('Duplicate wall opens a copy with the same pieces, and the original is unto
   await expect(items(page)).toHaveCount(2);
   await canvasSettled(page);
   expect((await pieceRects(page)).map(({ x, y, w, h }) => [x, y, w, h])).toEqual(rects.map(({ x, y, w, h }) => [x, y, w, h]));
-  await expect(wallSetupPanel(page)).toHaveCount(0);
+  await expect(onboardingPanel(page)).toHaveCount(0);
 
   await addFrames(page, '5x7');
   await expect(saved(page)).toHaveText('Saved');
@@ -183,7 +190,7 @@ test('Delete wall asks first; deleting the open wall opens the next, and deletin
   await rename(page, 'Keep me');
   await addFrames(page, '8x10');
   await fileCommand(page, 'New wall');
-  await leaveWallSetup(page);
+  await closeEditWall(page);
   await rename(page, 'Throw me away');
   await addFrames(page, '5x7', '5x7');
   await expect(saved(page)).toHaveText('Saved');
@@ -215,12 +222,13 @@ test('Delete wall asks first; deleting the open wall opens the next, and deletin
   await expect.poll(async () => (await storedWalls(page)).map((w) => w.name)).toEqual(['Keep me']);
   expect((await recentWalls(page)).names).toEqual(['Keep me']);
 
-  // The last wall: a new one takes its place, in wall setup like any new wall.
+  // The last wall: a new one takes its place, in onboarding like any new wall, as the example room with its TV.
   await fileCommand(page, 'Delete wall…');
   await page.getByRole('alertdialog').getByRole('button', { name: 'Delete wall' }).click();
   await expect(wallName(page)).toHaveValue('Untitled wall');
-  await expect(items(page)).toHaveCount(0);
-  await expect(wallSetupPanel(page)).toBeVisible();
+  await expect(items(page)).toHaveCount(1);
+  await expect(items(page)).toHaveAttribute('data-type', 'tv');
+  await expect(onboardingPanel(page)).toBeVisible();
   await expect.poll(async () => (await storedWalls(page)).map((w) => w.name)).toEqual(['Untitled wall']);
   expect(errors).toEqual([]);
 });
@@ -245,7 +253,7 @@ test('Export JSON downloads the wall, and importing it makes a NEW wall with the
   await expect(items(page)).toHaveCount(3);
   await canvasSettled(page);
   expect(await pieceRects(page)).toEqual(rects);
-  await expect(wallSetupPanel(page)).toHaveCount(0);
+  await expect(onboardingPanel(page)).toHaveCount(0);
   await expect(saved(page)).toHaveText('Saved');
   const walls = await storedWalls(page);
   expect(walls.map((w) => w.name).sort()).toEqual(['Hall: north/south', 'Hall: north/south 2']);

@@ -1,11 +1,12 @@
-import { inches, rect } from '@salon/geometry';
+import { inches, rect, snapLines } from '@salon/geometry';
 import { describe, expect, it } from 'vitest';
 import { createEmptyDoc, createFrame } from '../doc/defaults';
 import { newFixtureId, newItemId } from '../doc/ids';
 import type { ItemId, WallDoc } from '../doc/types';
 import { moveLimits } from './move';
 import { sceneOf, type Scene } from './scene';
-import { gapGuideSide, readoutsFor, readoutState, restingReadouts, snapContext, snapOffset, snapSourceOf, snapThreshold } from './snap';
+import { EDITING_WALL } from './selection';
+import { gapGuideSide, PIECE_SUBJECT, readoutMark, readoutsFor, restingReadouts, snapContext, snapOffset, snapSourceOf, snapThreshold, type Subject } from './snap';
 
 const id = (raw: string): ItemId => newItemId(() => raw);
 
@@ -22,6 +23,13 @@ function wall(): WallDoc {
   }
   const plate = newFixtureId(() => 'switch');
   doc.fixtures[plate] = { type: 'fixture', id: plate, label: 'Switch', preset: 'switch-single', shape: 'rect', rect: rect(inches(100), inches(64), 44, 72) };
+  return doc;
+}
+
+/** The same wall with a 32" × 80" door, 2" casing, its opening's left edge at 20". */
+function withDoor(doc: WallDoc): WallDoc {
+  const door = newFixtureId(() => 'door');
+  doc.fixtures[door] = { type: 'door', id: door, label: 'Door', x: inches(20), width: inches(32), height: inches(80), casingWidth: inches(2) };
   return doc;
 }
 
@@ -46,14 +54,55 @@ describe('snapSourceOf and snapContext', () => {
     const source = snapSourceOf(wall());
     expect(source.fixtures).toEqual([{ id: 'switch', rect: rect(inches(100), inches(64), 44, 72) }]);
     expect(source.layoutArea).toEqual(rect(inches(3), inches(3), inches(138), inches(90)));
-    expect(source).toMatchObject({ centerlineHeight: inches(57), minGap: inches(2) });
+    expect(source).toMatchObject({ centerlineHeight: inches(58), minGap: inches(2), fixtureClearance: inches(3) });
   });
 
-  it('snaps to everything that is not moving, and in a copy drag to the originals too', () => {
+  it('measures to everything that is not moving, pieces and wall features, and in a copy drag to the originals too', () => {
     const scene = sceneOf(wall());
-    expect(context(scene, ['b']).statics.map((s) => s.id)).toEqual(['a']);
-    expect(context(scene, ['b'], true).statics.map((s) => s.id)).toEqual(['a', 'b']);
-    expect(context(scene, []).statics.map((s) => s.id)).toEqual(['a', 'b']);
+    expect(context(scene, ['b']).statics.map((s) => s.id)).toEqual(['a', 'switch']);
+    expect(context(scene, ['b'], true).statics.map((s) => s.id)).toEqual(['a', 'b', 'switch']);
+    expect(context(scene, []).statics.map((s) => s.id)).toEqual(['a', 'b', 'switch']);
+    expect(context(scene, ['b']).statics.map((s) => s.kind)).toEqual(['piece', 'feature']);
+    expect(context(scene, ['b'])).toMatchObject({ subject: PIECE_SUBJECT, rules: { minGap: inches(2), fixtureClearance: inches(3) } });
+  });
+
+  it('a moving piece snaps to the other pieces (edges, centers, the standard gap) and to a wall feature’s edges', () => {
+    const kinds = (ids: string[]) => {
+      const lines = snapLines(context(sceneOf(wall()), ids, false).index);
+      return (source: string) => [...new Set(lines.filter((l) => l.sourceId === source).map((l) => l.kind))].sort();
+    };
+    const of = kinds(['b']);
+    expect(of('a')).toEqual(['center', 'edge', 'gap']);
+    expect(of('switch')).toEqual(['fixture-edge']);
+    expect(of('b')).toEqual([]);
+  });
+
+  it('a moving wall feature snaps to the other features’ edges and centers and to the pieces’ edges, with no standard gap', () => {
+    const doc = withDoor(wall());
+    const scene = sceneOf(doc, EDITING_WALL);
+    const ctx = context(scene, ['switch']);
+    const lines = snapLines(ctx.index);
+    const of = (source: string) => [...new Set(lines.filter((l) => l.sourceId === source).map((l) => l.kind))].sort();
+    // The door is measured and snapped to as its opening: 20" to 52" across, the floor to 80".
+    expect(of('door')).toEqual(['center', 'edge']);
+    expect(lines.filter((l) => l.sourceId === 'door' && l.axis === 'x').map((l) => l.pos2 / 2)).toEqual([inches(20), inches(36), inches(52)]);
+    expect(of('a')).toEqual(['fixture-edge']);
+    expect(of('b')).toEqual(['fixture-edge']);
+    expect(of('switch')).toEqual([]);
+    expect(lines.some((l) => l.kind === 'gap')).toBe(false);
+    // The wall's center, the layout area and the centerline are there as for a piece.
+    expect(new Set(lines.filter((l) => l.sourceId === undefined).map((l) => l.kind))).toEqual(new Set(['wall-center', 'area-edge', 'area-center', 'centerline']));
+    expect(ctx.subject).toEqual({ kind: 'feature', casing: 0 });
+    expect(ctx.statics.map((s) => [s.id, s.kind, s.casing])).toEqual([
+      ['a', 'piece', 0],
+      ['b', 'piece', 0],
+      ['door', 'feature', inches(2)],
+    ]);
+    // A door that is moving carries its own casing; several features together carry none.
+    expect(context(scene, ['door']).subject).toEqual({ kind: 'feature', casing: inches(2) });
+    expect(context(scene, ['door', 'switch']).subject).toEqual({ kind: 'feature', casing: 0 });
+    // A piece moving with a feature is a drag of pieces.
+    expect(context(scene, ['a', 'switch']).subject).toEqual(PIECE_SUBJECT);
   });
 
   it('is null for a scene with nothing to snap to', () => {
@@ -91,6 +140,28 @@ describe('snapOffset', () => {
     expect(snapOffset(ctx, b, offset, 20, 2, tight)).toEqual({ offset, guides: [] });
   });
 
+  it('a wall feature snaps to another feature’s edge and center; a door only across the wall', () => {
+    const doc = withDoor(wall());
+    const scene = sceneOf(doc, EDITING_WALL);
+    const plate = { x: inches(100), y: inches(64), w: 44, h: 72 };
+    // The switch dragged to 1/4" right of the door opening's right edge (52"): its left edge is pulled onto it.
+    const beside = snapOffset(context(scene, ['switch']), plate, { x: inches(-47.75), y: inches(-30) }, 20, 2);
+    expect(plate.x + beside.offset.x).toBe(inches(52));
+    expect(beside.guides.map((g) => `${g.axis}:${g.kind}`)).toContain('x:edge');
+    // Up the wall, its center comes onto the door's (40" up): 72 units tall, so its bottom edge sits 36 below.
+    const level = snapOffset(context(scene, ['switch']), plate, { x: inches(-30), y: inches(-26) + 4 }, 20, 2);
+    expect(plate.y + level.offset.y + 36).toBe(inches(40));
+    // A door slides along the floor: across the wall it snaps (its left edge onto frame `b`'s right, 68"), up it never.
+    const opening = { x: inches(20), y: 0, w: inches(32), h: inches(80) };
+    const slid = snapOffset(context(scene, ['door']), opening, { x: inches(48) + 6, y: 0 }, 20, 2, undefined, 'x');
+    expect(slid.offset).toEqual({ x: inches(48), y: 0 });
+    expect(slid.guides.length).toBeGreaterThan(0);
+    expect(slid.guides.every((g) => g.axis === 'x')).toBe(true);
+    // The same drag with nothing in reach across the wall is left alone, whatever is in reach up it.
+    const free = snapOffset(context(scene, ['door']), opening, { x: inches(30) + 6, y: 0 }, 4, 2, undefined, 'x');
+    expect(free.offset).toEqual({ x: inches(30) + 6, y: 0 });
+  });
+
   it('snaps a box that is off the 1/8" grid on a 1/16" grid, so its edge can meet a line', () => {
     const odd = { ...b, x: b.x + 1 };
     // Its left edge is 5 units right of the gap line (30").
@@ -107,22 +178,45 @@ describe('readouts', () => {
   const box = { x: inches(30), y: inches(47), w: inches(8), h: inches(10) };
 
   it('measure all four sides of the moving box', () => {
-    const out = readoutsFor(box, ctx.statics, ctx.wall);
-    expect(out.left).toMatchObject({ distance: inches(2), toId: 'a' });
-    expect(out.right).toMatchObject({ distance: inches(106), toId: 'wall' });
+    const out = readoutsFor(box, ctx);
+    expect(out.left).toMatchObject({ distance: inches(2), toId: 'a', toKind: 'piece', mark: 'exact' });
+    expect(out.right).toMatchObject({ distance: inches(106), toId: 'wall', toKind: 'wall', mark: 'plain' });
     expect(out.top).toMatchObject({ distance: inches(39), toId: 'wall' });
     expect(out.bottom).toMatchObject({ distance: inches(47), toId: 'wall' });
+  });
+
+  it('measure to the nearest thing of any kind: a frame beside a switch reads its distance to the switch', () => {
+    // The switch is at 100", 64" (2 3/4" × 4 1/2"). A frame whose right edge is 2" short of it, level with it.
+    const beside = { x: inches(90), y: inches(60), w: inches(8), h: inches(10) };
+    const out = readoutsFor(beside, ctx);
+    expect(out.right).toMatchObject({ distance: inches(2), toId: 'switch', toKind: 'feature', mark: 'under' });
+    // At exactly the 3" fixture clearance it is marked like the standard gap is; beyond it, plain.
+    expect(readoutsFor({ ...beside, x: inches(89) }, ctx).right).toMatchObject({ distance: inches(3), toId: 'switch', mark: 'exact' });
+    expect(readoutsFor({ ...beside, x: inches(80) }, ctx).right).toMatchObject({ distance: inches(12), toId: 'switch', mark: 'plain' });
+    // A piece nearer than the switch on the same side wins, whatever its kind.
+    expect(readoutsFor({ ...beside, x: inches(40), y: inches(47) }, ctx).left).toMatchObject({ distance: inches(12), toId: 'a', toKind: 'piece', mark: 'plain' });
+  });
+
+  it('measure to a door’s opening, and judge the clearance from its casing', () => {
+    const withTheDoor = context(sceneOf(withDoor(wall())), ['b']);
+    // The opening runs 20" to 52" with 2" casing. A frame 5" right of the opening is 3" clear of the casing: exact.
+    const at = (x: number) => readoutsFor({ x: inches(x), y: inches(10), w: inches(8), h: inches(10) }, withTheDoor).left;
+    expect(at(57)).toMatchObject({ distance: inches(5), toId: 'door', toKind: 'feature', mark: 'exact' });
+    expect(at(56)).toMatchObject({ distance: inches(4), mark: 'under' });
+    expect(at(60)).toMatchObject({ distance: inches(8), mark: 'plain' });
+    // Over the casing but off the opening: the distance is to the opening, and it is under the clearance.
+    expect(at(53)).toMatchObject({ distance: inches(1), toId: 'door', mark: 'under' });
   });
 
   it('leave out a side that a gap guide to the same piece already draws', () => {
     const { guides } = snapOffset(ctx, box, { x: 0, y: 0 }, 20, 2);
     expect(guides.map(gapGuideSide)).toEqual(['left']);
-    const out = readoutsFor(box, ctx.statics, ctx.wall, guides);
+    const out = readoutsFor(box, ctx, guides);
     expect(out.left).toBeUndefined();
     expect(Object.keys(out).sort()).toEqual(['bottom', 'right', 'top']);
     // A gap guide to some other piece leaves the readout in place.
     const other = [{ ...guides[0], sourceId: 'zz' }] as typeof guides;
-    expect(readoutsFor(box, ctx.statics, ctx.wall, other).left).toBeDefined();
+    expect(readoutsFor(box, ctx, other).left).toBeDefined();
   });
 
   it('name the side a gap guide is on, and none for other guides', () => {
@@ -134,22 +228,44 @@ describe('readouts', () => {
     expect(gapGuideSide({ ...gap, kind: 'edge', axis: 'x', pos2: 200 })).toBeNull();
   });
 
-  it('mark a gap to a piece as exact or under the standard gap, and never a gap to the wall', () => {
-    const to = (toId: string, distance: number) => ({ distance: inches(distance), toId, from: { x: inches(0), y: inches(0) }, to: { x: inches(0), y: inches(0) } });
-    expect(readoutState(to('a', 2), inches(2))).toBe('exact');
-    expect(readoutState(to('a', 1.5), inches(2))).toBe('under');
-    expect(readoutState(to('a', 3), inches(2))).toBe('plain');
-    expect(readoutState(to('wall', 2), inches(2))).toBe('plain');
-    expect(readoutState(to('wall', 1), inches(2))).toBe('plain');
+  it('mark a gap by the rule that governs it: the minimum gap between pieces, the clearance to a wall feature, nothing to the wall', () => {
+    const rules = { minGap: inches(2), fixtureClearance: inches(3) };
+    const piece = { kind: 'piece', casing: 0 } as const;
+    const plate = { kind: 'feature', casing: 0 } as const;
+    const door = { kind: 'feature', casing: inches(2) } as const;
+    const mark = (d: number, subject: Subject, target: typeof piece | typeof plate | typeof door | undefined) => readoutMark(inches(d), subject, target, rules);
+    // Piece to piece: the minimum gap.
+    expect([mark(2, PIECE_SUBJECT, piece), mark(1.5, PIECE_SUBJECT, piece), mark(3, PIECE_SUBJECT, piece)]).toEqual(['exact', 'under', 'plain']);
+    // Piece to a wall feature: the fixture clearance, not the gap.
+    expect([mark(3, PIECE_SUBJECT, plate), mark(2, PIECE_SUBJECT, plate), mark(4, PIECE_SUBJECT, plate)]).toEqual(['exact', 'under', 'plain']);
+    // To a door the distance is to the opening and the clearance is from the casing.
+    expect([mark(5, PIECE_SUBJECT, door), mark(4.5, PIECE_SUBJECT, door), mark(6, PIECE_SUBJECT, door)]).toEqual(['exact', 'under', 'plain']);
+    // A wall feature that is itself moving is judged against the pieces the same way, by its own casing.
+    expect([mark(3, plate, piece), mark(1, plate, piece), mark(5, door, piece), mark(4, door, piece)]).toEqual(['exact', 'under', 'exact', 'under']);
+    // No rule between two wall features, or to a wall edge.
+    expect([mark(0, plate, door), mark(3, door, plate), mark(2, PIECE_SUBJECT, undefined), mark(0, plate, undefined)]).toEqual(['plain', 'plain', 'plain', 'plain']);
   });
 
-  it('are given for a single item at rest, against every other item', () => {
+  it('are given for a single item at rest, against everything else on the wall', () => {
     const out = restingReadouts(doc, 'a');
     // `a` (20", 44") has nothing level with it: all four go to the wall.
     expect(out).toMatchObject({ left: { distance: inches(20), toId: 'wall' }, bottom: { distance: inches(44), toId: 'wall' } });
     doc.items[id('b')] = { ...doc.items[id('b')]!, rect: rect(inches(40), inches(44), inches(8), inches(10)) };
-    expect(restingReadouts(doc, 'a')?.right).toMatchObject({ distance: inches(12), toId: 'b' });
-    expect(restingReadouts(doc, 'switch')).toBeNull();
+    expect(restingReadouts(doc, 'a')?.right).toMatchObject({ distance: inches(12), toId: 'b', toKind: 'piece', mark: 'plain' });
     expect(restingReadouts(doc, 'gone')).toBeNull();
+  });
+
+  it('are given for a wall feature at rest too, measured from its body', () => {
+    const room = withDoor(wall());
+    // The switch (100", 64") has nothing level with it but the door's opening to its left: 52" to 100".
+    expect(restingReadouts(room, 'switch')).toMatchObject({
+      left: { distance: inches(48), toId: 'door', toKind: 'feature', mark: 'plain' },
+      right: { distance: inches(144 - 102.75), toId: 'wall' },
+    });
+    // The door, from its opening: 20" from the left corner, and to frame `b` (60", 20") on its right, 8" away, 6" clear of the casing.
+    expect(restingReadouts(room, 'door')).toMatchObject({ left: { distance: inches(20), toId: 'wall' }, right: { distance: inches(8), toId: 'b', toKind: 'piece', mark: 'plain' } });
+    // 3" clear of the casing is exactly the clearance.
+    room.items[id('b')] = { ...room.items[id('b')]!, rect: rect(inches(57), inches(20), inches(8), inches(10)) };
+    expect(restingReadouts(room, 'door')?.right).toMatchObject({ distance: inches(5), mark: 'exact' });
   });
 });

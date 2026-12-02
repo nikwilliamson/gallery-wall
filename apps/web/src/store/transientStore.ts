@@ -3,10 +3,11 @@
  * pointer move and commits to the doc once, on release: one undo step, and autosave stays
  * quiet during the gesture. No React here; see `useTransientStore.ts` for the hook.
  */
-import type { GapReadouts, Readout, Rect, SnapGuide } from '@salon/geometry';
+import type { Rect, SnapGuide } from '@salon/geometry';
 import { createStore, type StoreApi } from 'zustand/vanilla';
 import type { Box, Point } from '../canvas/viewport';
 import type { Severity } from '../doc/collisions';
+import type { MarkedReadout, MarkedReadouts } from '../interaction/snap';
 
 /**
  * The pieces a drag is moving. This object is the same one from the first frame of a drag
@@ -42,7 +43,7 @@ export interface SnapPreview {
   /** The guides the moving box is on. */
   readonly guides: readonly SnapGuide[];
   /** The gap on each side of the moving box, or null to show none. */
-  readonly readouts: GapReadouts | null;
+  readonly readouts: MarkedReadouts | null;
 }
 
 /** A resize in progress: the one piece being resized, as it would be if released now. */
@@ -80,7 +81,7 @@ export interface TransientState {
   /** The smart guides the moving box is on right now. Empty when nothing is being dragged. */
   readonly guides: readonly SnapGuide[];
   /** The gaps around the moving box right now. Null when nothing is being dragged. */
-  readonly readouts: GapReadouts | null;
+  readonly readouts: MarkedReadouts | null;
 
   /** Sets or clears the drag preview. `moving` keeps its identity while the set is the same one. */
   setMove(preview: MovePreview | null): void;
@@ -132,18 +133,20 @@ const sameGuides = (a: readonly SnapGuide[], b: readonly SnapGuide[]): boolean =
     );
   });
 
-const sameReadout = (a: Readout | undefined, b: Readout | undefined): boolean =>
+const sameReadout = (a: MarkedReadout | undefined, b: MarkedReadout | undefined): boolean =>
   a === b ||
   (a !== undefined &&
     b !== undefined &&
     a.distance === b.distance &&
     a.toId === b.toId &&
+    a.toKind === b.toKind &&
+    a.mark === b.mark &&
     a.from.x === b.from.x &&
     a.from.y === b.from.y &&
     a.to.x === b.to.x &&
     a.to.y === b.to.y);
 
-const sameReadouts = (a: GapReadouts | null, b: GapReadouts | null): boolean =>
+const sameReadouts = (a: MarkedReadouts | null, b: MarkedReadouts | null): boolean =>
   a === b ||
   (a !== null &&
     b !== null &&

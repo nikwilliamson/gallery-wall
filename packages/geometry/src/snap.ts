@@ -408,18 +408,29 @@ export function guidesAt(box: Rect, index: SnapIndex, edges?: DraggedEdges): Sna
  */
 export function snapEdges(box: Rect, edges: DraggedEdges, index: SnapIndex, threshold: Sx, quantum: Sx = sx(2)): { dx: Sx; dy: Sx } {
   const edgeAt = (pos: number, size: number, side: EdgeSide): number => (side === 'lo' ? pos : pos + size);
-  let dx = 0;
-  if (edges.x === 'lo' || edges.x === 'hi') {
-    // The edge is a box of no size: its one line is the low or the high edge, as dragged.
-    const at = edgeAt(box.x, box.w, edges.x);
-    dx = correction(index.x, pick(index.x, at, 0, box.y, box.y + box.h, threshold, quantum, true, edgeBit(edges.x)), at, 0, quantum);
-  }
+  const xDragged = edges.x === 'lo' || edges.x === 'hi';
+  // The edge is a box of no size: its one line is the low or the high edge, as dragged.
+  const atX = xDragged ? edgeAt(box.x, box.w, edges.x as EdgeSide) : 0;
+  const pickX = (y0: number, y1: number, gaps: boolean) =>
+    pick(index.x, atX, 0, y0, y1, threshold, quantum, gaps, edgeBit(edges.x as EdgeSide));
+  let px = xDragged ? pickX(box.y, box.y + box.h, true) : undefined;
+  let dx = px === undefined ? 0 : correction(index.x, px, atX, 0, quantum);
   let dy = 0;
   if (edges.y === 'lo' || edges.y === 'hi') {
     const x0 = box.x + (edges.x === 'lo' ? dx : 0);
     const x1 = box.x + box.w + (edges.x === 'hi' ? dx : 0);
     const at = edgeAt(box.y, box.h, edges.y);
     dy = correction(index.y, pick(index.y, at, 0, Math.min(x0, x1), Math.max(x0, x1), threshold, quantum, true, edgeBit(edges.y)), at, 0, quantum);
+  }
+  // As in `snapMove`: a gap the x edge snapped to counts only while the box still overlaps
+  // that neighbor on y. If the y snap took it out of overlap, redo x without gaps.
+  if (px !== undefined && dy !== 0) {
+    const y0 = box.y + (edges.y === 'lo' ? dy : 0);
+    const y1 = box.y + box.h + (edges.y === 'hi' ? dy : 0);
+    if (lostGap(index.x, px, Math.min(y0, y1), Math.max(y0, y1))) {
+      px = pickX(box.y, box.y + box.h, false);
+      dx = correction(index.x, px, atX, 0, quantum);
+    }
   }
   return { dx: sx(dx), dy: sx(dy) };
 }

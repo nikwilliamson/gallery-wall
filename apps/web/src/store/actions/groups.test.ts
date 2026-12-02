@@ -8,7 +8,7 @@ import type { GroupId, ItemId, WallDoc } from '../../doc/types';
 import { IDLE, reduce, type InteractionEffect, type InteractionEvent } from '../../interaction/machine';
 import { sceneOf } from '../../interaction/scene';
 import { PLANNING } from '../../interaction/selection';
-import { createWizardStore } from '../../wizard/wizardStore';
+import { createWallEditStore } from '../../wallEdit/wallEditStore';
 import { runCommand } from '../commands';
 import { createDocStore, type DocStore } from '../docStore';
 import { createUiStore, type UiStore } from '../uiStore';
@@ -167,7 +167,7 @@ describe('groupSelection and ungroupSelection', () => {
 
   it('the keyboard commands group and ungroup, and are always the planner’s', () => {
     const { store, ui } = setup();
-    const stores = { doc: store, ui, wizard: createWizardStore() };
+    const stores = { doc: store, ui, wallEdit: createWallEditStore() };
     select(ui, 'a', 'b');
     expect(runCommand('group', stores)).toBe(true);
     expect(Object.values(docOf(store).groups).map((g) => g.name)).toEqual(['Group 1']);
@@ -485,13 +485,13 @@ describe('a locked group (LOCK-2): nothing moves it or a piece in it', () => {
 });
 
 describe('Escape, one thing per press', () => {
-  it('clears the selection, then leaves the entered group a level at a time, then leaves wall setup', () => {
+  it('clears the selection, then leaves the entered group a level at a time, then closes Edit wall', () => {
     const { store, ui } = withGroup();
     select(ui, 'g1', 'd');
     groupSelection(store, ui, () => 'g2');
-    const wizard = createWizardStore();
-    wizard.getState().start();
-    const stores = { doc: store, ui, wizard };
+    const wallEdit = createWallEditStore();
+    wallEdit.getState().openEdit();
+    const stores = { doc: store, ui, wallEdit };
     ui.getState().setEnteredGroup(gid('g1'));
     select(ui, 'a');
 
@@ -501,9 +501,9 @@ describe('Escape, one thing per press', () => {
     expect(ui.getState().enteredGroupId).toBe('g2');
     expect(runCommand('escape', stores)).toBe(true);
     expect(ui.getState().enteredGroupId).toBeNull();
-    expect(wizard.getState().open).toBe(true);
+    expect(wallEdit.getState().open).toBe(true);
     expect(runCommand('escape', stores)).toBe(true);
-    expect(wizard.getState().open).toBe(false);
+    expect(wallEdit.getState().open).toBe(false);
     expect(runCommand('escape', stores)).toBe(false);
   });
 
@@ -512,7 +512,7 @@ describe('Escape, one thing per press', () => {
     ui.getState().setEnteredGroup(gid('g1'));
     select(ui);
     store.getState().undo();
-    expect(runCommand('escape', { doc: store, ui, wizard: createWizardStore() })).toBe(false);
+    expect(runCommand('escape', { doc: store, ui, wallEdit: createWallEditStore() })).toBe(false);
     expect(ui.getState().enteredGroupId).toBeNull();
   });
 });

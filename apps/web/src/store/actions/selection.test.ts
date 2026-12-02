@@ -7,7 +7,7 @@ import { createSampleDoc } from '../../doc/testing';
 import type { FixtureId, ItemId, WallDoc } from '../../doc/types';
 import { reduce, IDLE, type InteractionEffect, type InteractionEvent } from '../../interaction/machine';
 import { sceneOf } from '../../interaction/scene';
-import { PLANNING, WALL_SETUP, type WallSetupState } from '../../interaction/selection';
+import { PLANNING, EDITING_WALL, type WallEditAccess } from '../../interaction/selection';
 import { COALESCE_WINDOW_MS, createDocStore, type DocStore } from '../docStore';
 import { createUiStore, type UiStore } from '../uiStore';
 import { removeItem, updateItem } from './items';
@@ -65,7 +65,7 @@ const select = (ui: UiStore, ...ids: string[]): void => ui.getState().setSelecti
 describe('movePieces', () => {
   it('moves several pieces by the same offset as one undo step', () => {
     const { store } = setup();
-    expect(movePieces(store, ['a', 'c', 'switch'], { x: 32, y: -16 }, WALL_SETUP)).toEqual(['a', 'c', 'switch']);
+    expect(movePieces(store, ['a', 'c', 'switch'], { x: 32, y: -16 }, EDITING_WALL)).toEqual(['a', 'c', 'switch']);
     expect(xy(store, 'a')).toEqual([inches(22), inches(39)]);
     expect(xy(store, 'c')).toEqual([inches(62), inches(39)]);
     expect(docOf(store).fixtures[fid('switch')]).toMatchObject({ rect: { x: inches(102), y: inches(45) } });
@@ -81,14 +81,14 @@ describe('movePieces', () => {
 
   it('names a single piece in the undo label', () => {
     const { store } = setup();
-    movePieces(store, ['a'], { x: 2, y: 0 }, WALL_SETUP);
-    movePieces(store, ['switch'], { x: 2, y: 0 }, WALL_SETUP);
+    movePieces(store, ['a'], { x: 2, y: 0 }, EDITING_WALL);
+    movePieces(store, ['switch'], { x: 2, y: 0 }, EDITING_WALL);
     expect(labels(store)).toEqual(['Move Frame a', 'Move Switch']);
   });
 
   it('skips locked items: the rest move and the locked one stays', () => {
     const { store } = setup();
-    expect(movePieces(store, ['a', 'b', 'c'], { x: 32, y: 0 }, WALL_SETUP)).toEqual(['a', 'c']);
+    expect(movePieces(store, ['a', 'b', 'c'], { x: 32, y: 0 }, EDITING_WALL)).toEqual(['a', 'c']);
     expect(xy(store, 'b')).toEqual([inches(40), inches(40)]);
     expect(xy(store, 'a')).toEqual([inches(22), inches(40)]);
     expect(labels(store)).toEqual(['Move 2 pieces']);
@@ -96,19 +96,19 @@ describe('movePieces', () => {
 
   it('commits nothing for only locked pieces, unknown ids, no ids or a zero offset', () => {
     const { store } = setup();
-    expect(movePieces(store, ['b'], { x: 32, y: 0 }, WALL_SETUP)).toEqual([]);
-    expect(movePieces(store, ['nope'], { x: 32, y: 0 }, WALL_SETUP)).toEqual([]);
-    expect(movePieces(store, [], { x: 32, y: 0 }, WALL_SETUP)).toEqual([]);
-    expect(movePieces(store, ['a'], { x: 0, y: 0 }, WALL_SETUP)).toEqual([]);
+    expect(movePieces(store, ['b'], { x: 32, y: 0 }, EDITING_WALL)).toEqual([]);
+    expect(movePieces(store, ['nope'], { x: 32, y: 0 }, EDITING_WALL)).toEqual([]);
+    expect(movePieces(store, [], { x: 32, y: 0 }, EDITING_WALL)).toEqual([]);
+    expect(movePieces(store, ['a'], { x: 0, y: 0 }, EDITING_WALL)).toEqual([]);
     expect(store.getState().canUndo).toBe(false);
   });
 
   it('slides a door along the floor only, and does not count a door asked to go straight up', () => {
     const { store } = setup();
-    expect(movePieces(store, ['door', 'a'], { x: 16, y: 32 }, WALL_SETUP)).toEqual(['door', 'a']);
+    expect(movePieces(store, ['door', 'a'], { x: 16, y: 32 }, EDITING_WALL)).toEqual(['door', 'a']);
     expect(docOf(store).fixtures[fid('door')]).toMatchObject({ x: inches(111), height: inches(80) });
     expect(xy(store, 'a')).toEqual([inches(21), inches(42)]);
-    expect(movePieces(store, ['door'], { x: 0, y: 32 }, WALL_SETUP)).toEqual([]);
+    expect(movePieces(store, ['door'], { x: 0, y: 32 }, EDITING_WALL)).toEqual([]);
     expect(labels(store)).toEqual(['Move 2 pieces']);
     valid(store);
   });
@@ -116,7 +116,7 @@ describe('movePieces', () => {
 
 describe('a finished multi-drag', () => {
   /** Runs a drag through the machine and applies its effects the way the canvas does. */
-  function drag(store: DocStore, ui: UiStore, pressed: string, dx: number, dy: number, alt = false, mode: WallSetupState = WALL_SETUP): InteractionEffect[] {
+  function drag(store: DocStore, ui: UiStore, pressed: string, dx: number, dy: number, alt = false, mode: WallEditAccess = EDITING_WALL): InteractionEffect[] {
     const events: InteractionEvent[] = [
       {
         type: 'down',
@@ -203,7 +203,7 @@ describe('a finished multi-drag', () => {
   });
 });
 
-describe('wall features outside wall setup', () => {
+describe('wall features outside Edit wall', () => {
   it('movePieces leaves every fixture where it is and moves the rest', () => {
     const { store } = setup();
     const before = structuredClone(docOf(store).fixtures);
@@ -231,7 +231,7 @@ describe('wall features outside wall setup', () => {
 
   it('a nudge is not held back by a fixture that stays put', () => {
     const { store, ui } = setup();
-    // The door at the right would stop the set 2" on in wall setup; in planning only the frame counts.
+    // The door at the right would stop the set 2" on in Edit wall; in planning only the frame counts.
     select(ui, 'c', 'door');
     expect(nudgeSelection(store, ui, { x: inches(40), y: 0 }, PLANNING)).toBe(true);
     expect(xy(store, 'c')).toEqual([inches(100), inches(40)]);
@@ -252,18 +252,18 @@ describe('wall features outside wall setup', () => {
     valid(store);
   });
 
-  it('the same calls move and remove them again once wall setup is open', () => {
+  it('the same calls move and remove them again once the wall is open for editing', () => {
     const { store, ui } = setup();
     select(ui, 'switch');
-    expect(nudgeSelection(store, ui, { x: 2, y: 0 }, WALL_SETUP)).toBe(true);
-    expect(deleteSelection(store, ui, WALL_SETUP)).toBe(true);
+    expect(nudgeSelection(store, ui, { x: 2, y: 0 }, EDITING_WALL)).toBe(true);
+    expect(deleteSelection(store, ui, EDITING_WALL)).toBe(true);
     expect(Object.keys(docOf(store).fixtures)).toEqual(['door']);
   });
 
   it('undo and redo of earlier fixture edits are not held back', () => {
     const { store, ui } = setup();
     select(ui, 'switch');
-    nudgeSelection(store, ui, { x: 16, y: 0 }, WALL_SETUP);
+    nudgeSelection(store, ui, { x: 16, y: 0 }, EDITING_WALL);
     const moved = docOf(store).fixtures;
     // Back in planning: undo is history, not editing.
     store.getState().undo();
@@ -277,9 +277,9 @@ describe('nudgeSelection', () => {
   it('moves the movable selection by the step, one commit per press', () => {
     const { store, ui, wait } = setup();
     select(ui, 'a', 'c');
-    expect(nudgeSelection(store, ui, { x: 2, y: 0 }, WALL_SETUP)).toBe(true);
+    expect(nudgeSelection(store, ui, { x: 2, y: 0 }, EDITING_WALL)).toBe(true);
     wait(COALESCE_WINDOW_MS + 1);
-    expect(nudgeSelection(store, ui, { x: 0, y: 16 }, WALL_SETUP)).toBe(true);
+    expect(nudgeSelection(store, ui, { x: 0, y: 16 }, EDITING_WALL)).toBe(true);
     expect(xy(store, 'a')).toEqual([inches(20) + 2, inches(41)]);
     expect(xy(store, 'c')).toEqual([inches(60) + 2, inches(41)]);
     expect(labels(store)).toEqual(['Nudge 2 pieces', 'Nudge 2 pieces']);
@@ -290,7 +290,7 @@ describe('nudgeSelection', () => {
     const { store, ui, wait } = setup();
     select(ui, 'a');
     for (let n = 0; n < 5; n++) {
-      nudgeSelection(store, ui, { x: 2, y: 0 }, WALL_SETUP);
+      nudgeSelection(store, ui, { x: 2, y: 0 }, EDITING_WALL);
       wait(100);
     }
     expect(xy(store, 'a')).toEqual([inches(20) + 10, inches(40)]);
@@ -303,23 +303,23 @@ describe('nudgeSelection', () => {
   it('folds a change of direction too, but not a change of selection or a pause', () => {
     const { store, ui, wait } = setup();
     select(ui, 'a');
-    nudgeSelection(store, ui, { x: 2, y: 0 }, WALL_SETUP);
-    nudgeSelection(store, ui, { x: 0, y: -16 }, WALL_SETUP);
+    nudgeSelection(store, ui, { x: 2, y: 0 }, EDITING_WALL);
+    nudgeSelection(store, ui, { x: 0, y: -16 }, EDITING_WALL);
     expect(store.getState().undoStack).toHaveLength(1);
     select(ui, 'c');
-    nudgeSelection(store, ui, { x: 2, y: 0 }, WALL_SETUP);
+    nudgeSelection(store, ui, { x: 2, y: 0 }, EDITING_WALL);
     expect(store.getState().undoStack).toHaveLength(2);
     wait(COALESCE_WINDOW_MS + 1);
-    nudgeSelection(store, ui, { x: 2, y: 0 }, WALL_SETUP);
+    nudgeSelection(store, ui, { x: 2, y: 0 }, EDITING_WALL);
     expect(store.getState().undoStack).toHaveLength(3);
   });
 
   it('leaves locked pieces where they are', () => {
     const { store, ui } = setup();
     select(ui, 'b');
-    expect(nudgeSelection(store, ui, { x: 16, y: 0 }, WALL_SETUP)).toBe(false);
+    expect(nudgeSelection(store, ui, { x: 16, y: 0 }, EDITING_WALL)).toBe(false);
     select(ui, 'a', 'b');
-    expect(nudgeSelection(store, ui, { x: 16, y: 0 }, WALL_SETUP)).toBe(true);
+    expect(nudgeSelection(store, ui, { x: 16, y: 0 }, EDITING_WALL)).toBe(true);
     expect(xy(store, 'b')).toEqual([inches(40), inches(40)]);
     expect(xy(store, 'a')).toEqual([inches(21), inches(40)]);
     expect(labels(store)).toEqual(['Nudge Frame a']);
@@ -327,9 +327,9 @@ describe('nudgeSelection', () => {
 
   it('nudges fixtures, and does nothing with nothing selected', () => {
     const { store, ui } = setup();
-    expect(nudgeSelection(store, ui, { x: 2, y: 0 }, WALL_SETUP)).toBe(false);
+    expect(nudgeSelection(store, ui, { x: 2, y: 0 }, EDITING_WALL)).toBe(false);
     select(ui, 'switch');
-    expect(nudgeSelection(store, ui, { x: 0, y: 2 }, WALL_SETUP)).toBe(true);
+    expect(nudgeSelection(store, ui, { x: 0, y: 2 }, EDITING_WALL)).toBe(true);
     expect(docOf(store).fixtures[fid('switch')]).toMatchObject({ rect: { y: inches(46) + 2 } });
   });
 
@@ -338,9 +338,9 @@ describe('nudgeSelection', () => {
     updateItem(store, id('a'), { rect: rect(-inches(14.875), inches(40), inches(16), inches(20)) });
     select(ui, 'a');
     // 1 1/8" is on the wall: one 1" nudge only gets 1/8" further.
-    expect(nudgeSelection(store, ui, { x: -16, y: 0 }, WALL_SETUP)).toBe(true);
+    expect(nudgeSelection(store, ui, { x: -16, y: 0 }, EDITING_WALL)).toBe(true);
     expect(xy(store, 'a')[0]).toBe(-inches(15));
-    expect(nudgeSelection(store, ui, { x: -16, y: 0 }, WALL_SETUP)).toBe(false);
+    expect(nudgeSelection(store, ui, { x: -16, y: 0 }, EDITING_WALL)).toBe(false);
     expect(xy(store, 'a')[0]).toBe(-inches(15));
   });
 });
@@ -400,16 +400,16 @@ describe('locking', () => {
     const size = docOf(store).items[id('b')]?.rect;
     select(ui, 'b');
     // A drag of it alone, a drag of a selection it is in, a nudge, and a typed position or size.
-    movePieces(store, ['b'], { x: 32, y: 32 }, WALL_SETUP);
-    movePieces(store, ['a', 'b'], { x: 32, y: 32 }, WALL_SETUP);
-    nudgeSelection(store, ui, { x: 2, y: 0 }, WALL_SETUP);
-    nudgeSelection(store, ui, { x: 0, y: -16 }, WALL_SETUP);
+    movePieces(store, ['b'], { x: 32, y: 32 }, EDITING_WALL);
+    movePieces(store, ['a', 'b'], { x: 32, y: 32 }, EDITING_WALL);
+    nudgeSelection(store, ui, { x: 2, y: 0 }, EDITING_WALL);
+    nudgeSelection(store, ui, { x: 0, y: -16 }, EDITING_WALL);
     updateItem(store, id('b'), { rect: rect(inches(1), inches(1), inches(16), inches(20)) });
     updateItem(store, id('b'), { rect: rect(at[0], at[1], inches(8), inches(10)) });
     expect(docOf(store).items[id('b')]?.rect).toEqual(size);
     expect(xy(store, 'b')).toEqual(at);
     // The Delete key leaves it too.
-    expect(deleteSelection(store, ui, WALL_SETUP)).toBe(false);
+    expect(deleteSelection(store, ui, EDITING_WALL)).toBe(false);
     expect(docOf(store).items[id('b')]).toBeDefined();
 
     updateItem(store, id('b'), { frameColor: 'walnut', label: 'Hall print', rect: rect(0, 0, 160, 160) });
@@ -488,7 +488,7 @@ describe('deleteSelection', () => {
     const { store, ui } = setup();
     const before = structuredClone(docOf(store));
     select(ui, 'a', 'b', 'c', 'switch');
-    expect(deleteSelection(store, ui, WALL_SETUP)).toBe(true);
+    expect(deleteSelection(store, ui, EDITING_WALL)).toBe(true);
     expect(Object.keys(docOf(store).items)).toEqual(['b']);
     expect(docOf(store).itemOrder).toEqual(['b']);
     expect(Object.keys(docOf(store).fixtures)).toEqual(['door']);
@@ -504,9 +504,9 @@ describe('deleteSelection', () => {
 
   it('does nothing for an empty selection or only locked pieces', () => {
     const { store, ui } = setup();
-    expect(deleteSelection(store, ui, WALL_SETUP)).toBe(false);
+    expect(deleteSelection(store, ui, EDITING_WALL)).toBe(false);
     select(ui, 'b');
-    expect(deleteSelection(store, ui, WALL_SETUP)).toBe(false);
+    expect(deleteSelection(store, ui, EDITING_WALL)).toBe(false);
     expect(store.getState().canUndo).toBe(false);
   });
 
@@ -522,7 +522,7 @@ describe('deleteSelection', () => {
     const ui = createUiStore();
     // A grouped frame, the shelf with something on it, and the door the hang guide measures from.
     select(ui, 'item1', 'item5', 'fixture1', 'item4');
-    expect(deleteSelection(store, ui, WALL_SETUP)).toBe(true);
+    expect(deleteSelection(store, ui, EDITING_WALL)).toBe(true);
     const doc = docOf(store);
     expect(doc.items[id('item1')]).toBeUndefined();
     expect(doc.items[id('item5')]).toBeUndefined();
