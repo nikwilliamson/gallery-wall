@@ -28,7 +28,8 @@
  */
 import { boundsOf, clamp, grow, overlapArea, right, top, type Box } from './box';
 import type { Env, Plan } from './plan';
-import { ASPECT_FORCED, ASPECT_RANGE, GAPS_NEAR, SCORE_WEIGHTS } from './tuning';
+import { evenness, mirror as mirrorOf, structure as structureOf, tidiness } from './shape';
+import { HEIGHT_REACH, HELD_SLACK, STRAGGLER_SIDES, ASPECT_FORCED, ASPECT_RANGE, GAPS_NEAR, SCORE_WEIGHTS, STRUCTURE_CUTS } from './tuning';
 
 export type ScoreTerm = keyof typeof SCORE_WEIGHTS;
 export type Score = { readonly [K in ScoreTerm]: number } & { readonly total: number };
@@ -51,6 +52,11 @@ function weighted(parts: { readonly [K in ScoreTerm]: number }): Score {
 
 const PERFECT: Score = weighted({
   fill: 1,
+  clear: 1,
+  tidy: 1,
+  outline: 1,
+  structure: 1,
+  mirror: 1,
   edge: 1,
   attached: 1,
   straggler: 1,
@@ -91,11 +97,17 @@ export function scoreLayout(frames: readonly Box[], env: Env, plan: Plan): Score
   let onT = 0;
   // Keep-outs the cluster wraps are not holes, and where one crosses the outline the outline is not ragged.
   let swallowed = 0;
+  let wrapped = 0;
+  const covers: Box[] = [];
   for (const f of env.fixtures) {
     const k = grow(f.box, f.clearance);
     const shared = overlapArea(k, bb);
     if (shared === 0) continue;
     swallowed += shared;
+    if (!f.large) wrapped = Math.max(wrapped, over(shared, k.w * k.h));
+    const cx = Math.max(bb.x, k.x);
+    const cy = Math.max(bb.y, k.y);
+    covers.push({ x: cx, y: cy, w: Math.min(bx1, right(k)) - cx, h: Math.min(by1, top(k)) - cy });
     const spanX = Math.min(bx1, right(k)) - Math.max(bb.x, k.x);
     const spanY = Math.min(by1, top(k)) - Math.max(bb.y, k.y);
     if (k.x <= bb.x) onL += spanY;
@@ -110,6 +122,8 @@ export function scoreLayout(frames: readonly Box[], env: Env, plan: Plan): Score
     for (const b of frames) m.set(pick(b), (m.get(pick(b)) ?? 0) + 1);
     return m;
   };
+  const midX = tally((b) => 2 * b.x + b.w);
+  const midY = tally((b) => 2 * b.y + b.h);
   const lefts = tally((b) => b.x);
   const rights = tally(right);
   const bottoms = tally((b) => b.y);
@@ -120,13 +134,14 @@ export function scoreLayout(frames: readonly Box[], env: Env, plan: Plan): Score
   let worst = 1;
   let exact = 0;
   let loose = 0;
+  const slack = q + HELD_SLACK * gap;
   const touch = [0, 0, 0, 0];
   const near = [0, 0, 0, 0];
   for (const b of frames) {
-    if (lefts.get(b.x)! > 1) sharedEdges++;
-    if (rights.get(right(b))! > 1) sharedEdges++;
-    if (bottoms.get(b.y)! > 1) sharedEdges++;
-    if (tops.get(top(b))! > 1) sharedEdges++;
+    // Per axis: both edges on shared lines, or failing that the center line.
+    const acrossX = (lefts.get(b.x)! > 1 ? 1 : 0) + (rights.get(right(b))! > 1 ? 1 : 0);
+    const acrossY = (bottoms.get(b.y)! > 1 ? 1 : 0) + (tops.get(top(b))! > 1 ? 1 : 0);
+    sharedEdges += Math.max(acrossX, midX.get(2 * b.x + b.w)! > 1 ? 2 : 0) + Math.max(acrossY, midY.get(2 * b.y + b.h)! > 1 ? 2 : 0);
     if (b.x === bb.x) onL += b.h;
     if (right(b) === bx1) onR += b.h;
     if (b.y === bb.y) onB += b.w;
@@ -140,11 +155,11 @@ export function scoreLayout(frames: readonly Box[], env: Env, plan: Plan): Score
       const gy = Math.max(b.y - top(o), o.y - top(b));
       if (gy < 0 && gx >= 0) {
         const side = o.x > b.x ? 1 : 0;
-        if (gx < need + q) touch[side]! += Math.min(top(b), top(o)) - Math.max(b.y, o.y);
+        if (gx < need + slack) touch[side]! += Math.min(top(b), top(o)) - Math.max(b.y, o.y);
         if (isFrame) near[side] = Math.min(near[side]!, gx);
       } else if (gx < 0 && gy >= 0) {
         const side = o.y > b.y ? 3 : 2;
-        if (gy < need + q) touch[side]! += Math.min(right(b), right(o)) - Math.max(b.x, o.x);
+        if (gy < need + slack) touch[side]! += Math.min(right(b), right(o)) - Math.max(b.x, o.x);
         if (isFrame) near[side] = Math.min(near[side]!, gy);
       }
     };
@@ -162,30 +177,59 @@ export function scoreLayout(frames: readonly Box[], env: Env, plan: Plan): Score
   }
 
   const attached = heldSum / n;
-  const straggler = unit(worst);
+  const straggler = unit(worst / STRAGGLER_SIDES);
   const alignment = sharedEdges / (4 * n);
   const edge = (unit(over(onL, bb.h)) + unit(over(onR, bb.h)) + unit(over(onB, bb.w)) + unit(over(onT, bb.w))) / 4;
   const gaps = exact + loose === 0 ? 1 : exact / (exact + loose);
   const balance = unit(1 - over(Math.abs(over(mx, area) - plan.axisX), bb.w / 4));
-  const height = unit(1 - over(Math.abs(bb.y + bb.h / 2 - plan.anchorY), env.zone.h / 4));
+  const height = unit(1 - over(Math.abs(bb.y + bb.h / 2 - plan.anchorY), env.zone.h * HEIGHT_REACH));
 
   const centerpiece = plan.center !== null;
   const center = centerpiece
     ? unit(1 - over(Math.abs(plan.axisX - bb.x - (bx1 - plan.axisX)), bb.w))
     : unit(1 - over(Math.abs(bb.x + bb.w / 2 - plan.axisX), plan.region.w / 4));
-  const anchor = centerpiece
-    ? 1
-    : unit(
-        1 -
-          Math.max(
-            over(Math.abs(largest.x + largest.w / 2 - (bb.x + bb.w / 2)), bb.w / 2),
-            over(Math.abs(largest.y + largest.h / 2 - (bb.y + bb.h / 2)), bb.h / 2),
-          ),
+  // With several frames of the largest size, the one nearest the middle is the anchor.
+  let anchor = 1;
+  if (!centerpiece) {
+    const most = largest.w * largest.h;
+    anchor = 0;
+    for (const b of frames) {
+      if (b.w * b.h < most) continue;
+      const off = Math.max(
+        over(Math.abs(b.x + b.w / 2 - (bb.x + bb.w / 2)), bb.w / 2),
+        over(Math.abs(b.y + b.h / 2 - (bb.y + bb.h / 2)), bb.h / 2),
       );
+      anchor = Math.max(anchor, unit(1 - off));
+    }
+  }
+  // Too tall is excused only when the cluster could not have been wider, and too wide only when it could not have been taller.
   const ratio = over(bb.w, bb.h);
-  const forced = centerpiece || bb.w >= ASPECT_FORCED * plan.region.w || bb.h >= ASPECT_FORCED * plan.region.h;
   const [lo, hi] = ASPECT_RANGE;
+  const forced =
+    centerpiece ||
+    (ratio < lo && bb.w >= ASPECT_FORCED * plan.region.w) ||
+    (ratio > hi && bb.h >= ASPECT_FORCED * plan.region.h);
   const aspect = forced ? 1 : unit(1 - Math.abs(Math.log2(ratio / clamp(ratio, lo, hi))));
 
-  return weighted({ fill, edge, attached, straggler, height, anchor, center, aspect, balance, alignment, gaps });
+  const outline = evenness(frames, covers, bb);
+  // Around a centerpiece the left block, the right block and the rest are judged as three clusters.
+  let structure = structureOf(frames, bb, STRUCTURE_CUTS);
+  if (plan.center !== null) {
+    const c = plan.center.box;
+    const groups = [frames.filter((b) => right(b) <= c.x), frames.filter((b) => b.x >= right(c))];
+    groups.push(frames.filter((b) => !groups[0]!.includes(b) && !groups[1]!.includes(b)));
+    structure = 0;
+    for (const g of groups) {
+      let part = 0;
+      for (const b of g) part += b.w * b.h;
+      if (g.length > 0) structure += over(part, area) * structureOf(g, boundsOf(g)!, STRUCTURE_CUTS);
+    }
+  }
+  const mirror = plan.center === null ? 1 : mirrorOf(frames, plan.center.box);
+
+  const clear = 1 - unit(wrapped);
+
+  const tidy = tidiness(frames, gap, q);
+
+  return weighted({ fill, clear, tidy, outline, structure, mirror, edge, attached, straggler, height, anchor, center, aspect, balance, alignment, gaps });
 }
