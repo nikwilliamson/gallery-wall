@@ -19,7 +19,7 @@
 import { duplicateItems, type Offset } from '../../doc/duplicate';
 import { fixtureMovedBy, fixtureOrigin } from '../../doc/fixtures';
 import type { IdGenerator } from '../../doc/ids';
-import { groupOf, isEffectivelyLocked, moveUnitToRow, piecesName, reorderUnits, selectionLeaves, selectionUnits, unitOf } from '../../doc/groups';
+import { groupChain, groupOf, isEffectivelyLocked, moveUnitToRow, piecesName, reorderUnits, selectionLeaves, selectionUnits, unitOf } from '../../doc/groups';
 import { canRotate, itemName, rotatedItem } from '../../doc/items';
 import { carriedIds, withItemsMoved } from '../../doc/shelves';
 import type { FixtureId, GroupId, ItemId, WallDoc } from '../../doc/types';
@@ -215,9 +215,11 @@ export function setMountFixed(store: DocStore, id: ItemId, mountFixed: boolean):
 /**
  * Copies what `ids` names, `offset` away from the originals (SEL-6): one undo step. An
  * item's copy joins the group its original is in; a group is copied whole, as a new group
- * (`doc/duplicate.ts`). The copies become the selection (a copied group as the group) and
- * `offset` becomes the one Cmd/Ctrl+D repeats. Fixtures are not duplicated. Returns the
- * copied items' ids, empty when there was nothing to copy.
+ * (`doc/duplicate.ts`). A copy of something inside a LOCKED group is made outside it: a
+ * locked group is never added to. The copies become the selection (a copied group as the
+ * group) and `offset` becomes the one Cmd/Ctrl+D repeats; when a copy landed outside the
+ * group that is entered, that group is left, so the selection is one the canvas can show.
+ * Fixtures are not duplicated. Returns the copied items' ids, empty when there was nothing to copy.
  */
 export function duplicatePieces(
   store: DocStore,
@@ -232,6 +234,14 @@ export function duplicatePieces(
   const originals = selectionUnits(doc, ids);
   const only = originals.length === 1 ? originals[0] : undefined;
   commitDoc(store, `Duplicate ${only !== undefined ? only.name : `${originals.length} pieces`}`, next);
+  // A copy made outside the entered group (out of a locked one): step out to where the copies are.
+  const entered = ui.getState().enteredGroupId;
+  if (entered !== null && units.some((id) => !groupChain(next, id).some((group) => group.id === entered))) {
+    const around = units.map((id) => groupChain(next, id));
+    // The innermost group every copy is in, or the wall.
+    const shared = (around[0] ?? []).filter((group) => around.every((chain) => chain.some((other) => other.id === group.id)));
+    ui.getState().setEnteredGroup(shared[shared.length - 1]?.id ?? null);
+  }
   ui.getState().setSelection(units);
   ui.getState().setLastDuplicateOffset(offset);
   return copies;

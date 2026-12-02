@@ -1,7 +1,7 @@
 import { inches, rect, type Rect } from '@salon/geometry';
 import { describe, expect, it } from 'vitest';
 import { createEmptyDoc, createFrame } from '../../doc/defaults';
-import { GROUP_REFUSALS, groupBounds } from '../../doc/groups';
+import { GROUP_REFUSALS, groupBounds, isEffectivelyLocked } from '../../doc/groups';
 import { newGroupId, newItemId, sequentialIds } from '../../doc/ids';
 import { parseDoc } from '../../doc/schema';
 import type { GroupId, ItemId, WallDoc } from '../../doc/types';
@@ -445,6 +445,38 @@ describe('a locked group (LOCK-2): nothing moves it or a piece in it', () => {
     select(s.ui, 'g1');
     expect(deleteSelection(s.store, s.ui, PLANNING)).toBe(false);
     unmoved(s);
+  });
+
+  it('m11: duplicating a member puts the copy outside the locked group, unlocked, where it can be moved and deleted', () => {
+    const s = locked();
+    const group = docOf(s.store).groups[gid('g1')];
+    s.ui.getState().setEnteredGroup(gid('g1'));
+    select(s.ui, 'b');
+    expect(duplicateSelection(s.store, s.ui, sequentialIds('copy'))).toEqual(['copy1']);
+    const doc = docOf(s.store);
+    expect(doc.items[id('copy1')]).toMatchObject({ groupId: null, locked: false });
+    expect(isEffectivelyLocked(doc, 'copy1')).toBe(false);
+    // The locked group is as it was: same members, same places, still locked.
+    expect(doc.groups[gid('g1')]).toEqual(group);
+    expect(rects(s.store)).toMatchObject(s.before);
+    // The copy sits straight above the group's block, and is what is selected, at wall level.
+    expect(doc.itemOrder).toEqual(['a', 'b', 'c', 'copy1', 'd', 'e']);
+    expect(s.ui.getState().selection).toEqual(['copy1']);
+    expect(s.ui.getState().enteredGroupId).toBeNull();
+    valid(s.store);
+    // It moves, and Cmd/Ctrl+D again copies the copy, not the group's piece.
+    const at = x(s.store, 'copy1');
+    expect(nudgeSelection(s.store, s.ui, { x: 2, y: 0 }, PLANNING)).toBe(true);
+    expect(x(s.store, 'copy1')).toBe(at + 2);
+    expect(duplicateSelection(s.store, s.ui, sequentialIds('again'))).toEqual(['again1']);
+    expect(docOf(s.store).groups[gid('g1')]).toEqual(group);
+    // And it can be deleted.
+    select(s.ui, 'copy1');
+    expect(deleteSelection(s.store, s.ui, PLANNING)).toBe(true);
+    expect(docOf(s.store).items[id('copy1')]).toBeUndefined();
+    expect(docOf(s.store).groups[gid('g1')]).toEqual(group);
+    expect(rects(s.store)).toMatchObject(s.before);
+    valid(s.store);
   });
 
   it('style edits still go through, one piece at a time and in bulk', () => {
