@@ -28,7 +28,7 @@
 import type { Rect, SnapGuide } from '@salon/geometry';
 import type { Box, Point } from '../canvas/viewport';
 import { boundsOf, dragDelta, moveLimits, type MoveLimits } from './move';
-import { EMPTY_SCENE, unitPieces, type Scene } from './scene';
+import { EMPTY_SCENE, unitPieces, type Scene, type ScenePiece } from './scene';
 import { resizeDrag, type Handle, type ResizePiece } from './resize';
 import { addIds, marqueeIds } from './selection';
 import { snapContext, snapOffset, type SnapContext } from './snap';
@@ -272,6 +272,11 @@ function dragTo(drag: Pick<Moving, 'limits' | 'anchor' | 'scene' | 'snap' | 'box
  * so one selected along with gallery pieces stays behind. An Alt-drag copies every
  * gallery item and group in the selection, locked or not (the originals stay put either
  * way), and never a fixture.
+ *
+ * A shelf takes what is on it along (A-12): a piece whose `carrier` is being dragged moves
+ * with it, selected or not and whatever its own lock, and it is in the moving set once
+ * however it got there. In a copy drag such a piece is shown moving too, but the copy is
+ * made by naming the shelf alone: a shelf is copied with what is on it.
  */
 function startMoving(press: Pressing, wall: Point, threshold: number | null | undefined): InteractionState | null {
   const { scene, selection, copy, startWall } = press;
@@ -279,13 +284,18 @@ function startMoving(press: Pressing, wall: Point, threshold: number | null | un
   const first = pressed[0];
   if (first === undefined) return null;
   if (copy ? first.kind !== 'item' : pressed.some((p) => p.locked)) return null;
-  const movers = scene.pieces.filter((p) => selection.includes(p.unit ?? p.id) && (copy ? p.kind === 'item' : !p.locked));
+  const picked = (p: ScenePiece): boolean => selection.includes(p.unit ?? p.id);
+  const carried = (p: ScenePiece): boolean => p.carrier !== undefined && selection.includes(p.carrier);
+  const movers = scene.pieces.filter((p) => (copy ? p.kind === 'item' && (picked(p) || carried(p)) : (picked(p) && !p.locked) || (carried(p) && p.carrierLocked !== true)));
   const limits = moveLimits(movers, scene.wall);
   // The grid is measured from the corner of the pressed unit: a piece's own, or its group's bounding box.
   const pressedBox = boundsOf(pressed.map((p) => p.rect)) ?? first.rect;
   const anchor = { x: pressedBox.x, y: pressedBox.y };
   const ids = movers.map((m) => m.id);
-  const units = movers.map((m) => m.unit ?? m.id).filter((unit, i, all) => all.indexOf(unit) === i);
+  const units = movers
+    .filter((m) => picked(m) && !carried(m))
+    .map((m) => m.unit ?? m.id)
+    .filter((unit, i, all) => all.indexOf(unit) === i);
   // Snapping is for hanging pieces: a drag of fixtures alone, or one that takes a door
   // along (which keeps to the floor, so the set does not move as one box), stays on the grid.
   const snaps = movers.some((m) => m.kind === 'item') && movers.every((m) => m.axes === 'xy');

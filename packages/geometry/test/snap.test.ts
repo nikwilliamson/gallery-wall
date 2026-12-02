@@ -560,3 +560,50 @@ describe('snapEdges: resizing', () => {
     );
   });
 });
+
+describe('snapMove: a shelf’s top', () => {
+  /** A shelf 36" long and 3/4" thick: x 400..976, top at 612. */
+  const SHELF = box('shelf', 400, 600, 576, 12);
+  const shelfIndex = (neighbors: Box[] = []) =>
+    buildSnapIndex({ neighbors, fixtures: [], shelves: [SHELF], wall, layoutArea: null, centerlineHeight: sx(912), minGap: GAP });
+
+  it('lists one line per shelf, on the y axis, at its top', () => {
+    const lines = snapLines(shelfIndex()).filter((l) => l.kind === 'shelf-top');
+    expect(lines).toEqual([{ axis: 'y', pos2: 1224, kind: 'shelf-top', sourceId: 'shelf' }]);
+  });
+
+  it('sets the bottom edge of a box over the shelf down on it, and reports the guide', () => {
+    const moved = snapMove(rect(500, 616, 80, 112), shelfIndex(), T);
+    expect(moved.dy).toBe(-4);
+    expect(guideOf(moved.guides, 'shelf-top', 'y')).toEqual([{ axis: 'y', pos2: 1224, kind: 'shelf-top', from: 400, to: 976 }]);
+  });
+
+  it('never matches the top edge or the center of the box', () => {
+    // Top edge 4 units under the shelf's top; center nowhere near.
+    expect(snapMove(rect(500, 504, 80, 112), shelfIndex(), T).dy).toBe(0);
+    expect(snapMove(rect(500, 558, 80, 112), shelfIndex(), T).dy).toBe(0);
+  });
+
+  it('does not pull a box that is beside the shelf, not over it', () => {
+    const moved = snapMove(rect(1100, 616, 80, 112), shelfIndex(), T);
+    expect(moved.dy).toBe(0);
+    expect(moved.guides).toEqual([]);
+    expect(guidesAt(rect(1100, 612, 80, 112), shelfIndex())).toEqual([]);
+  });
+
+  it('wins a tie with an ordinary edge at the same distance', () => {
+    // A neighbor whose bottom edge is at 620: the box's bottom at 616 is 4 from both.
+    const moved = snapMove(rect(500, 616, 80, 112), shelfIndex([box('n', 1200, 620, 80, 80)]), T);
+    expect(moved.dy).toBe(-4);
+  });
+
+  it('loses to a nearer line', () => {
+    const moved = snapMove(rect(500, 617, 80, 112), shelfIndex([box('n', 1200, 618, 80, 80)]), T);
+    expect(moved.dy).toBe(1);
+  });
+
+  it('does not snap a resized edge other than the bottom one', () => {
+    expect(snapEdges(rect(500, 500, 80, 108), { y: 'hi' }, shelfIndex(), T).dy).toBe(0);
+    expect(snapEdges(rect(500, 616, 80, 108), { y: 'lo' }, shelfIndex(), T).dy).toBe(-4);
+  });
+});

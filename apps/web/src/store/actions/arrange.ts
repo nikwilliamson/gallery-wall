@@ -17,12 +17,14 @@ import {
 } from '../../interaction/arrange';
 import type { DocStore } from '../docStore';
 import type { UiStore } from '../uiStore';
+import { settleDraft } from './commitDoc';
 
 /** `Frame 2`, `Group 1` when the moves are exactly one group's pieces, `4 pieces` otherwise. */
 function describe(doc: WallDoc, moves: readonly ArrangeMove[]): string {
+  // Named for what was picked: a shelf's children go along without being counted.
   return piecesName(
     doc,
-    moves.map((move) => move.id),
+    moves.filter((move) => move.carried !== true).map((move) => move.id),
   );
 }
 
@@ -36,10 +38,13 @@ function apply(store: DocStore, plan: ArrangePlan, label: (pieces: string) => st
     for (const move of moves) {
       const item = draft.items[move.id as ItemId];
       // The plan left locked pieces out already; this is the last line of defence (LOCK-1, LOCK-2).
-      if (item === undefined || isEffectivelyLocked(doc, move.id)) continue;
+      // A piece its shelf carries goes with the shelf whatever its own lock says (A-12).
+      if (item === undefined || (move.carried !== true && isEffectivelyLocked(doc, move.id))) continue;
       item.rect.x = (item.rect.x + move.dx) as typeof item.rect.x;
       item.rect.y = (item.rect.y + move.dy) as typeof item.rect.y;
     }
+    // A piece aligned onto a shelf is adopted, one aligned off it released, in this same step.
+    settleDraft(draft);
   });
   return true;
 }

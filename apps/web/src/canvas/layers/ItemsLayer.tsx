@@ -5,7 +5,9 @@ import type { GalleryItem } from '../../doc/types';
 import { CanvasView } from '../items/CanvasView';
 import { FrameView } from '../items/FrameView';
 import { MirrorView } from '../items/MirrorView';
+import { ObjectView } from '../items/ObjectView';
 import type { ItemViewProps } from '../items/shared';
+import { ShelfView } from '../items/ShelfView';
 import { TvView } from '../items/TvView';
 import type { CanvasTheme } from '../theme';
 import { rectToSvg } from '../viewport';
@@ -20,18 +22,10 @@ function ItemView({ item, ...view }: ItemViewProps & { item: GalleryItem }) {
       return <MirrorView item={item} {...view} />;
     case 'tv':
       return <TvView item={item} {...view} />;
-    default:
-      // Shelves and objects get their own renderers in M1.12; until then, their outline.
-      return (
-        <rect
-          data-part="placeholder"
-          {...rectToSvg(item.rect, view.wallHeight)}
-          fill={view.theme.canvasFill}
-          stroke={view.theme.itemStroke}
-          strokeOpacity={view.theme.itemStrokeOpacity}
-          strokeWidth={view.theme.itemStrokePx / view.pxPerUnit}
-        />
-      );
+    case 'shelf':
+      return <ShelfView item={item} {...view} />;
+    case 'object':
+      return <ObjectView item={item} {...view} />;
   }
 }
 
@@ -55,7 +49,8 @@ const ItemGroup = memo(function ItemGroup({
       data-id={item.id}
       data-kind="item"
       data-type={item.type}
-      data-shape={item.type === 'mirror' ? item.shape : undefined}
+      data-shape={item.type === 'mirror' || item.type === 'object' ? item.shape : undefined}
+      data-parent={item.parentId ?? undefined}
       data-collision={collision}
       data-locked={item.locked || pinned ? 'true' : undefined}
       data-group={item.groupId ?? undefined}

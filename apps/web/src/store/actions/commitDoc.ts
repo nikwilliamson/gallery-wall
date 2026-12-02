@@ -5,8 +5,9 @@
  * with the doc they were given, so what is unchanged stays the very same object and is
  * not redrawn.
  */
-import { castDraft } from 'immer';
-import type { WallDoc } from '../../doc/types';
+import { castDraft, current, type Draft } from 'immer';
+import { settleShelves } from '../../doc/shelves';
+import type { GalleryItem, ItemId, WallDoc } from '../../doc/types';
 import type { CommitOptions, DocStore } from '../docStore';
 
 /** Makes `next` the store's doc as one commit. Only items, the z-order, groups and position references are carried over. */
@@ -26,4 +27,25 @@ export function commitDoc(store: DocStore, label: string, next: WallDoc, options
     },
     options,
   );
+}
+
+/**
+ * Runs a pure edit of the doc's items inside a commit's recipe: `edit` is given the draft
+ * as it stands and returns a doc, and every item that differs is put into the draft. This
+ * is how the shelf rule (`doc/shelves.ts`) is applied in the same undo step as the move
+ * that calls for it. Only `items` is carried over.
+ */
+export function editItems(draft: Draft<WallDoc>, edit: (doc: WallDoc) => WallDoc): void {
+  const before = current(draft) as WallDoc;
+  const after = edit(before);
+  if (after === before || after.items === before.items) return;
+  const was: Readonly<Record<string, GalleryItem>> = before.items;
+  for (const [id, item] of Object.entries(after.items)) {
+    if (was[id] !== item) draft.items[id as ItemId] = castDraft(item);
+  }
+}
+
+/** Makes the draft agree with the shelf rule: who sits on which shelf, in what order (`settleShelves`). */
+export function settleDraft(draft: Draft<WallDoc>): void {
+  editItems(draft, settleShelves);
 }

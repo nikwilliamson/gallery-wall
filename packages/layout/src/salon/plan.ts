@@ -78,6 +78,17 @@ export function makeEnv(
   };
 }
 
+/**
+ * What a clear rectangle is worth as a home for the cluster: its area, halved when it does not
+ * span `anchorY` and quartered when it cannot hold a `maxW` x `maxH` frame. Symmetric mode ranks
+ * its axis candidates with the same rule.
+ */
+export function regionValue(r: Box, anchorY: number, maxW: number, maxH: number): number {
+  const spansAnchor = anchorY >= r.y && anchorY <= top(r);
+  const holdsLargest = r.w >= maxW && r.h >= maxH;
+  return r.w * r.h * (spansAnchor ? 1 : REGION_OFF_ANCHOR) * (holdsLargest ? 1 : REGION_TOO_SMALL);
+}
+
 export function choosePlan(env: Env, items: readonly LayoutItem[]): Plan {
   const { zone, anchorY } = env;
   const naturalX = zone.x + zone.w / 2;
@@ -109,9 +120,7 @@ export function choosePlan(env: Env, items: readonly LayoutItem[]): Plan {
   let region: Box = zone;
   let best = -1;
   for (const r of clearRects(zone, keepOuts)) {
-    const spansAnchor = anchorY >= r.y && anchorY <= top(r);
-    const holdsLargest = r.w >= maxW && r.h >= maxH;
-    const value = r.w * r.h * (spansAnchor ? 1 : REGION_OFF_ANCHOR) * (holdsLargest ? 1 : REGION_TOO_SMALL);
+    const value = regionValue(r, anchorY, maxW, maxH);
     if (value > best) {
       best = value;
       region = r;

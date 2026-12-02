@@ -20,13 +20,18 @@ export type { AlignTarget, DistributeBy } from '../interaction/arrange';
  * to: once the doc has changed again, the message is about a wall that no longer exists
  * and the panel stops showing it. `groupId` is set on a group run (A-15): its outcome
  * shows in that group's inspector, and a run on the wall shows in "Arrange automatically".
+ * A run along a shelf (LAYOUT-12) carries the shelf's id there in the same way, and shows
+ * in the shelf's inspector.
  */
 export type LayoutRunState =
   | { readonly status: 'idle' }
-  | { readonly status: 'running'; readonly mode: LayoutMode; readonly since: number; readonly groupId?: GroupId }
-  | { readonly status: 'done'; readonly summary: LayoutSummary; readonly revision: number; readonly groupId?: GroupId }
-  | { readonly status: 'failed'; readonly failure: LayoutFitFailure; readonly revision: number; readonly groupId?: GroupId }
-  | { readonly status: 'error'; readonly mode: LayoutMode | null; readonly message: string; readonly revision: number; readonly groupId?: GroupId };
+  | { readonly status: 'running'; readonly mode: LayoutMode; readonly since: number; readonly groupId?: LayoutRunOwner }
+  | { readonly status: 'done'; readonly summary: LayoutSummary; readonly revision: number; readonly groupId?: LayoutRunOwner }
+  | { readonly status: 'failed'; readonly failure: LayoutFitFailure; readonly revision: number; readonly groupId?: LayoutRunOwner }
+  | { readonly status: 'error'; readonly mode: LayoutMode | null; readonly message: string; readonly revision: number; readonly groupId?: LayoutRunOwner };
+
+/** Whose inspector a run's outcome shows in: a group, or a shelf. */
+export type LayoutRunOwner = GroupId | ItemId;
 
 export const LAYOUT_IDLE: LayoutRunState = { status: 'idle' };
 

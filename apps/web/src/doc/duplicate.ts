@@ -6,6 +6,7 @@ import { sx } from '@salon/geometry';
 import { groupOf, nextGroupName, orderTree, parentGroupId, selectionUnits, type OrderNode } from './groups';
 import { newGroupId, newItemId, type IdGenerator } from './ids';
 import { nextItemLabel } from './items';
+import { settleShelves, shelfChildren } from './shelves';
 import type { GalleryItem, Group, GroupId, ItemId, WallDoc } from './types';
 
 export interface Duplication {
@@ -29,10 +30,11 @@ export interface Offset {
 /**
  * One copy of `item`: a new id, the next free numbered label for its type, and the same
  * size and style, moved by `offset`. A copy is a new piece that is not on the wall yet, so
- * it is unlocked and not fixed-mount whatever its original was. It goes into `groupId`,
- * starts off any shelf, and a copied shelf starts empty.
+ * it is unlocked and not fixed-mount whatever its original was. It goes into `groupId` and
+ * onto the shelf `parentId` (the copy of the shelf its original is on, when that shelf is
+ * being copied too). A copied shelf starts empty here; `copyItem` fills it.
  */
-function copyOf(doc: WallDoc, item: GalleryItem, offset: Offset, id: ItemId, groupId: GroupId | null): GalleryItem {
+function copyOf(doc: WallDoc, item: GalleryItem, offset: Offset, id: ItemId, groupId: GroupId | null, parentId: ItemId | null): GalleryItem {
   const copy: GalleryItem = {
     ...structuredClone(item),
     id,
@@ -41,7 +43,7 @@ function copyOf(doc: WallDoc, item: GalleryItem, offset: Offset, id: ItemId, gro
     locked: false,
     mountFixed: false,
     groupId,
-    parentId: null,
+    parentId,
   };
   if (copy.type === 'shelf') copy.childIds = [];
   return copy;
@@ -74,26 +76,45 @@ function withPositionRefOf(doc: WallDoc, originalId: string, copyId: string): Wa
  *   in the same parent). The copies are one block in the z-order, directly above the
  *   original's block. The new group is unlocked and keeps the original's layout mode.
  *
+ * - A shelf: the shelf WITH everything on it. Each piece on it is copied onto the copy, at
+ *   the same place along it, directly above its own original in the z-order. A piece that
+ *   is named as well as its shelf is copied once, with the shelf.
+ * - A piece that is on a shelf, named without its shelf: one copy, which is on the wall
+ *   unless `offset` puts it on a shelf (a copy slid along the same shelf lands on it). The
+ *   shelf rule (`settleShelves`) is applied to the result, as after any move.
+ *
  * Ids that are neither (fixtures, stale ids) and repeats are skipped, and so is anything
  * inside a group that is being copied whole. Copies are made back to front, so their
- * labels number that way.
+ * labels number that way; a shelf's pieces come straight after it.
  */
 export function duplicateItems(doc: WallDoc, ids: readonly string[], offset: Offset, idGen?: IdGenerator): Duplication {
-  const picked = new Set<string>(selectionUnits(doc, ids).map((unit) => unit.id));
+  const chosen = selectionUnits(doc, ids);
+  // What a copied shelf brings with it is not copied a second time under its own name.
+  const carried = new Set<string>(chosen.flatMap((unit) => unit.leaves.flatMap((leaf) => shelfChildren(doc, leaf.id).map((child) => child.id))));
+  const picked = new Set<string>(chosen.map((unit) => unit.id).filter((id) => !carried.has(id)));
   let next: WallDoc = doc;
   const copies: ItemId[] = [];
   const units: Array<ItemId | GroupId> = [];
 
   /** Copies one item into `groupId`, placed in the z-order directly after `afterItem`. Returns the copy's id. */
-  const copyItem = (originalId: ItemId, groupId: GroupId | null, afterItem: ItemId): ItemId | null => {
+  const copyItem = (originalId: ItemId, groupId: GroupId | null, afterItem: ItemId, parentId: ItemId | null = null): ItemId | null => {
     const original = next.items[originalId];
     if (original === undefined) return null;
-    const copy = copyOf(next, original, offset, newItemId(idGen), groupId);
+    const copy = copyOf(next, original, offset, newItemId(idGen), groupId, parentId);
     const at = next.itemOrder.indexOf(afterItem);
     const order = [...next.itemOrder];
     order.splice(at === -1 ? order.length : at + 1, 0, copy.id);
     next = withPositionRefOf({ ...next, items: { ...next.items, [copy.id]: copy }, itemOrder: order }, originalId, copy.id);
     copies.push(copy.id);
+    if (original.type !== 'shelf') return copy.id;
+    // The shelf's pieces, left to right, each onto the copy. They are in no group (A-12).
+    const childIds: ItemId[] = [];
+    for (const childId of original.childIds) {
+      const childCopy = copyItem(childId, null, childId, copy.id);
+      if (childCopy !== null) childIds.push(childCopy);
+    }
+    const shelf = next.items[copy.id];
+    if (shelf?.type === 'shelf') next = { ...next, items: { ...next.items, [copy.id]: { ...shelf, childIds } } };
     return copy.id;
   };
 
@@ -171,5 +192,6 @@ export function duplicateItems(doc: WallDoc, ids: readonly string[], offset: Off
     next = withMember(next, parentId, copyId, item.id);
     units.push(copyId);
   }
-  return { doc: next, copies, units };
+  // A copy that lands on a shelf belongs to it; nothing else changes, since nothing else moved.
+  return { doc: copies.length === 0 ? next : settleShelves(next), copies, units };
 }

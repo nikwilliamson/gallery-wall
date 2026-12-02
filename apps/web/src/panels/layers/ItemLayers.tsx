@@ -4,6 +4,7 @@ import { selectCollisions, severityByItem, type Severity } from '../../doc/colli
 import { groupOf, isEffectivelyLocked, isGroupLocked, leafItemIds, orderTree, type OrderNode } from '../../doc/groups';
 import { itemName, ITEM_TYPE_NAMES } from '../../doc/items';
 import { layerRowAt } from '../../doc/order';
+import { shelvesOf } from '../../doc/shelves';
 import type { GroupId, ItemId, WallDoc } from '../../doc/types';
 import { beginGesture } from '../../interaction/gesture';
 import { layerClick, liveEnteredGroup } from '../../interaction/selection';
@@ -40,15 +41,44 @@ export interface LayerRow {
   readonly parent: string | null;
   /** Where the row is among its siblings, front first. */
   readonly siblingRow: number;
-  /** How many visible rows this one takes up: itself and, for an open group, everything in it. */
+  /** How many visible rows this one takes up: itself and, for an open group or a shelf, everything in it. */
   readonly span: number;
+  /** A piece on a shelf: the shelf's id. Its row sits under the shelf's and is not dragged to reorder. */
+  readonly shelf?: ItemId;
 }
 
-/** The z-order tree as the rows to show, front to back, leaving out what is inside a folded group. */
-export function visibleRows(nodes: readonly OrderNode[], folded: ReadonlySet<string>, depth = 0, parent: string | null = null): LayerRow[] {
+/** Each shelf's pieces, left to right, by shelf id (`childIds`). */
+export type ShelfRows = ReadonlyMap<string, readonly ItemId[]>;
+
+const NO_SHELVES: ShelfRows = new Map();
+
+/** The shelves of the doc that have something on them, for `visibleRows`. */
+export function shelfRows(doc: WallDoc): ShelfRows {
+  return new Map(
+    shelvesOf(Object.values(doc.items))
+      .filter((shelf) => shelf.childIds.length > 0)
+      .map((shelf) => [shelf.id, shelf.childIds.filter((id) => doc.items[id] !== undefined)]),
+  );
+}
+
+/**
+ * The z-order tree as the rows to show, front to back, leaving out what is inside a folded
+ * group. A piece on a shelf (`shelves`) is listed under its shelf, one step in, in its
+ * order along the shelf, wherever it is in the z-order; it is left out of the place its
+ * z-order would give it. `siblingRow` still counts it there, so a reorder of the rows
+ * around it lands where the z-order says.
+ */
+export function visibleRows(nodes: readonly OrderNode[], folded: ReadonlySet<string>, depth = 0, parent: string | null = null, shelves: ShelfRows = NO_SHELVES): LayerRow[] {
+  const onShelf = new Set<string>([...shelves.values()].flat());
   const out: LayerRow[] = [];
   [...nodes].reverse().forEach((node, siblingRow) => {
-    const inner = node.kind === 'group' && !folded.has(node.id) ? visibleRows(node.children, folded, depth + 1, node.id) : [];
+    if (node.kind === 'item' && onShelf.has(node.id)) return;
+    const inner =
+      node.kind === 'group'
+        ? folded.has(node.id)
+          ? []
+          : visibleRows(node.children, folded, depth + 1, node.id, shelves)
+        : (shelves.get(node.id) ?? []).map((id, i): LayerRow => ({ id, kind: 'item', depth: depth + 1, parent: node.id, siblingRow: i, span: 1, shelf: node.id }));
     out.push({ id: node.id, kind: node.kind, depth, parent, siblingRow, span: 1 + inner.length }, ...inner);
   });
   return out;
@@ -225,7 +255,8 @@ function worstOf(doc: WallDoc, groupId: string, severity: ReadonlyMap<string, Se
  * toggles it; a member's row also enters its group, as a double-click on the canvas does.
  * Double-clicking a group's row renames it. Dragging a row up or down changes the z-order
  * among its siblings: a whole group as one block, a member within its group. Each row has
- * a lock switch, and a dot when a piece (or a piece in the group) has a collision.
+ * a lock switch, and a dot when a piece (or a piece in the group) has a collision. The
+ * pieces on a shelf are indented under the shelf's row, left to right as they stand on it.
  */
 export function ItemLayers() {
   const doc = useDocStore((s) => s.doc);
@@ -234,7 +265,7 @@ export function ItemLayers() {
   const entered = liveEnteredGroup(doc, enteredGroupId);
   const [folded, setFolded] = useState<ReadonlySet<string>>(new Set());
   const [renaming, setRenaming] = useState<string | null>(null);
-  const rows = visibleRows(orderTree(doc), folded);
+  const rows = visibleRows(orderTree(doc), folded, 0, null, shelfRows(doc));
   const severity = severityByItem(selectCollisions(doc));
   const { list, reorder, wasDrag, handlersFor } = useLayerReorder(rows);
 
@@ -264,6 +295,7 @@ export function ItemLayers() {
             key={row.id}
             data-locked={locked || held ? 'true' : undefined}
             data-depth={row.depth}
+            data-on-shelf={row.shelf}
             data-entered={row.id === entered ? 'true' : undefined}
             className={`group flex h-7 items-center ${selected ? 'bg-primary/10 text-primary' : 'hover:bg-muted'} ${reorder?.id === row.id ? 'opacity-50' : ''}`}
             // Indented a step per level; a group's fold arrow sits in the step.
@@ -297,7 +329,7 @@ export function ItemLayers() {
                 data-layer-for={row.id}
                 data-layer-kind={row.kind}
                 aria-pressed={selected}
-                title={group !== undefined ? 'Double-click to rename. Drag to change what is in front.' : 'Drag to change what is in front'}
+                title={group !== undefined ? 'Double-click to rename. Drag to change what is in front.' : row.shelf !== undefined ? 'On a shelf: listed in its order along the shelf' : 'Drag to change what is in front'}
                 onClick={(e) => {
                   // A click made from the keyboard has `detail` 0 and is never the end of a drag.
                   if (wasDrag() && e.detail !== 0) return;
@@ -307,7 +339,8 @@ export function ItemLayers() {
                 className={`flex h-full min-w-0 flex-1 touch-none items-center gap-2 pr-1 text-left text-sm outline-none select-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset ${
                   group !== undefined || row.depth > 0 ? 'pl-1' : 'pl-3'
                 } ${reorder === null ? '' : 'cursor-grabbing'}`}
-                {...handlersFor(row.id, row.siblingRow)}
+                // A piece on a shelf is listed by where it stands, not by what is in front: its row does not drag.
+                {...(row.shelf === undefined ? handlersFor(row.id, row.siblingRow) : {})}
               >
                 <span className={`min-w-0 flex-1 truncate ${group !== undefined ? 'font-medium' : ''}`}>{name}</span>
                 {mark !== undefined && <span data-collision={mark} title={DOT_TITLE[mark]} className={`size-1.5 shrink-0 rounded-full ${DOT[mark]}`} />}

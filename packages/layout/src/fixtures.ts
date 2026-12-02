@@ -184,6 +184,84 @@ export const salonThirty: LayoutFixture = {
   items: sized('t', [...twentyFiveMixed, [8, 10], [10, 8], [11, 14], [5, 7], [12, 12]]),
 };
 
+/**
+ * The seven Symmetric walls (docs/spikes/M1.13-symmetric.md), all 12' x 8' with the usable wall
+ * as the zone. "Anchor" is a 24" x 36" piece with no partner; the three pairs are 16x20, 11x14
+ * and 8x10. Pairs are listed apart from each other, as a user's pieces would be.
+ */
+const anchorAndThreePairs: ReadonlyArray<readonly [number, number]> = [
+  [16, 20], [11, 14], [24, 36], [8, 10], [16, 20], [8, 10], [11, 14],
+];
+
+export const symmetricClear: LayoutFixture = {
+  name: 'Symmetric: clear wall',
+  wall,
+  zone: salonZone,
+  obstacles: [],
+  items: sized('y', anchorAndThreePairs),
+};
+
+export const symmetricNoAnchor: LayoutFixture = {
+  name: 'Symmetric: four pairs, no anchor',
+  wall,
+  zone: salonZone,
+  obstacles: [],
+  items: sized('p', [[16, 20], [11, 14], [12, 12], [8, 10], [8, 10], [12, 12], [11, 14], [16, 20]]),
+};
+
+export const symmetricTv: LayoutFixture = {
+  name: 'Symmetric: TV at center',
+  wall,
+  zone: salonZone,
+  obstacles: salonTv.obstacles,
+  // The 24" x 12" piece has no partner: it goes above the TV.
+  items: sized('t', [[16, 20], [11, 14], [8, 10], [24, 12], [8, 10], [11, 14], [16, 20]]),
+};
+
+export const symmetricDoorLeft: LayoutFixture = {
+  name: 'Symmetric: door at left',
+  wall,
+  zone: salonZone,
+  obstacles: salonDoorLeft.obstacles,
+  items: sized('d', anchorAndThreePairs),
+};
+
+export const symmetricSwitchSide: LayoutFixture = {
+  name: 'Symmetric: switch on one side',
+  wall,
+  zone: salonZone,
+  // A switch plate at eye level left of center: it sits where the left side of the mirror would go.
+  obstacles: [{ id: 'switch', rect: rect(50 * IN, 54 * IN, 44, 72), clearance: CLEARANCE }],
+  items: sized('w', anchorAndThreePairs),
+};
+
+export const symmetricCenterColumn: LayoutFixture = {
+  name: 'Symmetric: three singles and two pairs',
+  wall,
+  zone: salonZone,
+  obstacles: [],
+  items: sized('c', [[11, 14], [12, 12], [8, 10], [16, 20], [8, 10], [10, 8], [11, 14]]),
+};
+
+export const symmetricUnmatched: LayoutFixture = {
+  name: 'Symmetric: five unmatched pieces',
+  wall,
+  zone: salonZone,
+  obstacles: [],
+  items: sized('u', [[16, 20], [11, 14], [12, 12], [8, 10], [5, 7]]),
+};
+
+/** The seven Symmetric walls, in the order the spike notes number them. */
+export const symmetricWalls: LayoutFixture[] = [
+  symmetricClear,
+  symmetricNoAnchor,
+  symmetricTv,
+  symmetricDoorLeft,
+  symmetricSwitchSide,
+  symmetricCenterColumn,
+  symmetricUnmatched,
+];
+
 export const fixtures: LayoutFixture[] = [
   gateWallEqual,
   gateWallMixed,
@@ -191,4 +269,5 @@ export const fixtures: LayoutFixture[] = [
   gateWallSmall,
   ...salonWalls,
   salonThirty,
+  ...symmetricWalls,
 ];

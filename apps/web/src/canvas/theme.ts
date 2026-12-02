@@ -119,6 +119,14 @@ export interface CanvasTheme {
   readonly tvMarkerStrokePx: number;
   readonly tvMarkerDashPx: readonly [number, number];
   readonly tvCaptionFontPx: number;
+  /** A sculpture or object: one flat neutral shape, cooler than a canvas so it does not read as a frame. */
+  readonly objectFill: string;
+  /** A shelf: a slim board, with a small darker mark under it at each bracket. */
+  readonly shelfFill: string;
+  readonly shelfBracketFill: string;
+  /** A bracket mark's size, in wall units: how wide, and how far it hangs below the board. */
+  readonly shelfBracketWidth: number;
+  readonly shelfBracketDrop: number;
 
   /** Collision outlines (A-8): red for an overlap, amber for too close. */
   readonly collisionRed: string;
@@ -240,6 +248,11 @@ export const canvasTheme: CanvasTheme = {
   tvMarkerStrokePx: 1,
   tvMarkerDashPx: [3, 2],
   tvCaptionFontPx: 9,
+  objectFill: '#c8cdc9',
+  shelfFill: '#b8a78d',
+  shelfBracketFill: '#6e6354',
+  shelfBracketWidth: 10,
+  shelfBracketDrop: 28,
 
   collisionRed: '#dc2626',
   collisionAmber: '#d97706',

@@ -101,13 +101,44 @@ describe('duplicateItems', () => {
     expect(parseDoc(next)).toMatchObject({ ok: true });
   });
 
-  it('copies a shelf and a piece on a shelf as loose pieces, keeping the doc valid', () => {
+  it('copies a shelf with what is on it, once, however the piece on it was named (A-12)', () => {
     const doc = createSampleDoc();
     // item5 is the shelf, item6 sits on it.
-    const { doc: next, copies } = duplicateItems(doc, ['item5', 'item6'], { x: 16, y: 16 }, sequentialIds('copy'));
-    expect(copies).toHaveLength(2);
-    for (const copyId of copies) expect(next.items[copyId]).toMatchObject({ groupId: null, parentId: null });
-    expect(Object.values(next.items).find((item) => item.type === 'shelf' && item.id !== 'item5')).toMatchObject({ childIds: [] });
+    for (const ids of [['item5'], ['item5', 'item6'], ['item6', 'item5']]) {
+      const { doc: next, copies, units } = duplicateItems(doc, ids, { x: 16, y: 16 }, sequentialIds('copy'));
+      expect(copies).toEqual(['copy1', 'copy2']);
+      // What to select afterwards is the shelf: its piece goes with it.
+      expect(units).toEqual(['copy1']);
+      expect(next.items[id('copy1')]).toMatchObject({ type: 'shelf', childIds: ['copy2'], parentId: null, groupId: null });
+      expect(next.items[id('copy2')]).toMatchObject({ type: 'object', parentId: 'copy1', groupId: null });
+      // The copy stands on the copied shelf exactly as its original stands on the original.
+      const [shelf, piece, shelfCopy, pieceCopy] = ['item5', 'item6', 'copy1', 'copy2'].map((key) => next.items[id(key)]?.rect);
+      expect((pieceCopy?.x ?? 0) - (shelfCopy?.x ?? 0)).toBe((piece?.x ?? 0) - (shelf?.x ?? 0));
+      expect(pieceCopy?.y).toBe((shelfCopy?.y ?? 0) + (shelfCopy?.h ?? 0));
+      // Each copy is directly above its own original in the z-order.
+      expect(next.itemOrder.slice(4, 8)).toEqual(['item5', 'copy1', 'item6', 'copy2']);
+      expect(next.items[id('item5')]).toBe(doc.items[id('item5')]);
+      expect(parseDoc(next)).toMatchObject({ ok: true });
+    }
+  });
+
+  it('copies a piece on a shelf alone as a piece of its own: on the shelf if the copy lands on it, on the wall if not', () => {
+    const doc = createSampleDoc();
+    // Slid 6" along the shelf: still on it, to the right of its original.
+    const along = duplicateItems(doc, ['item6'], { x: 96, y: 0 }, sequentialIds('copy'));
+    expect(along.doc.items[id('copy1')]).toMatchObject({ parentId: 'item5' });
+    expect(along.doc.items[id('item5')]).toMatchObject({ childIds: ['item6', 'copy1'] });
+    expect(parseDoc(along.doc)).toMatchObject({ ok: true });
+    // Lifted off it: a loose piece, and the shelf is as it was.
+    const off = duplicateItems(doc, ['item6'], { x: 16, y: 16 }, sequentialIds('copy'));
+    expect(off.doc.items[id('copy1')]).toMatchObject({ parentId: null });
+    expect(off.doc.items[id('item5')]).toBe(doc.items[id('item5')]);
+    expect(parseDoc(off.doc)).toMatchObject({ ok: true });
+  });
+
+  it('leaves groups and the hang guide alone when a shelf is copied', () => {
+    const doc = createSampleDoc();
+    const { doc: next } = duplicateItems(doc, ['item5'], { x: 16, y: 16 }, sequentialIds('copy'));
     expect(next.groups).toEqual(doc.groups);
     expect(next.hangGuide).toEqual(doc.hangGuide);
     expect(parseDoc(next)).toMatchObject({ ok: true });

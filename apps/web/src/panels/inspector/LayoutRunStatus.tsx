@@ -1,17 +1,18 @@
-import { GalleryHorizontal, LayoutDashboard, LayoutGrid, LoaderCircle, type LucideIcon } from 'lucide-react';
+import { FlipHorizontal2, GalleryHorizontal, LayoutDashboard, LayoutGrid, LoaderCircle, type LucideIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { layoutSession } from '../../app/layoutSession';
 import { describeFailure, describeSummary } from '../../doc/layoutMessages';
-import type { UnitSystem } from '../../doc/types';
-import { retryWithGapThatFits, retryWithinWall, type RunnableMode } from '../../store/actions/layout';
+import type { LayoutMode, UnitSystem } from '../../doc/types';
+import { retryWithGapThatFits, retryWithinWall } from '../../store/actions/layout';
 import type { LayoutRunState } from '../../store/uiStore';
 import { uiStore } from '../../store/useUiStore';
 
 /** The layouts a run can use, as the buttons that start one: on the wall, and in a group's own inspector. */
-export const LAYOUT_MODES: ReadonlyArray<{ mode: RunnableMode; name: string; Icon: LucideIcon; title: string }> = [
+export const LAYOUT_MODES: ReadonlyArray<{ mode: LayoutMode; name: string; Icon: LucideIcon; title: string }> = [
   { mode: 'grid', name: 'Grid', Icon: LayoutGrid, title: 'Rows and columns with even gaps. Best for pieces of one size.' },
   { mode: 'row', name: 'Row', Icon: GalleryHorizontal, title: 'One line across the wall.' },
   { mode: 'salon', name: 'Salon', Icon: LayoutDashboard, title: 'Mixed sizes packed around the largest piece.' },
+  { mode: 'symmetric', name: 'Symmetric', Icon: FlipHorizontal2, title: 'Matching pairs mirrored either side of a center line. Needs pieces of the same size in pairs.' },
 ];
 
 /** How the last run ended, in words. Outcomes for an earlier state of the wall are not shown. */

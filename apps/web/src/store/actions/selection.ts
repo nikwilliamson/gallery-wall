@@ -9,12 +9,19 @@
  * handled as one unit (GROUP-4): it moves rigidly or, when a lock holds any piece of it,
  * not at all (LOCK-2); it is copied as a group, removed with its members, and reordered
  * as one block.
+ *
+ * Shelves (A-12): a shelf that moves takes what is on it along, by the same amount and in
+ * the same commit, whether or not those pieces are named and whether or not they are
+ * locked themselves (a locked piece stays on its shelf). Every move ends by applying the
+ * shelf rule, so a piece dropped on a shelf is adopted and one moved off is released in
+ * that same undo step. Deleting a shelf leaves what was on it on the wall.
  */
 import { duplicateItems, type Offset } from '../../doc/duplicate';
 import { fixtureMovedBy, fixtureOrigin } from '../../doc/fixtures';
 import type { IdGenerator } from '../../doc/ids';
 import { groupOf, isEffectivelyLocked, moveUnitToRow, piecesName, reorderUnits, selectionLeaves, selectionUnits, unitOf } from '../../doc/groups';
 import { canRotate, itemName, rotatedItem } from '../../doc/items';
+import { carriedIds, withItemsMoved } from '../../doc/shelves';
 import type { FixtureId, GroupId, ItemId, WallDoc } from '../../doc/types';
 import { boundsOf, limitDelta, moveLimits } from '../../interaction/move';
 import { sceneOf } from '../../interaction/scene';
@@ -22,7 +29,7 @@ import { liveSelection, movableIds, removableIds, selectAllIds, selectedItems, t
 import type { CommitOptions, DocStore } from '../docStore';
 import type { UiStore } from '../uiStore';
 import { removeFixtureFromDraft } from './fixtures';
-import { commitDoc } from './commitDoc';
+import { commitDoc, editItems, settleDraft } from './commitDoc';
 import { removeItemFromDraft } from './items';
 
 /** `Frame 1` for one piece, `Group 1` for exactly one group's pieces, `3 pieces` for several. */
@@ -42,8 +49,10 @@ function describePieces(doc: WallDoc, ids: readonly string[]): string {
  * Moves every piece named by `ids` by `delta` (wall units, +y up), as one undo step.
  * Locked items and unknown ids are left out, and so is every fixture unless `setup` says
  * wall setup is open; a door keeps to the floor. A group id moves all the group's pieces,
- * or none when a lock holds one of them. Nothing on the wall blocks a move (A-7).
- * Returns the ids of the items and fixtures that moved.
+ * or none when a lock holds one of them. A shelf that moves carries its children, each
+ * once, however the selection named them. Nothing on the wall blocks a move (A-7). The
+ * shelf rule is applied in the same commit. Returns the ids of the items and fixtures
+ * that moved.
  */
 export function movePieces(
   store: DocStore,
@@ -54,7 +63,7 @@ export function movePieces(
 ): Array<ItemId | FixtureId> {
   const { doc } = store.getState();
   if (delta.x === 0 && delta.y === 0) return [];
-  const moving = movableIds(doc, ids, setup).filter((id) => {
+  const named = movableIds(doc, ids, setup).filter((id) => {
     const fixture = doc.fixtures[id as FixtureId];
     if (fixture === undefined) return true;
     // A door asked to move straight up or down goes nowhere.
@@ -62,21 +71,21 @@ export function movePieces(
     const to = fixtureOrigin(fixtureMovedBy(fixture, delta));
     return from.x !== to.x || from.y !== to.y;
   });
-  if (moving.length === 0) return [];
+  if (named.length === 0) return [];
+  // What the moving shelves carry goes too: the piece's own lock does not hold it back.
+  const moving: Array<ItemId | FixtureId> = [...named, ...carriedIds(doc, named)];
+  const movingItems = moving.filter((id) => doc.items[id as ItemId] !== undefined);
   const { verb = 'Move', ...commitOptions } = options;
   store.getState().commit(
-    `${verb} ${describePieces(doc, moving)}`,
+    // Named for what was picked: a shelf's move is "Move Shelf 1", whatever is on it.
+    `${verb} ${describePieces(doc, named)}`,
     (draft) => {
       for (const id of moving) {
-        const item = draft.items[id as ItemId];
-        if (item !== undefined) {
-          item.rect.x = (item.rect.x + delta.x) as typeof item.rect.x;
-          item.rect.y = (item.rect.y + delta.y) as typeof item.rect.y;
-          continue;
-        }
         const fixture = draft.fixtures[id as FixtureId];
         if (fixture !== undefined) draft.fixtures[id as FixtureId] = fixtureMovedBy(fixture, delta);
       }
+      // The items go as one pure edit, which ends with the shelf rule.
+      editItems(draft, (now) => withItemsMoved(now, movingItems, delta));
     },
     commitOptions,
   );
@@ -164,9 +173,12 @@ export function rotatePieces(store: DocStore, ids: readonly string[]): ItemId[] 
       const item = draft.items[id];
       if (item === undefined) continue;
       const turned = rotatedItem(item);
-      item.rect = turned.rect;
+      // A piece on a shelf turns where it stands: its bottom edge stays on the shelf.
+      item.rect = item.parentId === null ? turned.rect : { ...turned.rect, y: item.rect.y };
       item.rotation = turned.rotation;
+      if (item.type === 'object' && turned.type === 'object') item.points = turned.points === null ? null : turned.points.map(([x, y]) => [x, y] as const);
     }
+    settleDraft(draft);
   });
   return turning;
 }

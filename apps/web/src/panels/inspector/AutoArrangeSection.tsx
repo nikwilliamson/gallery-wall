@@ -1,12 +1,13 @@
-import { ChevronDown, ChevronRight, FlipHorizontal2, Shuffle } from 'lucide-react';
+import { ChevronDown, ChevronRight, Shuffle } from 'lucide-react';
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { layoutSession } from '../../app/layoutSession';
-import { describeSalonSeed } from '../../doc/layoutMessages';
+import { describeSalonSeed, describeSymmetricSeed, shuffleBlockedReason } from '../../doc/layoutMessages';
 import type { LayoutScope, RowAlign } from '../../doc/toLayoutRequest';
-import { runAutoLayout, scopeChoice, type RunnableMode } from '../../store/actions/layout';
+import type { LayoutMode } from '../../doc/types';
+import { runAutoLayout, scopeChoice } from '../../store/actions/layout';
 import { useDocStore } from '../../store/useDocStore';
 import { uiStore, useUiStore } from '../../store/useUiStore';
 import { CheckField } from './fields';
@@ -100,10 +101,8 @@ export function AutoArrangeSection({ collapsible }: { collapsible: boolean }) {
   const { lastMode, seed } = doc.zone;
   const open = !collapsible || panelOpen;
   const nothing = pieces === 0 ? (Object.keys(doc.items).length === 0 ? 'Add some pieces to the wall first.' : 'Every piece is locked, so there is nothing to arrange.') : null;
-  const shuffleBlocked =
-    nothing !== null ? nothing : lastMode === 'salon' ? null : lastMode === null ? 'Arrange with Salon first, then shuffle for another layout.' : 'Grid and Row have one result. Shuffle is for Salon.';
 
-  const run = (mode: RunnableMode, shuffle = false): void => {
+  const run = (mode: LayoutMode, shuffle = false): void => {
     // A whole-wall run arranges the wall's own pieces and groups, so it starts from the wall, not from inside a group.
     if (scope.kind === 'wall') uiStore.getState().setEnteredGroup(null);
     void runAutoLayout(layoutSession, uiStore, scope, mode, { shuffle });
@@ -112,7 +111,10 @@ export function AutoArrangeSection({ collapsible }: { collapsible: boolean }) {
   const wallLayout = layout.status !== 'idle' && layout.groupId !== undefined ? ({ status: 'idle' } as const) : layout;
   // The engine's own count belongs to the run that is still on screen; after that, the seed is all there is.
   const variants =
-    wallLayout.status === 'done' && wallLayout.revision === revision && wallLayout.summary.mode === 'salon' ? wallLayout.summary.variants : undefined;
+    wallLayout.status === 'done' && wallLayout.revision === revision && wallLayout.summary.mode === lastMode ? wallLayout.summary.variants : undefined;
+  // Shuffle shows the next layout of the mode last used: Salon's, or Symmetric's when it has more than one.
+  const shuffleBlocked = nothing ?? shuffleBlockedReason(lastMode, variants, 'Arrange with Salon or Symmetric first, then shuffle for another layout.');
+  const shuffleMode: LayoutMode = lastMode === 'symmetric' ? 'symmetric' : 'salon';
   const Chevron = open ? ChevronDown : ChevronRight;
 
   return (
@@ -198,22 +200,21 @@ export function AutoArrangeSection({ collapsible }: { collapsible: boolean }) {
                 </Button>
               </span>
             ))}
-            <span title="Coming later" className="contents">
-              <Button variant="outline" size="sm" disabled aria-description="Coming later">
-                <FlipHorizontal2 data-icon="inline-start" />
-                Symmetric
-              </Button>
-            </span>
           </div>
           <div className="flex items-center gap-2">
-            <span title={shuffleBlocked ?? 'Show the next Salon layout'}>
-              <Button variant="outline" size="sm" disabled={shuffleBlocked !== null} data-blocked={shuffleBlocked ?? undefined} onClick={() => run('salon', true)}>
+            <span title={shuffleBlocked ?? (shuffleMode === 'symmetric' ? 'Show the next mirrored layout' : 'Show the next Salon layout')}>
+              <Button variant="outline" size="sm" disabled={shuffleBlocked !== null} data-blocked={shuffleBlocked ?? undefined} onClick={() => run(shuffleMode, true)}>
                 <Shuffle data-icon="inline-start" />
                 Shuffle
               </Button>
             </span>
             <p data-testid="layout-hint" className="min-w-0 text-xs text-muted-foreground">
-              {nothing ?? (lastMode === 'salon' ? describeSalonSeed(seed, variants) : `${pieces} ${pieces === 1 ? 'piece' : 'pieces'} to arrange`)}
+              {nothing ??
+                (lastMode === 'salon'
+                  ? describeSalonSeed(seed, variants)
+                  : lastMode === 'symmetric'
+                    ? describeSymmetricSeed(seed, variants)
+                    : `${pieces} ${pieces === 1 ? 'piece' : 'pieces'} to arrange`)}
             </p>
           </div>
           <LayoutRunStatus layout={wallLayout} revision={revision} unit={unit} />

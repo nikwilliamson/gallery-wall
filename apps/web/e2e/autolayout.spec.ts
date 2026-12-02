@@ -150,7 +150,7 @@ test('Grid arranges twelve frames around a door, a switch and a vent, and one un
   await expect(scopeRadio(page, 'Whole wall')).toHaveAttribute('aria-checked', 'true');
   await expect(scopeRadio(page, 'Selected pieces')).toBeDisabled();
   await expect(gapField(page)).toHaveValue('2"');
-  await expect(modeButton(page, 'Symmetric')).toBeDisabled();
+  await expect(modeButton(page, 'Symmetric')).toBeEnabled();
   await expect(panel(page).getByRole('button', { name: 'Shuffle' })).toBeDisabled();
   await expect(panel(page).getByRole('button', { name: 'Shuffle' })).toHaveAttribute('data-blocked', /Salon/);
 

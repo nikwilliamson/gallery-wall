@@ -79,8 +79,13 @@ export function describeWarning(warning: LayoutWarning, summary: Pick<LayoutSumm
     }
     case 'off-centerline':
       return `Couldn't center on ${formatDocLength(summary.centerlineHeight, unit)}; moved to fit.`;
-    case 'symmetric-fallback':
-      return 'The pieces don’t pair up, so they were arranged as a Salon layout.';
+    case 'symmetric-fallback': {
+      // The engine's detail is the reason, as a sentence: "3 pieces have no matching partner."
+      const why = warning.detail.trim();
+      if (why === '') return "Couldn't make a mirrored layout. Arranged as Salon instead.";
+      const reason = `${why.charAt(0).toLowerCase()}${why.slice(1)}${/[.!?]$/.test(why) ? '' : '.'}`;
+      return `Couldn't make a mirrored layout: ${reason} Arranged as Salon instead.`;
+    }
   }
 }
 
@@ -179,6 +184,34 @@ export function describeSalonSeed(seed: number, variants?: { readonly index: num
   if (variants !== undefined && variants.count > 0) return `Layout ${variants.index + 1} of ${variants.count}`;
   const index = ((seed % SALON_POOL_SIZE) + SALON_POOL_SIZE) % SALON_POOL_SIZE;
   return `Layout ${index + 1} of up to ${SALON_POOL_SIZE}`;
+}
+
+/**
+ * Which of its mirrored layouts a Symmetric run showed. "Layout 2 of 3" when the engine has said
+ * how many there are; from the seed alone, "Layout 2". (When the pieces could not be mirrored the
+ * count is Salon's, whose layouts the run then steps through.)
+ */
+export function describeSymmetricSeed(seed: number, variants?: { readonly index: number; readonly count: number }): string {
+  if (variants !== undefined && variants.count > 0) return `Layout ${variants.index + 1} of ${variants.count}`;
+  return `Layout ${Math.max(0, seed) + 1}`;
+}
+
+export const SHUFFLE_ONE_LAYOUT = 'These pieces have one mirrored layout, so there is nothing to shuffle.';
+
+/**
+ * Whether Shuffle has another layout to show after a run of `mode`, and if not, why. Salon always
+ * has; Symmetric has unless the engine said there is only one; Grid and Row have one result each.
+ * `never` is what to say when nothing has been arranged yet.
+ */
+export function shuffleBlockedReason(
+  mode: LayoutMode | null,
+  variants: { readonly index: number; readonly count: number } | undefined,
+  never: string,
+): string | null {
+  if (mode === null) return never;
+  if (mode === 'salon') return null;
+  if (mode === 'symmetric') return variants !== undefined && variants.count <= 1 ? SHUFFLE_ONE_LAYOUT : null;
+  return 'Grid and Row have one result. Shuffle is for Salon and Symmetric.';
 }
 
 /** An engine or worker error, as shown. The engine's own sentence is kept; it is already plain. */

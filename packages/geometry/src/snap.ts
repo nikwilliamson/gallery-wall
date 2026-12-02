@@ -14,6 +14,9 @@
  *   candidates, the center matches center candidates, and a 'gap' candidate matches only
  *   the edge that faces the neighbor it came from.
  * - A 'gap' candidate counts only while the two boxes overlap on the other axis.
+ * - A 'shelf-top' candidate is a shelf's top surface. It matches the moving box's bottom
+ *   edge only, and only while the box is over the shelf (they overlap across the wall).
+ *   At the same distance it wins over every other kind.
  * - Per axis the candidate with the smallest correction within `threshold` wins. Ties go
  *   to an exact alignment over a rounded one, then edge over gap over center, then the
  *   source nearer on the other axis, then the lower source id, then the lower line.
@@ -33,7 +36,7 @@ export interface SnapLine {
   readonly axis: 'x' | 'y';
   /** The line's coordinate, doubled, so centers stay integers. */
   readonly pos2: number;
-  readonly kind: 'edge' | 'center' | 'gap' | 'wall-center' | 'area-edge' | 'area-center' | 'centerline' | 'fixture-edge';
+  readonly kind: 'edge' | 'center' | 'gap' | 'wall-center' | 'area-edge' | 'area-center' | 'centerline' | 'fixture-edge' | 'shelf-top';
   readonly sourceId?: string;
 }
 
@@ -57,10 +60,11 @@ export interface SnapGuide {
   readonly edge?: Sx;
 }
 
-const KINDS: readonly SnapKind[] = ['edge', 'fixture-edge', 'area-edge', 'gap', 'center', 'wall-center', 'area-center', 'centerline'];
+const KINDS: readonly SnapKind[] = ['edge', 'fixture-edge', 'area-edge', 'gap', 'center', 'wall-center', 'area-center', 'centerline', 'shelf-top'];
 const GAP = KINDS.indexOf('gap');
-/** Tie-break rank by kind code: edge alignment (0), then gap (1), then center (2). */
-const RANK: readonly number[] = [0, 0, 0, 1, 2, 2, 2, 2];
+const SHELF_TOP = KINDS.indexOf('shelf-top');
+/** Tie-break rank by kind code: a shelf's top (-1), then edge alignment (0), then gap (1), then center (2). */
+const RANK: readonly number[] = [0, 0, 0, 1, 2, 2, 2, 2, -1];
 
 /** Which of the moving box's lines a candidate may match: its low edge, its center, its high edge. */
 const LO = 1;
@@ -143,13 +147,19 @@ export function buildSnapIndex(input: {
   neighbors: ReadonlyArray<{ id: string; rect: Rect }>;
   /** Doors, windows and small fixtures: edges only. */
   fixtures: ReadonlyArray<{ id: string; rect: Rect }>;
+  /**
+   * Shelves a moving piece may be set down on: each one's top surface is a line for the
+   * moving box's bottom edge, while the box is over the shelf. Left out: none.
+   */
+  shelves?: ReadonlyArray<{ id: string; rect: Rect }>;
   wall: Rect;
   layoutArea: Rect | null;
   centerlineHeight: Sx;
   minGap: Sx;
 }): SnapIndex {
   const { neighbors, fixtures, wall, layoutArea, centerlineHeight, minGap } = input;
-  const ids = [...new Set([...neighbors, ...fixtures].map((s) => s.id))].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  const shelves = input.shelves ?? [];
+  const ids = [...new Set([...neighbors, ...fixtures, ...shelves].map((s) => s.id))].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
   const idIndex = new Map(ids.map((id, i) => [id, i]));
   const xs: Entry[] = [];
   const ys: Entry[] = [];
@@ -183,6 +193,10 @@ export function buildSnapIndex(input: {
     ys.push({ pos2: 2 * (r.y - minGap), mask: HI, kind: GAP, lo: r.x, hi: x1, edge: r.y, src });
   }
   for (const { id, rect: r } of fixtures) lines(r, 'fixture-edge', null, idIndex.get(id) ?? -1);
+  // Only the moving box's bottom edge sits on a shelf.
+  for (const { id, rect: r } of shelves) {
+    ys.push({ pos2: 2 * (r.y + r.h), mask: LO, kind: SHELF_TOP, lo: r.x, hi: r.x + r.w, edge: 0, src: idIndex.get(id) ?? -1 });
+  }
   if (layoutArea !== null) lines(layoutArea, 'area-edge', 'area-center', -1);
 
   xs.push({ pos2: 2 * wall.x + wall.w, mask: MID, kind: code('wall-center'), lo: wall.y, hi: wall.y + wall.h, edge: 0, src: -1 });
@@ -277,6 +291,7 @@ function pick(
       if (((ax.mask[i] as number) & bit) === 0) continue;
       const kind = ax.kind[i] as number;
       if (kind === GAP && !(gaps && sharesSpan(ax, i, otherLo, otherHi))) continue;
+      if (kind === SHELF_TOP && !sharesSpan(ax, i, otherLo, otherHi)) continue;
       const to = snappedPosition(ax, i, line, pos, size, quantum);
       // How far the rounded position leaves this line from the candidate, doubled.
       const err = Math.abs((ax.pos2[i] as number) - line2(to, size, line));
@@ -350,6 +365,7 @@ function collectGuides(
         });
         continue;
       }
+      if (kind === 'shelf-top' && !sharesSpan(ax, i, otherLo, otherHi)) continue;
       const from = Math.min(lo, otherLo);
       const to = Math.max(hi, otherHi);
       // Two sources on one line make one guide that reaches both.

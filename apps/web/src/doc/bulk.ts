@@ -37,6 +37,8 @@ export type BulkKind =
   | 'canvases'
   /** Every piece is a TV: bezel and mount. */
   | 'tvs'
+  /** Every piece is an object: its depth, the projection from the wall. */
+  | 'objects'
   /** Frames and mirrors together: the one field they share, frame colour. */
   | 'framed'
   /** Anything else: no fields in common beyond lock and position. */
@@ -47,7 +49,7 @@ export function bulkKind(items: readonly Pick<GalleryItem, 'type'>[]): BulkKind 
   const types = new Set(items.map((item) => item.type));
   if (types.size === 1) {
     const only = items[0]?.type;
-    return only === 'frame' ? 'frames' : only === 'mirror' ? 'mirrors' : only === 'canvas' ? 'canvases' : only === 'tv' ? 'tvs' : 'none';
+    return only === 'frame' ? 'frames' : only === 'mirror' ? 'mirrors' : only === 'canvas' ? 'canvases' : only === 'tv' ? 'tvs' : only === 'object' ? 'objects' : 'none';
   }
   return [...types].every((t) => t === 'frame' || t === 'mirror') ? 'framed' : 'none';
 }
@@ -215,6 +217,8 @@ function outcome(item: GalleryItem, change: BulkChange): Outcome {
   if (item.type === 'frame') return frameOutcome(item, change);
   if (item.type === 'mirror') return mirrorOutcome(item, change);
   if (item.type === 'canvas') return canvasOutcome(item, change);
+  // An object's one shared field is its depth; nothing can make that invalid (A-24).
+  if (item.type === 'object' && change.field === 'depth') return change.value === item.depth ? null : { patch: { depth: change.value } };
   return null;
 }
 
@@ -233,6 +237,7 @@ function applies(item: GalleryItem, field: BulkField): boolean {
     case 'matBottom':
       return item.type === 'frame' && item.mat !== null;
     case 'depth':
+      return item.type === 'canvas' || item.type === 'object';
     case 'floater':
       return item.type === 'canvas';
     case 'floaterWidth':
@@ -244,7 +249,7 @@ function applies(item: GalleryItem, field: BulkField): boolean {
   }
 }
 
-const TYPE_PLURALS = { frame: 'frames', mirror: 'mirrors', canvas: 'canvases', tv: 'TVs' } as const;
+const TYPE_PLURALS = { frame: 'frames', mirror: 'mirrors', canvas: 'canvases', tv: 'TVs', object: 'objects' } as const;
 
 /**
  * The change to each of `items` when `change` is applied to the whole selection.
@@ -271,7 +276,7 @@ export function bulkUpdate(items: readonly GalleryItem[], change: BulkChange): B
   const first = broken[0];
   if (first !== undefined) {
     const type = first.item.type;
-    const plural = type === 'frame' || type === 'mirror' || type === 'canvas' || type === 'tv' ? TYPE_PLURALS[type] : 'pieces';
+    const plural = type === 'shelf' ? 'pieces' : TYPE_PLURALS[type];
     const kinds = new Set(targets.map((item) => item.type)).size === 1 ? plural : 'pieces';
     // Pieces of different kinds can fail for different reasons: then no one reason is given.
     const why = broken.every((b) => b.why === first.why) ? first.why(broken.length === 1) : 'cannot take that value';

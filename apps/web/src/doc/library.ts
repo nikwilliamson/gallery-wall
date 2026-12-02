@@ -1,31 +1,38 @@
 /**
  * The gallery pieces the library offers (SEL-2): every standard frame size, a few common
- * canvases, three mirrors and the TV presets, and the factory that turns one into an item. Pure TS.
+ * canvases, three mirrors, the TV presets, five object shapes and three shelves, and the
+ * factory that turns one into an item. Pure TS.
  */
 import { inches, rect } from '@salon/geometry';
-import { createCanvas, createFrame, createMirror, createTv } from './defaults';
+import { createCanvas, createFrame, createMirror, createObject, createShelf, createTv, DEFAULT_SHELF_THICKNESS } from './defaults';
 import { DEFAULT_MAT_COLOR, FRAME_SIZES, matForOpening, oriented, type Orientation, type Size } from './framing';
 import { nextItemLabel } from './items';
+import { DEFAULT_POLYGON_SIDES, OBJECT_SHAPE_NAMES, regularPolygonPoints, type ObjectShape } from './objects';
 import { DEFAULT_TV_BEZEL, TV_PRESETS, tvDiagonalName, tvOuterSize } from './tv';
 import type { GalleryItem, MirrorItem, Pt, Sx, WallDoc } from './types';
 
-export type PieceKind = 'frame' | 'canvas' | 'mirror' | 'tv';
+export type PieceKind = 'frame' | 'canvas' | 'mirror' | 'tv' | 'object' | 'shelf';
 
 export interface LibraryPiece {
-  /** `frame:16x20`, `canvas:12x16`, `mirror:round`, `tv:65`. */
+  /** `frame:16x20`, `canvas:12x16`, `mirror:round`, `tv:65`, `object:circle`, `shelf:36`. */
   readonly id: string;
   readonly kind: PieceKind;
   /** Short name for the library: `16 × 20`, `A4`, `Round`, `65"`. */
   readonly name: string;
   /** Longer name for tooltips and the size menu: `A4 (210 × 297 mm)`. */
   readonly label: string;
-  /** Portrait size. A TV's is its outline as it hangs: landscape, whichever way the library is turned. */
+  /**
+   * Portrait size. A TV's is its outline as it hangs: landscape, whichever way the library
+   * is turned. An object's and a shelf's are as listed, and do not turn with the library either.
+   */
   readonly w: Sx;
   readonly h: Sx;
   /** Frames: the standard size this is, stored on the frame as `sizePreset`. */
   readonly sizeId: string | null;
   /** Mirrors only. */
   readonly shape: MirrorItem['shape'] | null;
+  /** Objects only. Left out for every other kind. */
+  readonly objectShape?: ObjectShape;
 }
 
 export const FRAME_PIECES: readonly LibraryPiece[] = FRAME_SIZES.map((s) => ({
@@ -80,21 +87,67 @@ export const TV_PIECES: readonly LibraryPiece[] = TV_PRESETS.map((diagonal) => (
   shape: null,
 }));
 
-export const LIBRARY_PIECES: readonly LibraryPiece[] = [...FRAME_PIECES, ...CANVAS_PIECES, ...MIRROR_PIECES, ...TV_PIECES];
+const objectPiece = (shape: ObjectShape, w: number, h: number): LibraryPiece => ({
+  id: `object:${shape}`,
+  kind: 'object',
+  name: OBJECT_SHAPE_NAMES[shape],
+  label: OBJECT_SHAPE_NAMES[shape],
+  w: inches(w),
+  h: inches(h),
+  sizeId: null,
+  shape: null,
+  objectShape: shape,
+});
+
+/** Sculpture and object pieces (ITEM-7): one per shape. The polygon starts as a hexagon. */
+export const OBJECT_PIECES: readonly LibraryPiece[] = [
+  objectPiece('rect', 12, 12),
+  objectPiece('circle', 12, 12),
+  objectPiece('ellipse', 16, 10),
+  objectPiece('roundedRect', 12, 16),
+  objectPiece('polygon', 12, 12),
+];
+
+/** The corner radius a rounded rectangle from the library starts with: 1". */
+export const LIBRARY_CORNER_RADIUS = inches(1);
+
+/** Shelf lengths the library offers, in inches. */
+export const SHELF_LENGTHS: readonly number[] = [24, 36, 48];
+
+/** One shelf per length, 3/4" thick: the piece's height is the board's thickness. */
+export const SHELF_PIECES: readonly LibraryPiece[] = SHELF_LENGTHS.map((length) => ({
+  id: `shelf:${length}`,
+  kind: 'shelf',
+  name: `${length}"`,
+  label: `${length}"`,
+  w: inches(length),
+  h: DEFAULT_SHELF_THICKNESS,
+  sizeId: null,
+  shape: null,
+}));
+
+export const LIBRARY_PIECES: readonly LibraryPiece[] = [...FRAME_PIECES, ...CANVAS_PIECES, ...MIRROR_PIECES, ...TV_PIECES, ...OBJECT_PIECES, ...SHELF_PIECES];
 
 export function libraryPiece(id: string): LibraryPiece | null {
   return LIBRARY_PIECES.find((p) => p.id === id) ?? null;
 }
 
-/** A piece's size the way the library is currently turned. A TV is always landscape. */
+/** A piece's size the way the library is currently turned. A TV is always landscape, and objects and shelves come as listed. */
 export function pieceSize(piece: LibraryPiece, orientation: Orientation): Size {
-  if (piece.kind === 'tv') return { w: piece.w, h: piece.h };
+  if (piece.kind === 'tv' || piece.kind === 'object' || piece.kind === 'shelf') return { w: piece.w, h: piece.h };
   return oriented(piece, orientation);
+}
+
+/** The outline a piece is dragged out of the library as: a circle and an ellipse show round, everything else as its box. */
+export function pieceOutline(piece: LibraryPiece): 'rect' | 'round' | 'oval' {
+  if (piece.objectShape === 'circle') return 'round';
+  if (piece.objectShape === 'ellipse') return 'oval';
+  return piece.shape ?? 'rect';
 }
 
 /** A piece's short name the way the library is turned: `16 × 20` becomes `20 × 16`. */
 export function pieceName(piece: LibraryPiece, orientation: Orientation): string {
-  if (orientation === 'portrait' || piece.kind === 'mirror') return piece.name;
+  if (orientation === 'portrait' || piece.kind === 'mirror' || piece.kind === 'object' || piece.kind === 'shelf') return piece.name;
   const sides = piece.name.split(' × ');
   return sides.length === 2 ? `${sides[1]} × ${sides[0]}` : piece.name;
 }
@@ -103,7 +156,8 @@ export function pieceName(piece: LibraryPiece, orientation: Orientation): string
  * A new item for a library piece with its left/bottom corner at `corner`, labelled with the
  * next free number for its type. A frame comes matted to its size's common opening when
  * that fits inside the default moulding, and with no mat otherwise. A TV starts flat on the
- * wall, with nothing marked behind it, and unlocked like everything else.
+ * wall, with nothing marked behind it, and unlocked like everything else. A shelf starts
+ * empty.
  */
 export function createPiece(doc: WallDoc, piece: LibraryPiece, orientation: Orientation, corner: Pt): GalleryItem {
   const size = pieceSize(piece, orientation);
@@ -123,5 +177,17 @@ export function createPiece(doc: WallDoc, piece: LibraryPiece, orientation: Orie
     case 'tv':
       // The diagonal is read back off the outline: exactly the preset's.
       return createTv(box, { label });
+    case 'object': {
+      const shape = piece.objectShape ?? 'rect';
+      return createObject(box, {
+        label,
+        shape,
+        ...(shape === 'roundedRect' ? { cornerRadius: LIBRARY_CORNER_RADIUS } : {}),
+        ...(shape === 'polygon' ? { points: regularPolygonPoints(DEFAULT_POLYGON_SIDES) } : {}),
+      });
+    }
+    case 'shelf':
+      // Its brackets and depth are the shelf's defaults (`createShelf`).
+      return createShelf(box, { label });
   }
 }

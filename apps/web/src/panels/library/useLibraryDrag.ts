@@ -4,7 +4,7 @@ import { snapHeldOff, watchSnapModifier } from '../../canvas/snapModifier';
 import { canvasHit } from '../../canvas/surface';
 import { POSITION_QUANTUM } from '../../doc/fixtures';
 import type { Orientation } from '../../doc/framing';
-import { pieceSize, type LibraryPiece } from '../../doc/library';
+import { pieceOutline, pieceSize, type LibraryPiece } from '../../doc/library';
 import { beginGesture } from '../../interaction/gesture';
 import { IDLE, reduce, type InteractionEvent, type InteractionState } from '../../interaction/machine';
 import { sceneOf } from '../../interaction/scene';
@@ -73,7 +73,7 @@ export function useLibraryDrag(orientation: Orientation): {
       return;
     }
     const rect = { x: placing.position.x, y: placing.position.y, w: placing.size.w, h: placing.size.h };
-    transient.setPlacing({ pieceId: placing.pieceId, shape: piece.shape ?? 'rect', rect });
+    transient.setPlacing({ pieceId: placing.pieceId, shape: pieceOutline(piece), rect });
     const { snap, guides } = placing;
     transient.setSnap(snap === null ? null : { guides, readouts: readoutsFor(rect, snap.statics, snap.wall, guides) });
   };

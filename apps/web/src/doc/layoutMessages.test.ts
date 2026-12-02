@@ -7,8 +7,11 @@ import {
   describeFailure,
   describeSalonSeed,
   describeSummary,
+  describeSymmetricSeed,
   describeWarning,
   layoutCommitLabel,
+  SHUFFLE_ONE_LAYOUT,
+  shuffleBlockedReason,
   type LayoutFitFailure,
   type LayoutSummary,
 } from './layoutMessages';
@@ -74,7 +77,18 @@ describe('describeSummary', () => {
       'Skipped 1 grid position blocked by fixtures.',
     );
     expect(describeWarning({ code: 'cells-skipped', detail: 'some' }, summary, 'imperial')).toBe('Skipped grid positions blocked by fixtures.');
-    expect(describeWarning({ code: 'symmetric-fallback', detail: '' }, summary, 'imperial')).toContain('Salon');
+  });
+
+  it('says why a mirrored layout could not be made, in the engine’s words, and what was done instead', () => {
+    const fallback = (detail: string): string => describeWarning({ code: 'symmetric-fallback', detail }, summary, 'imperial');
+    expect(fallback('3 pieces have no matching partner.')).toBe("Couldn't make a mirrored layout: 3 pieces have no matching partner. Arranged as Salon instead.");
+    // The reason follows a colon, so its first letter is lowered.
+    expect(fallback('A fixture on the left breaks the mirror.')).toBe("Couldn't make a mirrored layout: a fixture on the left breaks the mirror. Arranged as Salon instead.");
+    expect(fallback('Not enough room for a mirrored layout')).toBe("Couldn't make a mirrored layout: not enough room for a mirrored layout. Arranged as Salon instead.");
+    expect(fallback('  ')).toBe("Couldn't make a mirrored layout. Arranged as Salon instead.");
+    expect(
+      describeSummary({ ...summary, mode: 'symmetric', pieces: 5, warnings: [{ code: 'symmetric-fallback', detail: '5 pieces have no matching partner.' }] }, 'imperial'),
+    ).toEqual(['Arranged 5 pieces.', "Couldn't make a mirrored layout: 5 pieces have no matching partner. Arranged as Salon instead."]);
   });
 
   it('explains the marks when the gap is under the wall’s minimum', () => {
@@ -147,6 +161,37 @@ describe('describeSalonSeed', () => {
   it('uses the engine’s own count when it gives one', () => {
     expect(describeSalonSeed(18, { index: 2, count: 11 })).toBe('Layout 3 of 11');
     expect(describeSalonSeed(2, { index: 0, count: 0 })).toBe('Layout 3 of up to 16');
+  });
+});
+
+describe('describeSymmetricSeed', () => {
+  it('uses the engine’s count when it gives one, and the seed alone otherwise', () => {
+    expect(describeSymmetricSeed(1, { index: 1, count: 3 })).toBe('Layout 2 of 3');
+    expect(describeSymmetricSeed(0)).toBe('Layout 1');
+    expect(describeSymmetricSeed(2, { index: 0, count: 0 })).toBe('Layout 3');
+    expect(describeSymmetricSeed(-4)).toBe('Layout 1');
+  });
+});
+
+describe('shuffleBlockedReason', () => {
+  const never = 'Arrange first.';
+
+  it('Salon always has another layout; nothing arranged yet has none', () => {
+    expect(shuffleBlockedReason('salon', undefined, never)).toBeNull();
+    expect(shuffleBlockedReason('salon', { index: 0, count: 1 }, never)).toBeNull();
+    expect(shuffleBlockedReason(null, undefined, never)).toBe(never);
+  });
+
+  it('Symmetric has another unless the engine said there is only one', () => {
+    expect(shuffleBlockedReason('symmetric', { index: 0, count: 3 }, never)).toBeNull();
+    // After a reload the count is not known: Shuffle is offered, and the engine wraps.
+    expect(shuffleBlockedReason('symmetric', undefined, never)).toBeNull();
+    expect(shuffleBlockedReason('symmetric', { index: 0, count: 1 }, never)).toBe(SHUFFLE_ONE_LAYOUT);
+  });
+
+  it('Grid and Row have one result', () => {
+    expect(shuffleBlockedReason('grid', undefined, never)).toMatch(/Grid and Row have one result/);
+    expect(shuffleBlockedReason('row', undefined, never)).toMatch(/Salon and Symmetric/);
   });
 });
 

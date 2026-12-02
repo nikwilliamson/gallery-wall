@@ -2,7 +2,7 @@ import { sx } from '@salon/geometry';
 import { useState } from 'react';
 import { bulkKind, bulkUpdate, sharedOr, sharedValue, type BulkChange } from '../../doc/bulk';
 import { FRAME_COLORS, isUniformMat, MAT_COLORS } from '../../doc/framing';
-import type { CanvasItem, FrameItem, GalleryItem, MirrorItem, Sx, TvItem, UnitSystem } from '../../doc/types';
+import type { CanvasItem, FrameItem, GalleryItem, MirrorItem, ObjectItem, Sx, TvItem, UnitSystem } from '../../doc/types';
 import type { Check } from '../../doc/validate';
 import { bulkEdit } from '../../store/actions/items';
 import { docStore } from '../../store/useDocStore';
@@ -224,6 +224,22 @@ function TvsBulk({ items, unit }: BulkProps<TvItem>) {
   );
 }
 
+/** Every selected piece is an object: the one thing they share is how far they stand out from the wall. */
+function ObjectsBulk({ items, unit }: BulkProps<ObjectItem>) {
+  const { set } = useBulk(items);
+  return (
+    <Section title="Objects">
+      <LengthField
+        label="Projection from wall"
+        value={shared(items.map((item) => item.depth ?? sx(0)))}
+        unit={unit}
+        allowZero
+        onCommit={(value) => set({ field: 'depth', value })}
+      />
+    </Section>
+  );
+}
+
 /** Frames and mirrors together: the one thing they have in common is the frame's colour. */
 function FramedBulk({ items }: { items: ReadonlyArray<FrameItem | MirrorItem> }) {
   const { set } = useBulk(items);
@@ -256,6 +272,8 @@ export function BulkFields({ items, unit }: BulkProps<GalleryItem>) {
       return <CanvasesBulk items={items.filter((item) => item.type === 'canvas')} unit={unit} />;
     case 'tvs':
       return <TvsBulk items={items.filter((item) => item.type === 'tv')} unit={unit} />;
+    case 'objects':
+      return <ObjectsBulk items={items.filter((item) => item.type === 'object')} unit={unit} />;
     case 'framed':
       return <FramedBulk items={items.filter((item) => item.type === 'frame' || item.type === 'mirror')} />;
     case 'none':

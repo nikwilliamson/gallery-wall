@@ -224,9 +224,11 @@ describe('groupItems', () => {
     expect(groupItems(sample, ['item7', 'fixture1'])).toEqual({ ok: false, reason: 'too-few', message: GROUP_REFUSALS['too-few'] });
     expect(groupItems(sample, ['item7'])).toMatchObject({ ok: false, reason: 'too-few' });
     expect(groupItems(sample, [])).toMatchObject({ ok: false, reason: 'too-few' });
-    const result = groupItems(sample, ['item7', 'fixture1', 'item6'], () => 'g');
+    // item5 is the shelf: it can be grouped, and what is on it (item6) follows it without joining.
+    const result = groupItems(sample, ['item7', 'fixture1', 'item5'], () => 'g');
     if (!result.ok) throw new Error(result.message);
-    expect(result.doc.groups[gid('g')]?.memberIds).toEqual(['item6', 'item7']);
+    expect(result.doc.groups[gid('g')]?.memberIds).toEqual(['item5', 'item7']);
+    expect(result.doc.items['item6' as ItemId]).toBe(sample.items['item6' as ItemId]);
     expect(result.doc.fixtures).toBe(sample.fixtures);
     valid(result.doc);
   });

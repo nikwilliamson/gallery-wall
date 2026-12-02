@@ -5,6 +5,7 @@
  */
 import { groupItems, groupOf, parentGroupId, renamedGroup, selectionUnits, ungroup, unitOf, type GroupRefusal } from '../../doc/groups';
 import type { IdGenerator } from '../../doc/ids';
+import { settleShelves } from '../../doc/shelves';
 import type { GroupId, ItemId, Rect } from '../../doc/types';
 import { liveEnteredGroup, liveSelection, PLANNING } from '../../interaction/selection';
 import type { DocStore } from '../docStore';
@@ -46,10 +47,12 @@ export function ungroupSelection(store: DocStore, ui: UiStore): boolean {
   const { selection, enteredGroupId } = ui.getState();
   const groups = selectionUnits(doc, selection).filter((unit) => unit.kind === 'group');
   if (groups.length === 0) return false;
-  const result = ungroup(
+  const dissolved = ungroup(
     doc,
     groups.map((unit) => unit.id),
   );
+  // A piece that was held off the shelf it stands on by being in a group is now that shelf's (A-12).
+  const result = { ...dissolved, doc: settleShelves(dissolved.doc) };
   const only = groups.length === 1 ? groups[0] : undefined;
   // Where the entered group goes if it is dissolved: read before the doc changes.
   const entered = liveEnteredGroup(doc, enteredGroupId);

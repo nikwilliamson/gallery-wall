@@ -93,3 +93,72 @@ export function Section({ title, children }: { title: string; children: ReactNod
     </section>
   );
 }
+
+/**
+ * A whole number typed into a box (a polygon's sides): a draft that is checked and
+ * committed on Enter or blur, like a length field. A bad draft stays with its message.
+ */
+export function WholeNumberField({
+  label,
+  value,
+  validate,
+  onCommit,
+  disabled = false,
+}: {
+  label: string;
+  value: number;
+  /** A sentence for the user, or null when the number is fine. */
+  validate: (value: number) => string | null;
+  onCommit: (value: number) => void;
+  disabled?: boolean;
+}) {
+  const id = useId();
+  const [draft, setDraft] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const discard = (): void => {
+    setDraft(null);
+    setError(null);
+  };
+  const commit = (): void => {
+    if (draft === null) return;
+    const text = draft.trim();
+    const parsed = /^\d+$/.test(text) ? Number(text) : NaN;
+    const problem = Number.isNaN(parsed) ? 'Enter a whole number' : validate(parsed);
+    if (problem !== null) return setError(problem);
+    discard();
+    if (parsed !== value) onCommit(parsed);
+  };
+  return (
+    <div className={FIELD_ROW}>
+      <Label htmlFor={id} className={FIELD_LABEL}>
+        {label}
+      </Label>
+      <Input
+        id={id}
+        value={draft ?? String(value)}
+        inputMode="numeric"
+        disabled={disabled}
+        autoComplete="off"
+        spellCheck={false}
+        data-draft={draft !== null}
+        aria-invalid={error !== null}
+        aria-describedby={error !== null ? `${id}-error` : undefined}
+        className="h-7 text-sm tabular-nums md:text-sm"
+        onChange={(e) => {
+          setDraft(e.target.value);
+          setError(null);
+        }}
+        onBlur={commit}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') commit();
+          if (e.key === 'Escape') discard();
+        }}
+      />
+      {error !== null && (
+        <p id={`${id}-error`} role="alert" className="col-start-2 text-xs text-destructive">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}

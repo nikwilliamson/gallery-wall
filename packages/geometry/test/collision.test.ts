@@ -186,3 +186,37 @@ describe('findCollisions: ordering', () => {
     expect(backward).toEqual(forward);
   });
 });
+
+describe('findCollisions: pairGap', () => {
+  // b sits on a's top edge; c is 1" to b's right; d is 3" to c's right.
+  const items = [item('a', 40, 40, 30, 1), item('b', 42, 41, 5, 7), item('c', 48, 41, 5, 7), item('d', 56, 41, 5, 7)];
+
+  it('skips a pair the hook answers null for, and nothing else', () => {
+    const asked: string[] = [];
+    const found = findCollisions(items, [], c, wall, {
+      pairGap: (a, b) => {
+        asked.push(`${a}-${b}`);
+        return a === 'a' || b === 'a' ? null : undefined;
+      },
+    });
+    // b and c are still 1" apart under the 2" minGap; nothing names the shelf.
+    expect(found.map((f) => `${f.itemId}:${f.kind}:${f.otherId}`)).toEqual(['b:item-gap:c', 'c:item-gap:b']);
+    expect(asked).toEqual(['a-b', 'a-c', 'a-d', 'b-c', 'b-d', 'c-d']);
+  });
+
+  it('uses the gap the hook gives in place of minGap: smaller clears a pair, larger flags one', () => {
+    const quiet = findCollisions(items.slice(1), [], c, wall, { pairGap: () => inches(1) });
+    expect(quiet).toEqual([]);
+    const strict = findCollisions(items.slice(1), [], c, wall, { pairGap: () => inches(4) });
+    expect(strict.map((f) => `${f.itemId}:${f.kind}:${f.otherId}`)).toEqual(['b:item-gap:c', 'c:item-gap:b', 'c:item-gap:d', 'd:item-gap:c']);
+  });
+
+  it('still reports an overlap as red whatever the gap', () => {
+    const found = findCollisions([item('b', 42, 41, 5, 7), item('c', 46, 41, 5, 7)], [], c, wall, { pairGap: () => inches(0) });
+    expect(found.map((f) => `${f.itemId}:${f.severity}:${f.kind}`)).toEqual(['b:red:item-overlap', 'c:red:item-overlap']);
+  });
+
+  it('is the same as no hook when the hook answers undefined', () => {
+    expect(findCollisions(items, [], c, wall, { pairGap: () => undefined })).toEqual(findCollisions(items, [], c, wall));
+  });
+});

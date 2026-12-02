@@ -7,6 +7,7 @@ import { collisionsWith, selectCollisions, severityByItem, type Severity } from 
 import { fixtureList, fixtureMovedBy } from '../doc/fixtures';
 import { itemList, itemMovedBy } from '../doc/items';
 import { selectKeepOuts } from '../doc/selectors';
+import { withItemRect } from '../doc/shelves';
 import type { Fixture, FixtureId, GalleryItem, Rect, WallDoc } from '../doc/types';
 
 /** What is being dragged. Matches the transient store's `MoveSet`. */
@@ -64,12 +65,14 @@ export function previewCollisions(doc: WallDoc, moving: MovingPieces | null, del
  * 200 pieces on the wall that is some 200 comparisons a frame in place of 20,000 (spike S3).
  *
  * A drag that moves a fixture moves a keep-out, which can change any item's warning, so
- * that case does the whole computation each time.
+ * that case does the whole computation each time. So does a wall with a shelf on it: what
+ * sits on a shelf is judged by the shelf rule (`doc/collisions.ts`), which the short cut
+ * does not know.
  */
 export function collisionPreviewer(doc: WallDoc, moving: MovingPieces): (delta: Delta) => Map<string, Severity> {
   const ids = new Set(moving.ids);
   const movesFixture = !moving.copy && moving.ids.some((id) => doc.fixtures[id as FixtureId] !== undefined);
-  if (moving.ids.length === 0 || movesFixture) return (delta) => previewCollisions(doc, moving, delta);
+  if (moving.ids.length === 0 || movesFixture || hasShelf(doc)) return (delta) => previewCollisions(doc, moving, delta);
 
   const all = itemList(doc);
   const statics = moving.copy ? all : all.filter((item) => !ids.has(item.id));
@@ -79,6 +82,8 @@ export function collisionPreviewer(doc: WallDoc, moving: MovingPieces): (delta: 
   const against = collisionsAgainst(doc, statics);
   return (delta) => against(movers.map((item) => itemMovedBy(item, delta)));
 }
+
+const hasShelf = (doc: WallDoc): boolean => Object.values(doc.items).some((item) => item.type === 'shelf');
 
 /**
  * The collisions of the wall with `statics` where they are and some other items as given
@@ -116,6 +121,9 @@ export function resizeCollisionPreviewer(doc: WallDoc, id: string): (rect: Rect)
   const all = itemList(doc);
   const item = all.find((other) => other.id === id);
   if (item === undefined) return () => severityByItem(selectCollisions(doc));
+  // With a shelf on the wall: the whole wall as the resize would leave it, a resized
+  // shelf's pieces riding its top edge as they will when it is released.
+  if (hasShelf(doc)) return (rect) => severityByItem(collisionsWith(doc, { items: itemList(withItemRect(doc, id, rect)) }));
   const against = collisionsAgainst(
     doc,
     all.filter((other) => other.id !== id),

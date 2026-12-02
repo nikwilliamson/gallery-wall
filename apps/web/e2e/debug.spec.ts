@@ -43,6 +43,20 @@ test('Salon lays out the clear wall with no overlaps', async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
+test('Symmetric mirrors the clear wall with no overlaps', async ({ page }) => {
+  const errors = await openDebug(page);
+  await page.getByLabel('Fixture', { exact: true }).selectOption({ label: 'Symmetric: clear wall' });
+  await page.getByRole('button', { name: 'Symmetric', exact: true }).click();
+
+  await expect(page.getByTestId('item')).toHaveCount(7);
+  await expect(page.getByTestId('overlap-badge')).toHaveText('0 overlaps');
+  // A mirror, not a Salon fallback: no warning is listed, and seed 0 is the best of its few layouts.
+  await expect(page.getByTestId('variant-label')).toContainText('layout 1 of 3');
+  await expect(page.locator('.warnings')).toHaveCount(0);
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
 test('invalid fixture JSON shows a readable error and does not crash', async ({ page }) => {
   const errors = await openDebug(page);
   const textarea = page.getByLabel('Fixture JSON');

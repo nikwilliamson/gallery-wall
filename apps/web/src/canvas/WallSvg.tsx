@@ -2,8 +2,9 @@ import { fixtureRect, formatLength, union, wallBounds } from '@salon/geometry';
 import { memo, useMemo, type ReactNode, type Ref } from 'react';
 import { selectCollisions, severityByItem, type Severity } from '../doc/collisions';
 import { fixtureList } from '../doc/fixtures';
-import { groupOf, isEffectivelyLocked, leafItemIds, lockingGroup, selectionUnits } from '../doc/groups';
+import { groupOf, isEffectivelyLocked, leafItemIds, lockingGroup, lockingShelf, selectionUnits } from '../doc/groups';
 import { itemList } from '../doc/items';
+import { withItemRect } from '../doc/shelves';
 import type { GalleryItem, Rect, WallDoc } from '../doc/types';
 import { previewCopyId } from '../interaction/preview';
 import { liveEnteredGroup } from '../interaction/selection';
@@ -103,7 +104,10 @@ export const WallSvg = memo(function WallSvg({
   // as the drag goes on: a re-render for new collision colours reuses all of this.
   const { allFixtures, allItems, lifted, fixtures, items, movingFixtures, movingItems } = useMemo(() => {
     const allFixtures = fixtureList(doc);
-    const allItems = itemList(doc).map((item): GalleryItem => (resizing !== null && item.id === resizing.id ? { ...item, rect: resizing.rect } : item));
+    // A shelf being resized shows what is on it riding its top edge, as a release will leave it.
+    const resizingShelf = resizing !== null && doc.items[resizing.id as GalleryItem['id']]?.type === 'shelf';
+    const shown = resizing !== null && resizingShelf ? withItemRect(doc, resizing.id, resizing.rect) : doc;
+    const allItems = itemList(shown).map((item): GalleryItem => (resizing !== null && item.id === resizing.id ? { ...item, rect: resizing.rect } : item));
     const lifted = new Set(moving?.ids ?? []);
     // A plain drag lifts its pieces out of their layers. A copy drag leaves the originals
     // where they are and lifts stand-in copies of the items.
@@ -164,6 +168,11 @@ export const WallSvg = memo(function WallSvg({
       const holderBox = holder === null ? null : boxOf(leafItemIds(doc, holder.id));
       if (hovered?.locked === true) locks.push({ id: hovered.id, rect: hovered.rect });
       else if (holder !== null && holderBox !== null && !locks.some((lock) => lock.id === holder.id)) locks.push({ id: holder.id, rect: holderBox });
+      else if (hovered !== undefined && holder === null) {
+        // A piece on a locked shelf shows the shelf's lock.
+        const shelf = lockingShelf(doc, hovered.id);
+        if (shelf !== null && !locks.some((lock) => lock.id === shelf.id)) locks.push({ id: shelf.id, rect: rectOf.get(shelf.id) ?? shelf.rect });
+      }
     }
 
     const enteredId = liveEnteredGroup(doc, enteredGroupId);

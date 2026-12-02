@@ -5,6 +5,8 @@
  */
 import { formatDocLength } from './display';
 import { normalizeHex, openingFor, type Rotation, type Size } from './framing';
+import { maxCornerRadius } from './objects';
+import { maxBracketInset } from './shelves';
 import { MAX_TV_DIAGONAL, TV_UTILITY_NAMES, tvOuterSize, tvScreenOf, tvUtilityFits, type TvUtility } from './tv';
 import type { MatSpec, Rect, Sx, UnitSystem } from './types';
 
@@ -152,4 +154,18 @@ export function checkTvUtility(utility: TvUtility, outer: Size, unit: UnitSystem
     const room = `${formatDocLength(outer.w, unit)} × ${formatDocLength(outer.h, unit)}`;
     return `${name} (${formatDocLength(w, unit)} × ${formatDocLength(h, unit)}) has to stay behind the TV (${room})`;
   };
+}
+
+// ── Objects and shelves ───────────────────────────────────────────
+
+/** A rounded rectangle's corners can be no rounder than half its shorter side. */
+export function checkCornerRadius(size: Size, unit: UnitSystem): Check {
+  const limit = maxCornerRadius(size);
+  return (value) => (value > limit ? `The radius can't be more than half the shorter side (${formatDocLength(limit, unit)})` : null);
+}
+
+/** A shelf's outer brackets are set in from its ends, and must not meet in the middle. */
+export function checkBracketInset(length: Sx, unit: UnitSystem): Check {
+  const limit = maxBracketInset(length);
+  return (value) => (value > limit ? `The brackets would meet: at most ${formatDocLength(limit, unit)} on a shelf this long` : null);
 }

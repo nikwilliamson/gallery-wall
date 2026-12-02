@@ -1,7 +1,7 @@
 import type { LayoutMode } from '@salon/layout';
 import { MAX_SEEDS, type ParamText, type RowAlign } from './params';
 
-export type RunnableMode = Extract<LayoutMode, 'grid' | 'row' | 'salon'>;
+export type RunnableMode = LayoutMode;
 
 interface ControlsProps {
   readonly mode: RunnableMode | null;
@@ -34,8 +34,13 @@ export function Controls({ mode, params, onRun, onChange }: ControlsProps) {
         >
           Salon
         </button>
-        <button type="button" disabled title="Arrives in v1">
-          Symmetric (v1)
+        <button
+          type="button"
+          aria-pressed={mode === 'symmetric'}
+          title="Mirrored pairs about a vertical axis; falls back to Salon, with a warning, when the pieces cannot be mirrored"
+          onClick={() => onRun('symmetric')}
+        >
+          Symmetric
         </button>
       </div>
 

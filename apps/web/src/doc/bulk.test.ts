@@ -62,7 +62,8 @@ describe('bulkKind', () => {
     expect(bulkKind([...frames(), ...mirrors()])).toBe('framed');
     expect(bulkKind([...frames(), ...canvases()])).toBe('none');
     expect(bulkKind([...mirrors(), ...canvases()])).toBe('none');
-    expect(bulkKind([createObject(rect(0, 0, 16, 16)), createObject(rect(0, 0, 16, 16))])).toBe('none');
+    expect(bulkKind([createObject(rect(0, 0, 16, 16)), createObject(rect(0, 0, 16, 16))])).toBe('objects');
+    expect(bulkKind([createObject(rect(0, 0, 16, 16)), ...canvases()])).toBe('none');
     expect(bulkKind(frames().slice(0, 1))).toBe('none');
     expect(bulkKind([])).toBe('none');
   });
@@ -212,7 +213,19 @@ describe('bulkUpdate: mirrors, canvases and mixed selections', () => {
   it('leaves pieces of other types alone', () => {
     const object = createObject(rect(0, 0, 160, 160), { id: id('o') });
     expect(bulkUpdate([object, ...frames()], { field: 'frameColor', value: 'gold' })).toMatchObject({ ok: true, label: 'Set frame colour on 3 pieces' });
-    expect(bulkUpdate([object], { field: 'depth', value: inches(1) })).toMatchObject({ ok: true, updates: [] });
+    expect(bulkUpdate([object], { field: 'bezel', value: inches(1) })).toMatchObject({ ok: true, updates: [] });
+  });
+
+  it('sets the depth of several objects, and of canvases and objects together where both are given', () => {
+    const a = createObject(rect(0, 0, 160, 160), { id: id('o1') });
+    const b = createObject(rect(0, 0, 160, 160), { id: id('o2'), depth: inches(3) });
+    expect(bulkUpdate([a, b], { field: 'depth', value: inches(3) })).toEqual({
+      ok: true,
+      label: 'Set depth on 2 pieces',
+      updates: [{ id: 'o1', patch: { depth: inches(3) } }],
+    });
+    // Frames have no depth field of their own here: only the object takes it.
+    expect(bulkUpdate([a, ...frames()], { field: 'depth', value: inches(2) })).toMatchObject({ ok: true, label: 'Set depth on 1 pieces' });
   });
 });
 

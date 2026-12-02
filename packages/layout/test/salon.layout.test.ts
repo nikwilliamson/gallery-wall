@@ -31,9 +31,13 @@ describe('layoutSalon', () => {
     expect(distribute(items, obstacles, zone, salonOpts(2))).toEqual(layoutSalon(items, obstacles, zone, salonOpts(2)));
   });
 
-  it('leaves Symmetric, the one mode not built yet, as an error', () => {
+  it('is what Symmetric falls back to when the pieces do not pair up, with a warning added', () => {
     const { items, obstacles, zone } = salonClear;
-    expect(() => distribute(items, obstacles, zone, { ...salonOpts(0), mode: 'symmetric' })).toThrow(/arrives in v1/);
+    const symmetric = distribute(items, obstacles, zone, { ...salonOpts(2), mode: 'symmetric' });
+    expect(symmetric).toEqual({
+      ...layoutSalon(items, obstacles, zone, salonOpts(2)),
+      warnings: [{ code: 'symmetric-fallback', detail: '6 pieces have no matching partner.' }],
+    });
   });
 
   it('returns an empty success for no items', () => {

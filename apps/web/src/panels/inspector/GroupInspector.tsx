@@ -3,10 +3,10 @@ import { Button } from '@/components/ui/button';
 import { layoutSession } from '../../app/layoutSession';
 import { formatDocSize } from '../../doc/display';
 import { isGroupLocked, memberUnits, unitOf, withEffectiveLocks } from '../../doc/groups';
-import { describeSalonSeed, LAYOUT_MODE_NAMES } from '../../doc/layoutMessages';
-import type { Group } from '../../doc/types';
+import { describeSalonSeed, describeSymmetricSeed, LAYOUT_MODE_NAMES, shuffleBlockedReason } from '../../doc/layoutMessages';
+import type { Group, LayoutMode } from '../../doc/types';
 import { moveGroupTo, removeGroup, renameGroup, ungroupSelection } from '../../store/actions/groups';
-import { runAutoLayout, type RunnableMode } from '../../store/actions/layout';
+import { runAutoLayout } from '../../store/actions/layout';
 import { setItemsLocked } from '../../store/actions/selection';
 import { docStore, useDocStore } from '../../store/useDocStore';
 import { uiStore, useUiStore } from '../../store/useUiStore';
@@ -31,16 +31,19 @@ function GroupLayout({ group, pinned }: { group: Group; pinned: string | null })
   const mine = layout.status !== 'idle' && layout.groupId === group.id ? layout : ({ status: 'idle' } as const);
   const members = memberUnits(doc, group.id);
   const blocked = pinned ?? (members.length < 2 ? 'A group needs two or more members to arrange.' : null);
-  const shuffleBlocked = blocked ?? (group.layoutMode === 'salon' ? null : 'Arrange the group with Salon first, then shuffle for another layout.');
-  const variants = mine.status === 'done' && mine.revision === revision && mine.summary.mode === 'salon' ? mine.summary.variants : undefined;
-  const run = (mode: RunnableMode, shuffle = false): void => {
+  const variants = mine.status === 'done' && mine.revision === revision && mine.summary.mode === group.layoutMode ? mine.summary.variants : undefined;
+  // Shuffle shows the next layout of the mode the group was last arranged with: Salon's, or Symmetric's when it has more than one.
+  const never = 'Arrange the group with Salon or Symmetric first, then shuffle for another layout.';
+  const shuffleBlocked = blocked ?? shuffleBlockedReason(group.layoutMode, variants, never);
+  const shuffleMode: LayoutMode = group.layoutMode === 'symmetric' ? 'symmetric' : 'salon';
+  const run = (mode: LayoutMode, shuffle = false): void => {
     void runAutoLayout(layoutSession, uiStore, { kind: 'group', id: group.id }, mode, { shuffle });
   };
 
   return (
     <Section title="Layout">
       <p className="text-xs text-muted-foreground">Arranges this group’s {count(members.length, 'member', 'members')} where the group is now. The rest of the wall stays put.</p>
-      <div role="group" aria-label="Group layout" className="grid grid-cols-3 gap-1">
+      <div role="group" aria-label="Group layout" className="grid grid-cols-2 gap-1">
         {LAYOUT_MODES.map(({ mode, name, Icon, title }) => (
           <span key={mode} title={blocked ?? title} className="contents">
             <Button
@@ -59,8 +62,8 @@ function GroupLayout({ group, pinned }: { group: Group; pinned: string | null })
         ))}
       </div>
       <div className="flex items-center gap-2">
-        <span title={shuffleBlocked ?? 'Show the next Salon layout'}>
-          <Button variant="outline" size="sm" disabled={shuffleBlocked !== null} onClick={() => run('salon', true)}>
+        <span title={shuffleBlocked ?? (shuffleMode === 'symmetric' ? 'Show the next mirrored layout' : 'Show the next Salon layout')}>
+          <Button variant="outline" size="sm" disabled={shuffleBlocked !== null} onClick={() => run(shuffleMode, true)}>
             <Shuffle data-icon="inline-start" />
             Shuffle
           </Button>
@@ -70,7 +73,9 @@ function GroupLayout({ group, pinned }: { group: Group; pinned: string | null })
             ? 'No layout yet'
             : group.layoutMode === 'salon'
               ? `Salon · ${describeSalonSeed(group.layoutSeed, variants)}`
-              : `Arranged as ${LAYOUT_MODE_NAMES[group.layoutMode]}`}
+              : group.layoutMode === 'symmetric'
+                ? `Symmetric · ${describeSymmetricSeed(group.layoutSeed, variants)}`
+                : `Arranged as ${LAYOUT_MODE_NAMES[group.layoutMode]}`}
         </p>
       </div>
       <LayoutRunStatus layout={mine} revision={revision} unit={doc.displayUnit} />

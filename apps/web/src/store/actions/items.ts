@@ -9,15 +9,18 @@ import { sizePresetFor, type Orientation } from '../../doc/framing';
 import { isEffectivelyLocked, selectionLeaves, withEffectiveLocks } from '../../doc/groups';
 import { defaultItemRect, itemName } from '../../doc/items';
 import { createPiece, libraryPiece, pieceSize } from '../../doc/library';
+import { settleShelves, withItemRect } from '../../doc/shelves';
 import { clampTvUtility, diagonalFromOuter } from '../../doc/tv';
 import type {
   CanvasItem,
   GalleryItem,
   GroupId,
+  HangPoint,
   ItemId,
   ItemType,
   MatSpec,
   MirrorItem,
+  ObjectItem,
   Pt,
   Rect,
   Sx,
@@ -26,14 +29,20 @@ import type {
 } from '../../doc/types';
 import type { DocStore } from '../docStore';
 import type { UiStore } from '../uiStore';
+import { editItems } from './commitDoc';
 import { prunePositionRef } from './position';
 
-/** Appends the item to the front of the z-order. Does nothing if its id is already in use. */
+/**
+ * Appends the item to the front of the z-order. Does nothing if its id is already in use.
+ * A piece that is added sitting on a shelf (dropped there from the library) is that
+ * shelf's from the start: the shelf rule is applied in the same commit.
+ */
 export function addItem(store: DocStore, item: GalleryItem): void {
   if (store.getState().doc.items[item.id] !== undefined) return;
   store.getState().commit(`Add ${itemName(item)}`, (draft) => {
     draft.items[item.id] = castDraft(item);
     draft.itemOrder.push(item.id);
+    editItems(draft, settleShelves);
   });
 }
 
@@ -71,21 +80,34 @@ export interface TvChange extends SharedChange {
   utility?: TvItem['utility'];
 }
 
+export interface ShelfChange extends SharedChange {
+  /** The gap between the pieces on the shelf. */
+  childGap?: Sx;
+  /** The shelf's brackets (`doc/shelves.ts`): the only hang points v1 stores. */
+  hangPoints?: HangPoint[];
+}
+
+export interface ObjectChange extends SharedChange {
+  shape?: ObjectItem['shape'];
+  cornerRadius?: ObjectItem['cornerRadius'];
+  points?: ObjectItem['points'];
+}
+
 /** The patch each item type accepts. */
 export interface ItemChangeByType {
   frame: FrameChange;
   canvas: CanvasChange;
   mirror: MirrorChange;
   tv: TvChange;
-  shelf: SharedChange;
-  object: SharedChange;
+  shelf: ShelfChange;
+  object: ObjectChange;
 }
 
 /**
  * A patch for an item whose type the caller may not know. Fields the item's type does not
  * have are ignored (a canvas has no `mat`, a frame has no `floater`).
  */
-export type ItemChange = FrameChange & CanvasChange & MirrorChange & TvChange;
+export type ItemChange = FrameChange & CanvasChange & Omit<MirrorChange, 'shape'> & TvChange & ShelfChange & Omit<ObjectChange, 'shape'> & { shape?: MirrorItem['shape'] | ObjectItem['shape'] };
 
 const SHARED = ['label', 'rect', 'depth'] as const;
 
@@ -94,8 +116,8 @@ const FIELDS = {
   canvas: [...SHARED, 'floater'],
   mirror: [...SHARED, 'shape', 'frameWidth', 'frameColor'],
   tv: [...SHARED, 'diagonalInches', 'bezel', 'mount', 'utility'],
-  shelf: SHARED,
-  object: SHARED,
+  shelf: [...SHARED, 'childGap', 'hangPoints'],
+  object: [...SHARED, 'shape', 'cornerRadius', 'points'],
 } as const satisfies { [T in ItemType]: ReadonlyArray<keyof ItemChangeByType[T]> };
 
 const same = (a: unknown, b: unknown): boolean => a === b || JSON.stringify(a) === JSON.stringify(b);
@@ -138,7 +160,11 @@ function tvFollowUp(current: TvItem, applied: ItemChange, change: ItemChange): T
  * Changes one item. Only the fields its type has are applied, and only those that differ.
  * A locked item keeps its position and size (LOCK-1), and so does an item in a locked
  * group (LOCK-2): `rect` is dropped, and the rest of the change (colours, mat, label)
- * still goes through.
+ * still goes through. So does a piece on a locked shelf.
+ *
+ * A new `rect` goes through the shelf rule (`withItemRect`) in the same commit: a shelf
+ * takes its pieces with it and keeps its brackets in proportion, a piece typed onto a
+ * shelf is adopted, and one typed off it is released.
  */
 export function updateItem(store: DocStore, id: ItemId, change: ItemChange): void {
   const { doc } = store.getState();
@@ -165,10 +191,24 @@ export function updateItem(store: DocStore, id: ItemId, change: ItemChange): voi
   if (current.type === 'tv') Object.assign(applied, tvFollowUp(current, applied, change));
   if (Object.keys(applied).length === 0) return;
 
+  const { rect: nextRect, ...rest } = applied;
+  // A shape only goes onto a piece that has that shape (a mirror's are not an object's).
+  if (rest.shape !== undefined && !shapeFits(current, rest.shape)) delete rest.shape;
+  if (nextRect === undefined && Object.keys(rest).length === 0) return;
   store.getState().commit(`${describeChange(applied, current)} ${itemName(current)}`, (draft) => {
     const item = draft.items[id];
-    if (item !== undefined) Object.assign(item, applied);
+    if (item === undefined) return;
+    Object.assign(item, rest);
+    if (nextRect !== undefined) editItems(draft, (now) => withItemRect(now, id, nextRect));
   });
+}
+
+const MIRROR_SHAPES: readonly string[] = ['rect', 'round', 'oval'] satisfies ReadonlyArray<MirrorItem['shape']>;
+const OBJECT_SHAPES: readonly string[] = ['rect', 'circle', 'ellipse', 'roundedRect', 'polygon'] satisfies ReadonlyArray<ObjectItem['shape']>;
+
+function shapeFits(item: GalleryItem, shape: string): boolean {
+  if (item.type === 'mirror') return MIRROR_SHAPES.includes(shape);
+  return item.type === 'object' && OBJECT_SHAPES.includes(shape);
 }
 
 /**
@@ -194,8 +234,9 @@ export function bulkEdit(store: DocStore, ids: readonly string[], change: BulkCh
 
 /**
  * Moves the item so its left/bottom corner is at `to`. Nothing on the wall blocks it (A-7).
- * A locked item does not move, nor one in a locked group, and a move that changes nothing
- * is not an undo step.
+ * A locked item does not move, nor one in a locked group or on a locked shelf, and a move
+ * that changes nothing is not an undo step. A shelf takes its pieces along, and the shelf
+ * rule is applied in the same commit.
  */
 export function moveItem(store: DocStore, id: ItemId, to: Pt): void {
   const { doc } = store.getState();
@@ -203,8 +244,7 @@ export function moveItem(store: DocStore, id: ItemId, to: Pt): void {
   if (current === undefined || isEffectivelyLocked(doc, id)) return;
   if (current.rect.x === to.x && current.rect.y === to.y) return;
   store.getState().commit(`Move ${itemName(current)}`, (draft) => {
-    const item = draft.items[id];
-    if (item !== undefined) item.rect = { ...item.rect, x: to.x, y: to.y };
+    editItems(draft, (now) => withItemRect(now, id, { ...current.rect, x: to.x, y: to.y }));
   });
 }
 

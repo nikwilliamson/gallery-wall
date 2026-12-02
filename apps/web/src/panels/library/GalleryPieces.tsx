@@ -7,8 +7,10 @@ import {
   CANVAS_PIECES,
   FRAME_PIECES,
   MIRROR_PIECES,
+  OBJECT_PIECES,
   pieceName,
   pieceSize,
+  SHELF_PIECES,
   TV_PIECES,
   type LibraryPiece,
 } from '../../doc/library';
@@ -17,12 +19,12 @@ import { useDocStore } from '../../store/useDocStore';
 import { uiStore, useUiStore } from '../../store/useUiStore';
 import { useLibraryDrag, type LibraryDragHandlers } from './useLibraryDrag';
 
-const KIND_NOUN = { frame: 'frame', canvas: 'canvas', mirror: 'mirror', tv: 'TV' } as const;
+const KIND_NOUN = { frame: 'frame', canvas: 'canvas', mirror: 'mirror', tv: 'TV', object: 'object', shelf: 'shelf' } as const;
 
-/** A piece's real size in the display unit: `16" × 20"`, or `24" dia.` for a round mirror. */
+/** A piece's real size in the display unit: `16" × 20"`, `24" dia.` for a round mirror or a circle, a shelf's length and thickness. */
 function sizeText(piece: LibraryPiece, orientation: Orientation, unit: UnitSystem): string {
   const { w, h } = pieceSize(piece, orientation);
-  return piece.shape === 'round' ? `${formatDocLength(w, unit)} dia.` : formatDocSize(w, h, unit);
+  return piece.shape === 'round' || piece.objectShape === 'circle' ? `${formatDocLength(w, unit)} dia.` : formatDocSize(w, h, unit);
 }
 
 const ENTRY =
@@ -129,7 +131,8 @@ export function OrientationToggle() {
 
 /**
  * The gallery pieces in the library: every standard frame size, a few canvases, three
- * mirrors and the TV presets (always landscape, whichever way the toggle is). Click one to add it at the centerline, or drag it onto the wall. The group's
+ * mirrors, the TV presets (always landscape, whichever way the toggle is), the object
+ * shapes and three shelves (which come as listed too). Click one to add it at the centerline, or drag it onto the wall. The group's
  * heading and its orientation toggle are drawn by the panel (`OrientationToggle`).
  */
 export function GalleryPieces() {
@@ -153,6 +156,12 @@ export function GalleryPieces() {
 
       <SubHeading>TV</SubHeading>
       <NamedPieces label="TV sizes" pieces={TV_PIECES} {...shared} />
+
+      <SubHeading>Objects</SubHeading>
+      <NamedPieces label="Objects" pieces={OBJECT_PIECES} {...shared} />
+
+      <SubHeading>Shelves</SubHeading>
+      <NamedPieces label="Shelves" pieces={SHELF_PIECES} {...shared} />
     </div>
   );
 }

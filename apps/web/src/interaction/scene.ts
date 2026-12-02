@@ -39,6 +39,16 @@ export interface ScenePiece {
   readonly inner?: string;
   /** With a group entered: this item is not in it, so a marquee passes it by. */
   readonly outside?: boolean;
+  /** A shelf: its top edge is where a dragged piece can be set down (A-12). */
+  readonly shelf?: boolean;
+  /**
+   * A piece on a shelf: the unit a click on that shelf selects (the shelf, or the group it
+   * stands for). When that unit is dragged this piece goes with it, whether or not it is
+   * selected and whatever its own `locked` says.
+   */
+  readonly carrier?: string;
+  /** Set with `carrier`: a lock holds that unit, so it does not move and neither does this piece. */
+  readonly carrierLocked?: boolean;
 }
 
 export interface Scene {
@@ -69,19 +79,27 @@ export const EMPTY_SCENE: Scene = { pieces: [], wall: { x: 0, y: 0, w: 0, h: 0 }
  *
  * An item's `locked` is its unit's: its own effective lock when it is picked alone, and
  * for a piece of a group, whether any piece of that group is effectively locked (LOCK-2).
+ * A piece on a locked shelf is effectively locked too.
  */
 export function sceneOf(doc: WallDoc, setup: WallSetupState = PLANNING, enteredGroupId: string | null = null): Scene {
   const fixturesLocked = !canEditFixtures(setup);
   const entered = liveEnteredGroup(doc, enteredGroupId);
   const pinned = new Map<string, boolean>();
+  const unitFor = (id: string): string => resolveClick(doc, { enteredGroupId: entered }, id)?.target ?? id;
+  const lockOf = (unit: string, fallback: boolean): boolean => {
+    let locked = pinned.get(unit);
+    if (locked === undefined) {
+      locked = unitOf(doc, unit)?.pinned ?? fallback;
+      pinned.set(unit, locked);
+    }
+    return locked;
+  };
   const items = itemList(doc).map((item): ScenePiece => {
     const click = resolveClick(doc, { enteredGroupId: entered }, item.id);
     const unit = click?.target ?? item.id;
-    let locked = pinned.get(unit);
-    if (locked === undefined) {
-      locked = unitOf(doc, unit)?.pinned ?? item.locked;
-      pinned.set(unit, locked);
-    }
+    const locked = lockOf(unit, item.locked);
+    const shelf = item.parentId === null ? undefined : doc.items[item.parentId];
+    const carrier = shelf === undefined ? undefined : unitFor(shelf.id);
     return {
       id: item.id,
       kind: 'item',
@@ -90,6 +108,8 @@ export function sceneOf(doc: WallDoc, setup: WallSetupState = PLANNING, enteredG
       axes: 'xy',
       ...(unit === item.id ? {} : { unit, inner: resolveDoubleClick(doc, { enteredGroupId: entered }, item.id)?.target ?? item.id }),
       ...(entered !== null && click?.enteredGroupId !== entered ? { outside: true } : {}),
+      ...(item.type === 'shelf' ? { shelf: true } : {}),
+      ...(shelf === undefined || carrier === undefined ? {} : { carrier, carrierLocked: lockOf(carrier, shelf.locked) }),
     };
   });
   const fixtures = fixtureList(doc).map(

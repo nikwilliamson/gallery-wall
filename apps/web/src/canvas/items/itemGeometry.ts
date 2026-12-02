@@ -5,7 +5,9 @@
  * the frame) still draws something sensible and never a negative size.
  */
 import { FLOATER_GAP, matInsets } from '../../doc/framing';
-import type { CanvasItem, FrameItem, MirrorItem, TvItem } from '../../doc/types';
+import { cornerRadiusOf, polygonPointsOf } from '../../doc/objects';
+import { bracketXs } from '../../doc/shelves';
+import type { CanvasItem, FrameItem, MirrorItem, ObjectItem, ShelfItem, TvItem } from '../../doc/types';
 import type { Box } from '../viewport';
 
 /** `box` shrunk by the given amount on each side, held at zero size about where it collapses. */
@@ -132,6 +134,79 @@ export function tvGeometry(item: Pick<TvItem, 'rect' | 'bezel' | 'utility'>): Tv
   const captionBox = labelAbove ? below : above;
   return { outer, screen, utility, labelBox: labelAbove ? above : below, captionBox: captionBox.h > 0 ? captionBox : null };
 }
+
+export interface WallPoint {
+  readonly x: number;
+  readonly y: number;
+}
+
+export type ObjectGeometry = (
+  | { readonly shape: 'rect'; readonly box: Box }
+  | { readonly shape: 'roundedRect'; readonly box: Box; readonly radius: number }
+  | { readonly shape: 'circle'; readonly cx: number; readonly cy: number; readonly r: number }
+  | { readonly shape: 'ellipse'; readonly cx: number; readonly cy: number; readonly rx: number; readonly ry: number }
+  | { readonly shape: 'polygon'; readonly points: readonly WallPoint[] }
+) & {
+  /** Where the label goes: centered on the bounding box, inside the shape. */
+  readonly labelBox: Box;
+};
+
+/** `box` scaled about its center. */
+const scaled = (box: Box, by: number): Box => ({ x: box.x + (box.w * (1 - by)) / 2, y: box.y + (box.h * (1 - by)) / 2, w: box.w * by, h: box.h * by });
+
+/**
+ * An object's outline in wall coordinates. Whatever the shape, its bounding box is the
+ * item's rect (A-23): a circle is inscribed in it and centered, an ellipse fills it, a
+ * rounded rectangle's radius is held to half its shorter side, and a polygon's points
+ * (fractions of the box from its left and bottom edges) are scaled to it; a polygon with
+ * points of its own is drawn from them as given, one with none as a regular hexagon.
+ */
+export function objectGeometry(item: Pick<ObjectItem, 'rect' | 'shape' | 'cornerRadius' | 'points' | 'rotation'>): ObjectGeometry {
+  const box: Box = item.rect;
+  const cx = box.x + box.w / 2;
+  const cy = box.y + box.h / 2;
+  switch (item.shape) {
+    case 'rect':
+      return { shape: 'rect', box, labelBox: box };
+    case 'roundedRect':
+      return { shape: 'roundedRect', box, radius: cornerRadiusOf(item), labelBox: box };
+    case 'circle': {
+      const r = maxBand(box);
+      return { shape: 'circle', cx, cy, r, labelBox: scaled({ x: cx - r, y: cy - r, w: 2 * r, h: 2 * r }, 0.7) };
+    }
+    case 'ellipse':
+      return { shape: 'ellipse', cx, cy, rx: box.w / 2, ry: box.h / 2, labelBox: scaled(box, 0.7) };
+    case 'polygon':
+      return {
+        shape: 'polygon',
+        points: polygonPointsOf(item).map(([x, y]) => ({ x: box.x + x * box.w, y: box.y + y * box.h })),
+        labelBox: scaled(box, 0.6),
+      };
+  }
+}
+
+export interface ShelfGeometry {
+  /** The board: the item's rect, whose height is the shelf's thickness. */
+  readonly board: Box;
+  /** One mark per bracket, hanging just under the board, centered on the bracket and kept within the board's ends. */
+  readonly brackets: readonly Box[];
+  /** Where the label goes: a strip under the board, which is too thin to hold it. */
+  readonly labelBox: Box;
+}
+
+/** A shelf's board and the marks under it. `width` and `drop` are a mark's size in wall units. */
+export function shelfGeometry(item: Pick<ShelfItem, 'rect' | 'hangPoints'>, width: number, drop: number): ShelfGeometry {
+  const board: Box = item.rect;
+  const w = Math.min(width, board.w);
+  const brackets = bracketXs(item).map((at): Box => {
+    const x = Math.min(Math.max(board.x + at - w / 2, board.x), board.x + board.w - w);
+    return { x, y: board.y - drop, w, h: drop };
+  });
+  return { board, brackets, labelBox: { x: board.x, y: board.y - LABEL_STRIP, w: board.w, h: LABEL_STRIP } };
+}
+
+/** The strip under a shelf that holds its label: 3". */
+const LABEL_STRIP = 48;
 
 /** Rough width of one character of label text, as a fraction of the font size. */
 const CHAR_WIDTH = 0.5;

@@ -7,6 +7,7 @@ import { rect, sx } from '@salon/geometry';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { distribute, validatePlacements, type LayoutItem, type LayoutOptions, type Obstacle } from '../src';
+import { mirrorAxis2, placedFrames } from './symmetric.helpers';
 
 const itemArb: fc.Arbitrary<Omit<LayoutItem, 'id'>> = fc.record({
   w: fc.integer({ min: 16, max: 480 }).map(sx),
@@ -41,9 +42,11 @@ const scenarioArb = fc.record({
 
 // Salon builds a pool of layouts per call and is some hundred times slower than Grid or Row, so it
 // gets fewer runs here; salon.property.test.ts covers it in depth (seeds, zero sizes, suggestions).
-const RUNS = { grid: 500, row: 500, salon: 120 } as const;
+// Symmetric is cheap when the pieces mirror, and is Salon when they do not; symmetric.property.test.ts
+// covers it with walls built to mirror.
+const RUNS = { grid: 500, row: 500, salon: 120, symmetric: 120 } as const;
 
-describe.each(['grid', 'row', 'salon'] as const)('%s: valid layout or a failure, never an invalid layout', (mode) => {
+describe.each(['grid', 'row', 'salon', 'symmetric'] as const)('%s: valid layout or a failure, never an invalid layout', (mode) => {
   it('holds for random walls', { timeout: 120_000 }, () => {
     fc.assert(
       fc.property(scenarioArb, (s) => {
@@ -63,6 +66,10 @@ describe.each(['grid', 'row', 'salon'] as const)('%s: valid layout or a failure,
         const result = distribute(s.items, obstacles, s.zone, opts);
         if (result.ok) {
           expect(validatePlacements(s.items, result.placements, obstacles, s.zone, s.gap)).toEqual([]);
+          // Symmetric: a success that is not a Salon fallback is exactly mirror-symmetric about a vertical axis.
+          if (mode === 'symmetric' && result.warnings.length === 0 && s.items.length > 0) {
+            expect(mirrorAxis2(placedFrames(s.items, result.placements))).not.toBeNull();
+          }
           for (const p of result.placements) {
             expect(Math.abs(p.x % s.quantum)).toBe(0);
             expect(Math.abs(p.y % s.quantum)).toBe(0);

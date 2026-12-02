@@ -15,18 +15,27 @@
  * group's old center where that is still valid (`recenterOnBox`, A-15), and saves the mode
  * and seed on the group, not the wall.
  *
+ * Shelves (LAYOUT-12): a shelf with pieces on it is one block, so the pieces go where the
+ * shelf goes. A shelf run (`scope.kind === 'shelf'`) is Row along one shelf: it moves only
+ * that shelf's pieces, saves the gap it used as the shelf's own (so the "use a smaller
+ * gap" retry is still one undo step), leaves the wall's mode and seed alone, and reports
+ * under the shelf's id, for the shelf's inspector. Every commit ends with the shelf rule.
+ *
  * The engine is injected, so all of this is tested with a fake one. No React.
  */
 import { sx } from '@salon/geometry';
 import { validatePlacements, type Violation } from '@salon/layout';
 import { groupOf } from '../doc/groups';
 import { describeEngineError, layoutCommitLabel, type LayoutGaps } from '../doc/layoutMessages';
+import { itemName } from '../doc/items';
 import { selectLayoutArea } from '../doc/selectors';
+import { shelfOf } from '../doc/shelves';
 import { buildLayoutRequest, memberPlacements, recenterOnBox, type BuiltLayoutRequest, type LayoutScope, type RowAlign } from '../doc/toLayoutRequest';
-import type { GroupId, LayoutMode, LayoutZone, Sx } from '../doc/types';
+import type { LayoutMode, LayoutZone, Sx } from '../doc/types';
 import { isSuperseded, type LayoutJob, type LayoutOutcome } from '../worker/protocol';
 import type { DocStore } from './docStore';
-import type { SelectableId, UiStore } from './uiStore';
+import { settleDraft } from './actions/commitDoc';
+import type { LayoutRunOwner, SelectableId, UiStore } from './uiStore';
 
 export interface RunOptions {
   /** Salon: show the next layout in the ranked pool, not the one last shown. */
@@ -63,6 +72,8 @@ export const NOTHING_SELECTED_TO_ARRANGE = 'None of the selected pieces can move
 export const NO_LAYOUT_AREA = 'The edge margin and trim leave no room on this wall. Make the edge margin smaller in the wall settings.';
 export const GROUP_LOCKED = 'This group is locked, so its pieces stay where they are. Unlock it to arrange them.';
 export const NOTHING_IN_GROUP_TO_ARRANGE = 'None of this group’s pieces can move: they are locked.';
+export const SHELF_LOCKED = 'This shelf is locked, so its pieces stay where they are. Unlock it to arrange them.';
+export const NOTHING_ON_SHELF_TO_ARRANGE = 'There are no unlocked pieces on this shelf to arrange.';
 export const INVALID_LAYOUT = 'The layout engine returned an invalid layout, so nothing was moved. Please report this.';
 
 /**
@@ -89,14 +100,17 @@ export function createLayoutSession(deps: LayoutSessionDeps): LayoutSession {
   /** Counts runs, so a run that is no longer the newest leaves the panel's state alone. */
   let current = 0;
 
-  const groupIdOf = (scope: LayoutScope): GroupId | undefined => (scope.kind === 'group' ? scope.id : undefined);
+  /** Whose inspector the run reports in: the group's or the shelf's. Undefined for a run on the wall. */
+  const ownerOf = (scope: LayoutScope): LayoutRunOwner | undefined => (scope.kind === 'group' || scope.kind === 'shelf' ? scope.id : undefined);
 
   function commit(request: BuiltLayoutRequest, mode: LayoutMode, seed: number, placements: ReadonlyArray<{ id: string; x: Sx; y: Sx }>): void {
     const { opts, scope } = request;
     const gridGap = mode === 'grid' && opts.gapX !== undefined && opts.gapY !== undefined ? { x: opts.gapX, y: opts.gapY } : null;
     const moves = memberPlacements(request, placements);
     const group = scope.kind === 'group' ? groupOf(doc.getState().doc, scope.id) : undefined;
-    doc.getState().commit(layoutCommitLabel(request.movable.length, mode, group?.name), (draft) => {
+    const shelf = scope.kind === 'shelf' ? shelfOf(doc.getState().doc, scope.id) : undefined;
+    const label = shelf !== undefined ? `Arrange pieces along ${itemName(shelf)}` : layoutCommitLabel(request.movable.length, mode, group?.name);
+    doc.getState().commit(label, (draft) => {
       // A block's move goes to each of its members: a group's pieces keep their places in it.
       for (const move of moves) {
         const item = draft.items[move.id];
@@ -104,6 +118,16 @@ export function createLayoutSession(deps: LayoutSessionDeps): LayoutSession {
         item.rect.x = sx(item.rect.x + move.dx);
         item.rect.y = sx(item.rect.y + move.dy);
       }
+      if (scope.kind === 'shelf') {
+        // The gap the pieces were spaced at is the shelf's gap from here on.
+        const target = draft.items[scope.id];
+        if (target?.type === 'shelf') target.childGap = opts.gap;
+        // The pieces are in their new order along the shelf.
+        settleDraft(draft);
+        return;
+      }
+      // A piece arranged off its shelf is released, one arranged onto a shelf adopted.
+      settleDraft(draft);
       if (scope.kind === 'group') {
         // GROUP-3: the group carries its own mode and seed; the wall's are left alone.
         const target = draft.groups[scope.id];
@@ -123,10 +147,11 @@ export function createLayoutSession(deps: LayoutSessionDeps): LayoutSession {
     async run(scope, mode, options = {}) {
       const mine = ++current;
       const before = doc.getState();
-      const groupId = groupIdOf(scope);
+      const groupId = ownerOf(scope);
       const tag = groupId === undefined ? {} : { groupId };
-      const group = groupId === undefined ? undefined : groupOf(before.doc, groupId);
-      const stored = groupId === undefined ? before.doc.zone : { lastMode: group?.layoutMode ?? null, seed: group?.layoutSeed ?? 0 };
+      const group = scope.kind !== 'group' ? undefined : groupOf(before.doc, scope.id);
+      // A shelf run is always the one Row: it keeps no seed.
+      const stored = scope.kind === 'shelf' ? { lastMode: null, seed: 0 } : scope.kind !== 'group' ? before.doc.zone : { lastMode: group?.layoutMode ?? null, seed: group?.layoutSeed ?? 0 };
       // The pool size is the last result's, when that result was for the same wall or group.
       const last = ui.getState().layout;
       const poolSize = last.status === 'done' && last.summary.mode === 'salon' && last.summary.groupId === groupId ? last.summary.variants?.count : undefined;
@@ -148,7 +173,11 @@ export function createLayoutSession(deps: LayoutSessionDeps): LayoutSession {
             ? NO_LAYOUT_AREA
             : request.reason === 'group-locked'
               ? GROUP_LOCKED
-              : scope.kind === 'selection'
+              : request.reason === 'shelf-locked'
+                ? SHELF_LOCKED
+                : scope.kind === 'shelf'
+                  ? NOTHING_ON_SHELF_TO_ARRANGE
+                  : scope.kind === 'selection'
                 ? NOTHING_SELECTED_TO_ARRANGE
                 : scope.kind === 'group'
                   ? NOTHING_IN_GROUP_TO_ARRANGE
@@ -216,8 +245,8 @@ export function createLayoutSession(deps: LayoutSessionDeps): LayoutSession {
       const kept = result.variants === undefined ? seed : result.variants.index;
       commit(request, mode, kept, placements);
       const after = doc.getState();
-      // A group run leaves the selection as it is: the group, or whatever is picked inside it.
-      if (scope.kind !== 'group') ui.getState().setSelection(request.movable as SelectableId[]);
+      // A group run leaves the selection as it is: the group, or whatever is picked inside it. So does a shelf run: the shelf.
+      if (scope.kind === 'wall' || scope.kind === 'selection') ui.getState().setSelection(request.movable as SelectableId[]);
       ui.getState().setLayout({
         status: 'done',
         revision: after.revision,
@@ -225,13 +254,15 @@ export function createLayoutSession(deps: LayoutSessionDeps): LayoutSession {
         summary: {
           mode,
           seed: kept,
-          ...tag,
+          ...(scope.kind === 'group' ? { groupId: scope.id } : {}),
           pieces: items.length,
           lockedLeft: request.lockedInScope,
           gap: request.minItemGap,
-          minGap: after.doc.constraints.minGap,
+          // Pieces on one shelf go by the shelf's gap, which is the one they were just spaced at.
+          minGap: scope.kind === 'shelf' ? request.minItemGap : after.doc.constraints.minGap,
           centerlineHeight: after.doc.constraints.centerlineHeight,
-          warnings: result.warnings,
+          // A row on a shelf is held to the shelf, not to the centerline: that is not news.
+          warnings: scope.kind === 'shelf' ? result.warnings.filter((warning) => warning.code !== 'off-centerline') : result.warnings,
           ...(result.variants === undefined ? {} : { variants: result.variants }),
         },
       });

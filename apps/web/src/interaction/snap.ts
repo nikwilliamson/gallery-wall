@@ -73,15 +73,22 @@ const toRect = (b: Box): Rect => ({ x: sx(b.x), y: sx(b.y), w: sx(b.w), h: sx(b.
  * The snap context for a gesture that moves `movingIds` (none: a piece coming in from the
  * library). Everything that is not moving is a target; in a copy drag that includes the
  * originals, which stay where they are. Null when the scene carries nothing to snap to.
+ *
+ * A shelf that is staying put offers its top surface to the moving box's bottom edge
+ * ('shelf-top'), which is how a piece is set down on it (A-12). Not while a shelf is one
+ * of the things moving: a shelf never sits on a shelf.
  */
 export function snapContext(scene: Scene, movingIds: readonly string[], copy: boolean): SnapContext | null {
   const source = scene.snap;
   if (source === undefined) return null;
   const moving = new Set(copy ? [] : movingIds);
-  const statics = scene.pieces.filter((p) => p.kind === 'item' && !moving.has(p.id)).map((p) => ({ id: p.id, rect: toRect(p.rect) }));
+  const staying = scene.pieces.filter((p) => p.kind === 'item' && !moving.has(p.id));
+  const statics = staying.map((p) => ({ id: p.id, rect: toRect(p.rect) }));
   const wall = toRect(scene.wall);
+  const movesShelf = scene.pieces.some((p) => p.shelf === true && movingIds.includes(p.id));
   const index = buildSnapIndex({
     neighbors: statics,
+    shelves: movesShelf ? [] : staying.filter((p) => p.shelf === true).map((p) => ({ id: p.id, rect: toRect(p.rect) })),
     fixtures: source.fixtures.filter((f) => !moving.has(f.id)),
     wall,
     layoutArea: source.layoutArea,

@@ -18,13 +18,26 @@
  *  - A group run arranges one group's direct members (a nested group as a block) inside
  *    the group's bounding box as it is now, with everything else on the wall an obstacle.
  *    `recenterOnBox` then puts the result back over the old box's center.
+ *
+ * Shelves (LAYOUT-12). A shelf and what is on it are ONE block: its rectangle is the
+ * bounding box of the shelf and its children, and the children move with it. They are
+ * never blocks of their own in a run that also moves their shelf. A locked shelf stays,
+ * and it and its children are obstacles like any other piece that is staying put. A shelf
+ * in a group is part of the group's block, children and all.
+ *  - A shelf run (`scope.kind === 'shelf'`) is the other half: Row mode over the shelf's
+ *    own children, in their order along it, inside a band that starts exactly on the
+ *    shelf's top edge and is exactly as long as the shelf, bottoms aligned, with the
+ *    shelf's own gap. The band's bottom is the shelf's top and the row is anchored there,
+ *    so the engine puts every bottom edge on the shelf. The shelf itself is not an
+ *    obstacle (the pieces touch it); everything else on the wall is.
  */
 
-import { sx, union } from '@salon/geometry';
+import { sx, union, wallBounds } from '@salon/geometry';
 import { validatePlacements, type LayoutItem, type LayoutOptions, type Obstacle, type Placement } from '@salon/layout';
-import { groupOf, isGroupLocked, memberUnits, selectionUnits, wallUnits, type Unit } from './groups';
+import { groupOf, isEffectivelyLocked, isGroupLocked, memberUnits, selectionUnits, unitOf, wallUnits, type Unit } from './groups';
 import { itemList } from './items';
 import { selectKeepOuts, selectLayoutArea } from './selectors';
+import { shelfChildren, shelfOf, withCarried } from './shelves';
 import type { GroupId, ItemId, LayoutMode, Rect, Sx, WallDoc } from './types';
 
 export type LayoutScope =
@@ -36,7 +49,9 @@ export type LayoutScope =
    * (the default), or the whole layout area, which is what the fit failure offers when the
    * box is too tight.
    */
-  | { readonly kind: 'group'; readonly id: GroupId; readonly within?: 'box' | 'wall' };
+  | { readonly kind: 'group'; readonly id: GroupId; readonly within?: 'box' | 'wall' }
+  /** The pieces on one shelf, along it (LAYOUT-12). Always Row, bottoms on the shelf. */
+  | { readonly kind: 'shelf'; readonly id: ItemId };
 
 export type RowAlign = 'top' | 'center' | 'bottom';
 
@@ -88,7 +103,9 @@ export type LayoutRequestProblem =
   /** A group run on a group that is locked, or inside a locked group. */
   | { readonly ok: false; readonly reason: 'group-locked' }
   /** The margins and trim leave no layout area. */
-  | { readonly ok: false; readonly reason: 'no-layout-area' };
+  | { readonly ok: false; readonly reason: 'no-layout-area' }
+  /** A shelf run on a shelf that a lock holds. */
+  | { readonly ok: false; readonly reason: 'shelf-locked' };
 
 export type LayoutRequestResult = BuiltLayoutRequest | LayoutRequestProblem;
 
@@ -123,13 +140,86 @@ export function readingOrder<T extends { readonly id: string; readonly rect: Rec
  * block is a unit that no lock holds; a pinned unit's pieces are counted and left alone.
  */
 export function movablePieces(doc: WallDoc, scope: LayoutScope): { movable: Unit[]; lockedInScope: number } {
-  const inScope = scope.kind === 'wall' ? wallUnits(doc) : scope.kind === 'selection' ? selectionUnits(doc, scope.ids) : memberUnits(doc, scope.id);
+  if (scope.kind === 'shelf') {
+    // The shelf's own pieces, left to right. One that is locked itself stays where it is.
+    const children = shelfChildren(doc, scope.id).flatMap((child) => unitOf(doc, child.id) ?? []);
+    return { movable: children.filter((unit) => !unit.locked), lockedInScope: children.filter((unit) => unit.locked).length };
+  }
+  const all = scope.kind === 'wall' ? wallUnits(doc) : scope.kind === 'selection' ? selectionUnits(doc, scope.ids) : memberUnits(doc, scope.id);
+  const inScope = withoutCarried(doc, all);
   const movable = inScope.filter((unit) => !unit.pinned);
-  const lockedInScope = inScope.filter((unit) => unit.pinned).reduce((n, unit) => n + unit.leaves.length, 0);
+  const lockedInScope = inScope.filter((unit) => unit.pinned).reduce((n, unit) => n + blockOf(doc, unit).members.length, 0);
   return { movable, lockedInScope };
 }
 
+/**
+ * The units without the pieces a shelf among them carries: a piece on a shelf is part of
+ * its shelf's block, so it is not a block of its own when its shelf is in the same run.
+ */
+export function withoutCarried(doc: WallDoc, units: readonly Unit[]): Unit[] {
+  const leaves = new Set<string>(units.flatMap((unit) => unit.leaves.map((leaf) => leaf.id)));
+  return units.filter((unit) => unit.kind !== 'item' || unit.item.parentId === null || !leaves.has(unit.item.parentId));
+}
+
+/** A unit as the block the engine moves: its pieces and what their shelves carry, and the box around them all. */
+export function blockOf(doc: WallDoc, unit: Unit): LayoutBlock {
+  const members = withCarried(doc, unit.leaves);
+  return { id: unit.id, rect: union(members.map((member) => member.rect)) ?? unit.rect, members: members.map((member) => member.id) };
+}
+
+function buildShelfRequest(doc: WallDoc, shelfId: ItemId, options: LayoutRequestOptions): LayoutRequestResult {
+  const shelf = shelfOf(doc, shelfId);
+  if (shelf === undefined) return { ok: false, reason: 'nothing-to-arrange', lockedInScope: 0 };
+  if (isEffectivelyLocked(doc, shelf.id)) return { ok: false, reason: 'shelf-locked' };
+  const scope: LayoutScope = { kind: 'shelf', id: shelf.id };
+  const { movable, lockedInScope } = movablePieces(doc, scope);
+  if (movable.length === 0) return { ok: false, reason: 'nothing-to-arrange', lockedInScope };
+
+  // From the shelf's top up to the top of the layout area; of the wall, if the shelf is above that.
+  const top = shelf.rect.y + shelf.rect.h;
+  const wall = wallBounds(doc.wall);
+  const area = selectLayoutArea(doc);
+  const areaTop = area === null ? 0 : area.y + area.h;
+  const ceiling = areaTop > top ? areaTop : wall.y + wall.h;
+  if (ceiling <= top) return { ok: false, reason: 'no-layout-area' };
+  const zone: Rect = { x: shelf.rect.x, y: sx(top), w: shelf.rect.w, h: sx(ceiling - top) };
+
+  const gap = options.gap ?? shelf.childGap;
+  const moving = new Set<string>(movable.map((unit) => unit.id));
+  const obstacles: Obstacle[] = selectKeepOuts(doc).map((o) => ({ id: o.id, rect: o.rect, clearance: o.clearance }));
+  for (const item of itemList(doc)) {
+    if (moving.has(item.id) || item.id === shelf.id) continue;
+    // A locked piece on the same shelf keeps the shelf's gap; anything else, the wall's too.
+    const clearance = item.parentId === shelf.id ? gap : sx(Math.max(gap, doc.constraints.minGap));
+    obstacles.push({ id: item.id, rect: item.rect, clearance });
+  }
+  const opts: LayoutOptions = {
+    mode: 'row',
+    gap,
+    rowAlign: 'bottom',
+    // At the band's bottom edge: the row is held there, so every bottom is on the shelf.
+    anchorY: sx(top),
+    seed: 0,
+    // A shelf whose top is off the 1/8" grid (a typed thickness) is met on the 1/16" grid.
+    quantum: top % LAYOUT_QUANTUM === 0 ? LAYOUT_QUANTUM : sx(1),
+  };
+  return {
+    ok: true,
+    scope,
+    items: movable.map((unit) => ({ id: unit.id, w: unit.rect.w, h: unit.rect.h })),
+    obstacles,
+    zone,
+    opts,
+    blocks: movable.map((unit) => ({ id: unit.id, rect: unit.rect, members: [unit.id as ItemId] })),
+    movable: movable.map((unit) => unit.id),
+    minItemGap: gap,
+    lockedInScope,
+    groupBox: null,
+  };
+}
+
 export function buildLayoutRequest(doc: WallDoc, scope: LayoutScope, options: LayoutRequestOptions): LayoutRequestResult {
+  if (scope.kind === 'shelf') return buildShelfRequest(doc, scope.id, options);
   if (scope.kind === 'group' && (groupOf(doc, scope.id) === undefined || isGroupLocked(doc, scope.id))) {
     return groupOf(doc, scope.id) === undefined ? { ok: false, reason: 'nothing-to-arrange', lockedInScope: 0 } : { ok: false, reason: 'group-locked' };
   }
@@ -137,7 +227,7 @@ export function buildLayoutRequest(doc: WallDoc, scope: LayoutScope, options: La
   if (unordered.length === 0) return { ok: false, reason: 'nothing-to-arrange', lockedInScope };
   const area = selectLayoutArea(doc);
   // A group run keeps to the group's own box: the pieces in it now, held or not.
-  const groupBox = scope.kind === 'group' ? union(memberUnits(doc, scope.id).map((unit) => unit.rect)) : null;
+  const groupBox = scope.kind === 'group' ? union(memberUnits(doc, scope.id).map((unit) => blockOf(doc, unit).rect)) : null;
   const zone = scope.kind === 'group' && scope.within !== 'wall' ? groupBox : area;
   if (zone === null) return { ok: false, reason: 'no-layout-area' };
 
@@ -150,8 +240,9 @@ export function buildLayoutRequest(doc: WallDoc, scope: LayoutScope, options: La
   const minItemGap = sx(Math.min(gapX, gapY));
   const stayGap = sx(Math.max(gapX, gapY));
 
-  const movable = readingOrder(unordered);
-  const moving = new Set<string>(movable.flatMap((unit) => unit.leaves.map((leaf) => leaf.id)));
+  // A shelf is one block with what is on it: the box around them all.
+  const movable = readingOrder(unordered.map((unit) => blockOf(doc, unit)));
+  const moving = new Set<string>(movable.flatMap((block) => block.members));
   const obstacles: Obstacle[] = selectKeepOuts(doc).map((o) => ({ id: o.id, rect: o.rect, clearance: o.clearance }));
   for (const item of itemList(doc)) {
     if (!moving.has(item.id)) obstacles.push({ id: item.id, rect: item.rect, clearance: stayGap });
@@ -172,12 +263,12 @@ export function buildLayoutRequest(doc: WallDoc, scope: LayoutScope, options: La
   return {
     ok: true,
     scope,
-    items: movable.map((unit) => ({ id: unit.id, w: unit.rect.w, h: unit.rect.h })),
+    items: movable.map((block) => ({ id: block.id, w: block.rect.w, h: block.rect.h })),
     obstacles,
     zone,
     opts,
-    blocks: movable.map((unit) => ({ id: unit.id, rect: unit.rect, members: unit.leaves.map((leaf) => leaf.id) })),
-    movable: movable.map((unit) => unit.id),
+    blocks: movable,
+    movable: movable.map((block) => block.id),
     minItemGap,
     lockedInScope,
     groupBox,

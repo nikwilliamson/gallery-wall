@@ -187,7 +187,9 @@ export function resizeRect(start: Rect | Box, handle: Handle, pointerDelta: Poin
 /**
  * Whether a corner drag keeps the piece's proportions without Shift held. Frames, mirrors
  * and TVs are bought in their proportions, so they do, and Shift releases them; canvases
- * and objects are free, and Shift locks them. Shelves just get longer.
+ * and objects are free, and Shift locks them (a circle is always a circle: see
+ * `isRound`). A shelf is free too: a side handle changes its length, the top or bottom
+ * one its thickness.
  */
 export function aspectLockedByDefault(type: ItemType): boolean {
   return type === 'frame' || type === 'mirror' || type === 'tv';
@@ -199,7 +201,7 @@ export interface ResizePiece {
   readonly rect: Rect;
   /** A corner drag keeps the proportions unless Shift is held; when false, only while it is. */
   readonly lockByDefault: boolean;
-  /** A round mirror: every handle scales it as a whole, and no key releases that. */
+  /** A round mirror or a circle object: every handle scales it as a whole, and no key releases that. */
   readonly uniform: boolean;
   /** The least size each side may take: 1", or more for a piece with moulding, mat or a frame. */
   readonly min: { readonly w: number; readonly h: number };
@@ -254,15 +256,20 @@ export function minResizeSize(item: GalleryItem, quantum: number, minSize: numbe
     w = ceilTo(Math.max(minSize + 2 * item.bezel, item.utility?.offset.w ?? 0), quantum);
     h = ceilTo(Math.max(minSize + 2 * item.bezel, item.utility?.offset.h ?? 0), quantum);
   }
-  if (item.type === 'mirror' && item.shape === 'round') w = h = Math.max(w, h);
+  if (isRound(item)) w = h = Math.max(w, h);
   return { w: Math.min(w, item.rect.w), h: Math.min(h, item.rect.h) };
+}
+
+/** A piece that is as wide as it is tall by its nature: a round mirror, a circle object. */
+export function isRound(item: GalleryItem): boolean {
+  return (item.type === 'mirror' && item.shape === 'round') || (item.type === 'object' && item.shape === 'circle');
 }
 
 export function resizePieceOf(item: GalleryItem, quantum: number): ResizePiece {
   return {
     rect: item.rect,
     lockByDefault: aspectLockedByDefault(item.type),
-    uniform: item.type === 'mirror' && item.shape === 'round',
+    uniform: isRound(item),
     min: minResizeSize(item, quantum),
     standardSizes: item.type === 'frame' || item.type === 'canvas',
     ...(item.type === 'tv' ? tvResize(item) : {}),

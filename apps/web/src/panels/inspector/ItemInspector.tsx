@@ -1,8 +1,9 @@
 import { RotateCw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { collisionsForItem, describeCollision, selectCollisions } from '../../doc/collisions';
-import { isEffectivelyLocked, lockingGroup } from '../../doc/groups';
+import { isEffectivelyLocked, lockingGroup, lockingShelf } from '../../doc/groups';
 import { canRotate, itemName, ITEM_TYPE_NAMES } from '../../doc/items';
+import { parentShelf } from '../../doc/shelves';
 import type { GalleryItem, ItemId } from '../../doc/types';
 import { removeItem, updateItem, type ItemChange } from '../../store/actions/items';
 import { rotatePieces, setItemsLocked, setMountFixed } from '../../store/actions/selection';
@@ -12,8 +13,10 @@ import { ArrangeSection } from './ArrangeSection';
 import { CanvasPlacement, CanvasStyle } from './CanvasFields';
 import { CheckField, TextField } from './fields';
 import { FramePlacement, FrameStyle } from './FrameFields';
-import { LockedNote, PlacementFields } from './itemFields';
+import { LockedNote } from './itemFields';
 import { MirrorPlacement, MirrorStyle } from './MirrorFields';
+import { ObjectPlacement, ObjectStyle } from './ObjectFields';
+import { ShelfPlacement, ShelfStyle } from './ShelfFields';
 import { TvPlacement, TvStyle } from './TvFields';
 
 export function removeItemAndDeselect(id: ItemId): void {
@@ -50,6 +53,9 @@ export function ItemInspector({ item }: { item: GalleryItem }) {
   // A locked group around the piece pins it as its own lock would (LOCK-2).
   const holder = useDocStore((s) => (item.locked ? null : lockingGroup(s.doc, item.id)));
   const pinned = useDocStore((s) => isEffectivelyLocked(s.doc, item.id));
+  // The shelf the piece sits on (A-12), and whether that shelf holds it in place.
+  const shelf = useDocStore((s) => parentShelf(s.doc, item.id) ?? null);
+  const shelfHolds = useDocStore((s) => !item.locked && lockingShelf(s.doc, item.id) !== null);
   const change = (c: ItemChange): void => updateItem(docStore, item.id, c);
   const fields = { unit, change };
   // The position and size fields read `locked` to know whether they can be typed in.
@@ -93,13 +99,14 @@ export function ItemInspector({ item }: { item: GalleryItem }) {
         {placed.type === 'canvas' && <CanvasPlacement item={placed} {...fields} />}
         {placed.type === 'mirror' && <MirrorPlacement item={placed} {...fields} />}
         {placed.type === 'tv' && <TvPlacement item={placed} {...fields} />}
-        {(placed.type === 'shelf' || placed.type === 'object') && <PlacementFields item={placed} {...fields} />}
+        {placed.type === 'shelf' && <ShelfPlacement item={placed} {...fields} />}
+        {placed.type === 'object' && <ObjectPlacement item={placed} {...fields} />}
         {(canRotate(item) || item.type === 'tv') && (
           <Button
             variant="outline"
             size="sm"
             className="self-start"
-            title={item.type === 'tv' ? 'TVs stay landscape' : 'Turn the piece a quarter turn about its centre (R)'}
+            title={item.type === 'tv' ? 'TVs stay landscape' : shelf !== null ? 'Turn the piece a quarter turn; it stays standing on its shelf (R)' : 'Turn the piece a quarter turn about its centre (R)'}
             disabled={pinned || !canRotate(item)}
             onClick={() => rotatePieces(docStore, [item.id])}
           >
@@ -108,6 +115,12 @@ export function ItemInspector({ item }: { item: GalleryItem }) {
           </Button>
         )}
         {item.locked && <LockedNote />}
+        {shelf !== null && (
+          <p data-testid="on-shelf-note" className="text-xs text-muted-foreground">
+            On {itemName(shelf)}: it moves with the shelf. Drag it off to take it down.
+            {shelfHolds && ' The shelf is locked, so this piece stays where it is.'}
+          </p>
+        )}
         {holder !== null && (
           <p data-testid="group-locked-note" className="text-xs text-muted-foreground">
             Held in place by {holder.name}, which is locked. Style still changes.
@@ -119,6 +132,9 @@ export function ItemInspector({ item }: { item: GalleryItem }) {
       {item.type === 'canvas' && <CanvasStyle item={item} {...fields} />}
       {placed.type === 'mirror' && <MirrorStyle item={placed} {...fields} />}
       {placed.type === 'tv' && <TvStyle item={placed} {...fields} />}
+      {placed.type === 'object' && <ObjectStyle item={placed} {...fields} />}
+      {/* A locked shelf's brackets and gap are style, and still change. */}
+      {placed.type === 'shelf' && <ShelfStyle item={placed} {...fields} />}
       <div className="border-t p-3">
         {/* Works on a locked piece too: a lock guards against the Delete key, not this button. */}
         <Button variant="outline" size="sm" onClick={() => removeItemAndDeselect(item.id)}>

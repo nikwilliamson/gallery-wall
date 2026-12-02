@@ -51,8 +51,9 @@ export interface LayoutSuccess {
   readonly placements: Placement[];
   readonly warnings: LayoutWarning[];
   /**
-   * Salon only: this layout is number `index` (0 = best) of `count` distinct layouts for these inputs.
-   * `seed` picks `index = seed mod count`, so Shuffle can step through all of them.
+   * Salon and Symmetric: this layout is number `index` (0 = best) of `count` distinct layouts for these
+   * inputs. `seed` picks `index = seed mod count`, so Shuffle can step through all of them. A Symmetric
+   * result that fell back to Salon carries Salon's count.
    */
   readonly variants?: { readonly index: number; readonly count: number };
 }

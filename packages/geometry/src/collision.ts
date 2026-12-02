@@ -23,6 +23,11 @@ export type Collision = {
   separation?: Sx;
 };
 
+export interface CollisionOptions {
+  /** The gap the items `a` and `b` must keep: a length, null for "not checked", undefined for `minGap`. */
+  readonly pairGap?: (a: string, b: string) => number | null | undefined;
+}
+
 /**
  * Collision warnings for the UI (A-8). Nothing here ever blocks a drag (A-7).
  *
@@ -37,20 +42,29 @@ export type Collision = {
  * An item outside the wall gets 'outside-wall' only, not an extra 'edge-margin'.
  * Each item-item pair yields one entry per item so both can be coloured.
  * Output is sorted by itemId, then kind, then otherId.
+ *
+ * `options.pairGap` lets the caller set the rule for one pair of items: the gap those two
+ * must keep in place of `minGap` (pieces on one shelf keep the shelf's own gap), or null
+ * when the pair is not checked against each other at all (a piece and the shelf it sits
+ * on). Undefined, or no hook: `minGap`. It is asked once per unordered pair, in input order.
  */
 export function findCollisions(
   items: ReadonlyArray<{ id: string; rect: Rect }>,
   obstacles: readonly Obstacle[],
   c: Constraints,
   wall: Rect,
+  options: CollisionOptions = {},
 ): Collision[] {
   const out: Collision[] = [];
+  const { pairGap } = options;
 
   items.forEach((a, i) => {
     // Item against item: each unordered pair once, reported for both.
     for (const b of items.slice(i + 1)) {
+      const gap = pairGap?.(a.id, b.id);
+      if (gap === null) continue;
       const s = separation(a.rect, b.rect);
-      if (s >= c.minGap) continue;
+      if (s >= (gap ?? c.minGap)) continue;
       const severity = s < 0 ? 'red' : 'amber';
       const kind = s < 0 ? 'item-overlap' : 'item-gap';
       out.push({ itemId: a.id, severity, kind, otherId: b.id, separation: s });

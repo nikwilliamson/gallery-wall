@@ -4,6 +4,7 @@
  */
 import { rect, separation, sx, wallBounds } from '@salon/geometry';
 import { POSITION_QUANTUM, snapToQuantum } from './fixtures';
+import { rotatedPoints } from './objects';
 import { selectKeepOuts, selectLayoutArea } from './selectors';
 import type { GalleryItem, ItemType, Pt, Rect, Sx, WallDoc } from './types';
 
@@ -93,11 +94,14 @@ export function canRotate(item: Pick<GalleryItem, 'type'>): boolean {
 /**
  * The item turned a quarter turn (ITEM-1): its rect swapped about its centre and
  * `rotation` flipped between 0 and 90, so the renderers turn its content with it. A
- * frame's size preset names the same size either way up, so it stays.
+ * frame's size preset names the same size either way up, so it stays. An object's polygon
+ * points turn with it.
  */
 export function rotatedItem<T extends GalleryItem>(item: T): T {
   const rotation = item.rotation === 0 ? 90 : 0;
-  return { ...item, rect: rotatedRect(item.rect, rotation), rotation };
+  const turned = { ...item, rect: rotatedRect(item.rect, rotation), rotation };
+  if (turned.type === 'object' && turned.points !== null) return { ...turned, points: rotatedPoints(turned.points, rotation) };
+  return turned;
 }
 
 // ── Default placement for a piece added by clicking the library ────
