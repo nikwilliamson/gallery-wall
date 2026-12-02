@@ -263,7 +263,10 @@ function leaveGroup(draft: Draft<WallDoc>, groupId: GroupId, memberId: ItemId | 
 /**
  * Takes the item out of a draft along with everything that refers to it: its place in the
  * z-order, its group membership (a group left empty is removed too), its place on a shelf,
- * any hang-guide override and its position reference. Removing a shelf leaves what was on it on the wall, unparented.
+ * any hang-guide override and its position reference. Removing a shelf leaves what was on
+ * it on the wall, and then the shelf rule is applied (m12): a piece that another shelf
+ * also holds (two shelves end to end under it) becomes that shelf's, in the same commit.
+ * Doing it here covers every remove: the inspector's, Delete, and a group's.
  */
 export function removeItemFromDraft(draft: Draft<WallDoc>, id: ItemId): void {
   const item = draft.items[id];
@@ -281,10 +284,13 @@ export function removeItemFromDraft(draft: Draft<WallDoc>, id: ItemId): void {
     if (other.parentId === id) other.parentId = null;
   }
 
+  const wasShelf = item.type === 'shelf';
   delete draft.items[id];
   draft.itemOrder = draft.itemOrder.filter((other) => other !== id);
   delete draft.hangGuide.overrides[id];
   prunePositionRef(draft, id);
+  // Only a shelf going changes who sits on what.
+  if (wasShelf) editItems(draft, settleShelves);
 }
 
 /**

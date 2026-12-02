@@ -6,10 +6,10 @@ import { GROUP_REFUSALS } from '../../doc/groups';
 import { sequentialIds } from '../../doc/ids';
 import { itemId } from '../../doc/layoutTesting';
 import { libraryPiece } from '../../doc/library';
-import { childIdsOf, expectValid, frameAt, parentsOf, shelfWall, withItems } from '../../doc/shelfTesting';
+import { childIdsOf, expectValid, frameAt, parentsOf, shelfAt, shelfWall, withItems } from '../../doc/shelfTesting';
 import { bracketXs } from '../../doc/shelves';
 import { buildLayoutRequest } from '../../doc/toLayoutRequest';
-import type { GalleryItem, ShelfItem, WallDoc } from '../../doc/types';
+import type { GalleryItem, GroupId, ShelfItem, WallDoc } from '../../doc/types';
 import { IDLE, reduce, type InteractionEffect, type InteractionEvent } from '../../interaction/machine';
 import { sceneOf } from '../../interaction/scene';
 import { PLANNING } from '../../interaction/selection';
@@ -20,7 +20,7 @@ import { createDocStore, type DocStore } from '../docStore';
 import { createLayoutSession, NOTHING_ON_SHELF_TO_ARRANGE, SHELF_LOCKED } from '../layoutSession';
 import { createUiStore, type UiStore } from '../uiStore';
 import { alignSelection, distributeSelection } from './arrange';
-import { groupSelection, ungroupSelection } from './groups';
+import { groupSelection, removeGroup, ungroupSelection } from './groups';
 import { addItem, moveItem, placeLibraryPiece, removeItem, updateItem } from './items';
 import { deleteSelection, duplicatePieces, movePieces, nudgeSelection, rotatePieces, setItemsLocked } from './selection';
 
@@ -342,6 +342,50 @@ describe('a locked shelf', () => {
     expect(movePieces(store, ['s', 'a', 'loose'], { x: 16, y: 0 }, PLANNING)).toEqual(['loose']);
     select(ui, 's', 'a');
     expect(deleteSelection(store, ui, PLANNING)).toBe(false);
+  });
+});
+
+describe('removing a shelf re-runs the shelf rule (m12)', () => {
+  /** Shelves `s` (50"..86") and `t` (86"..122") end to end, tops at 40", and frame `x` (83"..89") half on each: `s` has it. */
+  function endToEnd(): { store: DocStore; ui: UiStore } {
+    const made = setup(withItems(shelfWall(), [shelfAt('t', 86, 40), frameAt('x', 83, 40, 6, 7)]));
+    expect(parentsOf(docOf(made.store), ['x'])).toEqual(['s']);
+    return made;
+  }
+  const expectOnT = (store: DocStore): void => {
+    expect(parentsOf(docOf(store), ['x', 'a', 'b', 'c'])).toEqual(['t', null, null, null]);
+    expect(childIdsOf(docOf(store))).toEqual({ t: ['x'] });
+    expectValid(docOf(store));
+    // The surviving shelf takes it along.
+    expect(movePieces(store, ['t'], { x: 0, y: inches(5) }, PLANNING)).toEqual(['t', 'x']);
+    expect(at(store, 'x')).toEqual([83, 45]);
+  };
+
+  it('the inspector’s Remove: a piece the other shelf also holds goes to it, in the same undo step', () => {
+    const { store } = endToEnd();
+    const before = docOf(store);
+    removeItem(store, itemId('s'));
+    expect(labels(store)).toEqual(['Remove Shelf s']);
+    expectOnT(store);
+    store.getState().undo();
+    store.getState().undo();
+    expect(docOf(store)).toEqual(before);
+  });
+
+  it('Delete', () => {
+    const { store, ui } = endToEnd();
+    select(ui, 's');
+    expect(deleteSelection(store, ui, PLANNING)).toBe(true);
+    expectOnT(store);
+  });
+
+  it('removing a group with the shelf in it', () => {
+    const { store, ui } = endToEnd();
+    select(ui, 's', 'loose');
+    groupSelection(store, ui, () => 'g');
+    removeGroup(store, ui, 'g' as GroupId);
+    expect(docOf(store).items[itemId('s')]).toBeUndefined();
+    expectOnT(store);
   });
 });
 
