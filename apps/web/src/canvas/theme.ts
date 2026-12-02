@@ -90,7 +90,11 @@ export interface CanvasTheme {
   readonly selectionStrokePx: number;
   /** The key object's outline: the selection colour, heavier. */
   readonly keyObjectStrokePx: number;
-  /** Gap between a selected object and its outline. */
+  /**
+   * How far out from a selected object its outline runs, to the line's centre: a clear 2px
+   * gap plus half the stroke, so the outline never merges with a dark frame. The handles sit
+   * on this line. A heavier key-object outline keeps the same gap (`SelectionOutlines`).
+   */
   readonly selectionOffsetPx: number;
   /** A selected group's one outline, around all its pieces: the selection colour, dashed. */
   readonly groupDashPx: readonly [number, number];
@@ -270,8 +274,9 @@ export const canvasTheme: CanvasTheme = {
 
   selectionStroke: '#2447d6',
   selectionStrokePx: 1.5,
-  keyObjectStrokePx: 3.5,
-  selectionOffsetPx: 3,
+  keyObjectStrokePx: 2.5,
+  // 2px clear, plus half of the 1.5px stroke.
+  selectionOffsetPx: 2.75,
   groupDashPx: [6, 3],
   enteredStrokeOpacity: 0.45,
   enteredDashPx: [2, 3],
