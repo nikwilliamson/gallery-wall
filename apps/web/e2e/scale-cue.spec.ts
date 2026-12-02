@@ -61,7 +61,7 @@ test('the scale cue is off by default, and Person shows a 6 foot figure standing
   await library(page).locator('[data-piece="frame:8x10"]').click();
   await expect(items(page)).toHaveCount(1);
   const layers = await page.locator('svg [data-layer]').evaluateAll((els) => els.map((el) => el.getAttribute('data-layer')));
-  expect(layers).toEqual(['wall', 'trim', 'fixtures', 'centerline', 'scale-cue', 'items', 'guides']);
+  expect(layers).toEqual(['room', 'wall', 'trim', 'fixtures', 'centerline', 'scale-cue', 'items', 'guides']);
   // Plain shapes with presentation attributes, like the rest of the drawing.
   expect(await cue(page).locator('rect, ellipse').count()).toBeGreaterThan(4);
   expect(await cue(page).locator('[class], [style]').count()).toBe(0);
