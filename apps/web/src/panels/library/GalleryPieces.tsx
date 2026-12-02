@@ -18,6 +18,8 @@ import { uiStore, useUiStore } from '../../store/useUiStore';
 import { useLibraryDrag, type LibraryDragHandlers } from './useLibraryDrag';
 import { Segmented, SegmentedItem } from '../../ui/Segmented';
 import { SubHeading } from '../../ui/headings';
+import { PieceThumb } from '../../ui/PieceThumb';
+import { LIBRARY_SCALE } from '../../ui/thumb';
 
 const KIND_NOUN = { frame: 'frame', canvas: 'canvas', mirror: 'mirror', tv: 'TV', object: 'object', shelf: 'shelf' } as const;
 
@@ -43,19 +45,26 @@ interface PieceListProps {
 /** Sizes as a grid of chips: fifteen frame sizes take five short rows instead of fifteen long ones. */
 function SizeChips({ label, pieces, orientation, unit, dragging, handlersFor }: PieceListProps) {
   return (
-    <ul aria-label={label} className="grid grid-cols-3 gap-1 px-3 pb-1">
+    <ul aria-label={label} className="grid grid-cols-4 gap-1.5 px-3 pb-1">
       {pieces.map((piece) => (
         <li key={piece.id}>
           <button
             type="button"
             data-piece={piece.id}
             title={`${piece.label} ${KIND_NOUN[piece.kind]}, ${sizeText(piece, orientation, unit)}`}
-            className={`h-6 w-full rounded-md border bg-background px-1 text-xs tabular-nums ${ENTRY} ${
+            className={`flex h-[84px] w-full flex-col items-center justify-end gap-1 rounded-md border bg-background px-1 pb-1 text-xs tabular-nums ${ENTRY} ${
               dragging === piece.id ? 'cursor-grabbing bg-muted' : 'cursor-grab'
             }`}
             {...handlersFor(piece)}
           >
-            {pieceName(piece, orientation)}
+            <PieceThumb
+              {...pieceSize(piece, orientation)}
+              scale={LIBRARY_SCALE}
+              stroke="currentColor"
+              strokePx={2}
+              fill={piece.kind === 'canvas' ? 'var(--muted)' : 'var(--popover)'}
+            />
+            <span>{pieceName(piece, orientation)}</span>
           </button>
         </li>
       ))}

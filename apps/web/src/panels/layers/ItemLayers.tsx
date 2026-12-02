@@ -12,13 +12,45 @@ import { renameGroup } from '../../store/actions/groups';
 import { moveItemToLayerRow, setItemsLocked } from '../../store/actions/selection';
 import { docStore, useDocStore } from '../../store/useDocStore';
 import { uiStore, useUiStore } from '../../store/useUiStore';
+import { resolveColor } from '../../doc/framing';
+import type { GalleryItem } from '../../doc/types';
+import { PieceThumb } from '../../ui/PieceThumb';
 import { SELECTED_ROW } from '../../ui/states';
+import { fitScale } from '../../ui/thumb';
 
 // Told apart by shape as well as colour: an overlap is a solid dot, too close is a ring.
 const DOT = { red: 'bg-overlap', amber: 'border-2 border-too-close' } as const;
 const DOT_TITLE = { red: 'Overlaps something', amber: 'Too close to something' } as const;
 /** The same, as the end of the row's accessible name: "Frame 3 overlaps something". */
 const DOT_SPOKEN = { red: 'overlaps something', amber: 'too close to something' } as const;
+
+/** The row's thumbnail: the piece to scale, in its own colours where it has them. */
+function RowThumb({ item }: { item: GalleryItem }) {
+  const { w, h } = item.rect;
+  let fill = 'var(--muted-foreground)';
+  let stroke = 'var(--muted-foreground)';
+  let shape: 'rect' | 'ellipse' = 'rect';
+  if (item.type === 'frame') {
+    stroke = resolveColor(item.frameColor);
+    fill = item.mat !== null ? resolveColor(item.mat.color) : 'var(--popover)';
+  } else if (item.type === 'mirror') {
+    stroke = resolveColor(item.frameColor);
+    fill = 'var(--popover)';
+    shape = item.shape === 'rect' ? 'rect' : 'ellipse';
+  } else if (item.type === 'canvas') {
+    fill = 'var(--muted)';
+    stroke = 'currentColor';
+  } else if (item.type === 'tv') {
+    fill = stroke = 'var(--foreground)';
+  } else if (item.type === 'object' && (item.shape === 'circle' || item.shape === 'ellipse')) {
+    shape = 'ellipse';
+  }
+  return (
+    <span aria-hidden className="flex size-5 shrink-0 items-center justify-center">
+      <PieceThumb w={w} h={h} scale={fitScale(w, h, 18)} shape={shape} fill={fill} stroke={stroke} />
+    </span>
+  );
+}
 
 /** A press on a row becomes a reorder drag once the pointer has travelled this far up or down. */
 const REORDER_THRESHOLD_PX = 4;
@@ -301,7 +333,7 @@ export function ItemLayers() {
             data-depth={row.depth}
             data-on-shelf={row.shelf}
             data-entered={row.id === entered ? 'true' : undefined}
-            className={`group flex h-7 items-center ${selected ? SELECTED_ROW : 'hover:bg-muted'} ${reorder?.id === row.id ? 'opacity-50' : ''}`}
+            className={`group flex h-8 items-center ${selected ? SELECTED_ROW : 'hover:bg-muted'} ${reorder?.id === row.id ? 'opacity-50' : ''}`}
             // Indented a step per level; a group's fold arrow sits in the step.
             style={{ paddingLeft: `${row.depth * 14}px` }}
           >
@@ -346,6 +378,7 @@ export function ItemLayers() {
                 // A piece on a shelf is listed by where it stands, not by what is in front: its row does not drag.
                 {...(row.shelf === undefined ? handlersFor(row.id, row.siblingRow) : {})}
               >
+                {item !== undefined && <RowThumb item={item} />}
                 <span className={`min-w-0 flex-1 truncate ${group !== undefined ? 'font-medium' : ''}`}>{name}</span>
                 {/* An image with a name, so the warning is part of the row's accessible name and not only a coloured dot. */}
                 {mark !== undefined && <span role="img" aria-label={DOT_SPOKEN[mark]} data-collision={mark} title={DOT_TITLE[mark]} className={`size-2 shrink-0 rounded-full ${DOT[mark]}`} />}
