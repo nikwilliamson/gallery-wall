@@ -206,3 +206,21 @@ describe('transientStore: resizing', () => {
     expect(listener).not.toHaveBeenCalled();
   });
 });
+
+describe('transientStore: hovered', () => {
+  it('holds the object under the pointer, and tells subscribers only when it changes', () => {
+    const store = createTransientStore();
+    expect(store.getState().hoveredId).toBeNull();
+    const woken = vi.fn();
+    store.subscribe(woken);
+    store.getState().setHovered('a');
+    store.getState().setHovered('a');
+    store.getState().setHovered('a');
+    expect(store.getState().hoveredId).toBe('a');
+    expect(woken).toHaveBeenCalledTimes(1);
+    store.getState().setHovered(null);
+    store.getState().setHovered(null);
+    expect(store.getState().hoveredId).toBeNull();
+    expect(woken).toHaveBeenCalledTimes(2);
+  });
+});

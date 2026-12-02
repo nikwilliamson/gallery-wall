@@ -77,6 +77,11 @@ export interface TransientState {
   readonly marquee: Box | null;
   /** The locked piece under the pointer, which shows its lock (LOCK-2). */
   readonly hoverLockedId: string | null;
+  /**
+   * The item or wall feature under an idle mouse pointer (the object itself, not its group),
+   * which hover-to-measure reads. Null during a gesture, off the wall and for touch.
+   */
+  readonly hoveredId: string | null;
   readonly placing: PlacingPreview | null;
   /** The smart guides the moving box is on right now. Empty when nothing is being dragged. */
   readonly guides: readonly SnapGuide[];
@@ -89,6 +94,7 @@ export interface TransientState {
   setResize(preview: ResizePreview | null): void;
   setMarquee(marquee: Box | null): void;
   setHoverLocked(id: string | null): void;
+  setHovered(id: string | null): void;
   setPlacing(preview: PlacingPreview | null): void;
   /** Sets or clears the guides and gap readouts. Each keeps its identity while it is unchanged. */
   setSnap(preview: SnapPreview | null): void;
@@ -164,6 +170,7 @@ export function createTransientStore(): TransientStore {
     resizeCollisions: null,
     marquee: null,
     hoverLockedId: null,
+    hoveredId: null,
     placing: null,
     guides: NO_GUIDES,
     readouts: null,
@@ -203,6 +210,9 @@ export function createTransientStore(): TransientStore {
     },
     setHoverLocked(id) {
       if (get().hoverLockedId !== id) set({ hoverLockedId: id });
+    },
+    setHovered(id) {
+      if (get().hoveredId !== id) set({ hoveredId: id });
     },
     setPlacing(preview) {
       if (!samePlacing(get().placing, preview)) set({ placing: preview });

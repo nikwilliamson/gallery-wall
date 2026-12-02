@@ -188,6 +188,7 @@ export function useCanvasPointer(view: Size | null, enabled: boolean): CanvasPoi
       transient.setSnap(null);
       transient.setMarquee(null);
       transient.setHoverLocked(null);
+      transient.setHovered(null);
     },
     [],
   );
@@ -217,7 +218,10 @@ export function useCanvasPointer(view: Size | null, enabled: boolean): CanvasPoi
     const id = idAt(e);
     const { doc } = docStore.getState();
     const item = id === null ? undefined : doc.items[id as ItemId];
-    transientStore.getState().setHoverLocked(item !== undefined && isEffectivelyLocked(doc, item.id) ? item.id : null);
+    const transient = transientStore.getState();
+    transient.setHoverLocked(item !== undefined && isEffectivelyLocked(doc, item.id) ? item.id : null);
+    // Hover-to-measure: the object under a mouse or pen. A finger has no hover.
+    transient.setHovered(e.pointerType === 'touch' ? null : id);
   };
 
   return {
@@ -225,6 +229,8 @@ export function useCanvasPointer(view: Size | null, enabled: boolean): CanvasPoi
       if (!enabled || e.button !== 0 || pointer.current !== null) return;
       const at = points(e);
       if (at === null) return;
+      // A press is the start of something else: the hover measurement goes until the pointer next moves freely.
+      transientStore.getState().setHovered(null);
       // Worked out first: a press outside the entered group leaves it, which changes the selection and the scene.
       const target = targetAt(e);
       dispatch({
@@ -274,6 +280,7 @@ export function useCanvasPointer(view: Size | null, enabled: boolean): CanvasPoi
     onPointerUp: (e) => finish(e, 'up'),
     onPointerCancel: (e) => finish(e, 'cancel'),
     onPointerLeave() {
+      transientStore.getState().setHovered(null);
       transientStore.getState().setHoverLocked(null);
     },
     onDoubleClick(e) {
