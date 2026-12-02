@@ -1,4 +1,5 @@
 import { inches, rect, separation } from '@salon/geometry';
+import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { createCanvas, createEmptyDoc, createFrame } from './defaults';
 import {
@@ -73,29 +74,62 @@ describe('centre and orientation helpers', () => {
     expect(rotatedRect(wide, 0)).toEqual(tall);
   });
 
-  it('takes the 1/16" the grid needs left and down on the way to 90°, and gives it back', () => {
+  it('keeps the exact corner whenever it is a whole sixteenth, on the 1/8" grid or off it', () => {
     // Sides that differ by a multiple of 1/4" turn exactly: x 98, y 202.
     const piece = rect(100, 200, 160, 164);
-    const turned = rotatedRect(piece, 90);
-
-    expect(turned).toEqual(rect(98, 202, 164, 160));
-    // Sides that differ by 1/8": the exact corner (x 99, y 201) is 1/16" off the grid.
+    expect(rotatedRect(piece, 90)).toEqual(rect(98, 202, 164, 160));
+    // Sides that differ by 1/8": the exact corner (x 99, y 201) is a whole sixteenth, so it is kept, off the grid.
     const eighth = rect(100, 200, 160, 162);
     const turnedEighth = rotatedRect(eighth, 90);
-    expect(turnedEighth).toEqual(rect(98, 200, 162, 160));
+    expect(turnedEighth).toEqual(rect(99, 201, 162, 160));
     expect(rotatedRect(turnedEighth, 0)).toEqual(eighth);
-    // Two more turns still come back to the same place: nothing drifts.
-    expect(rotatedRect(rotatedRect(eighth, 90), 0)).toEqual(eighth);
   });
 
-  it('goes to the nearest grid position when the sides differ by an odd sixteenth (A-series)', () => {
+  it('m14a: a piece at an odd-sixteenth position comes back exactly after two turns', () => {
+    // Was: (101, 200) -> (98, 202) -> (100, 200), 1/16" from where it started.
+    const odd = rect(101, 200, 160, 164);
+    const turned = rotatedRect(odd, 90);
+    expect(turned).toEqual(rect(99, 202, 164, 160));
+    expect(rotatedRect(turned, 0)).toEqual(odd);
+    const frame = createFrame(odd);
+    expect(rotatedItem(rotatedItem(frame))).toEqual(frame);
+  });
+
+  it('rounds only a corner that would be at a half-sixteenth: down on the way to 90°, back up on the way to 0° (A-series)', () => {
     const a4 = rect(10, 10, 132, 187);
     const turned = rotatedRect(a4, 90);
     expect(turned.w).toBe(187);
     expect(turned.h).toBe(132);
     // Exact corner: x -17.5, y 37.5.
-    expect(turned).toEqual(rect(-18, 38, 187, 132));
+    expect(turned).toEqual(rect(-18, 37, 187, 132));
     expect(rotatedRect(turned, 0)).toEqual(a4);
+  });
+
+  it('m14a: two rotations always return exactly to the start, whatever the position, size and way round', () => {
+    const rectArb = fc.record({
+      x: fc.integer({ min: -4000, max: 4000 }),
+      y: fc.integer({ min: -4000, max: 4000 }),
+      w: fc.integer({ min: 1, max: 3000 }),
+      h: fc.integer({ min: 1, max: 3000 }),
+    });
+    fc.assert(
+      fc.property(rectArb, fc.constantFrom(0 as const, 90 as const), (r, from) => {
+        const start = rect(r.x, r.y, r.w, r.h);
+        const first = from === 0 ? 90 : 0;
+        const turned = rotatedRect(start, first);
+        expect([turned.w, turned.h]).toEqual([start.h, start.w]);
+        // A whole number of sixteenths, and never more than half a sixteenth from the exact centre.
+        expect(Number.isInteger(turned.x) && Number.isInteger(turned.y)).toBe(true);
+        expect(Math.abs(2 * turned.x + turned.w - (2 * start.x + start.w))).toBeLessThanOrEqual(1);
+        expect(Math.abs(2 * turned.y + turned.h - (2 * start.y + start.h))).toBeLessThanOrEqual(1);
+        expect(rotatedRect(turned, from)).toEqual(start);
+        // And four turns, and six.
+        let again = start;
+        for (let i = 0; i < 3; i++) again = rotatedRect(rotatedRect(again, first), from);
+        expect(again).toEqual(start);
+      }),
+      { numRuns: 2000, seed: 14 },
+    );
   });
 
   it('rotatedItem flips rotation between 0 and 90 and keeps everything else', () => {

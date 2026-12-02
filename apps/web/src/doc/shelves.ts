@@ -21,6 +21,9 @@
  * What follows from the rule:
  *  - a shelf's children move with it (`carriedIds`): by as much as the shelf moves, and up
  *    or down with its top surface when its thickness changes;
+ *  - a locked piece is never moved, so a shelf with a locked piece on it stays where it is
+ *    (`isEffectivelyLocked` in `doc/groups.ts`), as a group with a locked member does. That
+ *    holds however the piece came to be on the shelf, a shelf slid under it included;
  *  - a shelf made shorter drops the pieces it no longer holds by half; one that still sits
  *    on it but pokes past its end "overhangs" (`shelfOverhang`), which is an amber warning;
  *  - a piece on a locked shelf is held by it (`isEffectivelyLocked` in `doc/groups.ts`);
@@ -182,7 +185,9 @@ export function settleShelves(doc: WallDoc): WallDoc {
  *    thickness changed has their drop follow it;
  *  - then the rule is applied, so a piece moved onto a shelf is adopted, one moved off is
  *    released, and a shorter shelf lets go of what it no longer holds.
- * Locks are the caller's business.
+ * Locks are the caller's business (`isEffectivelyLocked` holds a shelf that has a locked
+ * piece on it), with one exception kept here as the last line of defence: a locked child
+ * is never carried. A shelf moved out from under one leaves it on the wall.
  */
 export function withItemRect(doc: WallDoc, id: string, rect: Rect): WallDoc {
   const item = itemOf(doc, id);
@@ -199,6 +204,7 @@ export function withItemRect(doc: WallDoc, id: string, rect: Rect): WallDoc {
   items[item.id] = { ...item, rect: { ...rect }, hangPoints: resizedBrackets(item.hangPoints, from, rect) };
   if (dx !== 0 || dy !== 0) {
     for (const child of shelfChildren(doc, item.id)) {
+      if (child.locked) continue;
       items[child.id] = { ...child, rect: { ...child.rect, x: sx(child.rect.x + dx), y: sx(child.rect.y + dy) } };
     }
   }

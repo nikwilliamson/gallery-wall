@@ -256,6 +256,15 @@ describe('groupItems', () => {
     valid(split);
   });
 
+  it('m13: refuses to group every member of a group, which would leave that group with one thing in it', () => {
+    const doc = grouped(sixFrames(), ['a', 'b', 'c'], 'outer');
+    expect(groupItems(doc, ['a', 'b', 'c'])).toEqual({ ok: false, reason: 'whole-group', message: GROUP_REFUSALS['whole-group'] });
+    expect(groupItems(doc, ['c', 'a', 'b', 'a'])).toMatchObject({ ok: false, reason: 'whole-group' });
+    expect(groupItems(doc, ['a', 'b'], () => 'inner')).toMatchObject({ ok: true });
+    // At wall level there is nothing to leave with one member: everything on the wall can be one group.
+    expect(groupItems(sixFrames(), ['a', 'b', 'c', 'd', 'e', 'f'], () => 'all')).toMatchObject({ ok: true });
+  });
+
   it('refuses a third level, every way one could be made', () => {
     const nested = grouped(grouped(sixFrames(), ['a', 'b'], 'inner'), ['inner', 'c'], 'outer');
     const tooDeep = { ok: false, reason: 'too-deep', message: GROUP_REFUSALS['too-deep'] };

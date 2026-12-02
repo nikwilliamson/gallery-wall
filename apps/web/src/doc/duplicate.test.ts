@@ -16,7 +16,7 @@ function twoFrames(): WallDoc {
     id: id('a'),
     label: 'Frame 1',
     frameColor: 'walnut',
-    mat: { color: 'cream', top: inches(2), side: inches(2), bottom: inches(3) },
+    mat: { color: 'off-white', top: inches(2), side: inches(2), bottom: inches(3) },
     sizePreset: '16x20',
   });
   const b = createMirror(rect(inches(50), inches(40), inches(24), inches(24)), { id: id('b'), label: 'Mirror 1', shape: 'round' });
@@ -191,6 +191,51 @@ describe('duplicateItems', () => {
     expect(next.itemOrder.slice(0, 6)).toEqual(['item1', 'item2', 'item3', ...copies]);
     expect(next.positionRefs).toEqual({ group1: { x: 'center' }, copy1: { x: 'center' } });
     expect(parseDoc(next)).toMatchObject({ ok: true });
+  });
+
+  describe('out of a locked group (m11)', () => {
+    const lockGroup = (doc: WallDoc, groupId: string): WallDoc => ({ ...doc, groups: { ...doc.groups, [gid(groupId)]: { ...doc.groups[gid(groupId)]!, locked: true } } });
+
+    it('a copy of a member of a locked group goes to the wall, after the group’s block, each in order', () => {
+      // group1 = [item1, group2 = [item2, item3]], locked: everything in it is held.
+      const doc = lockGroup(createSampleDoc(), 'group1');
+      const { doc: next, copies, units } = duplicateItems(doc, ['item1', 'item3'], { x: 16, y: 16 }, sequentialIds('copy'));
+      expect(copies).toEqual(['copy1', 'copy2']);
+      expect(units).toEqual(['copy1', 'copy2']);
+      expect(next.items[id('copy1')]).toMatchObject({ groupId: null, locked: false });
+      expect(next.items[id('copy2')]).toMatchObject({ groupId: null, locked: false });
+      expect(next.groups).toEqual(doc.groups);
+      expect(next.itemOrder.slice(0, 5)).toEqual(['item1', 'item2', 'item3', 'copy1', 'copy2']);
+      expect(parseDoc(next)).toMatchObject({ ok: true });
+    });
+
+    it('a copy of a member of a locked nested group goes into the unlocked group around it', () => {
+      const doc = lockGroup(createSampleDoc(), 'group2');
+      const { doc: next } = duplicateItems(doc, ['item2', 'item3', 'item1'], { x: 16, y: 16 }, sequentialIds('copy'));
+      // item1 is in the unlocked outer group and stays there; item2 and item3 leave the locked inner one.
+      expect(next.items[id('copy1')]).toMatchObject({ groupId: 'group1' });
+      expect(next.items[id('copy2')]).toMatchObject({ groupId: 'group1', locked: false });
+      expect(next.items[id('copy3')]).toMatchObject({ groupId: 'group1', locked: false });
+      expect(next.groups[gid('group2')]).toEqual(doc.groups[gid('group2')]);
+      expect(next.groups[gid('group1')]?.memberIds).toEqual(['item1', 'copy1', 'group2', 'copy2', 'copy3']);
+      expect(next.itemOrder.slice(0, 6)).toEqual(['item1', 'copy1', 'item2', 'item3', 'copy2', 'copy3']);
+      expect(parseDoc(next)).toMatchObject({ ok: true });
+    });
+
+    it('a copy of a group nested in a locked group goes to the wall; a locked group itself is copied beside it, unlocked', () => {
+      const doc = lockGroup(createSampleDoc(), 'group1');
+      const nested = duplicateItems(doc, ['group2'], { x: 16, y: 0 }, sequentialIds('copy'));
+      expect(nested.doc.groups[gid('copy1')]).toMatchObject({ parentGroupId: null, locked: false, memberIds: ['copy2', 'copy3'] });
+      expect(nested.doc.groups[gid('group1')]).toEqual(doc.groups[gid('group1')]);
+      expect(nested.doc.itemOrder.slice(0, 5)).toEqual(['item1', 'item2', 'item3', 'copy2', 'copy3']);
+      expect(parseDoc(nested.doc)).toMatchObject({ ok: true });
+
+      const inner = lockGroup(createSampleDoc(), 'group2');
+      const beside = duplicateItems(inner, ['group2'], { x: 16, y: 0 }, sequentialIds('copy'));
+      expect(beside.doc.groups[gid('copy1')]).toMatchObject({ parentGroupId: 'group1', locked: false });
+      expect(beside.doc.groups[gid('group1')]?.memberIds).toEqual(['item1', 'group2', 'copy1']);
+      expect(parseDoc(beside.doc)).toMatchObject({ ok: true });
+    });
   });
 
   it('skips fixtures, unknown ids and repeats', () => {

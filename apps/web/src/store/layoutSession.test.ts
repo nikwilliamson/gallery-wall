@@ -552,6 +552,103 @@ describe('Shuffle and the pool', () => {
     expect(store.getState().doc.zone.seed).toBe(2);
   });
 
+  /**
+   * As `pooled`, with each run's row at a height of its own, so a selection's pieces are not
+   * put on top of the ones staying put: two pieces at 30", a run led by `f4` at 75", the rest at 60".
+   */
+  const apart =
+    (countOf: (job: LayoutJob) => number) =>
+    (job: LayoutJob): Promise<LayoutOutcome> => {
+      const count = countOf(job);
+      const y = job.items.length < 3 ? inches(30) : job.items[0]?.id === 'f4' ? inches(75) : inches(60);
+      const placements = inARow(job).placements.map((p) => ({ ...p, y }));
+      return Promise.resolve({ jobId: 1, ok: true, ms: 1, result: { ok: true, warnings: [], placements, variants: { index: ((job.opts.seed % count) + count) % count, count } } });
+    };
+  /** Sixteen layouts for three pieces or more, one for fewer: a small selection has a pool of 1. */
+  const bySize = apart((job) => (job.items.length >= 3 ? 16 : 1));
+  const summaryOf = (ui: UiStore) => {
+    const { layout } = ui.getState();
+    if (layout.status !== 'done') throw new Error('expected a result');
+    return layout.summary;
+  };
+
+  it('m8: arranging a selection leaves the wall’s mode, seed and grid gaps alone, and the wall’s Shuffle carries on', async () => {
+    const { store, ui, session } = setup(addFrames(doorWall(), pile(5)), bySize);
+    store.getState().commit('seed', (draft) => {
+      draft.zone.lastMode = 'salon';
+      draft.zone.seed = 3;
+      draft.zone.gridGap = { x: sx(48), y: sx(64) };
+    });
+    expect(await session.run(WALL, 'salon', { shuffle: true })).toBe('committed');
+    expect(summaryOf(ui).variants).toEqual({ index: 4, count: 16 });
+    const zone = store.getState().doc.zone;
+    expect(zone).toMatchObject({ lastMode: 'salon', seed: 4 });
+
+    // Two pieces, Salon: a pool of one, at seed 0.
+    const two: LayoutScope = { kind: 'selection', ids: [itemId('f1'), itemId('f2')] };
+    expect(await session.run(two, 'salon')).toBe('committed');
+    expect(summaryOf(ui)).toMatchObject({ seed: 0, variants: { index: 0, count: 1 } });
+    expect(store.getState().doc.zone).toEqual(zone);
+    // Nor does another mode on a selection change what the wall remembers.
+    expect(await session.run(two, 'grid', { gapX: sx(32), gapY: sx(80) })).toBe('committed');
+    expect(store.getState().doc.zone).toEqual(zone);
+
+    // The wall's Shuffle goes on from 4, and does not wrap on the selection's pool of one.
+    expect(await session.run(two, 'salon')).toBe('committed');
+    expect(await session.run(WALL, 'salon', { shuffle: true })).toBe('committed');
+    expect(summaryOf(ui).variants).toEqual({ index: 5, count: 16 });
+    expect(store.getState().doc.zone).toMatchObject({ lastMode: 'salon', seed: 5 });
+  });
+
+  it('m8: Shuffle on a selection steps through the selection’s own pool, and starts again for another selection', async () => {
+    const { store, ui, session } = setup(addFrames(doorWall(), pile(6)), apart(() => 3));
+    store.getState().commit('seed', (draft) => {
+      draft.zone.lastMode = 'salon';
+      draft.zone.seed = 2;
+    });
+    const three: LayoutScope = { kind: 'selection', ids: [itemId('f1'), itemId('f2'), itemId('f3')] };
+    const seen: number[] = [];
+    // The wall's stored seed is not where a selection starts.
+    expect(await session.run(three, 'salon')).toBe('committed');
+    seen.push(summaryOf(ui).seed);
+    for (let i = 0; i < 4; i++) {
+      expect(await session.run(three, 'salon', { shuffle: true })).toBe('committed');
+      seen.push(summaryOf(ui).seed);
+    }
+    expect(seen).toEqual([0, 1, 2, 0, 1]);
+    // A plain run of the same selection repeats the layout it is showing.
+    expect(await session.run(three, 'salon')).toBe('committed');
+    expect(summaryOf(ui).seed).toBe(1);
+    // Other pieces: nothing to follow on from.
+    expect(await session.run({ kind: 'selection', ids: [itemId('f4'), itemId('f5'), itemId('f6')] }, 'salon', { shuffle: true })).toBe('committed');
+    expect(summaryOf(ui).seed).toBe(0);
+    expect(store.getState().doc.zone).toMatchObject({ lastMode: 'salon', seed: 2 });
+  });
+
+  it('m8: the pool size comes only from a result of the same kind of run', async () => {
+    // The wall's pool is 16; a selection's result says 1. Neither is used to wrap the other.
+    const { store, ui, session } = setup(addFrames(doorWall(), pile(5)), bySize);
+    store.getState().commit('seed', (draft) => {
+      draft.zone.lastMode = 'salon';
+      draft.zone.seed = 15;
+    });
+    expect(await session.run(WALL, 'salon')).toBe('committed');
+    expect(summaryOf(ui).variants).toEqual({ index: 15, count: 16 });
+    // The last result is the wall's, pool 16: the wall's Shuffle wraps on it.
+    expect(await session.run(WALL, 'salon', { shuffle: true })).toBe('committed');
+    expect(store.getState().doc.zone.seed).toBe(0);
+    // After a selection's result the wall's Shuffle has no pool size to go by: it counts on.
+    expect(await session.run({ kind: 'selection', ids: [itemId('f1'), itemId('f2')] }, 'salon')).toBe('committed');
+    const jobs: number[] = [];
+    const spy = setup(store.getState().doc, (job) => {
+      jobs.push(job.opts.seed);
+      return bySize(job);
+    });
+    spy.ui.getState().setLayout(ui.getState().layout);
+    expect(await spy.session.run(WALL, 'salon', { shuffle: true })).toBe('committed');
+    expect(jobs).toEqual([1]);
+  });
+
   it('the real engine: the hint’s layout number never passes the pool’s size', async () => {
     const { store, ui, session } = setup(addFrames(doorWall(), pile(3)), realEngine);
     expect(await session.run(WALL, 'salon')).toBe('committed');

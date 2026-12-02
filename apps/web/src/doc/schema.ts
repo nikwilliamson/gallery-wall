@@ -1,9 +1,19 @@
 /**
  * Runtime validation for `WallDoc`. Everything entering the app from outside (JSON import,
- * IndexedDB) goes through `parseDoc`, which checks both the shape and the cross-references
- * (ids, z-order, groups, shelves) that the rest of the app relies on.
+ * IndexedDB) goes through `parseDoc`, which checks the shape, the bounds every number and
+ * string is held to (`doc/limits.ts`) and the cross-references (ids, z-order, groups,
+ * shelves) that the rest of the app relies on.
+ *
+ * Three rules a reader might expect are deliberately NOT here, because the app itself
+ * saves walls that break them, and a saved wall must always open again:
+ *  - trim no taller than the wall: lowering the wall's height does not touch the trim;
+ *  - `mountFixed` implies `locked`: a piece marked "already on the wall" can be unlocked;
+ *  - a group has two members or more: one made before one-member groups were dissolved,
+ *    or one in an import, still loads, and is left as it is.
  */
 import { z } from 'zod';
+import { FRAME_COLORS, MAT_COLORS } from './framing';
+import { MAX_BAND, MAX_CONSTRAINT, MAX_DIAGONAL_INCHES, MAX_FIXTURES, MAX_GROUPS, MAX_ITEMS, MAX_LABEL_LENGTH, MAX_LENGTH, MAX_POSITION } from './limits';
 import type {
   DocId,
   FixtureId,
@@ -20,11 +30,60 @@ import type {
 
 const isWholeNumber = (v: unknown): boolean => typeof v === 'number' && Number.isSafeInteger(v);
 
-/** A coordinate: any whole number of sixteenths. */
-const sxSchema = z.custom<Sx>(isWholeNumber, { error: 'expected a whole number of sixteenths' });
+const wholeSx = z.custom<Sx>(isWholeNumber, { error: 'expected a whole number of sixteenths' });
 
-/** A size or distance: a whole number of sixteenths that is not negative. */
-const sizeSchema = sxSchema.refine((v) => v >= 0, { error: 'must not be negative' });
+/** `19200 sixteenths (100 ft)`. */
+const inFeet = (limit: number): string => `${limit} sixteenths (${limit / 192} ft)`;
+
+/**
+ * A coordinate: a whole number of sixteenths, within `MAX_POSITION` of the wall's corner
+ * either way. Checks stop at the first that fails, so one bad number gives one message.
+ */
+const sxSchema = wholeSx.superRefine((v, ctx) => {
+  if (Math.abs(v) > MAX_POSITION) ctx.addIssue({ code: 'custom', message: `must be within ${inFeet(MAX_POSITION)} of the wall’s corner` });
+});
+
+/** A whole number of sixteenths from `min` (0, or 1 for "above zero") up to `max`. */
+const boundedSx = (min: 0 | 1, max: number) =>
+  wholeSx.superRefine((v, ctx) => {
+    if (v < min) ctx.addIssue({ code: 'custom', message: min === 0 ? 'must not be negative' : 'must be greater than zero' });
+    else if (v > max) ctx.addIssue({ code: 'custom', message: `must be at most ${inFeet(max)}` });
+  });
+
+/** A distance that may be zero: trim, a casing, a depth, a gap. */
+const sizeSchema = boundedSx(0, MAX_LENGTH);
+/** The size of something that is there: a wall, a piece, a wall feature. */
+const extentSchema = boundedSx(1, MAX_LENGTH);
+/** A band round a piece: moulding, mat border, floater frame, bezel. */
+const bandSchema = boundedSx(0, MAX_BAND);
+/** A spacing rule. */
+const constraintSchema = boundedSx(0, MAX_CONSTRAINT);
+
+/** A piece's or wall feature's label, a group's name, the wall's name. */
+const labelSchema = z.string().max(MAX_LABEL_LENGTH, { error: `must be at most ${MAX_LABEL_LENGTH} characters` });
+
+const HEX_COLOR = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i;
+const PALETTE_IDS: readonly string[] = [...new Set([...FRAME_COLORS, ...MAT_COLORS].map((c) => c.id))];
+
+/**
+ * A frame, mat or floater colour as `resolveColor` reads it (`doc/framing.ts`): a palette
+ * id, or the hex string of a custom colour. Anything else would be drawn grey, silently.
+ */
+const colorSchema = z.string().refine((v) => PALETTE_IDS.includes(v) || HEX_COLOR.test(v), {
+  error: `expected a palette colour (${PALETTE_IDS.join(', ')}) or a hex colour like #8a6f4d`,
+});
+
+/**
+ * The wall's colour. It is not looked up in a palette: the canvas and the PNG export use
+ * the stored string as the fill, so only a hex colour is let through.
+ */
+const wallColorSchema = z.string().refine((v) => HEX_COLOR.test(v), { error: 'expected a hex colour like #f4f1ea' });
+
+/** At most `max` entries, said in the app's words. */
+const atMost = (max: number, what: string) => (record: Record<string, unknown>, ctx: z.RefinementCtx): void => {
+  const n = Object.keys(record).length;
+  if (n > max) ctx.addIssue({ code: 'custom', message: `has ${n} ${what}; a wall holds at most ${max}` });
+};
 
 const idSchema = <T extends string>() =>
   z.custom<T>((v) => typeof v === 'string' && v.length > 0, { error: 'expected a non-empty id string' });
@@ -34,7 +93,10 @@ const itemIdSchema = idSchema<ItemId>();
 const fixtureIdSchema = idSchema<FixtureId>();
 const groupIdSchema = idSchema<GroupId>();
 
-const rectSchema = z.strictObject({ x: sxSchema, y: sxSchema, w: sizeSchema, h: sizeSchema });
+/** Where a piece or a wall feature is, and its size: it has one. */
+const rectSchema = z.strictObject({ x: sxSchema, y: sxSchema, w: extentSchema, h: extentSchema });
+/** A rect that may be empty: the unused layout zone, a marker behind a TV. */
+const looseRectSchema = z.strictObject({ x: sxSchema, y: sxSchema, w: sizeSchema, h: sizeSchema });
 
 const timestampSchema = z.iso.datetime({ error: 'expected an ISO 8601 UTC timestamp' });
 const seedSchema = z.int({ error: 'expected a whole number' });
@@ -43,10 +105,10 @@ const layoutModeSchema = z.enum(['grid', 'row', 'salon', 'symmetric']);
 // ── Wall, constraints, fixtures ───────────────────────────────────
 
 const wallSchema = z.strictObject({
-  width: sizeSchema,
-  heightLeft: sizeSchema,
-  heightRight: sizeSchema,
-  color: z.string(),
+  width: extentSchema,
+  heightLeft: extentSchema,
+  heightRight: extentSchema,
+  color: wallColorSchema,
   trim: z.strictObject({
     baseboard: z.strictObject({ height: sizeSchema, keepOut: z.boolean() }).nullable(),
     crown: z.strictObject({ depth: sizeSchema, keepOut: z.boolean() }).nullable(),
@@ -62,10 +124,10 @@ const wallSchema = z.strictObject({
 });
 
 const constraintsSchema = z.strictObject({
-  minGap: sizeSchema,
-  edgeMargin: sizeSchema,
-  fixtureClearance: sizeSchema,
-  centerlineHeight: sizeSchema,
+  minGap: constraintSchema,
+  edgeMargin: constraintSchema,
+  fixtureClearance: constraintSchema,
+  centerlineHeight: constraintSchema,
 });
 
 // Geometry's `Fixture.id` is a plain string; the record key is what carries the `FixtureId` brand.
@@ -80,10 +142,10 @@ const fixtureSchema = z.discriminatedUnion(
     z.strictObject({
       type: z.literal('door'),
       id: fixtureOwnIdSchema,
-      label: z.string(),
+      label: labelSchema,
       x: sxSchema,
-      width: sizeSchema,
-      height: sizeSchema,
+      width: extentSchema,
+      height: extentSchema,
       casingWidth: sizeSchema,
       // Additive and optional: a door saved before folding doors existed has no `style`.
       style: z.enum(DOOR_STYLES, { error: `expected one of ${DOOR_STYLES.join(', ')}` }).optional(),
@@ -91,17 +153,17 @@ const fixtureSchema = z.discriminatedUnion(
     z.strictObject({
       type: z.literal('window'),
       id: fixtureOwnIdSchema,
-      label: z.string(),
+      label: labelSchema,
       x: sxSchema,
       sillHeight: sizeSchema,
-      width: sizeSchema,
-      height: sizeSchema,
+      width: extentSchema,
+      height: extentSchema,
       casingWidth: sizeSchema,
     }),
     z.strictObject({
       type: z.literal('fixture'),
       id: fixtureOwnIdSchema,
-      label: z.string(),
+      label: labelSchema,
       preset: z.string(),
       shape: z.enum(['rect', 'circle']),
       rect: rectSchema,
@@ -137,7 +199,7 @@ const itemBase = {
   mountFixed: z.boolean(),
   groupId: groupIdSchema.nullable(),
   parentId: itemIdSchema.nullable(),
-  label: z.string(),
+  label: labelSchema,
   depth: sizeSchema.nullable(),
   hangPoints: z.array(hangPointSchema),
   // Additive and optional: a piece saved before the shopping list existed has no `owned`.
@@ -145,10 +207,10 @@ const itemBase = {
 };
 
 const matSchema = z.strictObject({
-  color: z.string(),
-  top: sizeSchema,
-  side: sizeSchema,
-  bottom: sizeSchema,
+  color: colorSchema,
+  top: bandSchema,
+  side: bandSchema,
+  bottom: bandSchema,
 });
 
 const unitFraction = z.number().min(0).max(1);
@@ -161,31 +223,34 @@ const itemSchema = z.discriminatedUnion(
     z.strictObject({
       ...itemBase,
       type: z.literal('frame'),
-      frameWidth: sizeSchema,
-      frameColor: z.string(),
+      frameWidth: bandSchema,
+      frameColor: colorSchema,
       mat: matSchema.nullable(),
       sizePreset: z.string().nullable(),
     }),
     z.strictObject({
       ...itemBase,
       type: z.literal('canvas'),
-      floater: z.strictObject({ width: sizeSchema, color: z.string() }).nullable(),
+      floater: z.strictObject({ width: bandSchema, color: colorSchema }).nullable(),
     }),
     z.strictObject({
       ...itemBase,
       type: z.literal('mirror'),
       shape: z.enum(['rect', 'round', 'oval']),
-      frameWidth: sizeSchema,
-      frameColor: z.string(),
+      frameWidth: bandSchema,
+      frameColor: colorSchema,
     }),
     z.strictObject({
       ...itemBase,
       type: z.literal('tv'),
-      diagonalInches: z.number().positive(),
-      bezel: sizeSchema,
+      diagonalInches: z
+        .number()
+        .positive({ error: 'must be greater than zero' })
+        .max(MAX_DIAGONAL_INCHES, { error: `must be at most ${MAX_DIAGONAL_INCHES} inches` }),
+      bezel: bandSchema,
       mount: z.enum(['flat', 'tilt']),
       utility: z
-        .strictObject({ kind: z.enum(['outlet', 'cableBox']), offset: rectSchema })
+        .strictObject({ kind: z.enum(['outlet', 'cableBox']), offset: looseRectSchema })
         .nullable(),
     }),
     z.strictObject({
@@ -221,10 +286,10 @@ function unknownTypeMessage(
 
 const groupSchema = z.strictObject({
   id: groupIdSchema,
-  name: z.string(),
+  name: labelSchema,
   // Item and group ids are both plain strings at runtime; which one each is gets resolved
-  // against the doc in `integrityIssues`.
-  memberIds: z.array(idSchema<ItemId | GroupId>()),
+  // against the doc in `integrityIssues`. One member is let through (see the top of this file).
+  memberIds: z.array(idSchema<ItemId | GroupId>()).min(1, { error: 'a group must have at least one member' }),
   parentGroupId: groupIdSchema.nullable(),
   locked: z.boolean(),
   layoutMode: layoutModeSchema.nullable(),
@@ -233,7 +298,7 @@ const groupSchema = z.strictObject({
 
 const zoneSchema = z.strictObject({
   source: z.enum(['auto', 'manual']),
-  rect: rectSchema.nullable(),
+  rect: looseRectSchema.nullable(),
   lastMode: layoutModeSchema.nullable(),
   seed: seedSchema,
   gridGap: z.strictObject({ x: sizeSchema, y: sizeSchema }).nullable(),
@@ -265,16 +330,16 @@ const positionRefsSchema = z.record(
 const docShape = z.strictObject({
   schemaVersion: z.literal(1),
   id: docIdSchema,
-  name: z.string(),
+  name: labelSchema,
   createdAt: timestampSchema,
   updatedAt: timestampSchema,
   displayUnit: z.enum(['imperial', 'metric']),
   wall: wallSchema,
   constraints: constraintsSchema,
-  fixtures: z.record(fixtureIdSchema, fixtureSchema),
-  items: z.record(itemIdSchema, itemSchema),
+  fixtures: z.record(fixtureIdSchema, fixtureSchema).superRefine(atMost(MAX_FIXTURES, 'wall features')),
+  items: z.record(itemIdSchema, itemSchema).superRefine(atMost(MAX_ITEMS, 'pieces')),
   itemOrder: z.array(itemIdSchema),
-  groups: z.record(groupIdSchema, groupSchema),
+  groups: z.record(groupIdSchema, groupSchema).superRefine(atMost(MAX_GROUPS, 'groups')),
   zone: zoneSchema,
   hangGuide: hangGuideSchema,
   positionRefs: z.optional(positionRefsSchema),
@@ -329,6 +394,16 @@ export function integrityIssues(doc: WallDoc): IntegrityIssue[] {
       if (entry.id !== key) {
         add([name, key, 'id'], `id "${entry.id}" does not match its key "${key}"`);
       }
+    }
+  }
+
+  // One id names one thing: `positionRefs` and a group's `memberIds` are keyed by an id of
+  // any kind, and could not tell a piece from a wall feature or a group that shared one.
+  const KINDS = { items: 'a piece', fixtures: 'a wall feature', groups: 'a group' } as const;
+  for (const name of ['fixtures', 'groups'] as const) {
+    for (const key of Object.keys(doc[name])) {
+      const clash = (['items', 'fixtures'] as const).find((other) => other !== name && Object.hasOwn(doc[other], key));
+      if (clash !== undefined) add([name, key, 'id'], `"${key}" is also the id of ${KINDS[clash]}; ids must be unique across pieces, wall features and groups`);
     }
   }
 

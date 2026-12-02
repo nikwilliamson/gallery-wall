@@ -1,7 +1,7 @@
 import { inches, rect, sx } from '@salon/geometry';
 import { describe, expect, it } from 'vitest';
 import { createEmptyDoc, createShelf } from './defaults';
-import { groupItems, isEffectivelyLocked } from './groups';
+import { groupItems, isEffectivelyLocked, lockedChild, unitOf } from './groups';
 import { itemId } from './layoutTesting';
 import { canvasAt, childIdsOf, expectValid, frameAt, IN, objectAt, parentsOf, shelfAt, shelfWall, tvAt, withItems } from './shelfTesting';
 import {
@@ -181,18 +181,47 @@ describe('lookups', () => {
     expect(withCarried(doc, [shelf(doc), doc.items[itemId('c')] as GalleryItem]).map((item) => item.id)).toEqual(['s', 'c', 'a', 'b']);
   });
 
-  it('a piece on a locked shelf is held by it; the shelf’s own children do not hold the shelf', () => {
+  it('a piece on a locked shelf is held by it; a locked piece holds its shelf, but not its neighbours (M3)', () => {
     const locked: WallDoc = { ...doc, items: { ...doc.items, [itemId('s')]: { ...shelf(doc), locked: true } } };
     expect(isEffectivelyLocked(locked, 'a')).toBe(true);
     expect(isEffectivelyLocked(locked, 'loose')).toBe(false);
     const child: WallDoc = { ...doc, items: { ...doc.items, [itemId('a')]: { ...doc.items[itemId('a')], locked: true } as GalleryItem } };
-    expect(isEffectivelyLocked(child, 's')).toBe(false);
+    expect(isEffectivelyLocked(child, 's')).toBe(true);
+    expect(lockedChild(child, 's')?.id).toBe('a');
+    expect(lockedChild(doc, 's')).toBeNull();
+    expect(lockedChild(child, 'a')).toBeNull();
     expect(isEffectivelyLocked(child, 'b')).toBe(false);
+    expect(unitOf(child, 's')?.pinned).toBe(true);
+    // In a group, the shelf's locked piece holds the whole group.
+    const grouped = groupItems(child, ['s', 'loose'], () => 'g');
+    if (!grouped.ok) throw new Error(grouped.message);
+    expect(unitOf(grouped.doc, 'g')?.pinned).toBe(true);
+  });
+
+  it('withItemRect never carries a locked child, even when the caller did not ask about locks (M3)', () => {
+    const child: WallDoc = { ...doc, items: { ...doc.items, [itemId('a')]: { ...doc.items[itemId('a')], locked: true } as GalleryItem } };
+    const s = shelf(child).rect;
+    const moved = withItemRect(child, 's', rect(s.x + 160, s.y - 160, s.w, s.h));
+    expect(moved.items[itemId('a')]?.rect).toEqual(child.items[itemId('a')]?.rect);
+    expect(moved.items[itemId('b')]?.rect).toMatchObject({ x: inches(70), y: inches(30) });
+    expect(parentsOf(moved, ['a', 'b'])).toEqual([null, 's']);
+    expectValid(moved);
   });
 
   it('a piece on a shelf cannot be grouped, the shelf can, and a grouped piece is never adopted', () => {
     expect(groupItems(doc, ['a', 'loose'])).toMatchObject({ ok: false, reason: 'shelf-child' });
-    expect(groupItems(doc, ['s', 'a'])).toMatchObject({ ok: false, reason: 'shelf-child' });
+    // M4: a piece named along with its own shelf is not a member of its own; the shelf brings it.
+    expect(groupItems(doc, ['s', 'a'])).toMatchObject({ ok: false, reason: 'too-few' });
+    const all = groupItems(doc, ['s', 'a', 'b', 'c', 'loose'], () => 'all');
+    if (!all.ok) throw new Error(all.message);
+    expect(all.doc.groups[all.groupId]?.memberIds).toEqual(['s', 'loose']);
+    expect(parentsOf(all.doc, ['a', 'b', 'c'])).toEqual(['s', 's', 's']);
+    expect(['a', 'b', 'c'].map((id) => all.doc.items[itemId(id)]?.groupId)).toEqual([null, null, null]);
+    expectValid(all.doc);
+    // Still refused: a piece on a shelf whose shelf is not being grouped with it.
+    const two = withItems(doc, [shelfAt('t', 50, 70), frameAt('x', 52, 70)]);
+    expect(groupItems(two, ['s', 'a', 'x'])).toMatchObject({ ok: false, reason: 'shelf-child' });
+    expect(groupItems(two, ['s', 'a', 't', 'x'], () => 'st')).toMatchObject({ ok: true });
     const grouped = groupItems(doc, ['s', 'loose'], () => 'g');
     if (!grouped.ok) throw new Error(grouped.message);
     // The shelf is in the group; its pieces are still its own and in no group.

@@ -2,6 +2,11 @@
  * Groups (GROUP-1..4, LOCK-2; docs/PLAN.md rows A-13..A-15). Pure functions over the doc:
  * nothing here changes the doc it is given, and every doc these return passes `parseDoc`.
  *
+ * A group is two things or more. Grouping needs two, grouping every member of a group
+ * again is refused, and removing a member dissolves a group left with one (`leaveGroup` in
+ * `store/actions/items.ts`). The schema does not insist on it: a one-member group in an
+ * imported wall loads and is left alone, and everything here works on one.
+ *
  * The model (no schema change): a `Group` lists its members, which are items and, one
  * level down at most, other groups; an item names its group in `groupId` and a nested
  * group names its parent in `parentGroupId`. A group may contain groups; those may not
@@ -14,6 +19,8 @@
  *  - an item is EFFECTIVELY LOCKED when it is locked itself or any group around it is
  *    (`isEffectivelyLocked`). A unit is PINNED when any of its leaves is effectively
  *    locked: a group moves rigidly or not at all, so one locked member holds the rest.
+ *    A shelf is held the same way by a locked piece standing on it (`lockedChild`): a
+ *    shelf moves with everything on it or not at all, and a locked piece never moves.
  *
  * Z-order: a group has no z-index of its own. Its leaves are kept next to each other in
  * `itemOrder`, so the group reads as one block in the Layers panel and "bring to front"
@@ -115,15 +122,31 @@ export function lockingShelf(doc: WallDoc, itemId: string): GalleryItem | null {
 }
 
 /**
- * LOCK-2: an item may not move when it is locked itself, when any group around it is, or
+ * The first locked piece standing on the shelf `shelfId`, or null. One is enough to hold
+ * the shelf where it is: the shelf carries what is on it, and a locked piece is never
+ * moved, so the shelf cannot go anywhere (nor change thickness, which would lift it).
+ */
+export function lockedChild(doc: WallDoc, shelfId: string): GalleryItem | null {
+  const shelf = itemOf(doc, shelfId);
+  if (shelf === undefined || shelf.type !== 'shelf') return null;
+  for (const childId of shelf.childIds) {
+    const child = itemOf(doc, childId);
+    if (child !== undefined && child.locked) return child;
+  }
+  return null;
+}
+
+/**
+ * LOCK-2: an item may not move when it is locked itself, when any group around it is,
  * when it sits on a shelf that may not move (a locked shelf pins what is on it, as a
- * locked group pins its members). Every path that moves or resizes a piece asks here.
- * False for an unknown id.
+ * locked group pins its members), or when it is a shelf with a locked piece on it (the
+ * piece pins the shelf, as a locked member pins its group; the other pieces on that shelf
+ * are not held). Every path that moves or resizes a piece asks here. False for an unknown id.
  */
 export function isEffectivelyLocked(doc: WallDoc, itemId: string): boolean {
   const item = itemOf(doc, itemId);
   if (item === undefined) return false;
-  return item.locked || groupChain(doc, itemId).some((g) => g.locked) || lockingShelf(doc, itemId) !== null;
+  return item.locked || groupChain(doc, itemId).some((g) => g.locked) || lockingShelf(doc, itemId) !== null || lockedChild(doc, itemId) !== null;
 }
 
 /**
@@ -349,7 +372,9 @@ export type GroupRefusal =
   /** The new group would be a third level of nesting (A-13). */
   | 'too-deep'
   /** One of the pieces sits on a shelf: it belongs to the shelf, and cannot be in a group as well (A-12). */
-  | 'shelf-child';
+  | 'shelf-child'
+  /** The pieces are every member of the group they are in: the new group would be that group's only member. */
+  | 'whole-group';
 
 /** Each refusal as a sentence for the user. */
 export const GROUP_REFUSALS: Record<GroupRefusal, string> = {
@@ -357,6 +382,7 @@ export const GROUP_REFUSALS: Record<GroupRefusal, string> = {
   'different-parents': 'These pieces are in different groups. Ungroup them first, or select the whole groups.',
   'too-deep': 'Groups nest one level deep: a group inside a group can’t hold another group.',
   'shelf-child': 'A piece on a shelf can’t be grouped. Group the shelf and its pieces go with it, or take the piece off the shelf first.',
+  'whole-group': 'These are all the pieces in this group, so they are a group already. Select some of them to group those.',
 };
 
 export type GroupResult =
@@ -373,7 +399,8 @@ function containsGroups(doc: WallDoc, group: Group): boolean {
 /**
  * Puts the gallery items and whole groups named by `ids` into a new group (GROUP-1).
  * Fixtures and unknown ids are ignored: a wall feature is never in a group. A piece that
- * sits on a shelf is refused: group the shelf, and what is on it follows.
+ * sits on a shelf is refused when it is named without its shelf: group the shelf, and what
+ * is on it follows. Named together with its shelf, the piece is simply left to the shelf.
  *
  * The units must all be in the same place: at wall level, or members of one group, in
  * which case the new group is nested there. Nesting stops at two levels (A-13), so this
@@ -384,9 +411,13 @@ function containsGroups(doc: WallDoc, group: Group): boolean {
  * neighbours in the z-order, at the place of the top-most one, keeping their order.
  */
 export function groupItems(doc: WallDoc, ids: readonly string[], idGen?: IdGenerator): GroupResult {
-  const units = selectionUnits(doc, ids);
-  if (units.length < 2) return refuse('too-few');
+  const named = selectionUnits(doc, ids);
+  // A piece named along with the shelf it is on (a marquee, select all) goes with the
+  // shelf, as it does for duplicate, align and layout: it is not a member of its own.
+  const namedLeaves = new Set<string>(named.flatMap((unit) => unit.leaves.map((leaf) => leaf.id)));
+  const units = named.filter((unit) => unit.kind !== 'item' || unit.item.parentId === null || !namedLeaves.has(unit.item.parentId));
   if (units.some((unit) => unit.kind === 'item' && unit.item.parentId !== null)) return refuse('shelf-child');
+  if (units.length < 2) return refuse('too-few');
   const parents = new Set(units.map((unit) => parentGroupId(doc, unit.id)));
   if (parents.size !== 1) return refuse('different-parents');
   const [parentId = null] = parents;
@@ -395,6 +426,8 @@ export function groupItems(doc: WallDoc, ids: readonly string[], idGen?: IdGener
   const holdsGroup = units.some((unit) => unit.kind === 'group');
   if (parent !== undefined && (parent.parentGroupId !== null || holdsGroup)) return refuse('too-deep');
   if (units.some((unit) => unit.kind === 'group' && containsGroups(doc, unit.group))) return refuse('too-deep');
+  // A group is two things or more: every member of `parent` in one new group would leave `parent` holding just that group.
+  if (parent !== undefined && parent.memberIds.every((memberId) => units.some((unit) => unit.id === memberId))) return refuse('whole-group');
 
   const id = newGroupId(idGen);
   const picked = new Set<string>(units.map((unit) => unit.id));

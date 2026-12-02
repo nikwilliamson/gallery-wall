@@ -22,8 +22,9 @@
  * Shelves (LAYOUT-12). A shelf and what is on it are ONE block: its rectangle is the
  * bounding box of the shelf and its children, and the children move with it. They are
  * never blocks of their own in a run that also moves their shelf. A locked shelf stays,
- * and it and its children are obstacles like any other piece that is staying put. A shelf
- * in a group is part of the group's block, children and all.
+ * and so does a shelf with a locked piece on it; it and its children are obstacles like
+ * any other piece that is staying put, and all of them are counted in `lockedInScope`. A
+ * shelf in a group is part of the group's block, children and all.
  *  - A shelf run (`scope.kind === 'shelf'`) is the other half: Row mode over the shelf's
  *    own children, in their order along it, inside a band that starts exactly on the
  *    shelf's top edge and is exactly as long as the shelf, bottoms aligned, with the
@@ -34,7 +35,7 @@
 
 import { sx, union, wallBounds } from '@salon/geometry';
 import { validatePlacements, type LayoutItem, type LayoutOptions, type Obstacle, type Placement } from '@salon/layout';
-import { groupOf, isEffectivelyLocked, isGroupLocked, memberUnits, selectionUnits, unitOf, wallUnits, type Unit } from './groups';
+import { groupOf, isGroupLocked, lockingGroup, memberUnits, selectionUnits, unitOf, wallUnits, type Unit } from './groups';
 import { itemList } from './items';
 import { selectKeepOuts, selectLayoutArea } from './selectors';
 import { shelfChildren, shelfOf, withCarried } from './shelves';
@@ -170,7 +171,9 @@ export function blockOf(doc: WallDoc, unit: Unit): LayoutBlock {
 function buildShelfRequest(doc: WallDoc, shelfId: ItemId, options: LayoutRequestOptions): LayoutRequestResult {
   const shelf = shelfOf(doc, shelfId);
   if (shelf === undefined) return { ok: false, reason: 'nothing-to-arrange', lockedInScope: 0 };
-  if (isEffectivelyLocked(doc, shelf.id)) return { ok: false, reason: 'shelf-locked' };
+  // The shelf's own lock, or a locked group round it. A locked piece on it holds the shelf
+  // in place, but not the other pieces along it: those are still arranged.
+  if (shelf.locked || lockingGroup(doc, shelf.id) !== null) return { ok: false, reason: 'shelf-locked' };
   const scope: LayoutScope = { kind: 'shelf', id: shelf.id };
   const { movable, lockedInScope } = movablePieces(doc, scope);
   if (movable.length === 0) return { ok: false, reason: 'nothing-to-arrange', lockedInScope };

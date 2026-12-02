@@ -1,4 +1,5 @@
 import { rect, sx, type Rect } from '@salon/geometry';
+import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { gateWallSmall } from '../src/fixtures';
 import { createRng } from '../src/rng';
@@ -249,6 +250,50 @@ describe('layoutRow fit failure', () => {
     const sideways = expectFailure(layoutRow([item('a', 50, 50)], [], rect(1, 0, 50, 400), options(32)));
     expect(sideways.overflowW).toBe(1);
     expect(sideways.unplaced).toEqual(['a']);
+  });
+
+  it('reports the whole shortfall when sizes are off the 1/8" grid (m1)', () => {
+    // Three pieces 10 1/16" wide at a 2" gap: 547 in plain sixteenths, in a zone 546 wide. On the
+    // 1/8" grid each piece after the first starts 1/16" later, so the row ends at 549: 3 short, not 1.
+    const items = [item('a', 161, 100), item('b', 161, 100), item('c', 161, 100)];
+    const zone = rect(0, 0, 546, 400);
+    const result = expectFailure(layoutRow(items, [], zone, options(32)));
+    expect(result).toMatchObject({ reason: 'overflow', overflowW: 3, overflowH: 0 });
+    expect(result.suggestion.zoneGrowth).toEqual({ w: 3, h: 0 });
+    expect(layoutRow(items, [], rect(0, 0, 546 + 2, 400), options(32)).ok).toBe(false);
+    expectOk(layoutRow(items, [], rect(0, 0, 546 + 3, 400), options(32)));
+  });
+
+  it('growing a clear zone by the reported zoneGrowth makes the same request fit (m1)', () => {
+    const scenario = fc.record({
+      items: fc
+        .array(fc.record({ w: fc.integer({ min: 1, max: 400 }), h: fc.integer({ min: 1, max: 400 }) }), { minLength: 1, maxLength: 8 })
+        .map((list) => list.map((it, i) => item(`i${i}`, it.w, it.h))),
+      zone: fc.record({ x: fc.integer({ min: -50, max: 50 }), y: fc.integer({ min: -50, max: 50 }), w: fc.integer({ min: 1, max: 1500 }), h: fc.integer({ min: 1, max: 500 }) }),
+      gap: fc.integer({ min: 0, max: 96 }),
+      quantum: fc.constantFrom(1, 2, 4),
+      rowAlign: fc.constantFrom('center' as const, 'top' as const, 'bottom' as const),
+      anchorY: fc.option(fc.integer({ min: -100, max: 600 }).map(sx), { nil: undefined }),
+    });
+    let failures = 0;
+    fc.assert(
+      fc.property(scenario, ({ items, zone, gap, quantum, rowAlign, anchorY }) => {
+        const opts = options(gap, { quantum: sx(quantum), rowAlign, ...(anchorY === undefined ? {} : { anchorY }) });
+        const result = layoutRow(items, [], rect(zone.x, zone.y, zone.w, zone.h), opts);
+        if (result.ok) return;
+        failures++;
+        expect(result.reason).toBe('overflow');
+        const growth = result.suggestion.zoneGrowth;
+        if (growth === null) throw new Error('Row always says how much bigger the zone has to be');
+        const { w, h } = growth;
+        expect(w + h).toBeGreaterThan(0);
+        const grown = rect(zone.x, zone.y, zone.w + w, zone.h + h);
+        const again = expectOk(layoutRow(items, [], grown, opts));
+        expect(validatePlacements(items, again.placements, [], grown, opts.gap)).toEqual([]);
+      }),
+      { numRuns: 1000, seed: 20261202 },
+    );
+    expect(failures).toBeGreaterThan(100);
   });
 });
 

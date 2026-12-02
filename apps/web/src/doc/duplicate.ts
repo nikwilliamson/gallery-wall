@@ -3,7 +3,7 @@
  * the copies' ids come out.
  */
 import { sx } from '@salon/geometry';
-import { groupOf, nextGroupName, orderTree, parentGroupId, selectionUnits, type OrderNode } from './groups';
+import { groupChain, groupOf, leafItemIds, nextGroupName, orderTree, selectionUnits, type OrderNode } from './groups';
 import { newGroupId, newItemId, type IdGenerator } from './ids';
 import { nextItemLabel } from './items';
 import { settleShelves, shelfChildren } from './shelves';
@@ -71,6 +71,10 @@ function withPositionRefOf(doc: WallDoc, originalId: string, copyId: string): Wa
  *
  * - An item: one copy, directly above it in the z-order. A copy of an item that is in a
  *   group joins the same group, so duplicating some members of a group grows the group.
+ * - Out of a locked group: a locked group is held as it is, so nothing is added to it. The
+ *   copy of something inside one (a member, or a nested group) goes into the nearest group
+ *   round it that no lock holds, or onto the wall, directly above the locked group's block
+ *   in the z-order; several such copies keep their order there. Like every copy it is unlocked.
  * - A group: a new group with a copy of every member, nested groups included, named
  *   `Group N` like any new group and sitting where its original sits (at wall level, or
  *   in the same parent). The copies are one block in the z-order, directly above the
@@ -146,6 +150,29 @@ export function duplicateItems(doc: WallDoc, ids: readonly string[], offset: Off
     return { id, last };
   };
 
+  /** The last thing put directly after each locked group this run copied out of: the next copy follows it. */
+  const tails = new Map<string, { item: ItemId; member: ItemId | GroupId }>();
+
+  /**
+   * Where the copy of the item or group `id` goes: the group it joins (null for the wall),
+   * the member it follows there, the item it goes above in the z-order (`fallback` unless
+   * it leaves a locked group), and where to note it for the next copy out of that group.
+   */
+  const homeOf = (id: ItemId | GroupId, fallback: ItemId): { parentId: GroupId | null; afterMember: string; afterItem: ItemId; exit: string | null } => {
+    const chain = groupChain(doc, id);
+    const held = chain.findIndex((group) => group.locked);
+    const locked = held === -1 ? undefined : chain[held];
+    if (locked === undefined) return { parentId: chain[chain.length - 1]?.id ?? null, afterMember: id, afterItem: fallback, exit: null };
+    const tail = tails.get(locked.id);
+    const leaves = leafItemIds(next, locked.id);
+    return {
+      parentId: chain[held - 1]?.id ?? null,
+      afterMember: tail?.member ?? locked.id,
+      afterItem: tail?.item ?? leaves[leaves.length - 1] ?? fallback,
+      exit: locked.id,
+    };
+  };
+
   /** The last item of a node's block, in the doc as it is now. */
   const topOf = (node: OrderNode): ItemId | null => {
     if (node.kind === 'item') return node.id;
@@ -163,19 +190,22 @@ export function duplicateItems(doc: WallDoc, ids: readonly string[], offset: Off
         if (node.kind === 'group') visit(node.children);
         continue;
       }
-      const parentId = parentGroupId(next, node.id);
       if (node.kind === 'item') {
-        const copyId = copyItem(node.id, parentId, node.id);
+        const home = homeOf(node.id, node.id);
+        const copyId = copyItem(node.id, home.parentId, home.afterItem);
         if (copyId === null) continue;
-        next = withMember(next, parentId, copyId, node.id);
+        next = withMember(next, home.parentId, copyId, home.afterMember);
+        if (home.exit !== null) tails.set(home.exit, { item: copyId, member: copyId });
         units.push(copyId);
         continue;
       }
       const top = topOf(node);
       if (top === null) continue;
-      const copy = copyGroup(node, parentId, top);
+      const home = homeOf(node.id, top);
+      const copy = copyGroup(node, home.parentId, home.afterItem);
       if (copy === null) continue;
-      next = withPositionRefOf(withMember(next, parentId, copy.id, node.id), node.id, copy.id);
+      next = withPositionRefOf(withMember(next, home.parentId, copy.id, home.afterMember), node.id, copy.id);
+      if (home.exit !== null) tails.set(home.exit, { item: copy.last, member: copy.id });
       units.push(copy.id);
     }
   };
@@ -186,10 +216,11 @@ export function duplicateItems(doc: WallDoc, ids: readonly string[], offset: Off
   for (const id of picked) {
     const item = doc.items[id as ItemId];
     if (item === undefined || doc.itemOrder.includes(item.id)) continue;
-    const parentId = parentGroupId(doc, item.id);
-    const copyId = copyItem(item.id, parentId, item.id);
+    const home = homeOf(item.id, item.id);
+    const copyId = copyItem(item.id, home.parentId, item.id);
     if (copyId === null) continue;
-    next = withMember(next, parentId, copyId, item.id);
+    next = withMember(next, home.parentId, copyId, home.afterMember);
+    if (home.exit !== null) tails.set(home.exit, { item: copyId, member: copyId });
     units.push(copyId);
   }
   // A copy that lands on a shelf belongs to it; nothing else changes, since nothing else moved.

@@ -15,6 +15,14 @@
  * group's old center where that is still valid (`recenterOnBox`, A-15), and saves the mode
  * and seed on the group, not the wall.
  *
+ * What a run remembers (m8). Only a whole-wall run writes the wall's `zone.lastMode`,
+ * `zone.seed` and `zone.gridGap`; a group run writes the group's mode and seed. A run on a
+ * selection is a one-off: it writes neither, so arranging two pieces never changes which
+ * layout the wall is on. Its seed is kept here, in the session, for as long as its result
+ * is the one on show, so Shuffle on the same pieces still steps through their own pool.
+ * The pool size Shuffle wraps on is likewise taken only from a result of the same kind of
+ * run on the same thing: the wall's from a wall run, a selection's from that selection's.
+ *
  * Shelves (LAYOUT-12): a shelf with pieces on it is one block, so the pieces go where the
  * shelf goes. A shelf run (`scope.kind === 'shelf'`) is Row along one shelf: it moves only
  * that shelf's pieces, saves the gap it used as the shelf's own (so the "use a smaller
@@ -30,7 +38,7 @@ import { describeEngineError, layoutCommitLabel, type LayoutGaps } from '../doc/
 import { itemName } from '../doc/items';
 import { selectLayoutArea } from '../doc/selectors';
 import { shelfOf } from '../doc/shelves';
-import { buildLayoutRequest, memberPlacements, recenterOnBox, type BuiltLayoutRequest, type LayoutScope, type RowAlign } from '../doc/toLayoutRequest';
+import { buildLayoutRequest, memberPlacements, movablePieces, recenterOnBox, type BuiltLayoutRequest, type LayoutScope, type RowAlign } from '../doc/toLayoutRequest';
 import type { LayoutMode, LayoutZone, Sx } from '../doc/types';
 import { isSuperseded, type LayoutJob, type LayoutOutcome } from '../worker/protocol';
 import type { DocStore } from './docStore';
@@ -100,6 +108,22 @@ export function createLayoutSession(deps: LayoutSessionDeps): LayoutSession {
   /** Counts runs, so a run that is no longer the newest leaves the panel's state alone. */
   let current = 0;
 
+  /**
+   * The run whose result the UI is showing: what kind of scope it had, on what, and the
+   * mode and seed it ended on. `revision` ties it to that result (`layout.revision`).
+   */
+  let shown: { readonly revision: number; readonly kind: LayoutScope['kind']; readonly key: string; readonly mode: LayoutMode; readonly seed: number } | null = null;
+
+  /** What a run is on, within its kind: the pieces a selection run would move, a group's or shelf's id, nothing for the wall. */
+  const keyOf = (scope: LayoutScope): string => {
+    if (scope.kind === 'wall') return '';
+    if (scope.kind !== 'selection') return scope.id;
+    return movablePieces(doc.getState().doc, scope)
+      .movable.map((unit) => unit.id)
+      .sort()
+      .join('\n');
+  };
+
   /** Whose inspector the run reports in: the group's or the shelf's. Undefined for a run on the wall. */
   const ownerOf = (scope: LayoutScope): LayoutRunOwner | undefined => (scope.kind === 'group' || scope.kind === 'shelf' ? scope.id : undefined);
 
@@ -137,6 +161,8 @@ export function createLayoutSession(deps: LayoutSessionDeps): LayoutSession {
         }
         return;
       }
+      // A run on a selection is a one-off: only a whole-wall run is what the wall remembers.
+      if (scope.kind !== 'wall') return;
       draft.zone.lastMode = mode;
       draft.zone.seed = seed;
       draft.zone.gridGap = gridGap;
@@ -150,11 +176,21 @@ export function createLayoutSession(deps: LayoutSessionDeps): LayoutSession {
       const groupId = ownerOf(scope);
       const tag = groupId === undefined ? {} : { groupId };
       const group = scope.kind !== 'group' ? undefined : groupOf(before.doc, scope.id);
-      // A shelf run is always the one Row: it keeps no seed.
-      const stored = scope.kind === 'shelf' ? { lastMode: null, seed: 0 } : scope.kind !== 'group' ? before.doc.zone : { lastMode: group?.layoutMode ?? null, seed: group?.layoutSeed ?? 0 };
-      // The pool size is the last result's, when that result was for the same wall or group.
+      const key = keyOf(scope);
+      // The result on show, when it came from a run of this kind on this same thing.
       const last = ui.getState().layout;
-      const poolSize = last.status === 'done' && last.summary.mode === 'salon' && last.summary.groupId === groupId ? last.summary.variants?.count : undefined;
+      const same = last.status === 'done' && shown !== null && shown.revision === last.revision && shown.kind === scope.kind && shown.key === key ? shown : null;
+      // A shelf run is always the one Row: it keeps no seed. A selection's is kept only here.
+      const stored =
+        scope.kind === 'shelf'
+          ? { lastMode: null, seed: 0 }
+          : scope.kind === 'selection'
+            ? { lastMode: same?.mode ?? null, seed: same?.seed ?? 0 }
+            : scope.kind === 'wall'
+              ? before.doc.zone
+              : { lastMode: group?.layoutMode ?? null, seed: group?.layoutSeed ?? 0 };
+      // The pool size is that result's: never one from another kind of run, whose pool is not this one.
+      const poolSize = same !== null && last.status === 'done' && last.summary.mode === 'salon' ? last.summary.variants?.count : undefined;
       const seed = seedFor(stored, mode, options.shuffle === true, poolSize);
       const fail = (failMode: LayoutMode, message: string): void => {
         ui.getState().setLayout({ status: 'error', mode: failMode, message, revision: doc.getState().revision, ...tag });
@@ -245,6 +281,7 @@ export function createLayoutSession(deps: LayoutSessionDeps): LayoutSession {
       const kept = result.variants === undefined ? seed : result.variants.index;
       commit(request, mode, kept, placements);
       const after = doc.getState();
+      shown = { revision: after.revision, kind: scope.kind, key, mode, seed: kept };
       // A group run leaves the selection as it is: the group, or whatever is picked inside it. So does a shelf run: the shelf.
       if (scope.kind === 'wall' || scope.kind === 'selection') ui.getState().setSelection(request.movable as SelectableId[]);
       ui.getState().setLayout({

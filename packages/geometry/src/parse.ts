@@ -18,7 +18,11 @@ const UNIT_FACTORS: ReadonlyMap<string, number> = new Map([
 
 const SX_PER_FOOT = SX_PER_INCH * 12;
 
-const MIXED_OR_FRACTION = /^(?:(\d+)[\s-]+)?(\d+)\s*\/\s*(\d+)/;
+// Between the whole number and the fraction: whitespace, or one hyphen with nothing round
+// it (`57-1/4`). A spaced hyphen (`5 - 1/2`) reads as a subtraction, so it is not accepted.
+const MIXED_OR_FRACTION = /^(?:(\d+)(?:\s+|-))?(\d+)\s*\/\s*(\d+)/;
+const LOOSE_HYPHEN = /^\d+\s*-[\s-]*\d+\s*\//;
+const LOOSE_HYPHEN_ERROR = 'Write a mixed number as 5 1/2 or 5-1/2, with no spaces around the hyphen';
 const DECIMAL = /^(?:\d+\.?\d*|\.\d+)/;
 const FEET_UNIT = /^(?:feet|foot|ft|')/;
 const INCH_UNIT_OR_NOTHING = /^(?:"|inches|inch|in)?$/;
@@ -28,6 +32,7 @@ type NumberRead = { ok: true; value: number; rest: string } | { ok: false; error
 /** Reads one unsigned number (mixed fraction, fraction or decimal) off the front of `s`. */
 function readNumber(s: string): NumberRead {
   const frac = MIXED_OR_FRACTION.exec(s);
+  if (!frac && LOOSE_HYPHEN.test(s)) return { ok: false, error: LOOSE_HYPHEN_ERROR };
   if (frac) {
     const denominator = Number(frac[3]);
     if (denominator === 0) return { ok: false, error: 'A fraction cannot have a zero denominator' };
