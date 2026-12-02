@@ -58,7 +58,8 @@ const ItemGroup = memo(function ItemGroup({
       data-dimmed={dimmed ? 'true' : undefined}
       data-rotation={item.rotation}
       opacity={dimmed ? theme.outsideGroupOpacity : undefined}
-      filter={`url(#${pieceShadowId(item.rect)})`}
+      // A shelf casts its shadow from inside (ShelfView), so its label stays crisp.
+      filter={item.type === 'shelf' ? undefined : `url(#${pieceShadowId(item.rect)})`}
       cursor={interactive ? (item.locked || pinned ? 'default' : 'move') : undefined}
     >
       <title>{itemName(item)}</title>
@@ -70,7 +71,7 @@ const ItemGroup = memo(function ItemGroup({
 /**
  * Gallery items (UX-2 layer 5), back to front in the order given (`itemOrder`). Each item's
  * group carries `data-id`, `data-kind="item"` and `data-type` for hit-testing, and casts
- * the piece shadow (`pieceShadowId`). On top of them all, one outline per colliding
+ * the piece shadow (`pieceShadowId`; a shelf casts it from inside, see `ShelfView`). On top of them all, one outline per colliding
  * item: solid red for an overlap, dashed amber for too close (A-8).
  * The outline is the item's bounding box, which is what collides whatever its shape (A-23).
  */
