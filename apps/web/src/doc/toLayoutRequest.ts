@@ -4,7 +4,8 @@
  * The engine arranges the movable pieces inside the layout area: the wall inset by the edge
  * margin and by keep-out trim. Everything else on the wall is an obstacle: doors, windows
  * and fixtures with the fixture clearance, trim with the edge margin, and every gallery
- * piece that is staying where it is (locked, or outside the selection) with the gap in use.
+ * piece that is staying where it is (locked, or outside the selection) with the gap in use
+ * and the role 'piece', which lets Salon compose the arrangement with it.
  * Those are the same distances the collision warnings use (`doc/collisions.ts`), so a
  * layout the engine accepts shows no warning as long as the gap is at least the wall's
  * minimum gap.
@@ -66,7 +67,7 @@ import { areaRuns, intersection, skippedOverlapping, usableAreas, type AreaRun }
 import { selectArrangeArea, selectClearAreas, selectKeepOuts } from './selectors';
 import { shelfChildren, shelfOf, withCarried } from './shelves';
 import { gapFromTv } from './tv';
-import type { AreaId, GroupId, ItemId, LayoutMode, Rect, Sx, WallDoc } from './types';
+import type { AreaId, GalleryItem, GroupId, ItemId, LayoutMode, Rect, Sx, WallDoc } from './types';
 
 export type LayoutScope =
   | { readonly kind: 'wall' }
@@ -231,6 +232,17 @@ export function blockOf(doc: WallDoc, unit: Unit): LayoutBlock {
   return { id: unit.id, rect: union(members.map((member) => member.rect)) ?? unit.rect, members: members.map((member) => member.id) };
 }
 
+/**
+ * A gallery piece that stays where it is in this run, as the engine sees it: an obstacle at
+ * `clearance` with the role 'piece', so Salon composes the arrangement with it (around it, or
+ * beside it sharing its lines) instead of only avoiding it. Every staying piece counts, locked
+ * or merely outside the run's scope: either way it is on the wall next to what the run places,
+ * and the two will be seen as one group.
+ */
+function stayingPiece(item: GalleryItem, clearance: Sx): Obstacle {
+  return { id: item.id, rect: item.rect, clearance, role: 'piece' };
+}
+
 /** The keep-outs (doors, windows, fixtures, trim) and the keep-clear areas: what is on the wall whichever way a run is scoped. */
 function wallObstacles(doc: WallDoc): Obstacle[] {
   const obstacles: Obstacle[] = selectKeepOuts(doc).map((o) => ({ id: o.id, rect: o.rect, clearance: o.clearance }));
@@ -264,8 +276,7 @@ function buildShelfRequest(doc: WallDoc, shelfId: ItemId, options: LayoutRequest
     if (moving.has(item.id) || item.id === shelf.id) continue;
     // A locked piece on the same shelf keeps the shelf's gap; anything else, the wall's too.
     const base = item.parentId === shelf.id ? gap : sx(Math.max(gap, doc.constraints.minGap));
-    const clearance = item.type === 'tv' ? gapFromTv(base) : base;
-    obstacles.push({ id: item.id, rect: item.rect, clearance });
+    obstacles.push(stayingPiece(item, item.type === 'tv' ? gapFromTv(base) : base));
   }
   const opts: LayoutOptions = {
     mode: 'row',
@@ -337,7 +348,7 @@ export function buildLayoutRequest(doc: WallDoc, scope: LayoutScope, options: La
   const moving = new Set<string>(movable.flatMap((block) => block.members));
   const obstacles = wallObstacles(doc);
   for (const item of itemList(doc)) {
-    if (!moving.has(item.id)) obstacles.push({ id: item.id, rect: item.rect, clearance: item.type === 'tv' ? gapFromTv(stayGap) : stayGap });
+    if (!moving.has(item.id)) obstacles.push(stayingPiece(item, item.type === 'tv' ? gapFromTv(stayGap) : stayGap));
   }
 
   const opts: LayoutOptions = {

@@ -23,6 +23,10 @@ export const item = (id: string, w: number, h: number): LayoutItem => ({ id, w: 
 export const obstacle = (id: string, r: Rect, clearance = 0): Obstacle => ({ id, rect: r, clearance: sx(clearance) });
 /** An empty stretch of wall to keep clear: an obstacle with the 'void' role. */
 export const voidArea = (id: string, r: Rect, clearance = 0): Obstacle => ({ ...obstacle(id, r, clearance), role: 'void' });
+/** A gallery piece that stays where it is: an obstacle with the 'piece' role. */
+export const piece = (id: string, r: Rect, clearance = 0): Obstacle => ({ ...obstacle(id, r, clearance), role: 'piece' });
+/** The obstacles without their roles: the same wall as Salon saw it before roles were read. */
+export const withoutRoles = (obstacles: readonly Obstacle[]): Obstacle[] => obstacles.map((o) => ({ id: o.id, rect: o.rect, clearance: o.clearance }));
 
 /** A 100" x 100" zone at the origin: round numbers for hand-checked cases. */
 export const SQUARE = rect(0, 0, 100 * IN, 100 * IN);

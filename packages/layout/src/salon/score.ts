@@ -33,30 +33,99 @@
  *  - gaps: of the facing neighbours within three gaps, the share at exactly
  *    the gap.
  *
+ * Beside a staying piece there are two more, `relation` and `together`, and
+ * several of the terms above are taken on the piece and the frames as one: see
+ * `scoreLayout`.
+ *
  * Floats are fine here: the score only orders layouts that are already valid.
  */
-import { boundsOf, clamp, grow, overlapArea, right, top, type Box } from './box';
-import type { Env, Plan } from './plan';
+import { boundsOf, clamp, grow, overlapArea, right, separation, top, type Box } from './box';
+import type { Env, Fixture, Plan } from './plan';
 import { evenness, mirror as mirrorOf, structure as structureOf, tidiness } from './shape';
-import { HEIGHT_REACH, HELD_SLACK, STRAGGLER_SIDES, ASPECT_FORCED, ASPECT_RANGE, GAPS_NEAR, SCORE_WEIGHTS, STRUCTURE_CUTS } from './tuning';
+import {
+  HEIGHT_REACH,
+  HELD_SLACK,
+  STRAGGLER_SIDES,
+  ASPECT_FORCED,
+  ASPECT_RANGE,
+  BESIDE_OUTLINE_DEPTH,
+  BESIDE_WEIGHTS,
+  GAPS_NEAR,
+  RELATION_REACH,
+  SCORE_WEIGHTS,
+  STRUCTURE_CUTS,
+} from './tuning';
 
+/** The terms every layout is scored on. */
 export type ScoreTerm = keyof typeof SCORE_WEIGHTS;
-export type Score = { readonly [K in ScoreTerm]: number } & { readonly total: number };
+/** Those and `relation` and `together`, which only a layout beside a staying piece is scored on (1 for the others). */
+export type Score = { readonly [K in keyof typeof BESIDE_WEIGHTS]: number } & { readonly total: number };
 
 export const SCORE_TERMS = Object.keys(SCORE_WEIGHTS) as ScoreTerm[];
+const BESIDE_TERMS = Object.keys(BESIDE_WEIGHTS) as Array<keyof typeof BESIDE_WEIGHTS>;
 
 const unit = (v: number): number => clamp(v, 0, 1);
 /** `a / b`, with a zero-size denominator treated as one sixteenth. */
 const over = (a: number, b: number): number => a / Math.max(1, b);
 
-function weighted(parts: { readonly [K in ScoreTerm]: number }): Score {
+/** The weighted mean of the parts: over `SCORE_WEIGHTS`, or beside a piece over `BESIDE_WEIGHTS`. */
+function weighted(parts: Omit<Score, 'total'>, beside = false): Score {
   let sum = 0;
   let weights = 0;
-  for (const k of SCORE_TERMS) {
-    sum += SCORE_WEIGHTS[k] * parts[k];
-    weights += SCORE_WEIGHTS[k];
+  if (beside) {
+    for (const k of BESIDE_TERMS) {
+      sum += BESIDE_WEIGHTS[k] * parts[k];
+      weights += BESIDE_WEIGHTS[k];
+    }
+  } else {
+    for (const k of SCORE_TERMS) {
+      sum += SCORE_WEIGHTS[k] * parts[k];
+      weights += SCORE_WEIGHTS[k];
+    }
   }
   return { ...parts, total: sum / weights };
+}
+
+/**
+ * The share of frame area in the largest group of frames that hold together: two frames are in one
+ * group when they are no further apart than `reach`. 1 for a single cluster.
+ */
+export function together(frames: readonly Box[], reach: number): number {
+  const n = frames.length;
+  const group = frames.map((_, i) => i);
+  const root = (i: number): number => {
+    while (group[i] !== i) i = group[i] = group[group[i]!]!;
+    return i;
+  };
+  for (let i = 0; i < n; i++) {
+    for (let j = i + 1; j < n; j++) if (separation(frames[i]!, frames[j]!) <= reach) group[root(i)] = root(j);
+  }
+  const area = new Map<number, number>();
+  let total = 0;
+  for (let i = 0; i < n; i++) {
+    const a = frames[i]!.w * frames[i]!.h;
+    total += a;
+    area.set(root(i), (area.get(root(i)) ?? 0) + a);
+  }
+  return total === 0 ? 1 : Math.max(...area.values()) / total;
+}
+
+/**
+ * Beside a piece: whether the frames beside it (not above or below it) stand against it and share a
+ * line with it. 1 when the nearest is at exactly its clearance and their block's bottom, middle or
+ * top is on the piece's, each falling to nothing at `RELATION_REACH` gaps off. 0 with no frame beside
+ * the piece.
+ */
+export function relation(frames: readonly Box[], piece: Fixture, side: -1 | 1, gap: number): number {
+  const p = piece.box;
+  const k = grow(p, piece.clearance);
+  const beside = frames.filter((b) => (side > 0 ? b.x >= right(k) : right(b) <= k.x));
+  const bb = boundsOf(beside);
+  if (bb === null) return 0;
+  const reach = Math.max(1, RELATION_REACH * gap);
+  const off = side > 0 ? bb.x - right(k) : k.x - right(bb);
+  const line = Math.min(Math.abs(bb.y - p.y), Math.abs(top(bb) - top(p)), Math.abs(2 * bb.y + bb.h - 2 * p.y - p.h) / 2);
+  return unit(1 - off / reach) * unit(1 - line / reach);
 }
 
 const PERFECT: Score = weighted({
@@ -76,11 +145,24 @@ const PERFECT: Score = weighted({
   balance: 1,
   alignment: 1,
   gaps: 1,
+  relation: 1,
+  together: 1,
 });
 
-/** Scores the frames of one layout. Fewer than two frames is a perfect score: there is nothing to judge. */
+/**
+ * Scores the frames of one layout. Fewer than two frames is a perfect score: there is nothing to judge.
+ *
+ * Beside a staying piece (plan mode 'beside') the piece and the frames are one composition, so the
+ * bounding box is theirs together: fill, outline, edge, height and aspect see the piece as part of
+ * the shape (its keep-out covers the rim the way a TV's does in a centerpiece plan). `center` is that
+ * box against the zone's middle, `balance` its mass (the piece's included) against its own middle,
+ * `anchor` and `mirror` are 1 (the piece is the anchor; there is one side), `relation` scores
+ * the frames beside the piece standing against it and sharing its line, and `together` the frames
+ * holding together as one group without the piece's help.
+ */
 export function scoreLayout(frames: readonly Box[], env: Env, plan: Plan): Score {
-  const bb = boundsOf(frames);
+  const piece = plan.mode === 'beside' ? plan.center : null;
+  const bb = boundsOf(piece === null ? frames : [...frames, piece.box]);
   if (bb === null || frames.length < 2) return PERFECT;
   const { gap, q } = env;
   const bx1 = right(bb);
@@ -191,16 +273,23 @@ export function scoreLayout(frames: readonly Box[], env: Env, plan: Plan): Score
   const alignment = sharedEdges / (4 * n);
   const edge = (unit(over(onL, bb.h)) + unit(over(onR, bb.h)) + unit(over(onB, bb.w)) + unit(over(onT, bb.w))) / 4;
   const gaps = exact + loose === 0 ? 1 : exact / (exact + loose);
-  const balance = unit(1 - over(Math.abs(over(mx, area) - plan.axisX), bb.w / 4));
+  let balance = unit(1 - over(Math.abs(over(mx, area) - plan.axisX), bb.w / 4));
   const height = unit(1 - over(Math.abs(bb.y + bb.h / 2 - plan.anchorY), env.zone.h * HEIGHT_REACH));
 
-  const centerpiece = plan.center !== null;
-  const center = centerpiece
+  const centerpiece = plan.mode === 'centerpiece';
+  let center = centerpiece
     ? unit(1 - over(Math.abs(plan.axisX - bb.x - (bx1 - plan.axisX)), bb.w))
     : unit(1 - over(Math.abs(bb.x + bb.w / 2 - plan.axisX), plan.region.w / 4));
-  // With several frames of the largest size, the one nearest the middle is the anchor.
+  if (piece !== null) {
+    const p = piece.box;
+    const pieceArea = p.w * p.h;
+    const middle = bb.x + bb.w / 2;
+    balance = unit(1 - over(Math.abs(over(mx + pieceArea * (p.x + p.w / 2), area + pieceArea) - middle), bb.w / 4));
+    center = unit(1 - over(Math.abs(middle - (env.zone.x + env.zone.w / 2)), env.zone.w / 4));
+  }
+  // With several frames of the largest size, the one nearest the middle is the anchor. Around or beside a piece, the piece is.
   let anchor = 1;
-  if (!centerpiece) {
+  if (plan.center === null) {
     const most = largest.w * largest.h;
     anchor = 0;
     for (const b of frames) {
@@ -215,13 +304,20 @@ export function scoreLayout(frames: readonly Box[], env: Env, plan: Plan): Score
   // Too tall is excused only when the cluster could not have been wider, and too wide only when it could not have been taller.
   const ratio = over(bb.w, bb.h);
   const [lo, hi] = ASPECT_RANGE;
+  const proportion = (r: number): number => unit(1 - Math.abs(Math.log2(r / clamp(r, lo, hi))));
   const forced =
     centerpiece ||
-    (ratio < lo && bb.w >= ASPECT_FORCED * plan.region.w) ||
-    (ratio > hi && bb.h >= ASPECT_FORCED * plan.region.h);
-  const aspect = forced ? 1 : unit(1 - Math.abs(Math.log2(ratio / clamp(ratio, lo, hi))));
+    (piece === null && ratio < lo && bb.w >= ASPECT_FORCED * plan.region.w) ||
+    (piece === null && ratio > hi && bb.h >= ASPECT_FORCED * plan.region.h);
+  let aspect = forced ? 1 : proportion(ratio);
+  if (piece !== null) {
+    // Beside a piece the frames' own block is judged too: a tower beside a wide TV makes a fine rectangle with it, but is still a tower.
+    const own = boundsOf(frames)!;
+    aspect = Math.min(aspect, proportion(over(own.w, own.h)));
+  }
 
-  const outline = evenness(frames, covers, bb);
+  // Beside a piece the outline is the piece's and the frames' together; how deep the space left above or beside the piece goes counts further.
+  const outline = piece === null ? evenness(frames, covers, bb) : evenness(frames, covers, bb, BESIDE_OUTLINE_DEPTH);
   // Around a centerpiece the left block, the right block and the rest are judged as three clusters.
   let structure = structureOf(frames, bb, STRUCTURE_CUTS);
   if (plan.center !== null) {
@@ -235,11 +331,18 @@ export function scoreLayout(frames: readonly Box[], env: Env, plan: Plan): Score
       if (g.length > 0) structure += over(part, area) * structureOf(g, boundsOf(g)!, STRUCTURE_CUTS);
     }
   }
-  const mirror = plan.center === null ? 1 : mirrorOf(frames, plan.center.box);
+  const mirror = !centerpiece || plan.center === null ? 1 : mirrorOf(frames, plan.center.box);
 
   const clear = 1 - unit(wrapped);
 
   const tidy = tidiness(frames, gap, q);
 
-  return weighted({ fill, clear, tidy, outline, structure, mirror, edge, attached, straggler, height, anchor, center, aspect, balance, alignment, gaps });
+  const related = piece === null ? 1 : relation(frames, piece, plan.side!, gap);
+  // Frames above the piece and frames beside it that do not meet read as two groups, whatever the piece does between them.
+  const whole = piece === null ? 1 : together(frames, gap + HELD_SLACK * gap + q);
+
+  return weighted(
+    { fill, clear, tidy, outline, structure, mirror, edge, attached, straggler, height, anchor, center, aspect, balance, alignment, gaps, relation: related, together: whole },
+    piece !== null,
+  );
 }

@@ -20,7 +20,8 @@
  *  - `wasteOf` is the cost: the empty area beside frames narrower than their
  *    band, plus what each band falls short of the longest. Around a centerpiece
  *    it also charges for unequal sides, and for a row above that is not as wide
- *    as what it sits on.
+ *    as what it sits on. Beside a piece (columns on one side of it) the same
+ *    against the shape's own targets, without the sides (`besideWaste`).
  *
  * Everything here is in "band space": a band is a column, `w` runs across it
  * and `h` along it. Rows are the same thing with every frame's width and
@@ -69,6 +70,20 @@ export interface Band extends Measure {
 /** Where a band sits: -1 left of the centerpiece, 1 right of it, 0 when there is none, 'top' for the row above it. */
 export type BinRole = -1 | 0 | 1 | 'top';
 
+/**
+ * Columns on one side of a staying piece, with a row above it. Two shapes, both a rectangle with the
+ * piece in one bottom corner:
+ *  - over: the columns stand on the piece's bottom line and end a gap under the row, and the row
+ *    runs over the piece and the columns alike;
+ *  - beside: the columns stand on the piece's bottom line and end level with the row's top, and the
+ *    row runs from the piece's far edge to a gap short of the columns.
+ */
+export interface Beside {
+  readonly over: boolean;
+  /** The piece's clearance. */
+  readonly clearance: number;
+}
+
 export interface Problem {
   /** Frame sizes for the bands, and the same frames flipped for the row above a centerpiece. */
   readonly sizes: readonly Size[];
@@ -76,15 +91,20 @@ export interface Problem {
   readonly bins: readonly BinRole[];
   readonly gap: number;
   readonly q: number;
-  /** Width of the centerpiece's keep-out less one gap, 0 without one. */
+  /**
+   * Width of the centerpiece's keep-out less one gap, 0 without one: what it adds to the bands' width.
+   * Beside a piece, the piece's width plus its clearance (its far side has no band).
+   */
   readonly centerW: number;
-  /** Height the side columns should reach: a short centerpiece's own height, else 0. */
+  /** Height the side columns should reach: a short centerpiece's (or piece's) own height, else 0. */
   readonly centerH: number;
   /** The most the bands may take up across and along; more is charged as overflow. */
   readonly maxW: number;
   readonly maxH: number;
   /** Height free above a short centerpiece: the tallest frame the row above can take. */
   readonly roomAbove: number;
+  /** Beside a staying piece: the columns are on one side of it, and `wasteOf` is `besideWaste`. Left out elsewhere. */
+  readonly beside?: Beside;
   /** What a sixteenth of the row above being too long or too short costs: the mean frame height plus a gap. */
   readonly rowH: number;
   /** Per frame, its twin (a frame of exactly the same size that belongs on the other side of a centerpiece), or -1. */
@@ -148,6 +168,7 @@ export function shelve(sizes: readonly Size[], ids: readonly number[], gap: numb
  * `binOf` says which bin each frame is in; it is only read around a centerpiece.
  */
 export function wasteOf(p: Problem, bands: readonly Measure[], binOf: readonly number[]): number {
+  if (p.beside !== undefined) return besideWaste(p, p.beside, bands);
   const { gap } = p;
   let waste = 0;
   // The longest band, how many bands there are and their summed length: the shortfall comes from these.
@@ -176,6 +197,42 @@ export function wasteOf(p: Problem, bands: readonly Measure[], binOf: readonly n
     // A row above is as long as everything under it, or failing that as long as the centerpiece.
     const off = Math.min(Math.abs(across - gap - topBand.h), Math.abs(p.centerW + gap - topBand.h));
     waste += SLACK_COST * ((topBand.w + gap) * (topBand.h + gap) - topBand.used) + TOP_SPAN_COST * off * p.rowH;
+    waste += OVERFLOW_COST * Math.max(0, topBand.w - p.roomAbove, topBand.h - p.maxW);
+  }
+  return waste + OVERFLOW_COST * (Math.max(0, across - gap - p.maxW) + Math.max(0, long - p.maxH));
+}
+
+/**
+ * Beside a piece (`Beside`): the same charges as around a centerpiece, against the shape's own
+ * targets and with nothing to mirror. The columns should be as long as the piece plus its clearance
+ * less a gap (under a row that runs over them) or plus its clearance and the row's height (beside
+ * the row); the row as long as everything under it, or as the piece and its clearance less a gap.
+ * `centerH` is the piece's height and `centerW` its width plus its clearance.
+ */
+export function besideWaste(p: Problem, shape: Beside, bands: readonly Measure[]): number {
+  const { gap } = p;
+  let topBand: Measure | null = null;
+  for (let b = 0; b < bands.length; b++) if (p.bins[b] === 'top') topBand = bands[b]!;
+  // Without a row (the piece is too tall for one) the columns are as long as the piece.
+  const target = topBand === null ? p.centerH : p.centerH + shape.clearance + (shape.over ? -gap : topBand.w);
+  let waste = 0;
+  let long = target;
+  let columns = 1;
+  let total = target;
+  let across = p.centerW;
+  for (let b = 0; b < bands.length; b++) {
+    const band = bands[b]!;
+    if (p.bins[b] === 'top') continue;
+    waste += SLACK_COST * ((band.w + gap) * (band.h + gap) - band.used);
+    if (band.h > long) long = band.h;
+    total += band.h;
+    columns++;
+    across += band.w + gap;
+  }
+  waste += (SIDE_SHORT_COST * (long * columns - total) * (across - p.centerW)) / columns;
+  if (topBand !== null) {
+    const length = shape.over ? across - gap : p.centerW - gap;
+    waste += SLACK_COST * ((topBand.w + gap) * (topBand.h + gap) - topBand.used) + TOP_SPAN_COST * Math.abs(length - topBand.h) * p.rowH;
     waste += OVERFLOW_COST * Math.max(0, topBand.w - p.roomAbove, topBand.h - p.maxW);
   }
   return waste + OVERFLOW_COST * (Math.max(0, across - gap - p.maxW) + Math.max(0, long - p.maxH));

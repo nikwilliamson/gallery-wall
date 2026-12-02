@@ -11,7 +11,10 @@ import {
   salonDoorLeft,
   salonDoorMid,
   salonExtraWalls,
+  salonLockedFrame,
   salonNarrow,
+  salonPieceCentered,
+  salonPieceWalls,
   salonSofa,
   salonSwitch,
   salonTv,
@@ -21,11 +24,11 @@ import {
   type LayoutFixture,
   type LayoutResult,
 } from '../src';
-import { boundsOf, inside, right, separation, top, type Box } from '../src/salon/box';
+import { boundsOf, grow, inside, right, separation, top, type Box } from '../src/salon/box';
 import { canonicalKey } from '../src/salon/canonical';
 import { buildPool } from '../src/salon/pool';
-import { scoreLayout, type Score } from '../src/salon/score';
-import { framesOf, GAP, IN, nearestAtGap, planOf, salonOpts, type Frame } from './salon.helpers';
+import { scoreLayout, together, type Score } from '../src/salon/score';
+import { framesOf, GAP, IN, nearestAtGap, planOf, salonOpts, withoutRoles, type Frame } from './salon.helpers';
 
 const ALL_SEEDS = Array.from({ length: 16 }, (_, i) => i);
 const TOP_SEEDS = [0, 1, 2, 3, 4];
@@ -291,10 +294,83 @@ describe.each(salonExtraWalls.map((f) => [f.name, f] as const))('salon-r3, a wal
       const { frames } = layout(fixture, seed);
       const bb = boundsOf(frames)!;
       expect(inside(bb, plan.region)).toBe(true);
-      expect(Math.abs(bb.x + bb.w / 2 - plan.axisX)).toBeLessThanOrEqual(IN);
+      // salon-locked: the locked 30x40 is a staying piece, and the cluster now stands beside it (asserted in the
+      // salon-locked block below) instead of on the axis of the clear wall beside it. The other three walls have no piece.
+      if (plan.mode === 'region') expect(Math.abs(bb.x + bb.w / 2 - plan.axisX)).toBeLessThanOrEqual(IN);
+      else expect(fixture).toBe(salonLockedFrame);
       expect(nearestAtGap(frames, GAP)).toBe(1);
       expect(score(fixture, seed).fill).toBeGreaterThanOrEqual(0.75);
       expect(score(fixture, seed).straggler).toBeGreaterThanOrEqual(0.85);
     }
   });
+});
+
+describe('salon-locked: a staying piece the TV wall already built around lays out as before', () => {
+  it('the TV wall, its TV now a piece, gives exactly what it gave as a plain obstacle, every seed', () => {
+    const plain = withoutRoles(salonTv.obstacles);
+    for (const seed of ALL_SEEDS) expect(run(salonTv, seed)).toEqual(distribute(salonTv.items, plain, salonTv.zone, salonOpts(seed)));
+  });
+});
+
+describe.each([salonLockedFrame, ...salonPieceWalls].map((f) => [f.name, f] as const))('salon-locked, a wall with a staying piece: %s', (_name, fixture) => {
+  const { items, obstacles, zone } = fixture;
+
+  it('every seed succeeds, passes the validator, sits on the grid and repeats exactly', () => {
+    for (const seed of ALL_SEEDS) {
+      const result = run(fixture, seed);
+      expect(result.ok).toBe(true);
+      if (!result.ok) continue;
+      expect(validatePlacements(items, result.placements, obstacles, zone, GAP)).toEqual([]);
+      for (const p of result.placements) expect([p.x % 2, p.y % 2]).toEqual([0, 0]);
+      expect(distribute(items, obstacles, zone, salonOpts(seed))).toEqual(result);
+    }
+  });
+
+  const { plan } = planOf(fixture);
+  if (plan.mode === 'beside') {
+    const piece = plan.center!;
+    const keepOut = grow(piece.box, piece.clearance);
+    const side = plan.side!;
+    const besideOf = (frames: readonly Frame[]): Frame[] => frames.filter((b) => (side > 0 ? b.x >= right(keepOut) : right(b) <= keepOut.x));
+
+    it('beside: in the top five the frames stand against the piece at its clearance, none on its far side, each with a neighbour at the gap', () => {
+      for (const seed of TOP_SEEDS) {
+        const { frames } = layout(fixture, seed);
+        const bb = boundsOf(besideOf(frames))!;
+        expect(side > 0 ? bb.x - right(keepOut) : keepOut.x - right(bb)).toBe(0);
+        expect(frames.filter((b) => (side > 0 ? right(b) <= keepOut.x : b.x >= right(keepOut)))).toEqual([]);
+        expect(nearestAtGap(frames, GAP)).toBe(1);
+      }
+    });
+
+    it('beside: seed 0 shares the piece\'s bottom, middle or top line, holds together, and goes no lower than the piece', () => {
+      const { frames } = layout(fixture, 0);
+      const bb = boundsOf(besideOf(frames))!;
+      const p = piece.box;
+      expect(bb.y === p.y || top(bb) === top(p) || 2 * bb.y + bb.h === 2 * p.y + p.h).toBe(true);
+      expect(together(frames, 2 * GAP + 2)).toBe(1);
+      for (const f of frames) expect(f.y).toBeGreaterThanOrEqual(p.y);
+    });
+
+    it('beside: seed 0 is no longer at the far end of the stretch beside the piece', () => {
+      // Before salon-locked the cluster was centered in that stretch, its near edge well clear of the piece.
+      const before = distribute(items, withoutRoles(obstacles), zone, salonOpts(0));
+      expect(before.ok).toBe(true);
+      if (!before.ok) return;
+      const was = boundsOf(besideOf(framesOf(items, before.placements)))!;
+      const now = boundsOf(besideOf(layout(fixture, 0).frames))!;
+      const gapTo = (b: Box): number => (side > 0 ? b.x - right(keepOut) : keepOut.x - right(b));
+      expect(gapTo(was)).toBeGreaterThan(gapTo(now));
+    });
+  } else {
+    it('centerpiece: frames on both sides of the piece in every layout of the top five', () => {
+      expect(fixture).toBe(salonPieceCentered);
+      const c = plan.center!.box;
+      for (const seed of TOP_SEEDS) {
+        const { frames } = layout(fixture, seed);
+        expect(frames.some((f) => right(f) <= c.x)).toBe(true);
+        expect(frames.some((f) => f.x >= right(c))).toBe(true);
+      }
+    });
+  }
 });

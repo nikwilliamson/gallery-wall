@@ -135,8 +135,8 @@ describe('row along the shelf (LAYOUT-12)', () => {
     expect(request.zone).toEqual(rect(inches(50), inches(40), inches(36), inches(44)));
     expect(request.opts).toEqual({ mode: 'row', gap: inches(2), rowAlign: 'bottom', anchorY: inches(40), seed: 0, quantum: 2 });
     expect(request.minItemGap).toBe(inches(2));
-    // The shelf is not in the way of its own pieces; the loose frame is, at the wall's gap.
-    expect(request.obstacles).toEqual([{ id: 'loose', rect: rectOf(doc, 'loose'), clearance: inches(2) }]);
+    // The shelf is not in the way of its own pieces; the loose frame is, at the wall's gap, as a staying piece.
+    expect(request.obstacles).toEqual([{ id: 'loose', rect: rectOf(doc, 'loose'), clearance: inches(2), role: 'piece' }]);
     expect(request.blocks.map((block) => block.members)).toEqual([['a'], ['b'], ['c']]);
     expect(request.groupBox).toBeNull();
   });

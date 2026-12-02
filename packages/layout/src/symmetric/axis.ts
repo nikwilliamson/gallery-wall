@@ -32,7 +32,7 @@
  */
 import type { LayoutItem } from '../types';
 import { clearRects, grow, overlapArea, type Box } from '../salon/box';
-import { choosePlan, regionValue, type Env, type Fixture } from '../salon/plan';
+import { basePlan, regionValue, type Env, type Fixture } from '../salon/plan';
 import type { Pairing } from './pairing';
 import { MAX_REGION_BLOCKS, REGION_AT_EDGE, REGION_CANDIDATES } from './tuning';
 
@@ -93,7 +93,8 @@ export function axisCandidates(env: Env, items: readonly LayoutItem[], lattice: 
     if (!out.some(same)) out.push({ a2, region, center });
   };
 
-  const plan = choosePlan(env, items);
+  // The plan without Salon's rules for staying pieces: Symmetric mirrors about an axis, never stands beside a piece.
+  const plan = basePlan(env, items);
   add(plan.axisX, plan.region, plan.center);
 
   const maxW = items.reduce((m, it) => Math.max(m, it.w), 0);

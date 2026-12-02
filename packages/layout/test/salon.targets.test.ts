@@ -127,3 +127,28 @@ describe('centerTargets', () => {
     expect(centerTargets(env, center, 50 * IN, 1e9, 10 * IN, frames)).toHaveLength(1);
   });
 });
+
+describe('centerTargets beside a piece', () => {
+  // A 30" x 20" piece near the left of the zone, its middle under the anchor height, 2" clearance.
+  const box = rect(10 * IN, 40 * IN, 30 * IN, 20 * IN);
+  const center: Fixture = { id: 'p', box, clearance: 32, large: true, void: false, piece: true };
+  const env = envOf([obstacle('p', box, 32)]);
+  const frames = [item('a', 20 * IN, 20 * IN), item('b', 20 * IN, 20 * IN), item('c', 20 * IN, 20 * IN), item('d', 8 * IN, 8 * IN)];
+
+  it('has one column, on the open side only, and the band over the piece when it hangs low', () => {
+    const [side, band] = centerTargets(env, center, 57 * IN, 1e9, 20 * IN, frames, 1);
+    // From the keep-out's left edge to one 20" column past its right edge.
+    expect(side).toMatchObject({ x: 10 * IN - 32, w: 30 * IN + 64 + 20 * IN });
+    expect(band).toMatchObject({ x: 10 * IN, w: 30 * IN });
+    const [left] = centerTargets(env, center, 57 * IN, 1e9, 20 * IN, frames, -1);
+    // On the left there are only 8" between the zone's edge and the keep-out.
+    expect(left).toMatchObject({ x: 0, w: 10 * IN - 32 + 30 * IN + 64 });
+  });
+
+  it('no band over a piece at eye level, and a box about the anchor when the column holds everything', () => {
+    expect(centerTargets(env, center, 45 * IN, 1e9, 20 * IN, frames, 1)).toHaveLength(1);
+    const [side] = centerTargets(env, center, 50 * IN, 10 * IN * 22 * IN, 22 * IN, frames, 1);
+    expect(side!.h).toBe(10 * IN);
+  });
+});
+

@@ -19,6 +19,8 @@
  * (not a door), a second box is added: a band above the obstacle, as wide as the
  * obstacle and as tall as the tallest left-over frame that fits there. Nothing is planned below a centerpiece:
  * under a TV there is furniture.
+ *
+ * Beside a staying piece: the same boxes with the column on the open side only.
  */
 import type { LayoutItem } from '../types';
 import { ceilQ, clamp, floorQ, grow, right, roundQ, top, type Box } from './box';
@@ -58,7 +60,8 @@ export function regionTarget(env: Env, plan: Plan, need: number, aspect: number)
 /**
  * Centerpiece plan: the side box first, then the band above it if one is needed.
  * `side` is the width of the column on each side; `bySize` are the frames,
- * largest area first.
+ * largest area first. Beside a piece (`facing` -1 or 1) there is one column, on
+ * that side only, and the band above runs over the piece the same way.
  */
 export function centerTargets(
   env: Env,
@@ -67,25 +70,32 @@ export function centerTargets(
   need: number,
   side: number,
   bySize: readonly LayoutItem[],
+  facing: -1 | 0 | 1 = 0,
 ): Box[] {
   const { zone, gap, q } = env;
   const o = center.box;
   const keepOut = grow(o, center.clearance);
-  const s = clamp(side, 0, Math.min(keepOut.x - zone.x, right(zone) - right(keepOut)));
+  const roomLeft = keepOut.x - zone.x;
+  const roomRight = right(zone) - right(keepOut);
+  const s = clamp(side, 0, facing === 0 ? Math.min(roomLeft, roomRight) : facing > 0 ? roomRight : roomLeft);
+  // Total width of the columns, and how far the side box reaches left of the keep-out.
+  const across = facing === 0 ? 2 * s : s;
+  const leftOf = facing <= 0 ? s : 0;
   let y0 = Math.max(o.y, zone.y);
   let y1 = Math.min(top(o), top(zone));
   let band: Box | null = null;
-  const columns = 2 * s * (y1 - y0);
+  const columns = across * (y1 - y0);
   if (columns > need) {
     // More room beside the obstacle than the frames need: a shorter box about the anchor height.
-    const h = need / (2 * s);
+    const h = need / across;
     const cy = clamp(anchorY, y0 + h / 2, y1 - h / 2);
     y0 = cy - h / 2;
     y1 = cy + h / 2;
   } else {
     // The columns take the largest frames that fit them; the rest go in a row above.
-    // Only a short obstacle (a TV) has a band above it; above a door the wall is left bare.
-    const bandAllowed = isShortCenter(env, center, bySize);
+    // Only a short obstacle (a TV) has a band above it; above a door the wall is left bare. Beside a piece,
+    // only one that hangs low (`rowAbove`).
+    const bandAllowed = isShortCenter(env, center, bySize) && (facing === 0 || center.box.y + center.box.h / 2 < anchorY);
     let used = 0;
     let tallest = 0;
     const roomAbove = top(zone) - top(keepOut);
@@ -98,9 +108,9 @@ export function centerTargets(
   }
   const ya = ceilQ(y0, q);
   const sideBox: Box = {
-    x: ceilQ(keepOut.x - s, q),
+    x: ceilQ(keepOut.x - leftOf, q),
     y: ya,
-    w: Math.max(q, floorQ(keepOut.w + 2 * s, q)),
+    w: Math.max(q, floorQ(keepOut.w + across, q)),
     h: Math.max(q, floorQ(y1, q) - ya),
   };
   return band === null ? [sideBox] : [sideBox, band];

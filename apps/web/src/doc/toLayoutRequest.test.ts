@@ -106,8 +106,23 @@ describe('buildLayoutRequest', () => {
     if (!request.ok) throw new Error('expected a request');
     expect(request.movable).not.toContain('tv');
     expect(request.lockedInScope).toBe(1);
-    expect(request.obstacles.at(-1)).toEqual({ id: 'tv', rect: rect(inches(80), inches(40), inches(40), inches(24)), clearance: inches(3) });
+    // A staying piece carries the role 'piece', so Salon composes the arrangement with it.
+    expect(request.obstacles.at(-1)).toEqual({ id: 'tv', rect: rect(inches(80), inches(40), inches(40), inches(24)), clearance: inches(3), role: 'piece' });
     expect(request.opts.gap).toBe(inches(3));
+  });
+
+  it('every piece that stays is a staying piece to the engine, locked or just left out; the wall’s own features are not', () => {
+    const doc = addFrames(doorWall(), [...pile(4), { id: 'locked', x: 100, y: 30, w: 24, h: 36, locked: true }]);
+    // The whole wall: the locked piece stays.
+    const whole = buildLayoutRequest(doc, WALL, { mode: 'salon', seed: 0 });
+    if (!whole.ok) throw new Error('expected a request');
+    expect(whole.obstacles.filter((o) => o.role === 'piece').map((o) => o.id)).toEqual(['locked']);
+    // A selection: the unselected, unlocked pieces stay too, and the cluster is composed with them all the same.
+    const some = buildLayoutRequest(doc, { kind: 'selection', ids: [itemId('f1'), itemId('f2')] }, { mode: 'salon', seed: 0 });
+    if (!some.ok) throw new Error('expected a request');
+    expect(some.obstacles.filter((o) => o.role === 'piece').map((o) => o.id)).toEqual(['f3', 'f4', 'locked']);
+    // Doors, fixtures and trim have no role: avoided, never composed with.
+    expect(some.obstacles.filter((o) => o.role === undefined).map((o) => o.id)).toEqual(['door', 'switch', 'vent', 'trim:baseboard']);
   });
 
   it('selection scope: only the unlocked selected pieces move; every other piece is an obstacle', () => {
@@ -189,17 +204,17 @@ describe('a TV in a layout request', () => {
   it('locked, it is an obstacle with the gap as its clearance, but never less than the TV clearance', () => {
     const wide = buildLayoutRequest(withTv(true), WALL, { ...grid, gap: inches(8) });
     if (!wide.ok) throw new Error('expected a request');
-    expect(wide.obstacles.at(-1)).toEqual({ id: 'tv', rect: at, clearance: inches(8) });
+    expect(wide.obstacles.at(-1)).toEqual({ id: 'tv', rect: at, clearance: inches(8), role: 'piece' });
     const request = buildLayoutRequest(withTv(true), WALL, { ...grid, gap: inches(3) });
     if (!request.ok) throw new Error('expected a request');
     expect(request.movable).toEqual(expect.not.arrayContaining(['tv']));
     expect(request.movable).toHaveLength(3);
     expect(request.lockedInScope).toBe(1);
-    expect(request.obstacles.at(-1)).toEqual({ id: 'tv', rect: at, clearance: TV_CLEARANCE });
+    expect(request.obstacles.at(-1)).toEqual({ id: 'tv', rect: at, clearance: TV_CLEARANCE, role: 'piece' });
     // With no gap given, the wall's minimum gap (2") is below it, so it is the TV clearance too.
     const byDefault = buildLayoutRequest(withTv(true), WALL, grid);
     if (!byDefault.ok) throw new Error('expected a request');
-    expect(byDefault.obstacles.at(-1)).toEqual({ id: 'tv', rect: at, clearance: TV_CLEARANCE });
+    expect(byDefault.obstacles.at(-1)).toEqual({ id: 'tv', rect: at, clearance: TV_CLEARANCE, role: 'piece' });
     // A locked frame keeps the plain gap.
     const locked = withTv(true);
     const frameId = locked.itemOrder[0]!;
@@ -471,9 +486,10 @@ describe('buildLayoutRequest with areas', () => {
     ]);
     expect(built.blocks.map((block) => block.members)).toEqual([['b'], ['a']]);
     const staying = built.obstacles.filter((o) => ['a', 'b', 'c', 'out'].includes(o.id));
+    // Pieces outside the area are staying pieces too.
     expect(staying).toEqual([
-      { id: 'c', rect: doc.items[itemId('c')]?.rect, clearance: inches(2) },
-      { id: 'out', rect: doc.items[itemId('out')]?.rect, clearance: inches(2) },
+      { id: 'c', rect: doc.items[itemId('c')]?.rect, clearance: inches(2), role: 'piece' },
+      { id: 'out', rect: doc.items[itemId('out')]?.rect, clearance: inches(2), role: 'piece' },
     ]);
     expect(built.groupBox).toBeNull();
     expect(built.lockedInScope).toBe(0);

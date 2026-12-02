@@ -1,13 +1,27 @@
 import { rect } from '@salon/geometry';
 import { describe, expect, it } from 'vitest';
-import { distribute, salonClear, salonDoorMid, salonSwitch, salonThirty, salonTv, salonWalls, validatePlacements, type LayoutItem } from '../src';
+import {
+  distribute,
+  salonClear,
+  salonDoorMid,
+  salonLockedFrame,
+  salonPieceAtEnd,
+  salonRoomTvEight,
+  salonRoomTvFourteen,
+  salonSwitch,
+  salonThirty,
+  salonTv,
+  salonWalls,
+  validatePlacements,
+  type LayoutItem,
+} from '../src';
 import { isValid } from '../src/salon/arrange';
 import { bandedLayouts, bandOrders, bandShapes } from '../src/salon/banded';
 import { boundsOf, grow, inside, overlapArea, right, top } from '../src/salon/box';
 import { choosePlan } from '../src/salon/plan';
 import { cutApart } from '../src/salon/shape';
 import { BAND_EVALUATIONS, BAND_ORDERS_MAX, BAND_ORDERS_MIN, BANDED_UNTIL } from '../src/salon/tuning';
-import { envOf, GAP, IN, item, planOf, salonOpts, voidArea } from './salon.helpers';
+import { envOf, GAP, IN, item, piece, planOf, salonOpts, voidArea } from './salon.helpers';
 
 const run = (fixture: { items: LayoutItem[] }, budget = BAND_EVALUATIONS): ReturnType<typeof bandedLayouts> => {
   const { env, plan } = planOf(fixture as never);
@@ -192,3 +206,57 @@ describe('bandedLayouts', () => {
     }
   });
 });
+
+describe('bandedLayouts beside a staying piece', () => {
+  const walls = [salonRoomTvEight, salonRoomTvFourteen, salonLockedFrame, salonPieceAtEnd];
+
+  it.each(walls.map((f) => [f.name, f] as const))('%s: every layout is valid, complete, and stands against the piece at its clearance', (_name, fixture) => {
+    const { env, plan } = planOf(fixture);
+    expect(plan.mode).toBe('beside');
+    const keepOut = grow(plan.center!.box, plan.center!.clearance);
+    const layouts = run(fixture);
+    expect(layouts.length).toBeGreaterThan(10);
+    for (const frames of layouts) {
+      expect(isValid(frames, env)).toBe(true);
+      expect(frames.map((f) => f.item.id).sort()).toEqual(fixture.items.map((it) => it.id).sort());
+      const beside = boundsOf(frames.filter((f) => f.x >= right(keepOut)))!;
+      expect(beside.x).toBe(right(keepOut));
+      // Nothing on the far side of the piece.
+      for (const f of frames) expect(right(f) > plan.center!.box.x || f.y >= top(keepOut)).toBe(true);
+    }
+  });
+
+  it('a row above only a piece that hangs low, and never floating over a hole above it', () => {
+    const above = (fixture: typeof salonRoomTvEight): number[] => {
+      const { plan } = planOf(fixture);
+      const p = plan.center!.box;
+      return run(fixture).flatMap((frames) => frames.filter((f) => f.x < right(p) && right(f) > p.x).map((f) => f.y - top(p)));
+    };
+    // The TV hangs low: rows above it, each at most two gaps above its keep-out.
+    const tv = above(salonRoomTvEight);
+    expect(tv.length).toBeGreaterThan(0);
+    for (const dy of tv) expect(dy).toBeLessThanOrEqual(6 * IN + 2 * GAP);
+    // The locked 30x40 is at eye level: nothing above it.
+    expect(above(salonLockedFrame)).toEqual([]);
+  });
+
+  it('past BAND_SHAPES_UNTIL frames: columns only in counts near the piece\'s height, and every layout still valid', () => {
+    // Thirty frames beside an 80" tall piece at the end of the 16' wall: three to five columns come near 80", one or two do not.
+    const tall = { ...salonThirty, obstacles: [piece('tall', rect(10 * IN, 15 * IN, 30 * IN, 80 * IN), 32)] };
+    const { env, plan } = planOf(tall);
+    expect(plan.mode).toBe('beside');
+    const layouts = run(tall);
+    expect(layouts.length).toBeGreaterThan(10);
+    for (const frames of layouts) {
+      expect(isValid(frames, env)).toBe(true);
+      expect(Math.min(...frames.map((f) => f.x))).toBe(40 * IN + 32);
+    }
+    // Columns as tall as the piece are among them: bottom on its line, top within a row of its top.
+    expect(layouts.some((frames) => Math.min(...frames.map((f) => f.y)) === 15 * IN && Math.abs(Math.max(...frames.map((f) => top(f))) - 95 * IN) < 12 * IN)).toBe(true);
+  });
+
+  it('is deterministic beside a piece', () => {
+    expect(run(salonRoomTvEight)).toEqual(run(salonRoomTvEight));
+  });
+});
+

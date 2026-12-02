@@ -178,6 +178,22 @@ describe('distributeAreas: the default room', () => {
     expect(r.areas.find((a) => a.id === BETWEEN.id)!.itemIds.length).toBeGreaterThan(0);
   });
 
+  it('composes the area right of the door with its TV: the frames stand against it and share its bottom line (salon-locked)', () => {
+    const tv = room.obstacles.find((o) => o.id === 'tv')!;
+    expect(tv.role).toBe('piece');
+    // The onboarding's sixteen frames and the panel's thirty: two 16x20 and the 8x10s go right of the door.
+    for (const counts of [[2, 4, 6, 4], [2, 6, 12, 10]] as const) {
+      const sizes: Array<readonly [number, number]> = [[16, 20], [11, 14], [8, 10], [5, 7]];
+      const items = sizes.flatMap(([w, h], k) => Array.from({ length: counts[k]! }, (_, i) => item(`${w}x${h}-${i}`, w, h)));
+      const r = expectValid(items, room.obstacles, room.areas, distributeAreas(items, room.obstacles, room.areas, opts()), opts());
+      const size = new Map(items.map((it) => [it.id, it]));
+      const right = r.placements.filter((p) => r.assignment[p.id] === RIGHT.id).map((p) => ({ x: p.x, y: p.y, w: size.get(p.id)!.w, h: size.get(p.id)!.h }));
+      const besideTv = right.filter((f) => f.x >= tv.rect.x + tv.rect.w + tv.clearance);
+      expect(Math.min(...besideTv.map((f) => f.x))).toBe(tv.rect.x + tv.rect.w + tv.clearance);
+      expect(Math.min(...besideTv.map((f) => f.y))).toBe(tv.rect.y);
+    }
+  });
+
   it('honours each area’s own mode, gap and seed', () => {
     const items = mixed(14);
     const areas: LayoutAreaSpec[] = [

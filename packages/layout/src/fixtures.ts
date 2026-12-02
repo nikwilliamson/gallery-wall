@@ -98,7 +98,9 @@ export const salonTv: LayoutFixture = {
   wall,
   zone: salonZone,
   // 65" TV, 56.7" x 31.9" rounded to 908 x 510 sixteenths, centered on (72", 57"). Its clearance is the gap.
-  obstacles: [{ id: 'tv', rect: rect(72 * IN - 454, 57 * IN - 255, 908, 510), clearance: sx(2 * IN) }],
+  // A TV is a gallery piece that stays put (the app sends it with the role 'piece'); on the wall's center it
+  // is the centerpiece exactly as any large obstacle there would be.
+  obstacles: [{ id: 'tv', rect: rect(72 * IN - 454, 57 * IN - 255, 908, 510), clearance: sx(2 * IN), role: 'piece' }],
   items: sized('b', [
     [16, 20], [11, 14], [11, 14], [14, 11], [8, 10], [8, 10], [12, 12], [10, 8], [5, 7], [7, 5],
   ]),
@@ -224,12 +226,13 @@ export const salonLockedFrame: LayoutFixture = {
   wall,
   zone: salonZone,
   // A 30" x 40" piece the user has locked, left of center. Its clearance is the gap.
-  obstacles: [{ id: 'locked', rect: rect(30 * IN, 37 * IN, 30 * IN, 40 * IN), clearance: sx(2 * IN) }],
+  obstacles: [{ id: 'locked', rect: rect(30 * IN, 37 * IN, 30 * IN, 40 * IN), clearance: sx(2 * IN), role: 'piece' }],
   items: sized('q', twelveMixed),
 };
 
 /** The four walls Salon was checked on but not tuned on. */
 export const salonExtraWalls: LayoutFixture[] = [salonSixLarge, salonEighteenSmall, salonTwoWindows, salonLockedFrame];
+
 
 /**
  * The seven Symmetric walls (docs/spikes/M1.13-symmetric.md), all 12' x 8' with the usable wall
@@ -375,6 +378,59 @@ export const realisticOwnerRoom: LayoutFixture = {
 /** The four realistic walls, in the order the spike notes list them. */
 export const realisticWalls: LayoutFixture[] = [realisticQaSix, realisticQaMixed, realisticTv, realisticOwnerRoom];
 
+/**
+ * Walls with a staying piece the cluster is composed with (docs/spikes/salon-locked.md). The first two
+ * are the app's default room as an area run sees "Right of the door" (`defaultRoomAreas` below): the
+ * area is the zone, the locked TV stands hard against its left end at its 6" clearance, and the frames
+ * are the ones a whole-wall run sends there for 16 and for 30 onboarding frames.
+ * The other two are on the 12' wall: a piece on its center line, and one near its left end.
+ */
+const rightOfDoor = rect(182.5 * IN, 9 * IN, 94.5 * IN, 78 * IN);
+// The right 12' of the room, from just left of the door: what the debug page draws. The engine never sees it.
+const roomRight = rect(136 * IN, 0, 144 * IN, 1584);
+// The default room's obstacles as an arrange run sends them: the locked TV is a staying piece at its 6" clearance.
+const roomObstacles = (): Obstacle[] => [
+  ...realisticOwnerRoom.obstacles.filter((o) => o.id !== 'tv'),
+  { id: 'tv', rect: rect(2936, 462, 778, 446), clearance: sx(6 * IN), role: 'piece' },
+];
+
+export const salonRoomTvEight: LayoutFixture = {
+  name: 'Salon: default room, TV and 8 frames beside it',
+  wall: roomRight,
+  zone: rightOfDoor,
+  obstacles: roomObstacles(),
+  items: sized('r', [[16, 20], [16, 20], [8, 10], [8, 10], [8, 10], [8, 10], [8, 10], [8, 10]]),
+};
+
+export const salonRoomTvFourteen: LayoutFixture = {
+  name: 'Salon: default room, TV and 14 frames beside it',
+  wall: roomRight,
+  zone: rightOfDoor,
+  obstacles: roomObstacles(),
+  items: sized('t', [[16, 20], [16, 20], ...Array.from({ length: 12 }, () => [8, 10] as const)]),
+};
+
+export const salonPieceCentered: LayoutFixture = {
+  name: 'Salon: locked 24x36 centered, 10 frames',
+  wall,
+  zone: salonZone,
+  // A 24" x 36" piece the user has locked on the wall's center line, centered on 60". Its clearance is the gap.
+  obstacles: [{ id: 'locked', rect: rect(60 * IN, 42 * IN, 24 * IN, 36 * IN), clearance: sx(2 * IN), role: 'piece' }],
+  items: sized('c', [[16, 20], [11, 14], [11, 14], [14, 11], [8, 10], [8, 10], [12, 12], [10, 8], [5, 7], [7, 5]]),
+};
+
+export const salonPieceAtEnd: LayoutFixture = {
+  name: 'Salon: locked 24x36 near the left end, 9 frames',
+  wall,
+  zone: salonZone,
+  // A 24" x 36" piece the user has locked 5" from the left end of the usable wall, centered on 57".
+  obstacles: [{ id: 'locked', rect: rect(8 * IN, 39 * IN, 24 * IN, 36 * IN), clearance: sx(2 * IN), role: 'piece' }],
+  items: sized('e', nineMixed),
+};
+
+/** The walls with a staying piece, after the twelve above. */
+export const salonPieceWalls: LayoutFixture[] = [salonRoomTvEight, salonRoomTvFourteen, salonPieceCentered, salonPieceAtEnd];
+
 export const fixtures: LayoutFixture[] = [
   gateWallEqual,
   gateWallMixed,
@@ -385,12 +441,13 @@ export const fixtures: LayoutFixture[] = [
   ...salonExtraWalls,
   ...symmetricWalls,
   ...realisticWalls,
+  ...salonPieceWalls,
 ];
 
 /**
  * Layout areas: the example room (`realisticOwnerRoom`) as the app's default room ships it, with its
- * two suggested areas, "between the doors" and "right of the door", and the TV at its 6" clearance.
- * Not in `fixtures`: it has areas instead of one zone. Its pieces are chosen by each test.
+ * two suggested areas, "between the doors" and "right of the door", and the locked TV as a staying
+ * piece at its 6" clearance. Not in `fixtures`: it has areas instead of one zone. Its pieces are chosen by each test.
  */
 export interface AreasFixture {
   readonly name: string;
@@ -403,10 +460,7 @@ export interface AreasFixture {
 export const defaultRoomAreas: AreasFixture = {
   name: 'Areas: the default room, two layout areas',
   wall: realisticOwnerRoom.wall,
-  obstacles: [
-    ...realisticOwnerRoom.obstacles.filter((o) => o.id !== 'tv'),
-    { id: 'tv', rect: rect(2936, 462, 778, 446), clearance: sx(6 * IN) },
-  ],
+  obstacles: roomObstacles(),
   areas: [
     { id: 'between-doors', rect: rect(73.75 * IN, 9 * IN, 66.75 * IN, 78 * IN) },
     { id: 'right-of-door', rect: rect(182.5 * IN, 9 * IN, 94.5 * IN, 78 * IN) },

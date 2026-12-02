@@ -11,6 +11,7 @@ import { rect, sx } from '@salon/geometry';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { distribute, validatePlacements, type LayoutItem, type LayoutOptions, type Obstacle } from '../src';
+import { choosePlan, makeEnv } from '../src/salon/plan';
 
 declare const console: { log(...args: unknown[]): void };
 
@@ -61,6 +62,59 @@ describe('salon: valid layout or a failure, never an invalid layout', () => {
     console.log(`salon property, tight walls: ${seen.layouts} layouts, ${seen.failures} failures, ${seen.suggestions} gap suggestions`);
     expect(seen.layouts).toBeGreaterThan(10);
     expect(seen.suggestions).toBeGreaterThan(20);
+  });
+});
+
+describe('salon with a staying piece (docs/spikes/salon-locked.md)', () => {
+  // A wall with one large piece somewhere at eye level, often at an end or on the center line, and sometimes a switch.
+  const pieceArb = fc
+    .record({
+      items: fc.array(itemArb, { minLength: 1, maxLength: 12 }).map((list) => list.map((it, i) => ({ id: `i${i}`, ...it }))),
+      w: fc.integer({ min: 1600, max: 3200 }),
+      h: fc.integer({ min: 900, max: 1600 }),
+      at: fc.oneof(fc.constant(0), fc.constant(50), fc.constant(100), fc.integer({ min: 0, max: 100 })),
+      pw: fc.integer({ min: 200, max: 900 }),
+      ph: fc.integer({ min: 200, max: 700 }),
+      lift: fc.integer({ min: -200, max: 200 }),
+      clearance: fc.constantFrom(0, 32, 96),
+      sw: fc.option(fc.record({ x: fc.integer({ min: 0, max: 100 }), y: fc.integer({ min: 0, max: 100 }) }), { nil: undefined }),
+      gap: fc.integer({ min: 0, max: 64 }).map(sx),
+      seed: fc.integer({ min: 0, max: 20 }),
+    })
+    .map((t) => {
+      const anchorY = sx(Math.round(t.h / 2));
+      const x = Math.round(((t.w - t.pw) * t.at) / 100);
+      const pieceRect = rect(x, Math.max(0, anchorY - Math.round(t.ph / 2) + t.lift), t.pw, t.ph);
+      const obstacles: Obstacle[] = [{ id: 'piece', rect: pieceRect, clearance: sx(t.clearance), role: 'piece' }];
+      if (t.sw !== undefined) obstacles.push({ id: 'switch', rect: rect(Math.round((t.sw.x * t.w) / 100), Math.round((t.sw.y * t.h) / 100), 44, 72), clearance: sx(32) });
+      return { zone: rect(0, 0, t.w, t.h), items: t.items, obstacles, opts: { mode: 'salon', gap: t.gap, seed: t.seed, anchorY } as LayoutOptions };
+    });
+
+  it('valid, deterministic, and never a failure where the same wall without the role had a layout', { timeout: 120_000 }, () => {
+    const modes = new Map<string, number>();
+    let layouts = 0;
+    fc.assert(
+      fc.property(pieceArb, (s) => {
+        const plan = choosePlan(makeEnv(s.obstacles, s.zone, s.opts), s.items);
+        modes.set(plan.mode, (modes.get(plan.mode) ?? 0) + 1);
+        const result = distribute(s.items, s.obstacles, s.zone, s.opts);
+        if (result.ok) {
+          layouts++;
+          expect(validatePlacements(s.items, result.placements, s.obstacles, s.zone, sx(Math.max(0, s.opts.gap)))).toEqual([]);
+        } else {
+          const plain = s.obstacles.map((o) => ({ id: o.id, rect: o.rect, clearance: o.clearance }));
+          expect(distribute(s.items, plain, s.zone, s.opts).ok).toBe(false);
+        }
+        expect(distribute(s.items, s.obstacles, s.zone, s.opts)).toEqual(result);
+      }),
+      { numRuns: 160, seed: 20261202 },
+    );
+    console.log(`salon property, staying piece: ${layouts} layouts, plans ${JSON.stringify(Object.fromEntries(modes))}`);
+    // All three plans come up, or the property proves little.
+    expect(modes.get('beside') ?? 0).toBeGreaterThan(20);
+    expect(modes.get('centerpiece') ?? 0).toBeGreaterThan(10);
+    expect(modes.get('region') ?? 0).toBeGreaterThan(5);
+    expect(layouts).toBeGreaterThan(100);
   });
 });
 

@@ -49,15 +49,18 @@ function sideEvenness(seen: readonly Seen[], cap: number): number {
   return length === 0 || cap <= 0 ? 1 : 1 - deep / (cap * length);
 }
 
-/** How even the outer edge is, averaged over the four sides of `bb`. `covers` are keep-outs clipped to `bb`. */
-export function evenness(frames: readonly Box[], covers: readonly Box[], bb: Box): number {
+/**
+ * How even the outer edge is, averaged over the four sides of `bb`. `covers` are keep-outs clipped to `bb`.
+ * `depth` is the share of the box's size past which a notch counts no deeper.
+ */
+export function evenness(frames: readonly Box[], covers: readonly Box[], bb: Box, depth: number = OUTLINE_DEPTH): number {
   const all = [...frames, ...covers];
-  const along = (lo: (b: Box) => number, hi: (b: Box) => number, depth: (b: Box) => number): Seen[] =>
-    all.map((b) => ({ lo: lo(b), hi: hi(b), depth: Math.max(0, depth(b)) }));
+  const along = (lo: (b: Box) => number, hi: (b: Box) => number, depthOf: (b: Box) => number): Seen[] =>
+    all.map((b) => ({ lo: lo(b), hi: hi(b), depth: Math.max(0, depthOf(b)) }));
   const x = (b: Box): number => b.x;
   const y = (b: Box): number => b.y;
-  const capX = OUTLINE_DEPTH * bb.w;
-  const capY = OUTLINE_DEPTH * bb.h;
+  const capX = depth * bb.w;
+  const capY = depth * bb.h;
   return (
     (sideEvenness(along(y, top, (b) => b.x - bb.x), capX) +
       sideEvenness(along(y, top, (b) => right(bb) - right(b)), capX) +

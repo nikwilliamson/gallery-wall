@@ -15,7 +15,8 @@
  *  - target: see targets.ts. Region plans cycle through five proportions and
  *    three fill ratios. Around a centerpiece the side-column width cycles: the
  *    widest frame; beside a short obstacle with room above it (a TV) also
- *    widest + gap + narrowest; beside a tall one (a door) also two columns;
+ *    widest + gap + narrowest; beside a tall one (a door) also two columns.
+ *    Beside a staying piece the same widths, for the one column on its open side;
  *  - norm: 4, 2 or 8, drawn at random;
  *  - edge and low start: alternate by index.
  *
@@ -115,7 +116,7 @@ export function makeVariants(env: Env, plan: Plan, items: readonly LayoutItem[],
     const targets =
       plan.center === null
         ? [regionTarget(env, plan, need, TARGET_ASPECTS[i % TARGET_ASPECTS.length]! * aspectJitter)]
-        : centerTargets(env, plan.center, plan.anchorY, need, sides[i % sides.length]!, bySize);
+        : centerTargets(env, plan.center, plan.anchorY, need, sides[i % sides.length]!, bySize, plan.side ?? 0);
     out.push({
       order,
       targets,
