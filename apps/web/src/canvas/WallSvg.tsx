@@ -9,10 +9,11 @@ import type { GalleryItem, Rect, WallDoc } from '../doc/types';
 import { previewCopyId } from '../interaction/preview';
 import { liveEnteredGroup } from '../interaction/selection';
 import type { MoveSet, PlacingPreview, Resizing } from '../store/transientStore';
+import { PieceShadowFilters } from './items/pieceShadow';
 import { CenterlineLayer } from './layers/CenterlineLayer';
 import { FixturesLayer } from './layers/FixturesLayer';
 import { GuidesLayer, type SelectionOutline } from './layers/GuidesLayer';
-import { ItemsLayer, PIECE_SHADOW_ID } from './layers/ItemsLayer';
+import { ItemsLayer } from './layers/ItemsLayer';
 import { MovingLayer } from './layers/MovingLayer';
 import { RoomLayer } from './layers/RoomLayer';
 import { ScaleCueLayer } from './layers/ScaleCueLayer';
@@ -235,15 +236,7 @@ export const WallSvg = memo(function WallSvg({
       height={height}
     >
       <defs>
-        <filter id={PIECE_SHADOW_ID} x="-20%" y="-20%" width="140%" height="150%">
-          <feDropShadow
-            dx={theme.shadowDx}
-            dy={theme.shadowDy}
-            stdDeviation={theme.shadowBlur}
-            floodColor={theme.shadowColor}
-            floodOpacity={theme.shadowOpacity}
-          />
-        </filter>
+        <PieceShadowFilters theme={theme} />
       </defs>
       {!clean && <RoomLayer bounds={bounds} theme={theme} pxPerUnit={scale} />}
       <WallLayer bounds={bounds} color={doc.wall.color} theme={theme} />
