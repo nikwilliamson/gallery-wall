@@ -25,7 +25,8 @@ export function removeItemAndDeselect(id: ItemId): void {
   ui.setSelection(ui.selection.filter((selected) => selected !== id));
 }
 
-const DOT = { red: 'bg-red-600', amber: 'bg-amber-500' } as const;
+// Told apart by shape as well as colour: an overlap is a solid dot, too close is a ring.
+const DOT = { red: 'bg-red-600', amber: 'border-2 border-amber-700' } as const;
 
 /**
  * The selected piece's collisions in plain words, red first, straight under its name where
@@ -39,7 +40,7 @@ function Warnings({ id }: { id: ItemId }) {
     <ul aria-label="Collisions" className="flex flex-col gap-1 rounded-md bg-muted/60 px-2 py-1.5">
       {own.map((c) => (
         <li key={`${c.kind}:${c.otherId ?? ''}`} data-severity={c.severity} className="flex items-baseline gap-2 text-xs">
-          <span aria-hidden className={`size-1.5 shrink-0 -translate-y-px rounded-full ${DOT[c.severity]}`} />
+          <span aria-hidden className={`size-2 shrink-0 -translate-y-px rounded-full ${DOT[c.severity]}`} />
           <span>{describeCollision(doc, c)}</span>
         </li>
       ))}

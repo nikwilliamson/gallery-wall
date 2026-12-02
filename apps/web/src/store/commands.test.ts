@@ -223,3 +223,15 @@ describe('runCommand', () => {
     expect(runCommand('escape', stores)).toBe(false);
   });
 });
+
+describe('the shortcuts command', () => {
+  it('opens the keyboard shortcuts dialog and changes nothing on the wall', () => {
+    const stores = setup();
+    select(stores, 'a');
+    const before = stores.doc.getState().doc;
+    expect(runCommand('showShortcuts', stores)).toBe(true);
+    expect(stores.ui.getState().shortcutsOpen).toBe(true);
+    expect(stores.doc.getState().doc).toBe(before);
+    expect(stores.ui.getState().selection).toEqual(['a']);
+  });
+});

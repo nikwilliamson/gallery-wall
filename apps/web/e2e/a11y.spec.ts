@@ -1,0 +1,222 @@
+/**
+ * Accessibility checks that a machine can make (M1.15): axe on the planner's main states,
+ * and the keyboard's way round the page. Zero serious or critical violations is the bar;
+ * anything axe rates lower is printed, not failed, so it is seen.
+ */
+import AxeBuilder from '@axe-core/playwright';
+import { expect, test, type Locator, type Page } from '@playwright/test';
+import { addWallFeature, clearSavedWalls, enterWallSetup, fileCommand, leaveWallSetup, openFileMenu, wallSetupPanel } from './helpers';
+
+// Menus and dialogs fade in. With motion reduced they are at full strength at once, so axe never
+// measures a colour halfway through a fade.
+test.use({ contextOptions: { reducedMotion: 'reduce' } });
+
+test.beforeEach(async ({ page }) => {
+  await clearSavedWalls(page);
+});
+
+const library = (page: Page): Locator => page.getByRole('region', { name: 'Library' });
+const items = (page: Page): Locator => page.locator('svg [data-kind="item"]');
+
+interface Finding {
+  rule: string;
+  impact: string;
+  help: string;
+  nodes: string[];
+}
+
+/** Runs every axe rule on the page as it is and fails on anything serious or critical. */
+async function audit(page: Page, state: string): Promise<void> {
+  const results = await new AxeBuilder({ page }).analyze();
+  const findings: Finding[] = results.violations.map((v) => ({
+    rule: v.id,
+    impact: v.impact ?? 'unknown',
+    help: v.help,
+    nodes: v.nodes.map((n) => `${n.target.join(' ')} — ${n.failureSummary?.replace(/\s+/g, ' ') ?? ''}`),
+  }));
+  const blocking = findings.filter((f) => f.impact === 'serious' || f.impact === 'critical');
+  const lesser = findings.filter((f) => !blocking.includes(f));
+  if (lesser.length > 0) console.log(`axe, ${state}: below serious\n${JSON.stringify(lesser, null, 2)}`);
+  console.log(`axe, ${state}: ${results.passes.length} rules passed, ${blocking.length} serious or critical, ${lesser.length} lesser`);
+  expect(blocking, `axe on ${state}`).toEqual([]);
+}
+
+/** A set-up wall with a door and a switch, four frames (two of them overlapping), one selected. */
+async function openPlannerWithPieces(page: Page): Promise<void> {
+  await page.goto('./#/');
+  await expect(wallSetupPanel(page)).toBeVisible();
+  await addWallFeature(page, 'door');
+  await addWallFeature(page, 'switch-single');
+  await leaveWallSetup(page);
+  const left = page.getByRole('textbox', { name: 'Left edge, from left wall' });
+  for (const [i, x] of [60, 80, 100].entries()) {
+    await library(page).locator('[data-piece="frame:8x10"]').click();
+    await expect(items(page)).toHaveCount(i + 1);
+    await left.fill(String(x));
+    await left.press('Enter');
+  }
+  // A fourth, left where it lands: over another, so the collision marks are on the page too.
+  await library(page).locator('[data-piece="frame:11x14"]').click();
+  await expect(items(page)).toHaveCount(4);
+  await expect(page.locator('svg [data-collision-for]')).not.toHaveCount(0);
+}
+
+test('axe: the planner with a few pieces, one selected and two colliding', async ({ page }) => {
+  await openPlannerWithPieces(page);
+  await page.getByRole('radio', { name: 'Person' }).click();
+  await expect(page.locator('svg [data-layer="scale-cue"]')).toHaveCount(1);
+  await audit(page, 'the planner');
+  // Nothing selected: the wall's own settings and the full arrange panel.
+  await page.getByTestId('canvas').focus();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('heading', { name: 'Wall settings' })).toBeVisible();
+  await audit(page, 'the planner, nothing selected');
+});
+
+test('axe: a brand-new wall in wall setup, on each of its steps', async ({ page }) => {
+  await page.goto('./#/');
+  const panel = wallSetupPanel(page);
+  await expect(panel).toBeVisible();
+  await audit(page, 'wall setup, size');
+  await panel.getByRole('button', { name: 'Next' }).click();
+  await panel.getByRole('checkbox', { name: 'Baseboard', exact: true }).check();
+  await audit(page, 'wall setup, trim');
+  await panel.getByRole('button', { name: 'Next' }).click();
+  await addWallFeature(page, 'door');
+  await addWallFeature(page, 'vent-supply');
+  await expect(panel.locator('[data-selected="true"]')).toHaveCount(1);
+  await audit(page, 'wall setup, wall features');
+  await panel.getByRole('button', { name: 'Next' }).click();
+  await audit(page, 'wall setup, summary');
+});
+
+test('axe: wall setup reopened on a wall with pieces', async ({ page }) => {
+  await openPlannerWithPieces(page);
+  await enterWallSetup(page);
+  await audit(page, 'wall setup over a planned wall');
+});
+
+test('axe: the File menu, its list of walls, and its dialogs', async ({ page }) => {
+  await openPlannerWithPieces(page);
+  const menu = await openFileMenu(page);
+  await audit(page, 'the File menu');
+  await menu.getByRole('menuitem', { name: 'Open recent' }).click();
+  await expect(page.getByRole('menu', { name: 'Open recent' })).toBeVisible();
+  await audit(page, 'File → Open recent');
+  await page.keyboard.press('Escape');
+  if ((await page.locator('[role="menu"][data-state="open"]').count()) > 0) await page.keyboard.press('Escape');
+  await expect(page.getByRole('menu')).toHaveCount(0);
+
+  await fileCommand(page, 'Delete wall…');
+  await expect(page.getByRole('alertdialog')).toBeVisible();
+  await audit(page, 'the delete confirmation');
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Cancel' }).click();
+  await expect(page.getByRole('alertdialog')).toHaveCount(0);
+
+  const chooser = page.waitForEvent('filechooser');
+  await (await openFileMenu(page)).getByRole('menuitem', { name: 'Import JSON…' }).click();
+  await (await chooser).setFiles({ name: 'broken.json', mimeType: 'application/json', buffer: Buffer.from('{"schemaVersion": 1}') });
+  await expect(page.getByTestId('file-problem')).toBeVisible();
+  await audit(page, 'the import error dialog');
+});
+
+test('axe: the keyboard shortcuts dialog', async ({ page }) => {
+  await openPlannerWithPieces(page);
+  await page.getByTestId('canvas').focus();
+  await page.keyboard.press('?');
+  await expect(page.getByRole('dialog', { name: 'Keyboard shortcuts' })).toBeVisible();
+  await audit(page, 'the keyboard shortcuts dialog');
+});
+
+test('axe: the debug page', async ({ page }) => {
+  await page.goto('./#/debug');
+  await expect(page.getByRole('heading', { name: 'Salon debug' })).toBeVisible();
+  await audit(page, 'the debug page');
+});
+
+test('the page has its landmarks and headings', async ({ page }) => {
+  await openPlannerWithPieces(page);
+  await expect(page.getByRole('banner')).toHaveCount(1);
+  await expect(page.getByRole('main', { name: 'Canvas' })).toHaveCount(1);
+  await expect(page.getByRole('complementary', { name: 'Library and layers' })).toHaveCount(1);
+  await expect(page.getByRole('complementary', { name: 'Inspector' })).toHaveCount(1);
+  for (const name of ['Library', 'Layers', 'Inspector']) await expect(page.getByRole('heading', { name, exact: true, level: 2 })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Arrange automatically', level: 3 })).toBeVisible();
+  // The canvas is an image with a name that says what is on it; the pieces themselves are reached through Layers.
+  await expect(page.getByRole('img', { name: /^Untitled wall: wall 144" wide by 96" high, 4 pieces, \d with a collision warning$/ })).toBeVisible();
+  await expect(page.getByRole('group', { name: 'Wall canvas' })).toHaveAccessibleDescription(/listed in the Layers panel/);
+
+  await enterWallSetup(page, { step: 'first' });
+  await expect(page.getByRole('complementary', { name: 'Wall setup' })).toHaveCount(1);
+  await expect(page.getByRole('heading', { name: 'Wall setup', level: 2 })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'How big is the wall?', level: 3 })).toBeFocused();
+});
+
+test('Tab reaches every control in reading order, and each shows where focus is', async ({ page }) => {
+  await openPlannerWithPieces(page);
+  // Start from the top of the page.
+  // Nothing selected, so the inspector shows the whole arrange panel and the wall's settings.
+  await page.getByTestId('canvas').focus();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('heading', { name: 'Wall settings' })).toBeVisible();
+  const file = page.getByRole('banner').getByRole('button', { name: 'File' });
+  await file.focus();
+  // Arrive at it by keyboard, as a keyboard user does: a focus set by script shows no ring.
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Shift+Tab');
+  await expect(file).toBeFocused();
+
+  /** The focused element: its accessible-ish name, the pane it is in, and whether a focus indicator is drawn. */
+  const focused = (): Promise<{ name: string; pane: string; ring: boolean }> =>
+    page.evaluate(() => {
+      const el = document.activeElement as HTMLElement;
+      // Past the last control the browser takes focus for its own chrome before coming round again.
+      if (el === document.body) return { name: '(browser)', pane: 'browser', ring: true };
+      const style = getComputedStyle(el);
+      const pane = el.closest('header') !== null ? 'top bar' : (el.closest('aside, main')?.getAttribute('aria-label') ?? 'page');
+      const labelledBy = (el.getAttribute('aria-labelledby') ?? '').split(' ').map((id) => document.getElementById(id)?.textContent ?? '').join(' ').trim();
+      const label = el instanceof HTMLInputElement || el instanceof HTMLSelectElement || el instanceof HTMLTextAreaElement ? (el.labels?.[0]?.textContent ?? '') : '';
+      const name = el.getAttribute('aria-label') ?? (labelledBy || label.trim() || el.textContent?.trim() || el.getAttribute('title') || '');
+      // A ring is a box-shadow, an outline, or (on the bordered inputs) a border that takes the ring colour.
+      const ring = style.boxShadow !== 'none' || (style.outlineStyle !== 'none' && parseFloat(style.outlineWidth) > 0);
+      return { name, pane, ring };
+    });
+
+  const seen: Array<{ name: string; pane: string; ring: boolean }> = [await focused()];
+  for (let i = 0; i < 400; i++) {
+    await page.keyboard.press('Tab');
+    const now = await focused();
+    // Round the page and back at the start.
+    if (now.pane === 'browser' || (now.pane === 'top bar' && now.name === 'File')) break;
+    seen.push(now);
+  }
+  // The panes come in reading order: top bar, left pane, canvas, inspector.
+  const panes = seen.map((s) => s.pane).filter((pane, i, all) => pane !== all[i - 1]);
+  expect(panes).toEqual(['top bar', 'Library and layers', 'Canvas', 'Inspector']);
+  // Every stop has a name and a visible focus indicator.
+  expect(seen.filter((s) => s.name === '')).toEqual([]);
+  expect(seen.filter((s) => !s.ring)).toEqual([]);
+  // The stops that matter are all there.
+  const names = seen.map((s) => s.name);
+  for (const expected of ['File', 'Wall name', 'Wall setup', 'Arrange automatically', 'Undo', 'Imperial', 'Portrait', 'Wall canvas', 'Person', 'Zoom in', 'Fit wall to view', 'Salon']) {
+    expect(names, expected).toContain(expected);
+  }
+  // Each piece's row, and its lock, in Layers.
+  expect(names.filter((n) => /^Frame \d/.test(n)).length).toBeGreaterThanOrEqual(4);
+  expect(names.filter((n) => /^Lock Frame \d$/.test(n))).toHaveLength(4);
+});
+
+test('animations and transitions stop for a reader who asks for reduced motion', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await openPlannerWithPieces(page);
+  const menu = await openFileMenu(page);
+  const durations = await menu.evaluate((el) => {
+    const style = getComputedStyle(el);
+    return { animation: parseFloat(style.animationDuration), transition: parseFloat(style.transitionDuration) };
+  });
+  // 0.01 ms, written by the browser in seconds.
+  expect(durations.animation).toBeLessThan(0.001);
+  expect(durations.transition).toBeLessThan(0.001);
+  const button = page.locator('button[aria-label="Undo"]');
+  expect(await button.evaluate((el) => parseFloat(getComputedStyle(el).transitionDuration))).toBeLessThan(0.001);
+});

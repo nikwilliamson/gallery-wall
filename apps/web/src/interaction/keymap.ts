@@ -28,6 +28,7 @@ export type Command =
   | 'rotate'
   | 'bringToFront'
   | 'sendToBack'
+  | 'showShortcuts'
   | AlignCommand
   | NudgeCommand;
 
@@ -53,6 +54,11 @@ export interface KeyContext {
   readonly inTextField: boolean;
   /** That field holds typing that has not been committed to the doc yet. */
   readonly hasDraft: boolean;
+  /**
+   * Focus is on a control that moves with the arrow keys itself (a set of radio buttons, a
+   * Layers row that is not selected): an arrow key belongs to it, not to the selection.
+   */
+  readonly arrowsTaken?: boolean;
 }
 
 /**
@@ -71,6 +77,11 @@ export interface Binding {
   /** Needs the platform's command key: Cmd on a Mac, Ctrl elsewhere. */
   readonly mod: boolean;
   readonly shift: boolean;
+  /**
+   * The key is a character that some keyboards type with Shift and some without (`?`):
+   * Shift is not looked at. Left out: Shift must be exactly as `shift` says.
+   */
+  readonly anyShift?: true;
   readonly command: Command;
   readonly inTextField: TextFieldRule;
   /** Limits the binding to one platform family. Left out: both. */
@@ -80,7 +91,7 @@ export interface Binding {
 const bind = (
   key: string,
   command: Command,
-  opts: { mod?: boolean; shift?: boolean; alt?: boolean; inTextField?: TextFieldRule; platform?: 'mac' | 'other' } = {},
+  opts: { mod?: boolean; shift?: boolean; anyShift?: true; alt?: boolean; inTextField?: TextFieldRule; platform?: 'mac' | 'other' } = {},
 ): Binding => ({
   key,
   command,
@@ -88,6 +99,7 @@ const bind = (
   mod: opts.mod ?? false,
   shift: opts.shift ?? false,
   inTextField: opts.inTextField ?? 'never',
+  ...(opts.anyShift === undefined ? {} : { anyShift: opts.anyShift }),
   ...(opts.platform === undefined ? {} : { platform: opts.platform }),
 });
 
@@ -124,6 +136,8 @@ export const KEYMAP: readonly Binding[] = [
   bind('arrowright', 'nudgeRightFar', { shift: true }),
   bind('arrowup', 'nudgeUpFar', { shift: true }),
   bind('arrowdown', 'nudgeDownFar', { shift: true }),
+  // This list, as a dialog.
+  bind('?', 'showShortcuts', { anyShift: true }),
 ];
 
 /**
@@ -141,9 +155,14 @@ export function commandForKey(e: KeyChord, context: KeyContext): Command | null 
   const platform = context.mac ? 'mac' : 'other';
   const binding = KEYMAP.find(
     (b) =>
-      b.key === key && b.alt === e.altKey && b.mod === mod && b.shift === e.shiftKey && (b.platform === undefined || b.platform === platform),
+      b.key === key &&
+      b.alt === e.altKey &&
+      b.mod === mod &&
+      (b.anyShift === true || b.shift === e.shiftKey) &&
+      (b.platform === undefined || b.platform === platform),
   );
   if (binding === undefined) return null;
+  if (context.arrowsTaken === true && binding.key.startsWith('arrow')) return null;
   if (context.inTextField && (binding.inTextField === 'never' || context.hasDraft)) return null;
   return binding.command;
 }
@@ -180,4 +199,113 @@ export const ALIGN_COMMAND_EDGES: Record<AlignCommand, 'left' | 'center-x' | 'ri
 
 export function isAlign(command: Command): command is AlignCommand {
   return command in ALIGN_COMMAND_EDGES;
+}
+
+/** The sections of the keyboard shortcuts dialog, in the order they are shown. */
+export const SHORTCUT_SECTIONS = ['Edit', 'Move and arrange', 'Align', 'Groups', 'Help'] as const;
+export type ShortcutSection = (typeof SHORTCUT_SECTIONS)[number];
+
+/**
+ * What each command is called in the shortcuts dialog and which section it is under.
+ * Commands that share a label share a row (the four arrow keys). A record over `Command`,
+ * so a command added to the keymap without a name here does not compile.
+ */
+export const COMMAND_INFO: Record<Command, { readonly section: ShortcutSection; readonly label: string }> = {
+  undo: { section: 'Edit', label: 'Undo' },
+  redo: { section: 'Edit', label: 'Redo' },
+  selectAll: { section: 'Edit', label: 'Select every unlocked piece' },
+  duplicate: { section: 'Edit', label: 'Duplicate' },
+  delete: { section: 'Edit', label: 'Delete' },
+  escape: { section: 'Edit', label: 'Cancel a drag, clear the selection, leave a group or wall setup' },
+  nudgeLeft: { section: 'Move and arrange', label: 'Nudge by 1/8"' },
+  nudgeRight: { section: 'Move and arrange', label: 'Nudge by 1/8"' },
+  nudgeUp: { section: 'Move and arrange', label: 'Nudge by 1/8"' },
+  nudgeDown: { section: 'Move and arrange', label: 'Nudge by 1/8"' },
+  nudgeLeftFar: { section: 'Move and arrange', label: 'Nudge by 1"' },
+  nudgeRightFar: { section: 'Move and arrange', label: 'Nudge by 1"' },
+  nudgeUpFar: { section: 'Move and arrange', label: 'Nudge by 1"' },
+  nudgeDownFar: { section: 'Move and arrange', label: 'Nudge by 1"' },
+  rotate: { section: 'Move and arrange', label: 'Rotate a quarter turn' },
+  toggleLock: { section: 'Move and arrange', label: 'Lock or unlock' },
+  bringToFront: { section: 'Move and arrange', label: 'Bring to front' },
+  sendToBack: { section: 'Move and arrange', label: 'Send to back' },
+  alignLeft: { section: 'Align', label: 'Align left edges' },
+  alignCenter: { section: 'Align', label: 'Align centers, side to side' },
+  alignRight: { section: 'Align', label: 'Align right edges' },
+  alignTop: { section: 'Align', label: 'Align top edges' },
+  alignMiddle: { section: 'Align', label: 'Align middles, top to bottom' },
+  alignBottom: { section: 'Align', label: 'Align bottom edges' },
+  group: { section: 'Groups', label: 'Group' },
+  ungroup: { section: 'Groups', label: 'Ungroup' },
+  showShortcuts: { section: 'Help', label: 'Show keyboard shortcuts' },
+};
+
+/** A chord as it is shown, and as it is read out. */
+export interface ChordText {
+  /** `⇧⌘Z` on a Mac, `Ctrl+Shift+Z` elsewhere. */
+  readonly text: string;
+  /** `Shift Command Z`: the same chord in words, for a screen reader. */
+  readonly spoken: string;
+}
+
+const KEY_NAMES: Record<string, { readonly mac: string; readonly other: string; readonly spoken: string }> = {
+  arrowleft: { mac: '←', other: '←', spoken: 'Left arrow' },
+  arrowright: { mac: '→', other: '→', spoken: 'Right arrow' },
+  arrowup: { mac: '↑', other: '↑', spoken: 'Up arrow' },
+  arrowdown: { mac: '↓', other: '↓', spoken: 'Down arrow' },
+  delete: { mac: 'Delete', other: 'Delete', spoken: 'Delete' },
+  backspace: { mac: '⌫', other: 'Backspace', spoken: 'Backspace' },
+  escape: { mac: 'Esc', other: 'Esc', spoken: 'Escape' },
+  '?': { mac: '?', other: '?', spoken: 'Question mark' },
+  '[': { mac: '[', other: '[', spoken: 'Left bracket' },
+  ']': { mac: ']', other: ']', spoken: 'Right bracket' },
+};
+
+/** How a binding's chord is written on this platform: Apple's symbols in Apple's order, or names joined with `+`. */
+export function formatChord(binding: Pick<Binding, 'key' | 'alt' | 'mod' | 'shift'>, mac: boolean): ChordText {
+  const named = KEY_NAMES[binding.key];
+  const key = named === undefined ? binding.key.toUpperCase() : mac ? named.mac : named.other;
+  const spokenKey = named?.spoken ?? binding.key.toUpperCase();
+  const mods: Array<{ on: boolean; mac: string; other: string; spokenMac: string }> = [
+    { on: !mac && binding.mod, mac: '', other: 'Ctrl', spokenMac: '' },
+    { on: binding.alt, mac: '⌥', other: 'Alt', spokenMac: 'Option' },
+    { on: binding.shift, mac: '⇧', other: 'Shift', spokenMac: 'Shift' },
+    { on: mac && binding.mod, mac: '⌘', other: '', spokenMac: 'Command' },
+  ].filter((m) => m.on);
+  return mac
+    ? { text: `${mods.map((m) => m.mac).join('')}${key}`, spoken: [...mods.map((m) => m.spokenMac), spokenKey].join(' ') }
+    : { text: [...mods.map((m) => m.other), key].join('+'), spoken: [...mods.map((m) => (m.other === 'Ctrl' ? 'Control' : m.other)), spokenKey].join(' ') };
+}
+
+/** The chords that run `command` on this platform, in keymap order. */
+export function chordsFor(command: Command, mac: boolean, keymap: readonly Binding[] = KEYMAP): ChordText[] {
+  const platform = mac ? 'mac' : 'other';
+  return keymap.filter((b) => b.command === command && (b.platform === undefined || b.platform === platform)).map((b) => formatChord(b, mac));
+}
+
+export interface ShortcutRow {
+  readonly label: string;
+  readonly chords: readonly ChordText[];
+}
+
+/**
+ * The shortcuts dialog's contents, worked out from the keymap itself so the two cannot
+ * drift: every binding that applies on this platform, under its section, one row per label.
+ */
+export function shortcutSections(mac: boolean, keymap: readonly Binding[] = KEYMAP): Array<{ section: ShortcutSection; rows: ShortcutRow[] }> {
+  const platform = mac ? 'mac' : 'other';
+  const sections = SHORTCUT_SECTIONS.map((section) => ({ section, rows: [] as Array<{ label: string; chords: ChordText[] }> }));
+  for (const binding of keymap) {
+    if (binding.platform !== undefined && binding.platform !== platform) continue;
+    const info = COMMAND_INFO[binding.command];
+    const rows = sections.find((s) => s.section === info.section)?.rows;
+    if (rows === undefined) continue;
+    let row = rows.find((r) => r.label === info.label);
+    if (row === undefined) {
+      row = { label: info.label, chords: [] };
+      rows.push(row);
+    }
+    row.chords.push(formatChord(binding, mac));
+  }
+  return sections.filter((s) => s.rows.length > 0);
 }

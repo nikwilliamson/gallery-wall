@@ -13,8 +13,11 @@ import { moveItemToLayerRow, setItemsLocked } from '../../store/actions/selectio
 import { docStore, useDocStore } from '../../store/useDocStore';
 import { uiStore, useUiStore } from '../../store/useUiStore';
 
-const DOT = { red: 'bg-red-600', amber: 'bg-amber-500' } as const;
+// Told apart by shape as well as colour: an overlap is a solid dot, too close is a ring.
+const DOT = { red: 'bg-red-600', amber: 'border-2 border-amber-700' } as const;
 const DOT_TITLE = { red: 'Overlaps something', amber: 'Too close to something' } as const;
+/** The same, as the end of the row's accessible name: "Frame 3 overlaps something". */
+const DOT_SPOKEN = { red: 'overlaps something', amber: 'too close to something' } as const;
 
 /** A press on a row becomes a reorder drag once the pointer has travelled this far up or down. */
 const REORDER_THRESHOLD_PX = 4;
@@ -199,7 +202,7 @@ function LockSwitch({ id, name, locked, held }: { id: ItemId | GroupId; name: st
       // An open lock only shows when the row is pointed at or the switch has focus; a closed one
       // always does, fainter when it is the piece's group that holds it.
       className={`mr-1.5 flex size-6 shrink-0 items-center justify-center rounded-sm outline-none hover:bg-muted-foreground/15 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring ${
-        locked ? 'text-foreground' : held ? 'text-muted-foreground/60' : 'text-muted-foreground opacity-0 group-hover:opacity-100'
+        locked ? 'text-foreground' : held ? 'text-muted-foreground/80' : 'text-muted-foreground opacity-0 group-hover:opacity-100'
       }`}
     >
       <Icon className="size-3.5" aria-hidden />
@@ -343,7 +346,8 @@ export function ItemLayers() {
                 {...(row.shelf === undefined ? handlersFor(row.id, row.siblingRow) : {})}
               >
                 <span className={`min-w-0 flex-1 truncate ${group !== undefined ? 'font-medium' : ''}`}>{name}</span>
-                {mark !== undefined && <span data-collision={mark} title={DOT_TITLE[mark]} className={`size-1.5 shrink-0 rounded-full ${DOT[mark]}`} />}
+                {/* An image with a name, so the warning is part of the row's accessible name and not only a coloured dot. */}
+                {mark !== undefined && <span role="img" aria-label={DOT_SPOKEN[mark]} data-collision={mark} title={DOT_TITLE[mark]} className={`size-2 shrink-0 rounded-full ${DOT[mark]}`} />}
                 {row.id === entered && <span className="shrink-0 text-xs font-normal text-muted-foreground">editing</span>}
                 {item !== undefined && item.label !== '' && !item.label.startsWith(ITEM_TYPE_NAMES[item.type]) && (
                   <span className="shrink-0 text-xs text-muted-foreground">{ITEM_TYPE_NAMES[item.type]}</span>

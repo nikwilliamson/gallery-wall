@@ -193,3 +193,81 @@ export async function addWallFeature(page: Page, feature: string): Promise<void>
   await expect(fixtures).toHaveCount(before + 1);
   if (entered) await leaveWallSetup(page);
 }
+
+/** Set SALON_SCREENSHOTS=1 to refresh the pictures in docs/screenshots while the tests run. */
+export async function screenshot(page: Page, name: string): Promise<void> {
+  if (!process.env.SALON_SCREENSHOTS) return;
+  const { fileURLToPath } = await import('node:url');
+  // Fades are run to their end first, so a menu that has just opened is in the picture at full strength.
+  await page.screenshot({ path: fileURLToPath(new URL(`../../../docs/screenshots/${name}`, import.meta.url)), animations: 'disabled' });
+}
+
+/** The top bar's File button. */
+export const fileButton = (page: Page): Locator => page.getByRole('banner').getByRole('button', { name: 'File', exact: true });
+
+/** Opens the File menu and returns it. */
+export async function openFileMenu(page: Page): Promise<Locator> {
+  // A menu that was just used takes a moment to fade out, and a press on File during the fade is taken as closing it.
+  await expect(page.getByRole('menu')).toHaveCount(0);
+  await fileButton(page).click();
+  const menu = page.getByRole('menu', { name: 'File' });
+  await expect(menu).toBeVisible();
+  return menu;
+}
+
+/** Picks a command from the File menu by its exact name, and waits for the menu to go. */
+export async function fileCommand(page: Page, name: string): Promise<void> {
+  const menu = await openFileMenu(page);
+  await menu.getByRole('menuitem', { name, exact: true }).click();
+  await expect(page.getByRole('menu')).toHaveCount(0);
+}
+
+/** Opens File → Open recent and returns the list of saved walls (a submenu of radio items; the open wall is the checked one). */
+export async function openRecent(page: Page): Promise<Locator> {
+  const menu = await openFileMenu(page);
+  await menu.getByRole('menuitem', { name: 'Open recent' }).click();
+  const list = page.getByRole('menu', { name: 'Open recent' });
+  await expect(list).toBeVisible();
+  return list;
+}
+
+/** Runs a File menu command that downloads a file, and returns the file's suggested name and bytes. */
+export async function fileDownload(page: Page, command: string): Promise<{ name: string; bytes: Buffer }> {
+  const { readFile } = await import('node:fs/promises');
+  const menu = await openFileMenu(page);
+  const [download] = await Promise.all([page.waitForEvent('download'), menu.getByRole('menuitem', { name: command, exact: true }).click()]);
+  return { name: download.suggestedFilename(), bytes: await readFile(await download.path()) };
+}
+
+/** File → Import JSON… with a file of this name and content, through the browser's file chooser. */
+export async function importJsonFile(page: Page, name: string, content: string | Buffer): Promise<void> {
+  const menu = await openFileMenu(page);
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), menu.getByRole('menuitem', { name: 'Import JSON…', exact: true }).click()]);
+  await chooser.setFiles({ name, mimeType: 'application/json', buffer: typeof content === 'string' ? Buffer.from(content, 'utf8') : content });
+}
+
+export interface PieceRect {
+  id: string;
+  /** Inches: the left and bottom edges from the wall's bottom-left corner, then the size. */
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/**
+ * Every gallery piece on the wall, back to front, as its outer rectangle in inches: read
+ * from the drawn SVG (a frame's moulding), with y turned to run up from the floor.
+ */
+export async function pieceRects(page: Page): Promise<PieceRect[]> {
+  return page.locator('svg[data-mode="edit"]').evaluate((svg) => {
+    const sx = 16;
+    const wall = svg.querySelector('[data-layer="wall"] [data-part="surface"]');
+    const wallH = Number(wall?.getAttribute('height'));
+    return [...svg.querySelectorAll('[data-layer="items"] > [data-kind="item"]')].map((el) => {
+      const m = el.querySelector('[data-part="moulding"]');
+      const n = (name: string): number => Number(m?.getAttribute(name));
+      return { id: el.getAttribute('data-id') ?? '', x: n('x') / sx, y: (wallH - (n('y') + n('height'))) / sx, w: n('width') / sx, h: n('height') / sx };
+    });
+  });
+}

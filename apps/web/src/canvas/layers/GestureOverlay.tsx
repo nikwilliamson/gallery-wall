@@ -68,8 +68,8 @@ function MoveReadout({ doc, wallHeight, theme, pxPerUnit }: Shared & { doc: Wall
   const unit = doc.displayUnit;
   const text = [
     formatDocSize(sx(bounds.w), sx(bounds.h), unit),
-    `${formatDocLength(sx(bounds.x), unit)} from left`,
-    `${formatDocLength(sx(bounds.y), unit)} from floor`,
+    `left edge ${formatDocLength(sx(bounds.x), unit)}`,
+    `bottom edge ${formatDocLength(sx(bounds.y), unit)}`,
   ].join(' · ');
 
   const box = rectToSvg(bounds, wallHeight);

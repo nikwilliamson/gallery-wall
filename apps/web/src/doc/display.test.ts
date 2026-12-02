@@ -1,6 +1,6 @@
 import { inches, sx } from '@salon/geometry';
 import { describe, expect, it } from 'vitest';
-import { formatDocLength, formatDocSize, formatShapeSize, parseDistance, parsePosition, parseSize } from './display';
+import { describeWall, formatDocLength, formatDocSize, formatShapeSize, parseDistance, parsePosition, parseSize } from './display';
 
 describe('formatDocLength', () => {
   it('shows imperial lengths to the sixteenth, so nothing stored is hidden', () => {
@@ -75,5 +75,18 @@ describe('parsePosition', () => {
     expect(parsePosition('-3 1/2', 'imperial')).toEqual({ ok: true, value: inches(-3.5) });
     expect(parsePosition('0', 'imperial')).toEqual({ ok: true, value: 0 });
     expect(parsePosition('left', 'imperial').ok).toBe(false);
+  });
+});
+
+describe('describeWall', () => {
+  it('names an empty wall by its name and size', () => {
+    expect(describeWall('Hall', inches(144), inches(96), 'imperial', 0, 0)).toBe('Hall: wall 144" wide by 96" high');
+    expect(describeWall('Hall', inches(144), inches(96), 'metric', 0, 0)).toBe('Hall: wall 3658 mm wide by 2438 mm high');
+  });
+
+  it('adds how many pieces there are, and how many have a collision warning', () => {
+    expect(describeWall('Hall', inches(144), inches(96), 'imperial', 1, 0)).toBe('Hall: wall 144" wide by 96" high, 1 piece');
+    expect(describeWall('Hall', inches(144), inches(96), 'imperial', 12, 0)).toBe('Hall: wall 144" wide by 96" high, 12 pieces');
+    expect(describeWall('Hall', inches(144), inches(96), 'imperial', 12, 2)).toBe('Hall: wall 144" wide by 96" high, 12 pieces, 2 with a collision warning');
   });
 });

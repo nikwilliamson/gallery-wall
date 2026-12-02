@@ -236,6 +236,7 @@ export const FixturesLayer = memo(function FixturesLayer({
   wallColor,
   labelFloor,
   interactive,
+  halos = true,
   theme,
   pxPerUnit,
 }: {
@@ -248,6 +249,8 @@ export const FixturesLayer = memo(function FixturesLayer({
   labelFloor: number;
   /** Edit mode: fixtures show a move cursor. */
   interactive: boolean;
+  /** Whether the clearance halos are drawn. Off for a picture of the wall (PNG export). */
+  halos?: boolean;
   theme: CanvasTheme;
   pxPerUnit: number;
 }) {
@@ -256,7 +259,7 @@ export const FixturesLayer = memo(function FixturesLayer({
 
   return (
     <g data-layer="fixtures">
-      <g data-part="halos" pointerEvents="none">
+      {halos && <g data-part="halos" pointerEvents="none">
         {fixtures.map((f) => {
           const halo = clearanceHalo(f, clearance, bounds);
           return (
@@ -274,7 +277,7 @@ export const FixturesLayer = memo(function FixturesLayer({
             )
           );
         })}
-      </g>
+      </g>}
       <g data-part="backing" pointerEvents="none">
         {fixtures.map(
           (f) => f.type !== 'fixture' && <rect key={f.id} {...rectToSvg(fixtureRect(f), bounds.h)} fill={wallColor} />,

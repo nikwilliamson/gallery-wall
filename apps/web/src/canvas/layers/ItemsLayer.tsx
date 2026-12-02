@@ -68,7 +68,7 @@ const ItemGroup = memo(function ItemGroup({
 /**
  * Gallery items (UX-2 layer 5), back to front in the order given (`itemOrder`). Each item's
  * group carries `data-id`, `data-kind="item"` and `data-type` for hit-testing. On top of
- * them all, one outline per colliding item: red for an overlap, amber for too close (A-8).
+ * them all, one outline per colliding item: solid red for an overlap, dashed amber for too close (A-8).
  * The outline is the item's bounding box, which is what collides whatever its shape (A-23).
  */
 export function ItemsLayer({
@@ -76,6 +76,7 @@ export function ItemsLayer({
   collisions,
   wallHeight,
   interactive,
+  marks = true,
   pinned,
   dimmed,
   theme,
@@ -91,6 +92,8 @@ export function ItemsLayer({
   wallHeight: number;
   /** Edit mode: unlocked items show a move cursor. */
   interactive: boolean;
+  /** Whether colliding items get their outlines. Off for a picture of the wall (PNG export). */
+  marks?: boolean;
   theme: CanvasTheme;
   pxPerUnit: number;
 }) {
@@ -110,7 +113,7 @@ export function ItemsLayer({
           pxPerUnit={pxPerUnit}
         />
       ))}
-      <g data-part="collisions" pointerEvents="none">
+      {marks && <g data-part="collisions" pointerEvents="none">
         {items.map((item) => {
           const severity = collisions.get(item.id);
           if (severity === undefined) return null;
@@ -128,10 +131,12 @@ export function ItemsLayer({
               fill="none"
               stroke={severity === 'red' ? theme.collisionRed : theme.collisionAmber}
               strokeWidth={theme.collisionStrokePx / pxPerUnit}
+              // Not colour alone: an overlap is a solid line, too close a dashed one.
+              strokeDasharray={severity === 'amber' ? theme.collisionAmberDashPx.map((n) => n / pxPerUnit).join(' ') : undefined}
             />
           );
         })}
-      </g>
+      </g>}
     </g>
   );
 }

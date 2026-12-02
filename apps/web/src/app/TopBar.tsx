@@ -4,15 +4,18 @@ import { Button } from '@/components/ui/button';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import type { UnitSystem } from '../doc/types';
+import { chordsFor } from '../interaction/keymap';
 import { AUTO_ARRANGE_ID } from '../panels/inspector/AutoArrangeSection';
 import { docStore, useDocStore } from '../store/useDocStore';
 import { uiStore } from '../store/useUiStore';
 import { useWizardStore, wizardStore } from '../wizard/useWizardStore';
+import { FileMenu, WALL_NAME_FIELD_ID } from './FileMenu';
+import { isApplePlatform } from './platform';
 import { useSession } from './useSession';
 
-const isMac = typeof navigator !== 'undefined' && /mac|iphone|ipad/i.test(navigator.platform);
-const UNDO_KEYS = isMac ? '⌘Z' : 'Ctrl+Z';
-const REDO_KEYS = isMac ? '⇧⌘Z' : 'Ctrl+Shift+Z';
+// Read off the keymap, so the tooltips cannot drift from what the keys do.
+const UNDO_KEYS = chordsFor('undo', isApplePlatform())[0]?.text ?? '';
+const REDO_KEYS = chordsFor('redo', isApplePlatform())[0]?.text ?? '';
 
 function WallName() {
   const name = useDocStore((s) => s.doc.name);
@@ -31,13 +34,14 @@ function WallName() {
 
   return (
     <input
+      id={WALL_NAME_FIELD_ID}
       aria-label="Wall name"
       value={draft ?? name}
       data-draft={draft !== null}
       autoComplete="off"
       spellCheck={false}
       maxLength={120}
-      className="h-7 w-56 min-w-0 rounded-md border border-transparent bg-transparent px-2 text-sm font-medium text-ellipsis outline-none hover:border-input focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+      className="h-7 w-56 min-w-0 rounded-md border border-transparent bg-transparent px-2 text-sm font-medium text-ellipsis outline-none hover:border-input focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/70"
       onChange={(e) => setDraft(e.target.value)}
       onBlur={commit}
       onKeyDown={(e) => {
@@ -187,7 +191,8 @@ function ArrangeButton() {
 export function TopBar() {
   return (
     <header className="flex h-11 shrink-0 items-center gap-3 border-b bg-background px-3">
-      <span className="text-sm font-semibold tracking-tight">Salon</span>
+      <h1 className="text-sm font-semibold tracking-tight">Salon</h1>
+      <FileMenu />
       <WallName />
       <WallSetup />
       <ArrangeButton />

@@ -66,7 +66,7 @@ export function PaletteField({
                   if (!on) onCommit(c.id);
                 }}
                 style={{ backgroundColor: c.hex }}
-                className={`size-[18px] rounded-full border border-black/25 outline-none focus-visible:ring-3 focus-visible:ring-ring/50 ${
+                className={`size-[18px] rounded-full border border-black/25 outline-none focus-visible:ring-3 focus-visible:ring-ring/70 ${
                   on ? 'ring-2 ring-primary ring-offset-1 ring-offset-background' : ''
                 }`}
               />

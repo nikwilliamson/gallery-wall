@@ -9,7 +9,10 @@ import { docStore } from '../store/useDocStore';
 import { uiStore } from '../store/useUiStore';
 import { useWizardStore, wizardStore } from '../wizard/useWizardStore';
 import { WallWizard } from '../wizard/WallWizard';
+import { useDocStore } from '../store/useDocStore';
+import { isApplePlatform } from './platform';
 import { dismissNotice } from './session';
+import { ShortcutsDialog } from './ShortcutsDialog';
 import { TopBar } from './TopBar';
 import { useSession } from './useSession';
 
@@ -28,9 +31,21 @@ function isTextEntry(target: EventTarget | null): boolean {
   );
 }
 
-/** Cmd is the command key on Apple platforms, Ctrl everywhere else. */
-function isApplePlatform(): boolean {
-  return /Mac|iPhone|iPad|iPod/.test(navigator.platform);
+/**
+ * True when the keystroke is inside a menu or a dialog: every key there is that layer's
+ * own (arrows walk a menu, Escape closes a dialog), never a command on the wall behind it.
+ */
+function isInOverlay(target: EventTarget | null): boolean {
+  return target instanceof Element && target.closest('[role="menu"], [role="dialog"], [role="alertdialog"]') !== null;
+}
+
+/**
+ * True when focus is on a control that moves with the arrow keys itself: one of a set of
+ * radio buttons (units, orientation, the scale cue, the arrange choices). An arrow there
+ * changes the choice; it must not also nudge the selection.
+ */
+function takesArrowKeys(target: EventTarget | null): boolean {
+  return target instanceof Element && target.closest('[role="radio"], [role="radiogroup"], [role="slider"], [role="tab"]') !== null;
 }
 
 /**
@@ -42,7 +57,13 @@ function useKeyboardShortcuts(): void {
   useEffect(() => {
     const mac = isApplePlatform();
     const onKeyDown = (e: KeyboardEvent): void => {
-      const command = commandForKey(e, { mac, inTextField: isTextEntry(e.target), hasDraft: hasUncommittedText(e.target) });
+      if (isInOverlay(e.target)) return;
+      const command = commandForKey(e, {
+        mac,
+        inTextField: isTextEntry(e.target),
+        hasDraft: hasUncommittedText(e.target),
+        arrowsTaken: takesArrowKeys(e.target),
+      });
       if (command === null) return;
       if (runCommand(command, { doc: docStore, ui: uiStore, wizard: wizardStore })) e.preventDefault();
     };
@@ -78,7 +99,16 @@ export function PlannerPage() {
   const phase = useSession((s) => s.phase);
   const notice = useSession((s) => s.notice);
   const wizardOpen = useWizardStore((s) => s.open);
+  const name = useDocStore((s) => s.doc.name);
   useKeyboardShortcuts();
+
+  // The tab is named after the wall, so several open walls can be told apart.
+  useEffect(() => {
+    document.title = phase === 'ready' ? `${name} — Salon` : 'Salon';
+    return () => {
+      document.title = 'Salon';
+    };
+  }, [name, phase]);
 
   // Until the saved wall is loaded there is nothing to edit: edits to the placeholder would be lost.
   if (phase === 'loading') {
@@ -106,6 +136,7 @@ export function PlannerPage() {
           </main>
           {wizardOpen ? <WallWizard /> : <Inspector />}
         </div>
+        <ShortcutsDialog />
       </div>
     </TooltipProvider>
   );

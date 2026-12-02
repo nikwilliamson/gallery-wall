@@ -1,9 +1,10 @@
 import { ChevronDown, ChevronRight } from 'lucide-react';
-import { useId, useState, type ReactNode } from 'react';
+import { useId, useRef, useState, type ReactNode } from 'react';
 import { canEditFixtures } from '../interaction/selection';
 import { useWizardStore } from '../wizard/useWizardStore';
 import { FixtureLayers, useHasFixtures } from './layers/FixtureLayers';
 import { ItemLayers, useHasItems } from './layers/ItemLayers';
+import { useLayerRowKeys } from './layers/useLayerRowKeys';
 import { GalleryPieces, OrientationToggle } from './library/GalleryPieces';
 import { WallFeatures } from './library/WallFeatures';
 import { PanelHeading } from './PanelHeading';
@@ -75,6 +76,8 @@ export function LeftPanel() {
   const wallSetup = useWizardStore(canEditFixtures);
   const hasFixtures = useHasFixtures();
   const hasItems = useHasItems();
+  const layers = useRef<HTMLElement>(null);
+  const rowKeys = useLayerRowKeys(layers);
   return (
     <aside aria-label="Library and layers" className="flex min-h-0 flex-col border-r bg-background">
       <section aria-label="Library" className="flex max-h-[60%] min-h-0 shrink-0 flex-col">
@@ -89,8 +92,14 @@ export function LeftPanel() {
           <GalleryPieces />
         </LibraryGroup>
       </section>
-      <section aria-label="Layers" className="min-h-0 flex-1 overflow-y-auto border-t">
+      {/* The keyboard's way to the pieces on the wall: see `layers/rowKeys.ts`. The handler is on the section because it serves both lists. */}
+      <section ref={layers} aria-label="Layers" className="min-h-0 flex-1 overflow-y-auto border-t" onKeyDown={rowKeys.onKeyDown}>
         <PanelHeading>Layers</PanelHeading>
+        {(hasItems || hasFixtures) && (
+          <p className="sr-only">
+            Up and Down move between rows. Enter selects a row; the arrow keys then move that piece, and Escape lets go of it.
+          </p>
+        )}
         {hasItems && (
           <>
             <GroupHeading>Gallery pieces</GroupHeading>

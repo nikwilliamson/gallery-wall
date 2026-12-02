@@ -563,12 +563,12 @@ test('a multi-selection shows its bounding box and a live readout while it is dr
   await pressAndDrag(page, await frameCentre(page, 20, 44), await frameCentre(page, 60, 54));
   await expect(readout(page)).toBeVisible();
   await expect(moveBounds(page)).toBeVisible();
-  await expect(readout(page)).toHaveText(/^20" × 16" · (59 7\/8|60|60 1\/8)" from left · (53 7\/8|54|54 1\/8)" from floor$/);
+  await expect(readout(page)).toHaveText(/^20" × 16" · left edge (59 7\/8|60|60 1\/8)" · bottom edge (53 7\/8|54|54 1\/8)"$/);
   // It follows the pointer.
   const before = await readout(page).textContent();
   const further = await frameCentre(page, 80, 54);
   await page.mouse.move(further.x, further.y, { steps: 4 });
-  await expect(readout(page)).toHaveText(/^20" × 16" · (79 7\/8|80|80 1\/8)" from left/);
+  await expect(readout(page)).toHaveText(/^20" × 16" · left edge (79 7\/8|80|80 1\/8)" · /);
   expect(await readout(page).textContent()).not.toBe(before);
   // The box hugs the two frames where they are drawn, a few pixels outside their own outlines.
   const bounds = await moveBounds(page).boundingBox();
@@ -584,7 +584,7 @@ test('a multi-selection shows its bounding box and a live readout while it is dr
   await page.getByRole('radio', { name: 'Metric' }).click();
   const [a] = await placed(page);
   await pressAndDrag(page, await frameCentre(page, a?.x ?? 0, a?.y ?? 0), await frameCentre(page, (a?.x ?? 0) - 10, a?.y ?? 0));
-  await expect(readout(page)).toHaveText(/^508 mm × 406 mm · \d+ mm from left · \d+ mm from floor$/);
+  await expect(readout(page)).toHaveText(/^508 mm × 406 mm · left edge \d+ mm · bottom edge \d+ mm$/);
   await page.mouse.up();
   expect(errors).toEqual([]);
 });

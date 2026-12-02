@@ -49,3 +49,15 @@ export function parsePosition(input: string, unit: UnitSystem): ParseLengthResul
 export function formatShapeSize(shape: 'rect' | 'circle', width: Sx, height: Sx, unit: UnitSystem): string {
   return shape === 'circle' ? `${formatDocLength(width, unit)} dia.` : formatDocSize(width, height, unit);
 }
+
+/**
+ * The wall in a sentence, for the canvas image's accessible name: its name and size, then
+ * how many pieces are on it and how many of those have a collision warning. An empty wall
+ * is just its name and size.
+ */
+export function describeWall(name: string, width: Sx, height: Sx, unit: UnitSystem, pieces: number, colliding: number): string {
+  const wall = `${name}: wall ${formatDocLength(width, unit)} wide by ${formatDocLength(height, unit)} high`;
+  if (pieces <= 0) return wall;
+  const count = `${pieces} ${pieces === 1 ? 'piece' : 'pieces'}`;
+  return colliding <= 0 ? `${wall}, ${count}` : `${wall}, ${count}, ${colliding} with a collision warning`;
+}

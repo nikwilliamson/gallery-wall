@@ -22,7 +22,18 @@
 - **Folding doors.** Doors have an optional `style`: hinged, folding, or double-folding. Additive; no schema version bump.
 - **TV pulled forward** from M1.12. M1.12 now covers shelves and sculpture/object pieces only.
 
-**Status, 2026-12-01:** M1.0–M1.4 and M1.6–M1.11 are built (M1.5 and M1.14 moved to v1.1). Remaining in v1: M1.12 shelves and objects, M1.13 Symmetric, M1.15 finish and gate. M1.11 notes: a group with a locked piece in it is held whole (it moves rigidly or not at all); a piece is moved from one group to another by ungrouping and regrouping, not by dragging its Layers row; a group does not rotate or resize. Salon (M1.10) meets its engine contract and time budget, but by a strict count fewer than 3 of the top 5 layouts are hangable on five of the eight test walls; see `docs/spikes/M1.10-salon.md`.
+**Status, 2026-12-02:** v1 feature work is complete, pending the gate. M1.0–M1.4, M1.6–M1.13 and M1.15 are built (M1.5 and M1.14 moved to v1.1). What is left of v1 is the gate itself (`docs/gate-v1.md`): the Playwright journey passing on the **deployed** build, then the timed manual pass. The journey passes on the local build; against the site as deployed before M1.15 it passes up to the reload and stops at File → Export JSON, which that build does not have.
+
+M1.15 added:
+
+- **Scale cue (WALL-6).** A 6' person or an 84" × 34" sofa, switched on from the canvas controls, drawn behind the pieces. It drags along the floor, is never selected and never an obstacle, and is a per-wall preference in localStorage, not part of the document.
+- **File menu (A-28, OUT-7).** New wall, Open recent, Rename, Duplicate wall, Delete wall, Import JSON, Export JSON. An import is always saved as a new wall with its own id. Undo history is per wall, per visit: it is cleared on a switch.
+- **PNG export (OUT-6, the stretch item).** File → Export image: the wall, trim, wall features and pieces with no editing marks, 3000 px on the long side with a 2% white margin, capped at 16 megapixels.
+- **Keyboard and accessibility.** The Layers panel is the keyboard's way to the pieces (arrows between rows, Enter selects, then the usual shortcuts act on it). A shortcuts dialog (`?`) generated from the keymap. Collisions are told apart by more than colour (solid red, dashed amber; a dot or a ring in Layers; in the row's accessible name). Contrast fixes, reduced motion, and an axe run in the e2e suite with no serious or critical finding.
+- **First run.** A hint on an empty wall, the wall's name in the tab title, a favicon.
+- **The gate.** `apps/web/e2e/gate.v1.spec.ts`, runnable against the deployed site with `pnpm --filter @salon/web e2e:deployed`.
+
+Earlier notes. M1.11: a group with a locked piece in it is held whole (it moves rigidly or not at all); a piece is moved from one group to another by ungrouping and regrouping, not by dragging its Layers row; a group does not rotate or resize. Salon (M1.10) meets its engine contract and time budget, but by a strict count fewer than 3 of the top 5 layouts are hangable on five of the eight test walls; see `docs/spikes/M1.10-salon.md`.
 
 ---
 

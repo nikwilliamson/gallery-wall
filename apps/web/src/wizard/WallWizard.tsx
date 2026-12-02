@@ -80,14 +80,9 @@ function FeaturesStep() {
             const id = f.id as FixtureId;
             const selected = selection.includes(id);
             return (
-              <li
-                key={f.id}
-                role="group"
-                aria-label={f.label}
-                data-added={f.id}
-                data-selected={selected ? 'true' : undefined}
-                className={`flex flex-col rounded-md border ${selected ? 'border-primary/50 bg-primary/5' : ''}`}
-              >
+              <li key={f.id} className={`rounded-md border ${selected ? 'border-primary/50 bg-primary/5' : ''}`}>
+                {/* The group is inside the list item, not on it: a list may only hold list items. */}
+                <div role="group" aria-label={f.label} data-added={f.id} data-selected={selected ? 'true' : undefined} className="flex flex-col">
                 <div className="flex items-center gap-2 pr-1 pl-2.5">
                   <button
                     type="button"
@@ -110,6 +105,7 @@ function FeaturesStep() {
                     <FixtureFields fixture={f} />
                   </div>
                 )}
+                </div>
               </li>
             );
           })}

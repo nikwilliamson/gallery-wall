@@ -128,10 +128,20 @@ export interface CanvasTheme {
   readonly shelfBracketWidth: number;
   readonly shelfBracketDrop: number;
 
-  /** Collision outlines (A-8): red for an overlap, amber for too close. */
+  /**
+   * Collision outlines (A-8): red for an overlap, amber for too close. Colour is not the
+   * only cue: the red outline is solid and the amber one dashed.
+   */
   readonly collisionRed: string;
   readonly collisionAmber: string;
   readonly collisionStrokePx: number;
+  readonly collisionAmberDashPx: readonly [number, number];
+
+  /** The scale cue (WALL-6): one faint neutral, well under the contrast of any piece. */
+  readonly scaleCueFill: string;
+  readonly scaleCueStroke: string;
+  readonly scaleCueStrokePx: number;
+  readonly scaleCueOpacity: number;
 
   /** The outline of a library piece being dragged onto the wall. */
   readonly ghostStroke: string;
@@ -199,7 +209,8 @@ export const canvasTheme: CanvasTheme = {
   haloOpacity: 0.3,
   haloStrokePx: 1,
   haloDashPx: [3, 3],
-  labelFill: '#4b505a',
+  // Fixtures are drawn at 80%: this is still 4.5:1 against the wall and every fixture fill after that.
+  labelFill: '#3d4148',
   labelFontPx: 11,
   labelFontFamily: "ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif",
   labelMinSizePx: 14,
@@ -255,8 +266,15 @@ export const canvasTheme: CanvasTheme = {
   shelfBracketDrop: 28,
 
   collisionRed: '#dc2626',
-  collisionAmber: '#d97706',
+  // Dark enough to stand 3:1 against a pale wall, which the lighter amber did not.
+  collisionAmber: '#b45309',
   collisionStrokePx: 2,
+  collisionAmberDashPx: [6, 3],
+
+  scaleCueFill: '#8b9098',
+  scaleCueStroke: '#3d4148',
+  scaleCueStrokePx: 1,
+  scaleCueOpacity: 0.38,
 
   ghostStroke: '#2563eb',
   ghostFill: '#2563eb',

@@ -14,8 +14,10 @@ import { FixturesLayer } from './layers/FixturesLayer';
 import { GuidesLayer, type SelectionOutline } from './layers/GuidesLayer';
 import { ItemsLayer } from './layers/ItemsLayer';
 import { MovingLayer } from './layers/MovingLayer';
+import { ScaleCueLayer } from './layers/ScaleCueLayer';
 import { TrimLayer } from './layers/TrimLayer';
 import { WallLayer } from './layers/WallLayer';
+import type { ScaleCueKind } from './scaleCue';
 import { canvasTheme, type CanvasTheme } from './theme';
 import type { Box } from './viewport';
 
@@ -65,6 +67,16 @@ export interface WallSvgProps {
   placing?: PlacingPreview | null;
   /** Drawn last, in the guides layer: the marquee and the drag readout. */
   overlay?: ReactNode;
+  /** The scale cue on show (WALL-6) and where its left edge is, drawn behind the gallery pieces. */
+  scaleCue?: { readonly kind: ScaleCueKind; readonly x: number } | null;
+  /**
+   * A picture of the wall and nothing else (PNG export): the wall, its trim and features,
+   * and the gallery pieces, with no centerline, clearance halos, collision marks, selection
+   * outlines, handles, lock badges, cursors or scale cue.
+   */
+  clean?: boolean;
+  /** The image's accessible name. Left out: the wall's name and size. */
+  label?: string;
   theme?: CanvasTheme;
 }
 
@@ -74,6 +86,8 @@ export interface WallSvgProps {
  * only while something is being dragged, the moving layer between the last two.
  * Everything is styled with presentation attributes from the theme, never CSS classes (A-29).
  */
+const NO_COLLISIONS: ReadonlyMap<string, Severity> = new Map();
+
 export const WallSvg = memo(function WallSvg({
   doc,
   mode,
@@ -91,6 +105,9 @@ export const WallSvg = memo(function WallSvg({
   hoverLockedId = null,
   placing = null,
   overlay,
+  scaleCue = null,
+  clean = false,
+  label,
   theme = canvasTheme,
 }: WallSvgProps) {
   // Kept the same object from render to render, so the layers under it that have not changed are skipped.
@@ -126,7 +143,8 @@ export const WallSvg = memo(function WallSvg({
   }, [doc, moving, resizing]);
 
   // At rest the collisions are the doc's own (memoized); mid-drag they follow the preview.
-  const collisions = liveCollisions ?? severityByItem(selectCollisions(doc));
+  const collisions = clean ? NO_COLLISIONS : (liveCollisions ?? severityByItem(selectCollisions(doc)));
+  const interactive = mode === 'edit' && !clean;
 
   // Outlines, locks and the entered group are worked out from the doc and the selection,
   // not on every frame of a drag: the moving layer carries its outlines along by itself.
@@ -207,7 +225,7 @@ export const WallSvg = memo(function WallSvg({
     <svg
       xmlns="http://www.w3.org/2000/svg"
       role="img"
-      aria-label={`${doc.name}: wall ${formatLength(bounds.w, size)} wide by ${formatLength(bounds.h, size)} high`}
+      aria-label={label ?? `${doc.name}: wall ${formatLength(bounds.w, size)} wide by ${formatLength(bounds.h, size)} high`}
       data-mode={mode}
       viewBox={`${box.x} ${box.y} ${box.w} ${box.h}`}
       width={width}
@@ -215,13 +233,17 @@ export const WallSvg = memo(function WallSvg({
     >
       <WallLayer bounds={bounds} color={doc.wall.color} theme={theme} />
       <TrimLayer wall={doc.wall} wallHeight={bounds.h} theme={theme} pxPerUnit={scale} />
-      <FixturesLayer fixtures={fixtures} interactive={mode === 'edit'} {...fixtureLayer} />
-      <CenterlineLayer bounds={bounds} centerlineHeight={doc.constraints.centerlineHeight} theme={theme} />
+      <FixturesLayer fixtures={fixtures} interactive={interactive} halos={!clean} {...fixtureLayer} />
+      {!clean && <CenterlineLayer bounds={bounds} centerlineHeight={doc.constraints.centerlineHeight} theme={theme} />}
+      {!clean && scaleCue !== null && (
+        <ScaleCueLayer kind={scaleCue.kind} x={scaleCue.x} wallHeight={bounds.h} interactive={interactive} theme={theme} pxPerUnit={scale} />
+      )}
       <ItemsLayer
         items={items}
         collisions={collisions}
         wallHeight={bounds.h}
-        interactive={mode === 'edit'}
+        interactive={interactive}
+        marks={!clean}
         pinned={chrome.pinned}
         dimmed={chrome.dimmed}
         theme={theme}
@@ -238,7 +260,7 @@ export const WallSvg = memo(function WallSvg({
           {...fixtureLayer}
         />
       )}
-      <GuidesLayer
+      {!clean && <GuidesLayer
         outlines={chrome.staying}
         locks={chrome.locks}
         handles={handles}
@@ -249,7 +271,7 @@ export const WallSvg = memo(function WallSvg({
         pxPerUnit={scale}
       >
         {overlay}
-      </GuidesLayer>
+      </GuidesLayer>}
     </svg>
   );
 });

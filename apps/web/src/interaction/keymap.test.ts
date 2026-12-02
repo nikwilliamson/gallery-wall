@@ -1,5 +1,21 @@
 import { describe, expect, it } from 'vitest';
-import { ALIGN_COMMAND_EDGES, commandForKey, isAlign, isNudge, KEYMAP, NUDGE_DELTAS, type Command, type KeyChord, type KeyContext } from './keymap';
+import {
+  ALIGN_COMMAND_EDGES,
+  chordsFor,
+  COMMAND_INFO,
+  commandForKey,
+  formatChord,
+  isAlign,
+  isNudge,
+  KEYMAP,
+  NUDGE_DELTAS,
+  SHORTCUT_SECTIONS,
+  shortcutSections,
+  type Binding,
+  type Command,
+  type KeyChord,
+  type KeyContext,
+} from './keymap';
 
 const chord = (key: string, mods: Partial<Omit<KeyChord, 'key'>> = {}): KeyChord => ({
   key,
@@ -48,6 +64,7 @@ describe('keymap: chord to command', () => {
     ['ArrowRight', shift, 'nudgeRightFar'],
     ['ArrowUp', shift, 'nudgeUpFar'],
     ['ArrowDown', shift, 'nudgeDownFar'],
+    ['?', shift, 'showShortcuts'],
   ];
 
   it.each(table)('%s %o is %s on a Mac', (key, mods, command) => {
@@ -187,5 +204,104 @@ describe('nudge distances', () => {
     expect(isNudge('nudgeUpFar')).toBe(true);
     expect(isNudge('undo')).toBe(false);
     expect(isNudge('delete')).toBe(false);
+  });
+});
+
+describe('keymap: the shortcuts key', () => {
+  it('is ? with or without Shift, since keyboards differ on where ? is', () => {
+    expect(commandForKey(chord('?', shift), mac)).toBe('showShortcuts');
+    expect(commandForKey(chord('?'), pc)).toBe('showShortcuts');
+    expect(commandForKey(chord('?', { ...shift, ...cmd }), mac)).toBeNull();
+    expect(commandForKey(chord('?', { ...shift, altKey: true }), pc)).toBeNull();
+  });
+
+  it('is a character like any other in a text field', () => {
+    expect(commandForKey(chord('?', shift), inField(mac))).toBeNull();
+  });
+});
+
+describe('keymap: a control that uses the arrow keys itself', () => {
+  const onRadio = (context: KeyContext): KeyContext => ({ ...context, arrowsTaken: true });
+
+  it('keeps every arrow chord, and nothing else', () => {
+    for (const context of [onRadio(mac), onRadio(pc)]) {
+      const mod = context.mac ? cmd : ctrl;
+      expect(commandForKey(chord('ArrowLeft'), context)).toBeNull();
+      expect(commandForKey(chord('ArrowDown'), context)).toBeNull();
+      expect(commandForKey(chord('ArrowUp', shift), context)).toBeNull();
+      expect(commandForKey(chord('Delete'), context)).toBe('delete');
+      expect(commandForKey(chord('d', mod), context)).toBe('duplicate');
+      expect(commandForKey(chord('r'), context)).toBe('rotate');
+      expect(commandForKey(chord('Escape'), context)).toBe('escape');
+    }
+  });
+});
+
+describe('shortcuts as text', () => {
+  const b = (key: string, mods: Partial<Pick<Binding, 'alt' | 'mod' | 'shift'>> = {}): Pick<Binding, 'key' | 'alt' | 'mod' | 'shift'> => ({ key, alt: false, mod: false, shift: false, ...mods });
+
+  it('writes a chord with Apple symbols on a Mac, in Apple order', () => {
+    expect(formatChord(b('z', { mod: true }), true)).toEqual({ text: '⌘Z', spoken: 'Command Z' });
+    expect(formatChord(b('z', { mod: true, shift: true }), true)).toEqual({ text: '⇧⌘Z', spoken: 'Shift Command Z' });
+    expect(formatChord(b('l', { alt: true, shift: true }), true)).toEqual({ text: '⌥⇧L', spoken: 'Option Shift L' });
+    expect(formatChord(b('backspace'), true)).toEqual({ text: '⌫', spoken: 'Backspace' });
+    expect(formatChord(b('arrowleft', { shift: true }), true)).toEqual({ text: '⇧←', spoken: 'Shift Left arrow' });
+  });
+
+  it('writes a chord with names and plus signs elsewhere', () => {
+    expect(formatChord(b('z', { mod: true }), false)).toEqual({ text: 'Ctrl+Z', spoken: 'Control Z' });
+    expect(formatChord(b('z', { mod: true, shift: true }), false)).toEqual({ text: 'Ctrl+Shift+Z', spoken: 'Control Shift Z' });
+    expect(formatChord(b('l', { alt: true, shift: true }), false)).toEqual({ text: 'Alt+Shift+L', spoken: 'Alt Shift L' });
+    expect(formatChord(b('backspace'), false).text).toBe('Backspace');
+    expect(formatChord(b('escape'), false)).toEqual({ text: 'Esc', spoken: 'Escape' });
+    expect(formatChord(b(']'), false)).toEqual({ text: ']', spoken: 'Right bracket' });
+    expect(formatChord(b('?'), false)).toEqual({ text: '?', spoken: 'Question mark' });
+  });
+
+  it('lists the chords of a command for the platform', () => {
+    expect(chordsFor('undo', true).map((c) => c.text)).toEqual(['⌘Z']);
+    expect(chordsFor('redo', true).map((c) => c.text)).toEqual(['⇧⌘Z']);
+    // Ctrl+Y is not a Mac shortcut.
+    expect(chordsFor('redo', false).map((c) => c.text)).toEqual(['Ctrl+Shift+Z', 'Ctrl+Y']);
+    expect(chordsFor('delete', false).map((c) => c.text)).toEqual(['Delete', 'Backspace']);
+  });
+
+  it.each([
+    ['a Mac', true],
+    ['other platforms', false],
+  ])('the dialog shows every binding that applies on %s, exactly once', (_name, isMac) => {
+    const sections = shortcutSections(isMac);
+    const platform = isMac ? 'mac' : 'other';
+    const applies = KEYMAP.filter((binding) => binding.platform === undefined || binding.platform === platform);
+    const shown = sections.flatMap((s) => s.rows.flatMap((r) => r.chords.map((c) => c.text)));
+    expect(shown).toHaveLength(applies.length);
+    expect([...shown].sort()).toEqual(applies.map((binding) => formatChord(binding, isMac).text).sort());
+    // No two bindings are written the same way, or the dialog would show a chord twice.
+    expect(new Set(shown).size).toBe(shown.length);
+    expect(sections.map((s) => s.section)).toEqual([...SHORTCUT_SECTIONS]);
+  });
+
+  it('puts the four arrows on one row, and each row under its command\'s section', () => {
+    const sections = shortcutSections(true);
+    const move = sections.find((s) => s.section === 'Move and arrange');
+    expect(move?.rows.find((r) => r.label === 'Nudge by 1/8"')?.chords.map((c) => c.text)).toEqual(['←', '→', '↑', '↓']);
+    expect(move?.rows.find((r) => r.label === 'Nudge by 1"')?.chords.map((c) => c.text)).toEqual(['⇧←', '⇧→', '⇧↑', '⇧↓']);
+    for (const { section, rows } of sections) {
+      for (const row of rows) {
+        const commands = Object.entries(COMMAND_INFO).filter(([, info]) => info.label === row.label);
+        expect(commands.length).toBeGreaterThan(0);
+        for (const [, info] of commands) expect(info.section).toBe(section);
+      }
+    }
+  });
+
+  it('follows the table it is given: a new binding shows up with no other change', () => {
+    const extra: Binding = { key: 'k', alt: false, mod: true, shift: false, command: 'toggleLock', inTextField: 'never' };
+    const rows = shortcutSections(false, [...KEYMAP, extra]).flatMap((s) => s.rows);
+    expect(rows.find((r) => r.label === 'Lock or unlock')?.chords.map((c) => c.text)).toEqual(['Ctrl+L', 'Ctrl+K']);
+  });
+
+  it('names every command', () => {
+    for (const binding of KEYMAP) expect(COMMAND_INFO[binding.command].label).not.toBe('');
   });
 });

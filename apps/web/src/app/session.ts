@@ -8,9 +8,14 @@ import type { WallDoc } from '../doc/types';
 import { createIdbRepository } from '../persistence/idbRepository';
 import { createMemoryRepository } from '../persistence/memoryRepository';
 import type { DocRepository } from '../persistence/repository';
+import { cancelGesture } from '../interaction/gesture';
+import { bindScaleCue, forgetScaleCue } from '../store/scaleCuePrefs';
 import { docStore } from '../store/useDocStore';
+import { uiStore } from '../store/useUiStore';
 import { wizardStore } from '../wizard/useWizardStore';
 import { bootPlanner } from './boot';
+import { safeLocalStorage } from './platform';
+import { createWallManager, type WallManager } from './walls';
 
 export interface SessionState {
   readonly phase: 'loading' | 'ready';
@@ -45,6 +50,13 @@ function openRepository(): { repo: DocRepository; notice: string | null } {
 }
 
 let started: Promise<void> | null = null;
+let manager: WallManager | null = null;
+
+/** The saved walls behind the File menu. There once the session is ready. */
+export function walls(): WallManager {
+  if (manager === null) throw new Error('The session has not started');
+  return manager;
+}
 
 /** Starts the session the first time it is called; later calls return the same promise. */
 export function startSession(): Promise<void> {
@@ -59,6 +71,24 @@ export function startSession(): Promise<void> {
     });
     // A wall made just now is a blank 12' x 8' rectangle: walk the user through describing theirs.
     if (boot.source === 'created') wizardStore.getState().start();
+
+    const storage = safeLocalStorage();
+    // The scale cue is a per-wall preference kept beside the walls, not in them.
+    bindScaleCue(docStore, uiStore, storage);
+    manager = createWallManager({
+      repo,
+      store: docStore,
+      flush: boot.flush,
+      onOpened: (doc, how) => {
+        // What was selected, entered or mid-drag belonged to the other wall.
+        cancelGesture();
+        uiStore.getState().reset();
+        sessionStore.setState({ savedDoc: doc, saveFailed: false });
+        if (how === 'new') wizardStore.getState().start();
+        else wizardStore.getState().close();
+      },
+      onRemoved: (id) => forgetScaleCue(storage, id),
+    });
     sessionStore.setState((s) => ({ phase: 'ready', notice: notice ?? boot.error ?? s.notice }));
 
     // Don't leave the last half second of edits waiting on the debounce when the tab goes away.

@@ -368,7 +368,7 @@ test('a frame dragged onto a switch is marked red, within its clearance amber, a
   await expect(frame).toHaveAttribute('data-collision', 'amber');
   await page.mouse.up();
   await expect(frame).toHaveAttribute('data-collision', 'amber');
-  await expect(outline).toHaveAttribute('stroke', '#d97706');
+  await expect(outline).toHaveAttribute('stroke', '#b45309');
   await expect(warnings(page).getByRole('listitem')).toHaveText(['Closer than 3" to Single switch']);
 
   // Well clear: no mark, no warning.

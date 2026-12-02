@@ -10,6 +10,7 @@ import type { LayoutFitFailure, LayoutSummary } from '../doc/layoutMessages';
 import type { RowAlign } from '../doc/toLayoutRequest';
 import type { FixtureId, GroupId, ItemId, LayoutMode, Sx } from '../doc/types';
 import type { AlignTarget, DistributeBy } from '../interaction/arrange';
+import { NO_SCALE_CUE, sameScaleCue, type ScaleCuePrefs } from './scaleCuePrefs';
 
 export type SelectableId = ItemId | FixtureId | GroupId;
 
@@ -78,7 +79,16 @@ export interface UiState {
   readonly layoutRowAlign: RowAlign;
   /** Whether "Arrange automatically" is unfolded while a single piece is selected. A preference, so `reset` keeps it. */
   readonly layoutPanelOpen: boolean;
+  /**
+   * The scale cue (WALL-6) for the wall that is open: which one shows, and where each was
+   * dragged to. Kept per wall in localStorage (`scaleCuePrefs.ts`), so `reset` leaves it alone.
+   */
+  readonly scaleCue: ScaleCuePrefs;
+  /** Whether the keyboard shortcuts dialog is showing. */
+  readonly shortcutsOpen: boolean;
 
+  setScaleCue(prefs: ScaleCuePrefs): void;
+  setShortcutsOpen(open: boolean): void;
   setLayout(state: LayoutRunState): void;
   setLayoutGap(gap: Sx | null): void;
   setLayoutGridGaps(gaps: { readonly x: Sx; readonly y: Sx } | null): void;
@@ -125,7 +135,15 @@ export function createUiStore(): UiStore {
     layoutGridGaps: null,
     layoutRowAlign: 'center',
     layoutPanelOpen: false,
+    scaleCue: NO_SCALE_CUE,
+    shortcutsOpen: false,
 
+    setScaleCue(prefs) {
+      if (!sameScaleCue(prefs, get().scaleCue)) set({ scaleCue: { kind: prefs.kind, person: prefs.person, sofa: prefs.sofa } });
+    },
+    setShortcutsOpen(open) {
+      if (open !== get().shortcutsOpen) set({ shortcutsOpen: open });
+    },
     setLayout(state) {
       set({ layout: state });
     },
@@ -189,6 +207,7 @@ export function createUiStore(): UiStore {
         layout: LAYOUT_IDLE,
         layoutGap: null,
         layoutGridGaps: null,
+        shortcutsOpen: false,
       });
     },
   }));

@@ -100,5 +100,8 @@ export function runCommand(command: Command, { doc, ui, wizard }: CommandStores)
       return bringSelectionToFront(doc, ui);
     case 'sendToBack':
       return sendSelectionToBack(doc, ui);
+    case 'showShortcuts':
+      ui.getState().setShortcutsOpen(true);
+      return true;
   }
 }
