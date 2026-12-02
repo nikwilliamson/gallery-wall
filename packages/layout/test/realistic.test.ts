@@ -84,12 +84,13 @@ describe("Realistic: 14' x 9' wall with a door, a window, two switches and a ven
     ]);
   });
 
-  it('Grid, six 8x10s: the first choice still fits (one column between the door and the window) and is kept', () => {
+  it('Grid, six 8x10s: 3 cols x 2 rows between the door and the window, not the one column of six that also fits there', () => {
     const result = success(realisticQaSix, 'grid');
     expect(regionsUsed(realisticQaSix, result)).toContainEqual(betweenDoorAndWindow);
+    // On the centerline, nothing skipped: the block is centered in the clear space, 11 3/8" left of the wall's middle.
     expect(result.warnings).toEqual([]);
-    expect([...new Set(xs(result))]).toEqual([80]);
-    expect(ys(result)).toEqual([83, 71, 59, 47, 35, 23]);
+    expect([...new Set(xs(result))]).toEqual([58.625, 68.625, 78.625]);
+    expect(ys(result)).toEqual([59, 47]);
   });
 
   it('Row, twelve mixed frames: no clear space holds a 137" row, and the failure says so', () => {
@@ -146,7 +147,7 @@ describe("Realistic: 12' x 8' wall with a 65\" TV on the centerline", () => {
 
 describe('Realistic: the example room', () => {
   const aboveTv = inches(182.5, 58.75, 94.5, 37.25);
-  const betweenDoorsAndSwitch = inches(73.75, 29.25, 38.75, 66.75);
+  const aboveVentAndSwitch = inches(73.75, 55.625, 58.375, 40.375);
 
   it('Row, eight mixed frames: one unbroken row above the TV instead of three runs along the centerline', () => {
     const result = success(realisticOwnerRoom, 'row');
@@ -159,13 +160,16 @@ describe('Realistic: the example room', () => {
     ]);
   });
 
-  it('Grid, eight mixed frames: 2 cols x 4 rows between the folding doors and the switch', () => {
+  it('Grid, eight mixed frames: 4 cols x 2 rows between the folding doors and the door, above the switch', () => {
     const result = success(realisticOwnerRoom, 'grid');
-    expect(regionsUsed(realisticOwnerRoom, result)).toContainEqual(betweenDoorsAndSwitch);
-    expect(new Set(ys(result).map((y) => Math.round(y / 16))).size).toBe(4);
+    expect(regionsUsed(realisticOwnerRoom, result)).toContainEqual(aboveVentAndSwitch);
+    // Two rows of four 12x14 cells (54" x 30"): 2 cols x 4 rows sits nearer the centerline but is a tall strip on a wide wall.
+    const rowOf = (y: number): number => Math.floor((y - 55.625) / 16);
+    expect(result.placements.map((p) => rowOf(p.y / IN))).toEqual([1, 1, 1, 1, 0, 0, 0, 0]);
+    expect(Math.min(...xs(result))).toBe(76);
     expect(result.warnings).toEqual([
-      // The block starts just above the return vent's clearance.
-      { code: 'off-centerline', detail: expect.stringContaining('2 1/4" above') as string, distance: 2.25 * IN },
+      // The block starts just above the switch's clearance.
+      { code: 'off-centerline', detail: expect.stringContaining('12 5/8" above') as string, distance: 12.625 * IN },
     ]);
   });
 });

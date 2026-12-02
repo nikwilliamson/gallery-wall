@@ -63,7 +63,8 @@
  *
  * 8. Clear-region fallback. Steps 1-6 are the first choice. It is returned as it is unless it
  *    fails, or more than MAX_BLOCKED_SHARE of its block's cells are blocked by obstacles (a block
- *    stretched across a door or a TV to reach enough free cells). Then every rows x cols block is
+ *    stretched across a door or a TV to reach enough free cells), or it has a poor shape (step 9).
+ *    Then every rows x cols block is
  *    also tried inside each clear region of the zone (regions.ts): centered in the region
  *    horizontally and as near `anchorY` as the region allows vertically. Inside a clear region no
  *    cell is blocked. The first choice and the region candidates are ranked by:
@@ -77,6 +78,27 @@
  *    A failure therefore means that no block of N cells fits unbroken in any clear region either;
  *    it carries `largestClear` and `needed` (the N-cell block that needs the least area beyond
  *    the zone, as in step 7, and of those the smallest). `gapThatFits` counts a gap that works in some region.
+ *
+ * 9. Shape before position. A first choice can fit with nothing skipped, dead on the centerline,
+ *    and still be what nobody would hang: six frames in one column 70" tall, squeezed between a
+ *    door and a window, when a 3 x 2 block fits in clear space a foot to one side. So a candidate
+ *    of poor shape loses to one of good shape, wherever on the wall that one is. A candidate has
+ *    a GOOD shape when all of these hold:
+ *      - no cell was skipped;
+ *      - it is "well-shaped" as in step 5 (2), measured against the zone, taking the block as the
+ *        columns and rows its items span (a block padded with rows to reach past an obstacle is
+ *        judged by the cells it uses);
+ *      - it is not a single line of three or more pieces, where a line is one column, or one row
+ *        that is taller than it is wide. This last test only applies when some candidate with
+ *        two or more rows AND two or more columns, and nothing skipped, fits somewhere: a column
+ *        is what a narrow wall gets when nothing else fits. One row that is at least as wide as
+ *        it is tall is never a line in this sense: a horizontal row of a few frames is a choice.
+ *    A first choice that is well-shaped and not such a line is kept exactly as in step 8, skipped
+ *    cells or not: only a poor shape sends the search on. Otherwise the region candidates
+ *    are gathered as in step 8, and if any candidate (the first choice or a region's) has a good
+ *    shape, the best of those by step 8's ranking is returned, even off the centerline or in
+ *    another clear region (it then carries `off-centerline`, as in step 8). If none has, the
+ *    result is exactly what steps 1-8 give: nothing here applies.
  *
  * The validator checks items against `opts.gap` only. If gapX or gapY is
  * smaller than `opts.gap`, validate with the smallest of the three.
@@ -144,6 +166,9 @@ interface Candidate {
   /** Twice the center of the cells that hold items (their bounding box), which is the block's unless rows were added to get past obstacles. */
   readonly usedCenterX2: number;
   readonly usedCenterY2: number;
+  /** How many columns and rows the cells that hold items span: the block's, unless rows were added to get past obstacles. */
+  readonly usedCols: number;
+  readonly usedRows: number;
 }
 
 const blockW = (f: Frame, cols: number): number => (cols - 1) * f.pitchX + f.cellW;
@@ -238,6 +263,8 @@ function candidateFor(f: Frame, cols: number): Candidate | null {
       blocked: usable.filter((u) => !u).length,
       usedCenterX2: 2 * origin.x + (Math.min(...usedCols) + Math.max(...usedCols)) * f.pitchX + f.cellW,
       usedCenterY2: 2 * origin.y + (2 * (rows - 1) - firstRow - lastRow) * f.pitchY + f.cellH,
+      usedCols: Math.max(...usedCols) - Math.min(...usedCols) + 1,
+      usedRows: lastRow - firstRow + 1,
     };
   }
   return null;
@@ -396,7 +423,18 @@ function compareChoices(zf: Frame, a: Choice, b: Choice): number {
   return compareCandidates(zf, a.c, b.c);
 }
 
-/** Steps 1-5 and 8 for one pair of gaps: the block to use, or null when nothing fits anywhere. */
+/** One column of three or more pieces, or one row of them that is taller than it is wide (step 9). */
+function isLine(f: Frame, c: Candidate): boolean {
+  if (f.n < 3) return false;
+  return c.usedCols === 1 || (c.usedRows === 1 && blockW(f, c.usedCols) < blockH(f, c.usedRows));
+}
+
+/** Step 5's "well-shaped", of the cells that hold items: a block padded with rows to get past an obstacle is judged by what it uses. */
+function usedWellShaped(zf: Frame, { frame, c }: Choice): boolean {
+  return wellShaped(zf, blockW(frame, c.usedCols), blockH(frame, c.usedRows));
+}
+
+/** Steps 1-5, 8 and 9 for one pair of gaps: the block to use, or null when nothing fits anywhere. */
 function choose(
   items: readonly LayoutItem[],
   obstacles: readonly Obstacle[],
@@ -408,20 +446,33 @@ function choose(
 ): Choice | null {
   const zf = makeFrame(items, obstacles, zone, opts, gapX, gapY);
   const first = bestCandidate(zf);
-  if (first !== null && first.blocked * MAX_BLOCKED_SHARE.den <= first.cols * first.rows * MAX_BLOCKED_SHARE.num) {
-    return { frame: zf, c: first };
-  }
-  let best: Choice | null = first === null ? null : { frame: zf, c: first };
+  const firstChoice: Choice | null = first === null ? null : { frame: zf, c: first };
+  // Step 8: the first choice stands unless too much of its block is blocked.
+  const kept =
+    firstChoice !== null && firstChoice.c.blocked * MAX_BLOCKED_SHARE.den <= firstChoice.c.cols * firstChoice.c.rows * MAX_BLOCKED_SHARE.num;
+  // Step 9: a first choice that is a line may still be the best there is, which only the regions can say.
+  if (kept && firstChoice !== null && usedWellShaped(zf, firstChoice) && !isLine(zf, firstChoice.c)) return firstChoice;
+
+  const all: Choice[] = firstChoice === null ? [] : [firstChoice];
   for (const region of regions) {
     const rf = makeFrame(items, obstacles, region, opts, gapX, gapY, zf.anchorY2);
     for (let cols = 1; cols <= rf.n; cols++) {
       const c = candidateFor(rf, cols);
-      if (c === null) continue;
-      const choice: Choice = { frame: rf, c };
-      if (best === null || compareChoices(zf, choice, best) < 0) best = choice;
+      if (c !== null) all.push({ frame: rf, c });
     }
   }
-  return best;
+  // In order, and replaced only by a strictly better one: ties keep the first choice, then the larger region, then fewer columns.
+  const bestOf = (choices: readonly Choice[]): Choice | null => {
+    let best: Choice | null = null;
+    for (const choice of choices) if (best === null || compareChoices(zf, choice, best) < 0) best = choice;
+    return best;
+  };
+  const manyRowsAndCols = all.some(({ c }) => c.skipped === 0 && c.usedCols > 1 && c.usedRows > 1);
+  const good = bestOf(
+    all.filter((choice) => choice.c.skipped === 0 && usedWellShaped(zf, choice) && !(manyRowsAndCols && isLine(choice.frame, choice.c))),
+  );
+  if (good !== null) return good;
+  return kept ? firstChoice : bestOf(all);
 }
 
 export const layoutGrid: LayoutFn = (items, obstacles, zone, opts): LayoutResult => {

@@ -135,10 +135,15 @@ test('a piece is selected, nudged, rotated, locked, duplicated, grouped and dele
 test('a collision is in the row\'s accessible name, and is drawn solid for an overlap and dashed for too close', async ({ page }) => {
   const errors = await openPlanner(page);
   const left = page.getByRole('textbox', { name: 'Left edge, from left wall' });
-  // Two frames dropped at the same place overlap.
+  // Two frames, the second moved half over the first (added by a click it lands beside it, clear: L2).
   await library(page).locator('[data-piece="frame:8x10"]').click();
   await library(page).locator('[data-piece="frame:8x10"]').click();
   await expect(items(page)).toHaveCount(2);
+  await expect(page.locator('svg [data-collision-for]')).toHaveCount(0);
+  const under = (await pieceRects(page))[0];
+  if (under === undefined) throw new Error('no frame');
+  await left.fill(String(under.x + under.w / 2));
+  await left.press('Enter');
   await expect(layers(page).getByRole('button', { name: 'Frame 1 overlaps something', exact: true })).toBeVisible();
   await expect(layers(page).getByRole('button', { name: 'Frame 2 overlaps something', exact: true })).toBeVisible();
   const marks = page.locator('svg [data-collision-for]');

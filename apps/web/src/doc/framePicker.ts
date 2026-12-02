@@ -168,8 +168,8 @@ export function pickedEntries(picker: PickerState): PickedEntry[] {
 /**
  * The items a filled-in picker adds to `doc`, in row order. Each goes where a click on the
  * library would put it (`defaultItemRect`: on the centerline, clear of wall features where
- * it can be), worked out one after another, so each sees the ones before it and no two sit
- * square on top of each other while the row has room. Labels are numbered on from the doc's.
+ * it can be, and the minimum gap from every piece), worked out one after another, so each
+ * sees the ones before it and they tile outward from the middle while the wall has room. Labels are numbered on from the doc's.
  * A custom size is a frame, matted like any frame of no standard size. Nothing is made
  * when the picker is over the cap (`pickerProblem`).
  */

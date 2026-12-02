@@ -5,6 +5,7 @@
  */
 import { groupItems, groupOf, parentGroupId, renamedGroup, selectionUnits, ungroup, unitOf, type GroupRefusal } from '../../doc/groups';
 import type { IdGenerator } from '../../doc/ids';
+import { growthProblem } from '../../doc/limits';
 import { settleShelves } from '../../doc/shelves';
 import type { GroupId, ItemId, Rect } from '../../doc/types';
 import { liveEnteredGroup, liveSelection, PLANNING } from '../../interaction/selection';
@@ -14,13 +15,13 @@ import { commitDoc } from './commitDoc';
 import { removeItemFromDraft } from './items';
 import { movePieces } from './selection';
 
-export type GroupOutcome = { readonly ok: true; readonly groupId: GroupId } | { readonly ok: false; readonly reason: GroupRefusal | 'nothing'; readonly message: string };
+export type GroupOutcome = { readonly ok: true; readonly groupId: GroupId } | { readonly ok: false; readonly reason: GroupRefusal | 'nothing' | 'limit'; readonly message: string };
 
 /**
  * Cmd/Ctrl+G: puts the selected items and groups into a new group and selects it. A
- * refusal (too few pieces, pieces from different groups, a third level of nesting) leaves
- * the wall as it is and puts its sentence in the UI store's `notice`, where the canvas
- * shows it.
+ * refusal (too few pieces, pieces from different groups, a third level of nesting, a wall
+ * that already has as many groups as a wall may hold) leaves the wall as it is and puts its
+ * sentence in the UI store's `notice`, where the canvas shows it.
  */
 export function groupSelection(store: DocStore, ui: UiStore, idGen?: IdGenerator): GroupOutcome {
   const { doc } = store.getState();
@@ -28,6 +29,11 @@ export function groupSelection(store: DocStore, ui: UiStore, idGen?: IdGenerator
   if (!result.ok) {
     ui.getState().setNotice(result.message);
     return result;
+  }
+  const full = growthProblem(doc, result.doc);
+  if (full !== null) {
+    ui.getState().setNotice(full);
+    return { ok: false, reason: 'limit', message: full };
   }
   const name = groupOf(result.doc, result.groupId)?.name ?? 'group';
   commitDoc(store, `Group ${selectionUnits(doc, ui.getState().selection).length} pieces as ${name}`, result.doc);

@@ -3,6 +3,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { formatDocLength, parseDistance, parsePosition, parseSize } from '../../doc/display';
 import type { Sx, UnitSystem } from '../../doc/types';
+import { checkLimit, type LengthKind } from '../../doc/validate';
 
 /** Label column and gap shared by every row of a settings form. */
 export const FIELD_ROW = 'grid grid-cols-[5.5rem_minmax(0,1fr)] items-center gap-x-2 gap-y-1';
@@ -23,6 +24,7 @@ export function LengthField({
   onCommit,
   allowZero = false,
   allowNegative = false,
+  limit,
   validate,
   disabled = false,
   before,
@@ -36,6 +38,13 @@ export function LengthField({
   allowZero?: boolean;
   /** A coordinate, which may be on either side of the wall's corner. */
   allowNegative?: boolean;
+  /**
+   * Which bound a saved wall holds this value to (`checkLimit`). Left out: a coordinate's
+   * when `allowNegative`, otherwise the one for any size or distance. A spacing rule and a
+   * band round a piece (moulding, mat, bezel) have tighter ones. Null only where `validate`
+   * holds the result to its bound itself (a position, which is measured to a reference).
+   */
+  limit?: LengthKind | null;
   /** A further check on the parsed value: a sentence for the user, or null if it is fine. */
   validate?: (value: Sx) => string | null;
   /** Shown but not editable: a locked piece's position and size. */
@@ -59,7 +68,9 @@ export function LengthField({
     // Nothing typed into a "Mixed" field: it stays mixed.
     if (value === null && draft.trim() === '') return discard();
     const parsed = (allowNegative ? parsePosition : allowZero ? parseDistance : parseSize)(draft, unit);
-    const problem = parsed.ok ? (validate?.(parsed.value) ?? null) : parsed.error;
+    const kind = limit === undefined ? (allowNegative ? 'position' : 'length') : limit;
+    const bound = kind === null ? null : checkLimit(kind, unit);
+    const problem = parsed.ok ? (bound?.(parsed.value) ?? validate?.(parsed.value) ?? null) : parsed.error;
     if (!parsed.ok || problem !== null) {
       setError(problem);
       return;

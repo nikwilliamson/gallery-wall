@@ -176,11 +176,15 @@ describe('createPickedItems', () => {
     expect(parseDoc(withItems(doc, items)).ok).toBe(true);
   });
 
-  it('puts each where a click on the library would, one after another, so none sits square on another', () => {
+  it('puts each where a click on the library would, one after another, so they tile outward at the minimum gap (L2)', () => {
     const doc = createEmptyDoc();
     const items = createPickedItems(doc, setQuantity(EMPTY_PICKER, 'frame:8x10', 4));
-    // Centred on the 144" wall and the 58" centerline, then a step of 1" to the right each time.
-    expect(items.map((item) => item.rect)).toEqual([0, 1, 2, 3].map((i) => rect(inches(68 + i), inches(53), inches(8), inches(10))));
+    // Centred on the 144" wall and the 58" centerline, then right, left, right of it, 2" apart.
+    expect(items.map((item) => item.rect)).toEqual([68, 78, 58, 88].map((x) => rect(inches(x), inches(53), inches(8), inches(10))));
+    // Twelve of mixed sizes: not one collision warning between them.
+    const dozen = createPickedItems(doc, setQuantity(setQuantity(setQuantity(EMPTY_PICKER, 'frame:8x10', 5), 'frame:11x14', 4), 'frame:16x20', 3));
+    expect(dozen).toHaveLength(12);
+    expect(selectCollisions(withItems(createEmptyDoc(), dozen))).toEqual([]);
     const corners = createPickedItems(doc, six()).map((item) => `${item.rect.x},${item.rect.y + item.rect.h}`);
     expect(new Set(corners).size).toBe(6);
     const centres = createPickedItems(doc, six()).map((item) => `${2 * item.rect.x + item.rect.w},${2 * item.rect.y + item.rect.h}`);
@@ -191,10 +195,8 @@ describe('createPickedItems', () => {
     const room = createDefaultWall();
     const items = createPickedItems(room, setQuantity(setQuantity(EMPTY_PICKER, 'frame:8x10', 2), 'tv:43', 1));
     expect(items.map((item) => item.label)).toEqual(['Frame 1', 'Frame 2', 'TV 2']);
-    // The new pieces overlap each other until they are arranged; none touches a door, a fixture, the trim or the TV.
-    const added = new Set<string>(items.map((item) => item.id));
-    const others = selectCollisions(withItems(room, items)).filter((c) => !(added.has(c.itemId) && c.otherId !== undefined && added.has(c.otherId)));
-    expect(others).toEqual([]);
+    // None touches a door, a fixture, the trim, the TV or another new piece (L2).
+    expect(selectCollisions(withItems(room, items))).toEqual([]);
   });
 
   it('makes every kind of piece the library has, and nothing for an empty picker', () => {

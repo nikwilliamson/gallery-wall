@@ -63,6 +63,7 @@ function FramesBulk({ items, unit }: BulkProps<FrameItem>) {
       <Section title="Frames">
         <LengthField
           label="Moulding"
+          limit="band"
           value={shared(items.map((item) => item.frameWidth))}
           unit={unit}
           validate={check((value) => ({ field: 'frameWidth', value }))}
@@ -96,6 +97,7 @@ function FramesBulk({ items, unit }: BulkProps<FrameItem>) {
               <>
                 <LengthField
                   label="Mat top"
+                  limit="band"
                   value={shared(mats.map((mat) => mat.top))}
                   unit={unit}
                   allowZero
@@ -104,6 +106,7 @@ function FramesBulk({ items, unit }: BulkProps<FrameItem>) {
                 />
                 <LengthField
                   label="Mat sides"
+                  limit="band"
                   value={shared(mats.map((mat) => mat.side))}
                   unit={unit}
                   allowZero
@@ -112,6 +115,7 @@ function FramesBulk({ items, unit }: BulkProps<FrameItem>) {
                 />
                 <LengthField
                   label="Mat bottom"
+                  limit="band"
                   value={shared(mats.map((mat) => mat.bottom))}
                   unit={unit}
                   allowZero
@@ -122,6 +126,7 @@ function FramesBulk({ items, unit }: BulkProps<FrameItem>) {
             ) : (
               <LengthField
                 label="Mat width"
+                limit="band"
                 value={uniform}
                 unit={unit}
                 allowZero
@@ -148,6 +153,7 @@ function MirrorsBulk({ items, unit }: BulkProps<MirrorItem>) {
     <Section title="Mirrors">
       <LengthField
         label="Frame width"
+        limit="band"
         value={shared(items.map((item) => item.frameWidth))}
         unit={unit}
         allowZero
@@ -189,6 +195,7 @@ function CanvasesBulk({ items, unit }: BulkProps<CanvasItem>) {
         <>
           <LengthField
             label="Floater width"
+            limit="band"
             value={shared(floaters.map((floater) => floater.width))}
             unit={unit}
             validate={check((value) => ({ field: 'floaterWidth', value }))}
@@ -213,6 +220,7 @@ function TvsBulk({ items, unit }: BulkProps<TvItem>) {
     <Section title="TVs">
       <LengthField
         label="Bezel"
+        limit="band"
         value={shared(items.map((item) => item.bezel))}
         unit={unit}
         allowZero

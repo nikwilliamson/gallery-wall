@@ -7,8 +7,10 @@ import { formatDocLength } from './display';
 import { normalizeHex, openingFor, type Rotation, type Size } from './framing';
 import { maxCornerRadius } from './objects';
 import { maxBracketInset } from './shelves';
-import { MAX_TV_DIAGONAL, TV_UTILITY_NAMES, tvOuterSize, tvScreenOf, tvUtilityFits, type TvUtility } from './tv';
+import { MAX_BAND, MAX_CONSTRAINT, MAX_DIAGONAL_INCHES, MAX_LENGTH, MAX_POSITION } from './limits';
+import { diagonalFromOuter, MAX_TV_DIAGONAL, TV_UTILITY_NAMES, tvOuterSize, tvScreenOf, tvUtilityFits, type TvUtility } from './tv';
 import { leavesWall } from './offWall';
+import { sx } from '@salon/geometry';
 import type { MatSpec, Rect, Sx, UnitSystem, Wall } from './types';
 
 export type Check = (value: Sx) => string | null;
@@ -22,6 +24,48 @@ export interface CheckContext {
 
 const high = ({ wall, unit }: CheckContext): string => formatDocLength(wall.h, unit);
 const wide = ({ wall, unit }: CheckContext): string => formatDocLength(wall.w, unit);
+
+// ── The bounds every saved wall is held to (`doc/limits.ts`) ──────
+
+/**
+ * What a typed length is: the size of something or a distance (`length`: up to 100 ft), a
+ * coordinate (`position`: within 200 ft of the wall's corner either way), one of the wall's
+ * spacing rules (`spacing`: up to 20 ft) or a band round a piece, like moulding, a mat
+ * border or a bezel (`band`: up to 10 ft).
+ */
+export type LengthKind = 'length' | 'position' | 'spacing' | 'band';
+
+const KIND_MAX: Record<LengthKind, number> = { length: MAX_LENGTH, position: MAX_POSITION, spacing: MAX_CONSTRAINT, band: MAX_BAND };
+
+/**
+ * The bound on a typed length of this kind. These are the limits a saved wall is checked
+ * against when it is opened (`parseDoc`), so every length field applies this before any
+ * other check: a value past it must never reach the doc, or the wall would not open again.
+ */
+export function checkLimit(kind: LengthKind, unit: UnitSystem): Check {
+  const max = KIND_MAX[kind];
+  const most = formatDocLength(sx(max), unit);
+  return (value) => {
+    if (Math.abs(value) <= max) return null;
+    return kind === 'position' ? `That is too far from the wall: enter at most ${most} either way` : `That is too big: enter at most ${most}`;
+  };
+}
+
+/**
+ * Where a typed distance would put something (`PositionFields`): all of it has to stay
+ * within 200 ft of the wall's corner along the axis that was typed. The distance itself is
+ * not what is bounded, since it may be measured to the far edge or the centre. The whole
+ * rect is held inside, not just its corner, because the rect may be a group's: every piece
+ * in it has its own corner somewhere between the group's two edges.
+ */
+export function checkPositionLimit(axis: 'x' | 'y', unit: UnitSystem): (to: Rect) => string | null {
+  const most = formatDocLength(sx(MAX_POSITION), unit);
+  return (to) => {
+    const low = to[axis];
+    const high = low + (axis === 'x' ? to.w : to.h);
+    return low >= -MAX_POSITION && high <= MAX_POSITION ? null : `That is too far from the wall: stay within ${most} of its corner`;
+  };
+}
 
 /** Baseboard height, crown depth, chair rail height: trim can't be taller than the wall. */
 export function checkTrimHeight(name: string, ctx: CheckContext): Check {
@@ -159,21 +203,29 @@ export function checkTvDiagonal(bezel: Sx, aspect: number, utility: TvUtility | 
   };
 }
 
-/** A TV's width or height has to leave a screen inside the bezel, and still cover what is marked behind it. */
+/** Said when a typed width, height or bezel would leave a screen bigger than any saved wall may hold. */
+const TV_TOO_BIG = `That makes the screen bigger than ${MAX_DIAGONAL_INCHES}" corner to corner`;
+
+/**
+ * A TV's width or height has to leave a screen inside the bezel, one no bigger than 200"
+ * corner to corner (the diagonal follows the outline), and still cover what is marked behind it.
+ */
 export function checkTvSide(bezel: Sx, utility: TvUtility | null, apply: (value: Sx) => Size): Check {
   return (value) => {
     const outer = apply(value);
     if (tvScreenOf(outer.w, outer.h, bezel) === null) return 'The bezel leaves no screen at that size';
+    if (diagonalFromOuter(outer.w, outer.h, bezel) > MAX_DIAGONAL_INCHES) return TV_TOO_BIG;
     if (utility !== null && (utility.offset.w > outer.w || utility.offset.h > outer.h)) return `A TV that small doesn't cover ${behind(utility)}`;
     return null;
   };
 }
 
-/** A bezel has to leave a screen. `apply` gives the TV's outline with the typed bezel. */
+/** A bezel has to leave a screen, and not one over 200" (a thinner bezel on a locked TV means more screen). `apply` gives the TV's outline with the typed bezel. */
 export function checkTvBezel(apply: (bezel: Sx) => Size | null): Check {
   return (value) => {
     const outer = apply(value);
-    return outer === null || tvScreenOf(outer.w, outer.h, value) === null ? 'A bezel that wide leaves no screen' : null;
+    if (outer === null || tvScreenOf(outer.w, outer.h, value) === null) return 'A bezel that wide leaves no screen';
+    return diagonalFromOuter(outer.w, outer.h, value) > MAX_DIAGONAL_INCHES ? TV_TOO_BIG : null;
   };
 }
 

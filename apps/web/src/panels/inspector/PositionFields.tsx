@@ -12,6 +12,7 @@ import {
   VERTICAL_REFS,
 } from '../../doc/position';
 import type { Rect } from '../../doc/types';
+import { checkPositionLimit } from '../../doc/validate';
 import { setPositionRef } from '../../store/actions/position';
 import { docStore, useDocStore } from '../../store/useDocStore';
 import { LengthField } from './LengthField';
@@ -107,6 +108,13 @@ export function PositionFields({
   const ref = positionRefOf(doc, id);
   const at = readPosition(rect, wall, ref);
   const sign = allowNegative ? { allowNegative: true } : { allowZero: true };
+  /** Where the typed distance would put it: whatever the caller asks (its reason is the more telling one), then the position limit. */
+  const check = (axis: 'x' | 'y') => {
+    const corner = checkPositionLimit(axis, unit);
+    return (to: Rect): string | null => validate?.(to) ?? corner(to);
+  };
+  const checkX = check('x');
+  const checkY = check('y');
 
   return (
     <div data-testid="position-fields" className="flex flex-col gap-2">
@@ -115,8 +123,9 @@ export function PositionFields({
         value={at.x.value}
         unit={unit}
         {...sign}
+        limit={null}
         disabled={disabled}
-        validate={validate === undefined ? undefined : (distance) => validate(placeAt(rect, wall, 'x', ref.x, distance))}
+        validate={(distance) => checkX(placeAt(rect, wall, 'x', ref.x, distance))}
         onCommit={(distance) => onMove(placeAt(rect, wall, 'x', ref.x, distance))}
         before={
           <ReferenceSelector
@@ -135,8 +144,9 @@ export function PositionFields({
           value={at.y.value}
           unit={unit}
           {...sign}
+          limit={null}
           disabled={disabled}
-          validate={validate === undefined ? undefined : (distance) => validate(placeAt(rect, wall, 'y', ref.y, distance))}
+          validate={(distance) => checkY(placeAt(rect, wall, 'y', ref.y, distance))}
           onCommit={(distance) => onMove(placeAt(rect, wall, 'y', ref.y, distance))}
           before={
             <ReferenceSelector
