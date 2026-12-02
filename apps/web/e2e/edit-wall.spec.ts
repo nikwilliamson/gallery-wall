@@ -375,7 +375,10 @@ test('Done and Escape close Edit wall, and the wall features lock again', async 
   await expect(inspector(page)).toBeVisible();
   await canvasSettled(page);
   expect(await stayedPut()).toBe(true);
-  // None of the opening and closing was an undo step.
+  // None of the opening and closing was an undo step: the one step left is adding the switch,
+  // a wall edit, which planning's Undo does not reach (G5) and Edit wall's does.
+  await expect(undo(page)).toHaveAttribute('aria-disabled', 'true');
+  await openEditWall(page);
   await undo(page).click();
   await expect(fixtures(page)).toHaveCount(0);
   await expect(undo(page)).toBeDisabled();

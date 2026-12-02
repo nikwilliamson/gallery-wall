@@ -172,7 +172,7 @@ describe('runCommand', () => {
     expect(stores.ui.getState().selection).toEqual(['switch']);
   });
 
-  it('in Edit wall the arrows nudge a wall feature and Delete removes it; undo works in planning afterwards', () => {
+  it('in Edit wall the arrows nudge a wall feature and Delete removes it; undo takes them back there, and not from planning (G5)', () => {
     const stores = setup();
     stores.wallEdit.getState().openEdit();
     select(stores, 'switch');
@@ -180,9 +180,14 @@ describe('runCommand', () => {
     expect(Object.values(stores.doc.getState().doc.fixtures)[0]).toMatchObject({ rect: { x: inches(100) + 2 } });
     expect(runCommand('delete', stores)).toBe(true);
     expect(stores.doc.getState().doc.fixtures).toEqual({});
-    // Closing Edit wall is not an undo step, and undo is not editing: both steps come back.
+    // Closing Edit wall is not an undo step. In planning the wall's edits are out of Undo's reach: the key says why.
     stores.wallEdit.getState().close();
     expect(stores.doc.getState().undoStack.map((e) => e.label)).toEqual(['Nudge Switch', 'Remove Switch']);
+    expect(runCommand('undo', stores)).toBe(true);
+    expect(stores.doc.getState().doc.fixtures).toEqual({});
+    expect(stores.ui.getState().notice).toBe('Open Edit wall to undo changes to the wall.');
+    // With the wall open again both steps come back, and one goes on again.
+    stores.wallEdit.getState().openEdit();
     runCommand('undo', stores);
     runCommand('undo', stores);
     expect(Object.values(stores.doc.getState().doc.fixtures)[0]).toMatchObject({ rect: { x: inches(100) } });

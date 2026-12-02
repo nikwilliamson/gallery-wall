@@ -21,6 +21,7 @@ import { liveEnteredGroup } from '../interaction/selection';
 import { parentGroupId } from '../doc/groups';
 import type { WallEditStore } from '../wallEdit/wallEditStore';
 import type { DocStore } from './docStore';
+import { historyModesFor } from './historyModes';
 import type { UiStore } from './uiStore';
 
 export interface CommandStores {
@@ -48,14 +49,19 @@ export function runCommand(command: Command, { doc, ui, wallEdit }: CommandStore
   // Ours whenever a gallery piece is selected, so the browser never acts on the chord then.
   if (isAlign(command)) return alignSelection(doc, ui, ALIGN_COMMAND_EDGES[command]) || selectionUnits(doc.getState().doc, ui.getState().selection).length > 0;
   switch (command) {
-    // Undo and redo are history, not editing: they step back through earlier wall-feature
-    // edits in planning too. Opening and closing Edit wall is never a step.
+    // Undo and redo keep to the mode the app is in (G5): in planning they step through the
+    // edits to the pieces and stop at an edit to the wall, and the other way round while the
+    // wall is open. A refused step says why, over the canvas. Opening and closing Edit wall
+    // is never a step.
     case 'undo':
-      doc.getState().undo();
+    case 'redo': {
+      const history = historyModesFor(doc, wallEdit);
+      const refusal = history.whyNot(command);
+      if (refusal !== null) ui.getState().setNotice(refusal);
+      else if (command === 'undo') history.undo();
+      else history.redo();
       return true;
-    case 'redo':
-      doc.getState().redo();
-      return true;
+    }
     case 'delete':
       return deleteSelection(doc, ui, wallEdit.getState());
     case 'escape': {
