@@ -170,8 +170,10 @@ describe('the SVG that is drawn to the PNG', () => {
   });
 
   it('draws shadows and tints with no stylesheet', () => {
-    expect(svg).toContain('<filter id="salon-piece-shadow"');
-    expect(svg).toMatch(/data-kind="item"[^>]*filter="url\(#salon-piece-shadow\)"/);
+    // Every gallery piece casts its shadow, drawn as shapes: the picture has no filter.
+    for (const item of itemList(doc)) expect(svg).toContain(`data-shadow-for="${item.id}"`);
+    expect(svg).not.toContain('<filter');
+    expect(svg).not.toMatch(/data-shadow-for="[^"]*">(?:(?!<\/g>).)*<text/);
     const openings = svg.match(/<rect [^>]*data-part="opening"[^>]*>/g) ?? [];
     expect(openings.length).toBeGreaterThan(0);
     const fills = openings.map((tag) => / fill="([^"]*)"/.exec(tag)?.[1]);

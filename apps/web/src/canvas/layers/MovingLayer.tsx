@@ -67,8 +67,7 @@ export function MovingLayer({
         </g>
       )}
       {free.length > 0 && <FixturesLayer fixtures={free} {...fixtureLayer} />}
-      {/* The moving pieces cast no shadow while they travel: theirs would be redrawn on every frame. */}
-      {items.length > 0 && <ItemsLayer items={items} collisions={collisions} interactive shadows={false} {...shared} />}
+      {items.length > 0 && <ItemsLayer items={items} collisions={collisions} interactive {...shared} />}
       <SelectionOutlines outlines={[...free.map(outline), ...outlines]} {...shared} />
     </g>
   );

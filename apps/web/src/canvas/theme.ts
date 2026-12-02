@@ -1,4 +1,15 @@
 /**
+ * One copy of a piece's outline in its shadow: moved `dx` right and `dy` down, grown
+ * outward by `grow` on every side (wall units), and filled at `opacity`.
+ */
+export interface ShadowLayer {
+  readonly dx: number;
+  readonly dy: number;
+  readonly grow: number;
+  readonly opacity: number;
+}
+
+/**
  * Colours and stroke sizes for the wall SVG. They are applied as presentation attributes
  * (fill=, stroke=, strokeWidth=), never CSS classes, so the same SVG serializes to PDF and
  * PNG unchanged (A-29). Lengths are in viewBox units (sixteenths of an inch on the wall),
@@ -110,15 +121,12 @@ export interface CanvasTheme {
   readonly itemStrokeOpacity: number;
   readonly itemStrokePx: number;
   /**
-   * The soft shadow every gallery piece casts, on the canvas and in the PNG export: this
-   * colour at this opacity, offset and blurred by these lengths in wall units (sixteenths),
-   * so it is a real 3/8" drop at every zoom.
+   * The soft shadow every gallery piece casts, on the canvas and in the PNG export: stacked
+   * copies of the piece's outline in this colour, one per layer (`ItemShadow`), with no
+   * filter. Lengths in wall units (sixteenths), so the drop is real at every zoom.
    */
   readonly shadowColor: string;
-  readonly shadowOpacity: number;
-  readonly shadowDx: number;
-  readonly shadowDy: number;
-  readonly shadowBlur: number;
+  readonly shadowLayers: readonly ShadowLayer[];
   /**
    * A frame's opening: a pale stand-in for the artwork (PRD: no photos in v1), one of these
    * picked per piece (`artTint`) so a cluster does not read as a row of identical boxes.
@@ -277,11 +285,13 @@ export const canvasTheme: CanvasTheme = {
   itemStrokeOpacity: 0.45,
   itemStrokePx: 0.75,
   shadowColor: '#000000',
-  shadowOpacity: 0.3,
-  // 2/16", 3/8" and 5/16".
-  shadowDx: 2,
-  shadowDy: 6,
-  shadowBlur: 5,
+  // Tight and darker near the piece, wide and faint further out: together a soft falloff.
+  shadowLayers: [
+    { dx: 0.5, dy: 1.5, grow: 0.5, opacity: 0.12 },
+    { dx: 1, dy: 3.5, grow: 1.75, opacity: 0.035 },
+    { dx: 1.5, dy: 6, grow: 3.25, opacity: 0.028 },
+    { dx: 2, dy: 9.5, grow: 5.5, opacity: 0.02 },
+  ],
   artTints: ['#d5dde6', '#e6dcc8', '#d7dfd0', '#e8d6cf'],
   canvasFill: '#e4e0d7',
   floaterGapFill: '#2a2a2a',

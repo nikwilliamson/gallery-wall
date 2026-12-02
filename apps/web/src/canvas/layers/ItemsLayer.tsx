@@ -6,14 +6,14 @@ import { CanvasView } from '../items/CanvasView';
 import { FrameView } from '../items/FrameView';
 import { MirrorView } from '../items/MirrorView';
 import { ObjectView } from '../items/ObjectView';
-import { pieceShadowId } from '../items/pieceShadow';
+import { ItemShadow } from '../items/ItemShadow';
 import type { ItemViewProps } from '../items/shared';
 import { ShelfView } from '../items/ShelfView';
 import { TvView } from '../items/TvView';
 import type { CanvasTheme } from '../theme';
 import { rectToSvg } from '../viewport';
 
-function ItemView({ item, shadow, ...view }: ItemViewProps & { item: GalleryItem; shadow: boolean }) {
+function ItemView({ item, ...view }: ItemViewProps & { item: GalleryItem }) {
   switch (item.type) {
     case 'frame':
       return <FrameView item={item} {...view} />;
@@ -24,7 +24,7 @@ function ItemView({ item, shadow, ...view }: ItemViewProps & { item: GalleryItem
     case 'tv':
       return <TvView item={item} {...view} />;
     case 'shelf':
-      return <ShelfView item={item} shadow={shadow} {...view} />;
+      return <ShelfView item={item} {...view} />;
     case 'object':
       return <ObjectView item={item} {...view} />;
   }
@@ -41,11 +41,10 @@ const ItemGroup = memo(function ItemGroup({
   interactive,
   pinned,
   dimmed,
-  shadow,
   wallHeight,
   theme,
   pxPerUnit,
-}: ItemViewProps & { item: GalleryItem; collision: Severity | undefined; interactive: boolean; pinned: boolean; dimmed: boolean; shadow: boolean }) {
+}: ItemViewProps & { item: GalleryItem; collision: Severity | undefined; interactive: boolean; pinned: boolean; dimmed: boolean }) {
   return (
     <g
       data-id={item.id}
@@ -59,21 +58,21 @@ const ItemGroup = memo(function ItemGroup({
       data-dimmed={dimmed ? 'true' : undefined}
       data-rotation={item.rotation}
       opacity={dimmed ? theme.outsideGroupOpacity : undefined}
-      // A shelf casts its shadow from inside (ShelfView), so its label stays crisp.
-      filter={shadow && item.type !== 'shelf' ? `url(#${pieceShadowId(item.rect)})` : undefined}
       cursor={interactive ? (item.locked || pinned ? 'default' : 'move') : undefined}
     >
       <title>{itemName(item)}</title>
-      <ItemView item={item} shadow={shadow} wallHeight={wallHeight} theme={theme} pxPerUnit={pxPerUnit} />
+      <ItemView item={item} wallHeight={wallHeight} theme={theme} pxPerUnit={pxPerUnit} />
     </g>
   );
 });
 
 /**
  * Gallery items (UX-2 layer 5), back to front in the order given (`itemOrder`). Each item's
- * group carries `data-id`, `data-kind="item"` and `data-type` for hit-testing, and casts
- * the piece shadow (`pieceShadowId`; a shelf casts it from inside, see `ShelfView`). On top of them all, one outline per colliding
- * item: solid red for an overlap, dashed amber for too close (A-8).
+ * group carries `data-id`, `data-kind="item"` and `data-type` for hit-testing. Behind them
+ * all, in a group of their own, the shadows the pieces cast (`ItemShadow`), one per piece in
+ * the same order: kept out of the item groups so a piece's box and hit area stay its own.
+ * On top of them all, one outline per colliding item: solid red for an overlap, dashed
+ * amber for too close (A-8).
  * The outline is the item's bounding box, which is what collides whatever its shape (A-23).
  */
 export function ItemsLayer({
@@ -82,7 +81,6 @@ export function ItemsLayer({
   wallHeight,
   interactive,
   marks = true,
-  shadows = true,
   pinned,
   dimmed,
   theme,
@@ -100,18 +98,17 @@ export function ItemsLayer({
   interactive: boolean;
   /** Whether colliding items get their outlines. Off for a picture of the wall (PNG export). */
   marks?: boolean;
-  /**
-   * Whether the pieces cast their shadow. Off for the pieces a drag is moving, and for every
-   * piece while a pan is live: a blurred shadow is redrawn on every frame of either, and on a
-   * full wall that costs frames.
-   */
-  shadows?: boolean;
   theme: CanvasTheme;
   pxPerUnit: number;
 }) {
   const inset = theme.collisionStrokePx / pxPerUnit / 2;
   return (
     <g data-layer="items">
+      <g data-part="shadows" pointerEvents="none">
+        {items.map((item) => (
+          <ItemShadow key={item.id} item={item} wallHeight={wallHeight} theme={theme} dimmed={dimmed?.has(item.id) === true} />
+        ))}
+      </g>
       {items.map((item) => (
         <ItemGroup
           key={item.id}
@@ -120,7 +117,6 @@ export function ItemsLayer({
           interactive={interactive}
           pinned={pinned?.has(item.id) === true}
           dimmed={dimmed?.has(item.id) === true}
-          shadow={shadows}
           wallHeight={wallHeight}
           theme={theme}
           pxPerUnit={pxPerUnit}

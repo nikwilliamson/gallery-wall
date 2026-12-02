@@ -292,8 +292,12 @@ test('a round mirror renders a circle, an oval an ellipse, and a canvas takes a 
   await piece(page, 'mirror:round').click();
   const mirror = page.locator('svg [data-kind="item"][data-type="mirror"]');
   await expect(mirror).toHaveAttribute('data-shape', 'round');
-  // It casts the piece shadow, as every gallery piece does.
-  await expect(mirror).toHaveAttribute('filter', 'url(#salon-piece-shadow)');
+  // It casts the piece shadow, as every gallery piece does: round, like the mirror.
+  const id = await mirror.getAttribute('data-id');
+  const shadow = page.locator(`svg [data-layer="items"] > [data-part="shadows"] > [data-shadow-for="${id}"]`);
+  await expect(shadow.locator('ellipse')).not.toHaveCount(0);
+  await expect(shadow.locator('text')).toHaveCount(0);
+  await expect(page.locator('svg filter')).toHaveCount(0);
   await expect(mirror.locator('circle[data-part="frame"]')).toHaveAttribute('r', String(12 * SX_PER_INCH));
   await expect(mirror.locator('circle[data-part="glass"]')).toHaveAttribute('r', String(11 * SX_PER_INCH));
   await expect(mirror.locator('rect')).toHaveCount(0);

@@ -9,7 +9,6 @@ import type { GalleryItem, Rect, WallDoc } from '../doc/types';
 import { previewCopyId } from '../interaction/preview';
 import { liveEnteredGroup } from '../interaction/selection';
 import type { MoveSet, PlacingPreview, Resizing } from '../store/transientStore';
-import { PieceShadowFilters } from './items/pieceShadow';
 import { CenterlineLayer } from './layers/CenterlineLayer';
 import { FixturesLayer } from './layers/FixturesLayer';
 import { GuidesLayer, type SelectionOutline } from './layers/GuidesLayer';
@@ -79,8 +78,6 @@ export interface WallSvgProps {
   clean?: boolean;
   /** The image's accessible name. Left out: the wall's name and size. */
   label?: string;
-  /** Whether the gallery pieces cast their shadow. The canvas turns it off while a pan is live. */
-  shadows?: boolean;
   theme?: CanvasTheme;
 }
 
@@ -89,7 +86,7 @@ export interface WallSvgProps {
  * order, back to front: wall, trim, fixtures, the centerline, gallery items, guides; and,
  * only while something is being dragged, the moving layer between the last two. On the
  * canvas, the room (its floor) is drawn behind them all; the clean picture leaves it out.
- * Both forms define the shadow the gallery pieces cast, so the picture carries it too.
+ * Both forms draw the shadow each gallery piece casts, so the picture carries it too.
  * Everything is styled with presentation attributes from the theme, never CSS classes (A-29).
  */
 const NO_COLLISIONS: ReadonlyMap<string, Severity> = new Map();
@@ -114,7 +111,6 @@ export const WallSvg = memo(function WallSvg({
   scaleCue = null,
   clean = false,
   label,
-  shadows = true,
   theme = canvasTheme,
 }: WallSvgProps) {
   // Kept the same object from render to render, so the layers under it that have not changed are skipped.
@@ -238,9 +234,6 @@ export const WallSvg = memo(function WallSvg({
       width={width}
       height={height}
     >
-      <defs>
-        <PieceShadowFilters theme={theme} />
-      </defs>
       {!clean && <RoomLayer bounds={bounds} theme={theme} pxPerUnit={scale} />}
       <WallLayer bounds={bounds} color={doc.wall.color} theme={theme} />
       <TrimLayer wall={doc.wall} wallHeight={bounds.h} theme={theme} pxPerUnit={scale} />
@@ -255,7 +248,6 @@ export const WallSvg = memo(function WallSvg({
         wallHeight={bounds.h}
         interactive={interactive}
         marks={!clean}
-        shadows={shadows}
         pinned={chrome.pinned}
         dimmed={chrome.dimmed}
         theme={theme}
