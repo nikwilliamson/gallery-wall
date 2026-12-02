@@ -12,6 +12,7 @@ import { runAutoLayout } from '../../store/actions/layout';
 import { setItemsLocked } from '../../store/actions/selection';
 import { docStore, useDocStore } from '../../store/useDocStore';
 import { uiStore, useUiStore } from '../../store/useUiStore';
+import { LAST_USED } from '../../ui/states';
 import { ArrangeSection } from './ArrangeSection';
 import { BulkFields } from './BulkFields';
 import { CheckField, Section, TextField } from './fields';
@@ -56,7 +57,7 @@ function GroupLayout({ group, pinned }: { group: Group; pinned: string | null })
               size="sm"
               // The mode this group was last arranged with.
               data-last={group.layoutMode === mode ? 'true' : undefined}
-              className="px-1.5 data-[last=true]:border-primary/40 data-[last=true]:bg-primary/5 data-[last=true]:text-primary"
+              className={`px-1.5 ${LAST_USED}`}
               disabled={blocked !== null}
               onClick={() => run(mode)}
             >

@@ -14,6 +14,7 @@ import { CheckField } from './fields';
 import { LAYOUT_MODES, LayoutRunStatus } from './LayoutRunStatus';
 import { FIELD_LABEL, FIELD_ROW, LengthField } from './LengthField';
 import { Segmented, SegmentedItem } from '../../ui/Segmented';
+import { LAST_USED } from '../../ui/states';
 
 export const AUTO_ARRANGE_ID = 'auto-arrange';
 
@@ -190,7 +191,7 @@ export function AutoArrangeSection({ collapsible }: { collapsible: boolean }) {
                   size="sm"
                   // The mode this wall was last arranged with.
                   data-last={lastMode === mode ? 'true' : undefined}
-                  className="data-[last=true]:border-primary/40 data-[last=true]:bg-primary/5 data-[last=true]:text-primary"
+                  className={LAST_USED}
                   disabled={nothing !== null}
                   onClick={() => run(mode)}
                 >

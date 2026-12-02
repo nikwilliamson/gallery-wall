@@ -22,6 +22,7 @@ import { useWallEditStore, wallEditStore } from './useWallEditStore';
 import { firstInvalidField, WallControls } from './WallControls';
 import type { OnboardingStep, StartingPoint } from './wallEditStore';
 import { PanelHeading } from '../ui/headings';
+import { SELECTED_CARD } from '../ui/states';
 
 const STEPS: readonly OnboardingStep[] = ['room', 'frames'];
 
@@ -74,7 +75,7 @@ function StartingPoints() {
               aria-pressed={on}
               onClick={() => pick(value)}
               className={`flex items-start gap-2 rounded-md border px-2.5 py-1.5 text-left outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/70 ${
-                on ? 'border-primary/50 bg-primary/5' : 'hover:bg-muted'
+                on ? SELECTED_CARD : 'hover:bg-muted'
               }`}
             >
               <Check aria-hidden className={`mt-0.5 size-3.5 shrink-0 ${on ? 'text-primary' : 'invisible'}`} />

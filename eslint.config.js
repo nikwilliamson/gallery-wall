@@ -18,8 +18,8 @@ const inlineColour =
   '/(?:bg|text|border|ring|fill|stroke|outline)-(?:white|black)\\b|\\[(?:oklch|rgb|rgba|hsl|hsla|color-mix)\\(/';
 const inlineColourMessage = 'Use a colour token class (bg-popover, text-foreground…), not white, black or an arbitrary colour function.';
 
-const selectedLook = '/bg-primary\\/1[05]/';
-const selectedLookMessage = 'Use SELECTED_ROW, PRESSED or Segmented from src/ui.';
+const selectedLook = '/bg-primary\\/\\d/';
+const selectedLookMessage = 'Use SELECTED_ROW, SELECTED_CARD, LAST_USED, PRESSED or Segmented from src/ui.';
 
 const restrict = (...rules) => [
   'error',
@@ -51,17 +51,17 @@ export default tseslint.config(
   {
     // Colours live in styles/globals.css and canvas/theme.ts, not in class names.
     // The selected, pressed and segmented looks live in src/ui, so only they may spell them out.
-    files: ['apps/web/src/**/*.tsx'],
+    files: ['apps/web/src/**/*.{ts,tsx}'],
     ignores: ['apps/web/src/debug/**', 'apps/web/src/ui/**', 'apps/web/src/components/ui/**'],
     rules: { 'no-restricted-syntax': restrict(rawRule, inlineRule, selectedRule) },
   },
   {
-    files: ['apps/web/src/ui/**/*.tsx'],
+    files: ['apps/web/src/ui/**/*.{ts,tsx}'],
     rules: { 'no-restricted-syntax': restrict(rawRule, inlineRule) },
   },
   {
     // shadcn primitives legitimately use color-mix against tokens.
-    files: ['apps/web/src/components/ui/**/*.tsx'],
+    files: ['apps/web/src/components/ui/**/*.{ts,tsx}'],
     rules: { 'no-restricted-syntax': restrict(rawRule) },
   },
 );
