@@ -142,6 +142,25 @@ describe('parseLength', () => {
     expect(parsed(input, 'imperial')).toBe(expected);
   });
 
+  it.each(['5 - 1/2', '5 -1/2', '5- 1/2', '5 − 1/2', '5--1/2', '5 - 1/2"', '57 - 1/4 in'])('rejects %j: a hyphen in a mixed number is tight or it is a minus (m3)', (input) => {
+    for (const system of ['imperial', 'metric'] as const) {
+      const result = parseLength(input, system);
+      expect(result).toEqual({ ok: false, error: 'Write a mixed number as 5 1/2 or 5-1/2, with no spaces around the hyphen' });
+    }
+  });
+
+  it.each([
+    ['5-1/2', 88],
+    ['5 1/2', 88],
+    ['5   1/2', 88],
+    ['5-1/2"', 88],
+    ['4\' - 9"', 912],
+    ['4\'-9 1/4"', 916],
+    ['-5-1/2', -88],
+  ] as const)('still reads %j (m3)', (input, expected) => {
+    expect(parsed(input, 'imperial')).toBe(expected);
+  });
+
   it.each([
     '',
     '   ',
