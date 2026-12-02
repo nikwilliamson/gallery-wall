@@ -16,7 +16,7 @@ function twoFrames(): WallDoc {
     id: id('a'),
     label: 'Frame 1',
     frameColor: 'walnut',
-    mat: { color: 'cream', top: inches(2), side: inches(2), bottom: inches(3) },
+    mat: { color: 'off-white', top: inches(2), side: inches(2), bottom: inches(3) },
     sizePreset: '16x20',
   });
   const b = createMirror(rect(inches(50), inches(40), inches(24), inches(24)), { id: id('b'), label: 'Mirror 1', shape: 'round' });

@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { createEmptyDoc } from './defaults';
+import { inches, rect } from '@salon/geometry';
+import { createEmptyDoc, createFrame } from './defaults';
+import { newItemId } from './ids';
+import { MAX_BAND, MAX_CONSTRAINT, MAX_DIAGONAL_INCHES, MAX_FIXTURES, MAX_GROUPS, MAX_ITEMS, MAX_LABEL_LENGTH, MAX_LENGTH, MAX_POSITION } from './limits';
 import { parseDoc } from './schema';
 import { createSampleDoc } from './testing';
 
@@ -99,13 +102,13 @@ describe('parseDoc rejects, with the path in the message', () => {
   it('a negative width', () => {
     const doc = raw();
     put(doc, 'items.item1.rect.w', -16);
-    expect(errorsOf(doc)).toEqual(['items.item1.rect.w: must not be negative']);
+    expect(errorsOf(doc)).toEqual(['items.item1.rect.w: must be greater than zero']);
   });
 
   it('a negative wall size', () => {
     const doc = raw();
     put(doc, 'wall.width', -1);
-    expect(errorsOf(doc)).toEqual(['wall.width: must not be negative']);
+    expect(errorsOf(doc)).toEqual(['wall.width: must be greater than zero']);
   });
 
   it('a rotation other than 0 or 90', () => {
@@ -293,5 +296,221 @@ describe('positionRefs', () => {
     expect(errorsFor({ item1: 'right' })[0]).toMatch(/^positionRefs\.item1: /);
     expect(errorsFor(['right'])[0]).toMatch(/^positionRefs: /);
     expect(errorsFor(null)[0]).toMatch(/^positionRefs: /);
+  });
+});
+
+describe('bounds (M5): accepted at the limit, rejected just past it', () => {
+  const TRIM = {
+    baseboard: { height: 64, keepOut: true },
+    crown: { depth: 64, keepOut: true },
+    chairRail: { height: 576, thickness: 32, mode: 'rail', keepOut: true },
+  };
+  const trimmed = (): Json => {
+    const doc = raw();
+    put(doc, 'wall.trim', structuredClone(TRIM));
+    return doc;
+  };
+  const check = (path: string, ok: number, bad: number, message: RegExp): void => {
+    const fine = trimmed();
+    put(fine, path, ok);
+    const accepted = parseDoc(fine);
+    expect(accepted.ok ? [] : accepted.errors, `${path} = ${ok}`).toEqual([]);
+    const broken = trimmed();
+    put(broken, path, bad);
+    const errors = errorsOf(broken);
+    expect(errors, `${path} = ${bad}`).toHaveLength(1);
+    expect(errors[0]?.startsWith(`${path}: `), errors[0]).toBe(true);
+    expect(errors[0]).toMatch(message);
+  };
+  const TOO_LONG = /at most 19200 sixteenths \(100 ft\)/;
+  const TOO_FAR = /within 38400 sixteenths \(200 ft\) of the wall’s corner/;
+  const POSITIVE = /greater than zero/;
+  const NOT_NEGATIVE = /must not be negative/;
+
+  it('the limits are the documented ones', () => {
+    expect([MAX_LENGTH, MAX_POSITION, MAX_CONSTRAINT, MAX_BAND, MAX_DIAGONAL_INCHES]).toEqual([19200, 38400, 3840, 1920, 200]);
+    expect([MAX_ITEMS, MAX_FIXTURES, MAX_GROUPS, MAX_LABEL_LENGTH]).toEqual([500, 200, 200, 200]);
+  });
+
+  it.each(['wall.width', 'wall.heightLeft', 'wall.heightRight'])('%s: above zero, at most 100 ft', (path) => {
+    check(path, MAX_LENGTH, MAX_LENGTH + 1, TOO_LONG);
+    check(path, 1, 0, POSITIVE);
+  });
+
+  it.each([
+    'items.item1.rect.w',
+    'items.item1.rect.h',
+    'items.item5.rect.h',
+    'fixtures.fixture1.width',
+    'fixtures.fixture1.height',
+    'fixtures.fixture2.width',
+    'fixtures.fixture2.height',
+    'fixtures.fixture3.rect.w',
+    'fixtures.fixture3.rect.h',
+  ])('%s: a size above zero, at most 100 ft', (path) => {
+    check(path, MAX_LENGTH, MAX_LENGTH + 1, TOO_LONG);
+    check(path, 1, 0, POSITIVE);
+  });
+
+  it.each(['items.item1.rect.x', 'items.item1.rect.y', 'fixtures.fixture1.x', 'fixtures.fixture2.x', 'fixtures.fixture3.rect.x', 'fixtures.fixture3.rect.y'])(
+    '%s: a position within 200 ft either way',
+    (path) => {
+      check(path, MAX_POSITION, MAX_POSITION + 1, TOO_FAR);
+      check(path, -MAX_POSITION, -MAX_POSITION - 1, TOO_FAR);
+    },
+  );
+
+  it.each(['wall.trim.baseboard.height', 'wall.trim.crown.depth', 'wall.trim.chairRail.height', 'wall.trim.chairRail.thickness', 'fixtures.fixture2.sillHeight', 'fixtures.fixture1.casingWidth'])(
+    '%s: zero to 100 ft',
+    (path) => {
+      check(path, MAX_LENGTH, MAX_LENGTH + 1, TOO_LONG);
+      check(path, 0, -1, NOT_NEGATIVE);
+    },
+  );
+
+  it.each(['constraints.minGap', 'constraints.edgeMargin', 'constraints.fixtureClearance', 'constraints.centerlineHeight'])('%s: zero to 20 ft', (path) => {
+    check(path, MAX_CONSTRAINT, MAX_CONSTRAINT + 1, /at most 3840 sixteenths \(20 ft\)/);
+    check(path, 0, -1, NOT_NEGATIVE);
+  });
+
+  it.each(['items.item4.bezel', 'items.item1.frameWidth', 'items.item3.frameWidth', 'items.item1.mat.top', 'items.item1.mat.side', 'items.item1.mat.bottom', 'items.item2.floater.width'])(
+    '%s: zero to 10 ft',
+    (path) => {
+      check(path, MAX_BAND, MAX_BAND + 1, /at most 1920 sixteenths \(10 ft\)/);
+      check(path, 0, -1, NOT_NEGATIVE);
+    },
+  );
+
+  it('a TV diagonal: above zero, at most 200 inches', () => {
+    check('items.item4.diagonalInches', MAX_DIAGONAL_INCHES, MAX_DIAGONAL_INCHES + 0.5, /at most 200 inches/);
+    check('items.item4.diagonalInches', 0.5, 0, POSITIVE);
+  });
+
+  it('a shelf’s gap: zero or more', () => {
+    check('items.item5.childGap', 0, -1, NOT_NEGATIVE);
+    check('items.item5.childGap', MAX_LENGTH, MAX_LENGTH + 1, TOO_LONG);
+  });
+
+  it('labels and names: at most 200 characters', () => {
+    const long = 'x'.repeat(MAX_LABEL_LENGTH);
+    for (const path of ['name', 'items.item1.label', 'fixtures.fixture1.label', 'groups.group1.name']) {
+      const fine = raw();
+      put(fine, path, long);
+      expect(parseDoc(fine).ok, path).toBe(true);
+      const broken = raw();
+      put(broken, path, `${long}x`);
+      expect(errorsOf(broken)).toEqual([`${path}: must be at most 200 characters`]);
+    }
+  });
+
+  /** An empty wall with `n` frames, each in a group of its own when `grouped`. */
+  const crowd = (n: number, grouped = false): Json => {
+    const doc = createEmptyDoc();
+    for (let i = 0; i < n; i++) {
+      const groupId = grouped ? (`g${i}` as keyof typeof doc.groups) : null;
+      const frame = createFrame(rect(inches(i % 100), inches(10), inches(8), inches(10)), { id: newItemId(() => `f${i}`), groupId });
+      doc.items[frame.id] = frame;
+      doc.itemOrder.push(frame.id);
+      if (groupId !== null) doc.groups[groupId] = { id: groupId, name: `Group ${i}`, memberIds: [frame.id], parentGroupId: null, locked: false, layoutMode: null, layoutSeed: 0 };
+    }
+    return jsonOf(doc);
+  };
+
+  it('at most 500 items', () => {
+    expect(parseDoc(crowd(MAX_ITEMS)).ok).toBe(true);
+    expect(errorsOf(crowd(MAX_ITEMS + 1))).toEqual(['items: has 501 pieces; a wall holds at most 500']);
+  });
+
+  it('at most 200 groups', () => {
+    expect(parseDoc(crowd(MAX_GROUPS, true)).ok).toBe(true);
+    expect(errorsOf(crowd(MAX_GROUPS + 1, true))).toEqual(['groups: has 201 groups; a wall holds at most 200']);
+  });
+
+  it('at most 200 fixtures', () => {
+    const withFixtures = (n: number): Json => {
+      const doc = jsonOf(createEmptyDoc());
+      doc['fixtures'] = Object.fromEntries(
+        Array.from({ length: n }, (_, i) => [`x${i}`, { type: 'fixture', id: `x${i}`, label: 'Outlet', preset: 'outlet', shape: 'rect', rect: { x: i * 16, y: 160, w: 44, h: 72 } }]),
+      );
+      return doc;
+    };
+    expect(parseDoc(withFixtures(MAX_FIXTURES)).ok).toBe(true);
+    expect(errorsOf(withFixtures(MAX_FIXTURES + 1))).toEqual(['fixtures: has 201 wall features; a wall holds at most 200']);
+  });
+});
+
+describe('colours (M5)', () => {
+  const PATHS = ['items.item1.frameColor', 'items.item1.mat.color', 'items.item2.floater.color', 'items.item3.frameColor'];
+
+  it('a piece’s colour is a palette id or a #rgb / #rrggbb hex', () => {
+    for (const path of PATHS) {
+      for (const value of ['black', 'walnut', 'natural-oak', 'bright-white', 'off-white', '#abc', '#8a6f4d', '#8A6F4D']) {
+        const doc = raw();
+        put(doc, path, value);
+        expect(parseDoc(doc).ok, `${path} = ${value}`).toBe(true);
+      }
+      for (const value of ['chartreuse', '', 'abc', '#12345', '#1234567', 'url(#x)', 'rgb(0,0,0)', ' #abc']) {
+        const doc = raw();
+        put(doc, path, value);
+        expect(errorsOf(doc), `${path} = ${value}`).toEqual([`${path}: expected a palette colour (black, white, natural-oak, walnut, gold, silver, bright-white, off-white) or a hex colour like #8a6f4d`]);
+      }
+    }
+  });
+
+  it('the wall’s colour is drawn as it is stored, so it is a hex colour and nothing else', () => {
+    for (const value of ['#f4f1ea', '#FFF', '#abc']) {
+      const doc = raw();
+      put(doc, 'wall.color', value);
+      expect(parseDoc(doc).ok, value).toBe(true);
+    }
+    for (const value of ['red', 'walnut', '', 'url(#x)', '#12345', 'javascript:alert(1)']) {
+      const doc = raw();
+      put(doc, 'wall.color', value);
+      expect(errorsOf(doc), value).toEqual(['wall.color: expected a hex colour like #f4f1ea']);
+    }
+  });
+});
+
+describe('integrity (M5)', () => {
+  it('rejects an id used by two kinds of thing, naming both', () => {
+    const doc = raw();
+    const fixtures = doc['fixtures'] as Json;
+    fixtures['item1'] = { ...(fixtures['fixture1'] as Json), id: 'item1' };
+    expect(errorsOf(doc)).toEqual(['fixtures.item1.id: "item1" is also the id of a piece; ids must be unique across pieces, wall features and groups']);
+
+    const grouped = raw();
+    const groups = grouped['groups'] as Json;
+    const items = grouped['items'] as Json;
+    // A group whose id is a piece's id: `memberIds` and `positionRefs` could not tell them apart.
+    groups['item7'] = { id: 'item7', name: 'Clash', memberIds: ['item7'], parentGroupId: null, locked: false, layoutMode: null, layoutSeed: 0 };
+    (items['item7'] as Json)['groupId'] = 'item7';
+    expect(errorsOf(grouped)).toContain('groups.item7.id: "item7" is also the id of a piece; ids must be unique across pieces, wall features and groups');
+  });
+
+  it('rejects a group with no members', () => {
+    const doc = raw();
+    (doc['groups'] as Json)['empty'] = { id: 'empty', name: 'Empty', memberIds: [], parentGroupId: null, locked: false, layoutMode: null, layoutSeed: 0 };
+    expect(errorsOf(doc)).toEqual(['groups.empty.memberIds: a group must have at least one member']);
+  });
+
+  it('still loads a group with one member (m13): the app no longer makes one, but an import may hold one', () => {
+    const doc = raw();
+    put(doc, 'items.item3.groupId', null);
+    put(doc, 'groups.group2.memberIds', ['item2']);
+    expect(parseDoc(doc).ok).toBe(true);
+  });
+
+  it('accepts a piece that is "already on the wall" but unlocked: the app makes these (unlock after ticking it)', () => {
+    const doc = raw();
+    put(doc, 'items.item4.locked', false);
+    expect((doc['items'] as Record<string, Json>)['item4']?.['mountFixed']).toBe(true);
+    expect(parseDoc(doc).ok).toBe(true);
+  });
+
+  it('accepts trim taller than the wall: lowering the wall’s height can leave it so, and such a wall must still open', () => {
+    const doc = raw();
+    put(doc, 'wall.heightLeft', 32);
+    put(doc, 'wall.heightRight', 32);
+    expect(parseDoc(doc).ok).toBe(true);
   });
 });
