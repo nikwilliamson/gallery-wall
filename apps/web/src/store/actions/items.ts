@@ -248,21 +248,47 @@ export function moveItem(store: DocStore, id: ItemId, to: Pt): void {
   });
 }
 
-/** Takes `memberId` out of the group that lists it. A group left empty goes too (with its position reference), and so on up. */
+/**
+ * Takes `memberId` out of the group that lists it. A group is two things or more (m13), so
+ * what is left decides what happens to the group:
+ *  - one member: the group is dissolved. The survivor, a piece or a nested group, takes
+ *    the group's place in the group around it (or on the wall); it does not move, and the
+ *    z-order is untouched. A locked group's lock passes to the survivor, so removing one
+ *    piece never sets another free to move.
+ *  - none (a one-member group, which only an import can hold): the group goes, and leaves
+ *    the group around it in turn.
+ * Either way the group's position reference goes with it. A group that already had just
+ * one member and loses a different id is not touched: nothing was removed from it.
+ */
 function leaveGroup(draft: Draft<WallDoc>, groupId: GroupId, memberId: ItemId | GroupId): void {
   const group = draft.groups[groupId];
-  if (group === undefined) return;
+  if (group === undefined || !group.memberIds.includes(memberId)) return;
   group.memberIds = group.memberIds.filter((m) => m !== memberId);
-  if (group.memberIds.length > 0) return;
-  const parent = group.parentGroupId;
+  if (group.memberIds.length > 1) return;
+  const parentId = group.parentGroupId;
+  const [survivorId] = group.memberIds;
   delete draft.groups[groupId];
   prunePositionRef(draft, groupId);
-  if (parent !== null) leaveGroup(draft, parent, groupId);
+  if (survivorId === undefined) {
+    if (parentId !== null) leaveGroup(draft, parentId, groupId);
+    return;
+  }
+  const item = draft.items[survivorId as ItemId];
+  const nested = draft.groups[survivorId as GroupId];
+  if (item !== undefined) {
+    item.groupId = parentId;
+    if (group.locked) item.locked = true;
+  } else if (nested !== undefined) {
+    nested.parentGroupId = parentId;
+    if (group.locked) nested.locked = true;
+  }
+  const parent = parentId === null ? undefined : draft.groups[parentId];
+  if (parent !== undefined) parent.memberIds = parent.memberIds.map((m) => (m === groupId ? survivorId : m));
 }
 
 /**
  * Takes the item out of a draft along with everything that refers to it: its place in the
- * z-order, its group membership (a group left empty is removed too), its place on a shelf,
+ * z-order, its group membership (a group left with one member is dissolved), its place on a shelf,
  * any hang-guide override and its position reference. Removing a shelf leaves what was on
  * it on the wall, and then the shelf rule is applied (m12): a piece that another shelf
  * also holds (two shelves end to end under it) becomes that shelf's, in the same commit.

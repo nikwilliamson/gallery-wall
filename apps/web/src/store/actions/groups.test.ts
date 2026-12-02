@@ -247,14 +247,97 @@ describe('a group as a unit (GROUP-4)', () => {
     const again = withGroup();
     setPositionRef(again.store, 'g1', 'x', 'center');
     expect(docOf(again.store).positionRefs).toEqual({ g1: { x: 'center' } });
-    for (const name of ['a', 'b']) removeItem(again.store, id(name));
-    expect(docOf(again.store).groups[gid('g1')]?.memberIds).toEqual(['c']);
-    valid(again.store);
-    removeItem(again.store, id('c'));
+    removeItem(again.store, id('a'));
+    expect(docOf(again.store).groups[gid('g1')]?.memberIds).toEqual(['b', 'c']);
+    // m13: a group is two things or more. With one left it is dissolved, and its position reference goes with it.
+    const before = rects(again.store);
+    const order = docOf(again.store).itemOrder;
+    removeItem(again.store, id('b'));
     expect(docOf(again.store).groups).toEqual({});
-    // The group's own position reference goes with it.
+    expect(docOf(again.store).items[id('c')]).toMatchObject({ groupId: null, locked: false });
+    expect(rects(again.store)['c']).toEqual(before['c']);
+    expect(docOf(again.store).itemOrder).toEqual(order.filter((other) => other !== 'b'));
     expect(docOf(again.store).positionRefs).toBeUndefined();
     valid(again.store);
+    // One undo step: the group is back with both.
+    again.store.getState().undo();
+    expect(docOf(again.store).groups[gid('g1')]?.memberIds).toEqual(['b', 'c']);
+    expect(docOf(again.store).positionRefs).toEqual({ g1: { x: 'center' } });
+    valid(again.store);
+  });
+
+  it('m13: Delete inside an entered group dissolves it when one member is left, and the survivor is selectable at wall level', () => {
+    const { store, ui } = withGroup();
+    ui.getState().setEnteredGroup(gid('g1'));
+    select(ui, 'a', 'b');
+    expect(deleteSelection(store, ui, PLANNING)).toBe(true);
+    expect(docOf(store).groups).toEqual({});
+    expect(docOf(store).items[id('c')]?.groupId).toBeNull();
+    expect(docOf(store).itemOrder).toEqual(['c', 'd', 'e']);
+    valid(store);
+    store.getState().undo();
+    expect(docOf(store).groups[gid('g1')]?.memberIds).toEqual(['a', 'b', 'c']);
+  });
+
+  it('m13: the survivor of a nested group joins the group around it, where the nested group was; a locked group’s lock stays on its survivor', () => {
+    // g2 = [g1 = [a, b, c], d]; then g1 loses a and b.
+    const { store, ui } = withGroup();
+    select(ui, 'g1', 'd');
+    groupSelection(store, ui, () => 'g2');
+    removeItem(store, id('a'));
+    removeItem(store, id('b'));
+    expect(Object.keys(docOf(store).groups)).toEqual(['g2']);
+    expect(docOf(store).groups[gid('g2')]?.memberIds).toEqual(['c', 'd']);
+    expect(docOf(store).items[id('c')]?.groupId).toBe('g2');
+    valid(store);
+    // The outer group goes the same way, and a group that held a group hands it up.
+    removeItem(store, id('d'));
+    expect(docOf(store).groups).toEqual({});
+    expect(docOf(store).items[id('c')]?.groupId).toBeNull();
+    valid(store);
+
+    const nested = withGroup();
+    select(nested.ui, 'g1', 'd');
+    groupSelection(nested.store, nested.ui, () => 'g2');
+    removeItem(nested.store, id('d'));
+    expect(docOf(nested.store).groups[gid('g1')]).toMatchObject({ parentGroupId: null, memberIds: ['a', 'b', 'c'] });
+    expect(Object.keys(docOf(nested.store).groups)).toEqual(['g1']);
+    valid(nested.store);
+
+    // A locked group's survivor is still held: removing one piece never frees another.
+    const held = withGroup();
+    removeItem(held.store, id('a'));
+    setItemsLocked(held.store, ['g1'], true);
+    removeItem(held.store, id('b'));
+    expect(docOf(held.store).groups).toEqual({});
+    expect(docOf(held.store).items[id('c')]).toMatchObject({ groupId: null, locked: true });
+    valid(held.store);
+  });
+
+  it('m13: removing a nested group leaves no one-member group behind', () => {
+    // g2 = [g1 = [a, b, c], d]: with g1 gone, g2 would hold d alone.
+    const { store, ui } = withGroup();
+    select(ui, 'g1', 'd');
+    groupSelection(store, ui, () => 'g2');
+    removeGroup(store, ui, gid('g1'));
+    expect(docOf(store).groups).toEqual({});
+    expect(Object.keys(docOf(store).items)).toEqual(['d', 'e']);
+    expect(docOf(store).items[id('d')]?.groupId).toBeNull();
+    valid(store);
+  });
+
+  it('m13: grouping every member of the entered group is refused: it would be a group with one thing in it', () => {
+    const { store, ui } = withGroup();
+    ui.getState().setEnteredGroup(gid('g1'));
+    select(ui, 'a', 'b', 'c');
+    expect(groupSelection(store, ui)).toEqual({ ok: false, reason: 'whole-group', message: GROUP_REFUSALS['whole-group'] });
+    expect(ui.getState().notice).toBe(GROUP_REFUSALS['whole-group']);
+    expect(Object.keys(docOf(store).groups)).toEqual(['g1']);
+    // Some of them is still fine.
+    select(ui, 'a', 'b');
+    expect(groupSelection(store, ui, () => 'inner')).toEqual({ ok: true, groupId: 'inner' });
+    expect(docOf(store).groups[gid('g1')]?.memberIds).toEqual(['inner', 'c']);
+    valid(store);
   });
 
   it('Alt-drag and Cmd/Ctrl+D copy the group as Group 2 with its own members, selected as a group', () => {

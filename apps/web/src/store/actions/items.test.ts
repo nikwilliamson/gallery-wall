@@ -195,7 +195,9 @@ describe('removeItem', () => {
     const store = createDocStore(createSampleDoc());
     removeItem(store, id('item1'));
     const doc = docOf(store);
-    expect(doc.groups[gid('group1')]?.memberIds).toEqual(['group2']);
+    // m13: the outer group held one thing, the inner group, so it is dissolved and the inner one is at wall level.
+    expect(doc.groups[gid('group1')]).toBeUndefined();
+    expect(doc.groups[gid('group2')]).toMatchObject({ parentGroupId: null, memberIds: ['item2', 'item3'] });
     expect(doc.hangGuide.overrides).toEqual({});
     valid(store);
 
@@ -203,22 +205,39 @@ describe('removeItem', () => {
     expect(docOf(store)).toEqual(createSampleDoc());
   });
 
-  it('removes a group left empty, and its place in the parent group', () => {
+  it('dissolves a group left with one member (m13): the survivor takes the group’s place in the parent group', () => {
     const store = createDocStore(createSampleDoc());
     removeItem(store, id('item2'));
-    expect(docOf(store).groups[gid('group2')]?.memberIds).toEqual(['item3']);
+    expect(docOf(store).groups[gid('group2')]).toBeUndefined();
+    expect(docOf(store).groups[gid('group1')]?.memberIds).toEqual(['item1', 'item3']);
+    expect(docOf(store).items[id('item3')]).toMatchObject({ groupId: 'group1', rect: createSampleDoc().items[id('item3')]?.rect });
+    expect(docOf(store).itemOrder.slice(0, 2)).toEqual(['item1', 'item3']);
     valid(store);
     removeItem(store, id('item3'));
-    expect(docOf(store).groups[gid('group2')]).toBeUndefined();
-    expect(docOf(store).groups[gid('group1')]?.memberIds).toEqual(['item1']);
-    valid(store);
-    // The last member takes the outer group with it.
-    removeItem(store, id('item1'));
     expect(docOf(store).groups).toEqual({});
+    expect(docOf(store).items[id('item1')]?.groupId).toBeNull();
+    valid(store);
+    removeItem(store, id('item1'));
     valid(store);
 
     for (let i = 0; i < 3; i++) store.getState().undo();
     expect(docOf(store)).toEqual(createSampleDoc());
+  });
+
+  it('a one-member group from an import is left alone until its member goes, and then goes too', () => {
+    // Not something the app makes any more; `parseDoc` still loads one.
+    const doc = createSampleDoc();
+    const lone = createFrame(rect(inches(10), inches(70), inches(8), inches(10)), { id: id('lone'), groupId: gid('solo') });
+    doc.items[lone.id] = lone;
+    doc.itemOrder.push(lone.id);
+    doc.groups[gid('solo')] = { id: gid('solo'), name: 'Solo', memberIds: [lone.id], parentGroupId: null, locked: false, layoutMode: null, layoutSeed: 0 };
+    const store = createDocStore(doc);
+    valid(store);
+    removeItem(store, id('item7'));
+    expect(docOf(store).groups[gid('solo')]?.memberIds).toEqual(['lone']);
+    removeItem(store, id('lone'));
+    expect(docOf(store).groups[gid('solo')]).toBeUndefined();
+    valid(store);
   });
 
   it('takes a child off its shelf, and leaves a removed shelf\'s children on the wall', () => {

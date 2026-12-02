@@ -2,6 +2,11 @@
  * Groups (GROUP-1..4, LOCK-2; docs/PLAN.md rows A-13..A-15). Pure functions over the doc:
  * nothing here changes the doc it is given, and every doc these return passes `parseDoc`.
  *
+ * A group is two things or more. Grouping needs two, grouping every member of a group
+ * again is refused, and removing a member dissolves a group left with one (`leaveGroup` in
+ * `store/actions/items.ts`). The schema does not insist on it: a one-member group in an
+ * imported wall loads and is left alone, and everything here works on one.
+ *
  * The model (no schema change): a `Group` lists its members, which are items and, one
  * level down at most, other groups; an item names its group in `groupId` and a nested
  * group names its parent in `parentGroupId`. A group may contain groups; those may not
@@ -367,7 +372,9 @@ export type GroupRefusal =
   /** The new group would be a third level of nesting (A-13). */
   | 'too-deep'
   /** One of the pieces sits on a shelf: it belongs to the shelf, and cannot be in a group as well (A-12). */
-  | 'shelf-child';
+  | 'shelf-child'
+  /** The pieces are every member of the group they are in: the new group would be that group's only member. */
+  | 'whole-group';
 
 /** Each refusal as a sentence for the user. */
 export const GROUP_REFUSALS: Record<GroupRefusal, string> = {
@@ -375,6 +382,7 @@ export const GROUP_REFUSALS: Record<GroupRefusal, string> = {
   'different-parents': 'These pieces are in different groups. Ungroup them first, or select the whole groups.',
   'too-deep': 'Groups nest one level deep: a group inside a group can’t hold another group.',
   'shelf-child': 'A piece on a shelf can’t be grouped. Group the shelf and its pieces go with it, or take the piece off the shelf first.',
+  'whole-group': 'These are all the pieces in this group, so they are a group already. Select some of them to group those.',
 };
 
 export type GroupResult =
@@ -418,6 +426,8 @@ export function groupItems(doc: WallDoc, ids: readonly string[], idGen?: IdGener
   const holdsGroup = units.some((unit) => unit.kind === 'group');
   if (parent !== undefined && (parent.parentGroupId !== null || holdsGroup)) return refuse('too-deep');
   if (units.some((unit) => unit.kind === 'group' && containsGroups(doc, unit.group))) return refuse('too-deep');
+  // A group is two things or more: every member of `parent` in one new group would leave `parent` holding just that group.
+  if (parent !== undefined && parent.memberIds.every((memberId) => units.some((unit) => unit.id === memberId))) return refuse('whole-group');
 
   const id = newGroupId(idGen);
   const picked = new Set<string>(units.map((unit) => unit.id));
