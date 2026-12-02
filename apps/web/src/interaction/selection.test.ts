@@ -270,13 +270,15 @@ describe('sceneOf', () => {
     expect(scene.pieces.map((p) => p.id)).toEqual([...doc.itemOrder, 'fixture1', 'fixture2', 'fixture3']);
     expect(scene.pieces.find((p) => p.id === 'item4')).toMatchObject({ kind: 'item', locked: true, axes: 'xy' });
     expect(scene.pieces.find((p) => p.id === 'item1')).toMatchObject({ kind: 'item', locked: false, rect: Object.values(doc.items)[0]?.rect });
-    // A door's box is its opening, from the floor; it slides along the floor only.
+    // A door's box is its opening, from the floor; it slides along the floor only. With its
+    // 3" casing it is `outer`, which is what a drag keeps on the wall (G6).
     expect(scene.pieces.find((p) => p.id === 'fixture1')).toEqual({
       id: 'fixture1',
       kind: 'fixture',
       rect: { x: 64, y: 0, w: 480, h: 1280 },
       locked: false,
       axes: 'x',
+      outer: { x: 16, y: 0, w: 576, h: 1328 },
     });
     expect(scene.pieces.find((p) => p.id === 'fixture2')).toMatchObject({ axes: 'xy', rect: { x: 2400, y: 576 } });
     expect(scene.wall).toEqual({ x: 0, y: 0, w: 2880, h: 1536 });

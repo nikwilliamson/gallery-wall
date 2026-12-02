@@ -4,10 +4,11 @@ import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { layoutSession } from '../../app/layoutSession';
-import { describeSalonSeed, describeSymmetricSeed, shuffleBlockedReason } from '../../doc/layoutMessages';
+import { shownFor, shuffleHints } from '../../doc/layoutMessages';
 import type { LayoutScope, RowAlign } from '../../doc/toLayoutRequest';
 import type { LayoutMode } from '../../doc/types';
 import { runAutoLayout, scopeChoice } from '../../store/actions/layout';
+import { layoutScopeKey } from '../../store/layoutSession';
 import { useDocStore } from '../../store/useDocStore';
 import { uiStore, useUiStore } from '../../store/useUiStore';
 import { CheckField } from './fields';
@@ -98,7 +99,6 @@ export function AutoArrangeSection({ collapsible }: { collapsible: boolean }) {
   const scope: LayoutScope = scopeKind === 'selection' ? { kind: 'selection', ids: choice.selectedIds } : { kind: 'wall' };
   const pieces = scopeKind === 'selection' ? choice.selectedIds.length : choice.wallCount;
   const gap = layoutGap ?? doc.constraints.minGap;
-  const { lastMode, seed } = doc.zone;
   const open = !collapsible || panelOpen;
   const nothing = pieces === 0 ? (Object.keys(doc.items).length === 0 ? 'Add some pieces to the wall first.' : 'Every piece is locked, so there is nothing to arrange.') : null;
 
@@ -109,12 +109,14 @@ export function AutoArrangeSection({ collapsible }: { collapsible: boolean }) {
   };
   // A group's own run reports in that group's inspector, not here.
   const wallLayout = layout.status !== 'idle' && layout.groupId !== undefined ? ({ status: 'idle' } as const) : layout;
-  // The engine's own count belongs to the run that is still on screen; after that, the seed is all there is.
-  const variants =
-    wallLayout.status === 'done' && wallLayout.revision === revision && wallLayout.summary.mode === lastMode ? wallLayout.summary.variants : undefined;
-  // Shuffle shows the next layout of the mode last used: Salon's, or Symmetric's when it has more than one.
-  const shuffleBlocked = nothing ?? shuffleBlockedReason(lastMode, variants, 'Arrange with Salon or Symmetric first, then shuffle for another layout.');
-  const shuffleMode: LayoutMode = lastMode === 'symmetric' ? 'symmetric' : 'salon';
+  // Shuffle and "Layout N of M" belong to the scope the panel is on (G7). A result still on
+  // screen from a run on this same scope says it all; a selection run writes nothing to the
+  // wall, so for "Selected pieces" that result is the only source. For the whole wall the
+  // stored mode still says whether Shuffle has something to follow on from.
+  const shown = shownFor(wallLayout, revision, { kind: scope.kind, key: layoutScopeKey(doc, scope) });
+  const hints = shuffleHints(scopeKind, doc.zone, shown, 'Arrange with Salon or Symmetric first, then shuffle for another layout.');
+  const { lastMode, shuffleMode } = hints;
+  const shuffleBlocked = nothing ?? hints.shuffleBlocked;
   const Chevron = open ? ChevronDown : ChevronRight;
 
   return (
@@ -209,12 +211,7 @@ export function AutoArrangeSection({ collapsible }: { collapsible: boolean }) {
               </Button>
             </span>
             <p data-testid="layout-hint" className="min-w-0 text-xs text-muted-foreground">
-              {nothing ??
-                (lastMode === 'salon'
-                  ? describeSalonSeed(seed, variants)
-                  : lastMode === 'symmetric'
-                    ? describeSymmetricSeed(seed, variants)
-                    : `${pieces} ${pieces === 1 ? 'piece' : 'pieces'} to arrange`)}
+              {nothing ?? hints.layoutHint ?? `${pieces} ${pieces === 1 ? 'piece' : 'pieces'} to arrange`}
             </p>
           </div>
           <LayoutRunStatus layout={wallLayout} revision={revision} unit={unit} />

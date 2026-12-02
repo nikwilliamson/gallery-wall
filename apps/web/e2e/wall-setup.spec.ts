@@ -169,7 +169,12 @@ test('in planning a switch cannot be dragged, deleted or edited, and says where 
   await expect(editInSetup(page)).toBeVisible();
   await expect(panel.getByRole('button', { name: 'Remove' })).toHaveCount(0);
 
-  // None of that was an edit: the one undo step is adding the switch.
+  // None of that was an edit: the one undo step is adding the switch. Undo is not a way
+  // round the lock either (G5): in planning it stops at that step, and Edit wall undoes it.
+  await expect(undo(page)).toHaveAttribute('aria-disabled', 'true');
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(fixtures(page)).toHaveCount(1);
+  await openEditWall(page);
   await undo(page).click();
   await expect(fixtures(page)).toHaveCount(0);
   await expect(undo(page)).toBeDisabled();
@@ -307,6 +312,9 @@ test('closing Edit wall, by Done or by Escape, locks the wall features again', a
   await expect(editWallButton(page)).toHaveAttribute('aria-pressed', 'true');
   await editWallButton(page).click();
   await expect(setup).toHaveCount(0);
+  // The two steps there are (both edits to the wall) are undone in Edit wall (G5).
+  await expect(undo(page)).toHaveAttribute('aria-disabled', 'true');
+  await editWallButton(page).click();
   await undo(page).click();
   await undo(page).click();
   await expect(fixtures(page)).toHaveCount(0);

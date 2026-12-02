@@ -83,6 +83,7 @@ export function PositionFields({
   allowNegative = false,
   disabled = false,
   hint,
+  validate,
 }: {
   /** The item or fixture id the reference is saved under. */
   id: string;
@@ -97,6 +98,8 @@ export function PositionFields({
   disabled?: boolean;
   /** A short note under the rows. */
   hint?: string;
+  /** A check on where a typed distance would put `rect`: a sentence for the user, or null if it is fine. */
+  validate?: (to: Rect) => string | null;
 }) {
   const doc = useDocStore((s) => s.doc);
   const wall = wallBounds(doc.wall);
@@ -113,6 +116,7 @@ export function PositionFields({
         unit={unit}
         {...sign}
         disabled={disabled}
+        validate={validate === undefined ? undefined : (distance) => validate(placeAt(rect, wall, 'x', ref.x, distance))}
         onCommit={(distance) => onMove(placeAt(rect, wall, 'x', ref.x, distance))}
         before={
           <ReferenceSelector
@@ -132,6 +136,7 @@ export function PositionFields({
           unit={unit}
           {...sign}
           disabled={disabled}
+          validate={validate === undefined ? undefined : (distance) => validate(placeAt(rect, wall, 'y', ref.y, distance))}
           onCommit={(distance) => onMove(placeAt(rect, wall, 'y', ref.y, distance))}
           before={
             <ReferenceSelector

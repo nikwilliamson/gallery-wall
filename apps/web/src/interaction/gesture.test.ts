@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { beginGesture, cancelGesture } from './gesture';
+import { beginGesture, cancelGesture, gestureInFlight } from './gesture';
 
 describe('gesture registry', () => {
   it('has nothing to cancel until a gesture begins', () => {
@@ -31,5 +31,17 @@ describe('gesture registry', () => {
     expect(cancelGesture()).toBe(true);
     expect(second).toHaveBeenCalledTimes(1);
     expect(first).not.toHaveBeenCalled();
+  });
+
+  it('says whether a gesture is in flight: from its start until it ends or is cancelled', () => {
+    expect(gestureInFlight()).toBe(false);
+    const end = beginGesture(() => {});
+    expect(gestureInFlight()).toBe(true);
+    end();
+    expect(gestureInFlight()).toBe(false);
+    beginGesture(() => {});
+    expect(gestureInFlight()).toBe(true);
+    cancelGesture();
+    expect(gestureInFlight()).toBe(false);
   });
 });

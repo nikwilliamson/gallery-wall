@@ -432,7 +432,7 @@ test('a group box that is too tight says so and offers the whole wall, which wor
   await groupLayout(page, 'Row').click();
   await expect(groupStatus(page)).toHaveAttribute('data-status', 'failed');
   await expect(groupStatus(page)).toContainText('Nothing was moved.');
-  await expect(groupStatus(page)).toContainText('These pieces need 10" more width and 0" more height at a 2" gap than the group’s box has.');
+  await expect(groupStatus(page)).toContainText('These pieces need 10" more width at a 2" gap than the group’s box has.');
   expect(cornersOf(await placed(page))).toEqual(cornersOf(before));
   await expect(groupPanel(page).getByTestId('group-layout-hint')).toHaveText('No layout yet');
   const within = groupStatus(page).getByRole('button', { name: 'Arrange within the whole wall instead' });

@@ -125,7 +125,11 @@ const clampInto = (n: number, min: number, max: number): number => Math.max(min,
  *      new one should not land on it), and not square on top of a piece already there
  *      (same centre or same top-left corner); failing that,
  *   2. at least off every door, window, fixture and locked piece, and not square on a piece.
- * If the whole row is taken, it goes at the starting spot: nothing ever refuses a piece (A-7).
+ * When the row along the centerline has no such spot (a busy wall: doors, a window and a
+ * TV can take all of it), the same search goes on along the rows above and below it, nearest
+ * first, each one the piece's height plus the minimum gap from the last, as far as the
+ * layout area goes. Rule 1 is tried on every row before rule 2 is tried on any.
+ * If every row is taken, it goes at the starting spot: nothing ever refuses a piece (A-7).
  * Trim is left to the collision warnings, since no sideways step gets a piece off a band.
  */
 export function defaultItemRect(doc: WallDoc, w: Sx, h: Sx): Rect {
@@ -134,7 +138,9 @@ export function defaultItemRect(doc: WallDoc, w: Sx, h: Sx): Rect {
   const minX = area.x;
   const maxX = Math.max(area.x, area.x + area.w - w);
   const centred = gridCornerForCenter({ x: area.x + area.w / 2, y: doc.constraints.centerlineHeight }, w, h);
-  const y = snapToQuantum(clampInto(centred.y, area.y, Math.max(area.y, area.y + area.h - h)));
+  const minY = area.y;
+  const maxY = Math.max(area.y, area.y + area.h - h);
+  const y = snapToQuantum(clampInto(centred.y, minY, maxY));
   const startX = snapToQuantum(clampInto(centred.x, minX, maxX));
 
   // Right from the start to the end of the area, then from its left edge up to the start.
@@ -144,6 +150,13 @@ export function defaultItemRect(doc: WallDoc, w: Sx, h: Sx): Rect {
 
   const pieces = Object.values(doc.items).map((item) => item.rect);
   const { minGap } = doc.constraints;
+  // The centerline row, then the rows above and below it, nearest first.
+  const rowStep = h + minGap;
+  const ys: number[] = [y];
+  for (let k = 1; rowStep > 0 && (y + k * rowStep <= maxY || y - k * rowStep >= minY); k++) {
+    if (y + k * rowStep <= maxY) ys.push(y + k * rowStep);
+    if (y - k * rowStep >= minY) ys.push(y - k * rowStep);
+  }
   const blockers = [
     ...selectKeepOuts(doc)
       .filter((o) => o.kind !== 'trim')
@@ -158,9 +171,11 @@ export function defaultItemRect(doc: WallDoc, w: Sx, h: Sx): Rect {
     (r) => offPieces(r) && blockers.every((o) => separation(r, o.rect) >= 0),
   ];
   for (const clear of tests) {
-    for (const x of xs) {
-      const here = rect(x, y, w, h);
-      if (clear(here)) return here;
+    for (const rowY of ys) {
+      for (const x of xs) {
+        const here = rect(sx(x), sx(rowY), w, h);
+        if (clear(here)) return here;
+      }
     }
   }
   return rect(startX, y, w, h);

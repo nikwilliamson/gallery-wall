@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { selectCollisions } from '../doc/collisions';
 import { groupBounds, groupItems } from '../doc/groups';
 import { newGroupId } from '../doc/ids';
-import { describeFailure } from '../doc/layoutMessages';
+import { describeFailure, shownFor, shuffleHints } from '../doc/layoutMessages';
 import { addFrames, corners, doorWall, itemId, mixedDozen, pile } from '../doc/layoutTesting';
 import { parseDoc } from '../doc/schema';
 import type { LayoutScope } from '../doc/toLayoutRequest';
@@ -14,7 +14,10 @@ import { handleRequest } from '../worker/handleRequest';
 import type { LayoutJob, LayoutOutcome } from '../worker/protocol';
 import { createDocStore, type DocStore } from './docStore';
 import {
+  blockersOf,
   createLayoutSession,
+  gapUsed,
+  layoutScopeKey,
   GROUP_LOCKED,
   INVALID_LAYOUT,
   NO_LAYOUT_AREA,
@@ -70,6 +73,54 @@ const inARow = (job: LayoutJob): LayoutSuccess => ({
   ok: true,
   placements: job.items.map((item, i) => ({ id: item.id, x: sx(inches(50) + i * inches(12)), y: inches(60) })),
   warnings: [],
+});
+
+describe('gapUsed (G8)', () => {
+  const box = (x: number, w = 16) => rect(sx(x), sx(0), sx(w), sx(16));
+
+  it('a gap off the grid is rounded up to it: 1 15/16" on the 1/8" grid is 2"', () => {
+    // Pieces on the grid end 2" apart.
+    expect(gapUsed(sx(31), 2, [box(0), box(48), box(96)])).toEqual({ gap: 32, roundedFrom: 31 });
+    // With one piece there is nothing to measure: the rounded gap stands.
+    expect(gapUsed(sx(31), 2, [box(0)])).toEqual({ gap: 32, roundedFrom: 31 });
+  });
+
+  it('a gap on the grid is the gap used, however far apart the pieces ended', () => {
+    expect(gapUsed(sx(32), 2, [box(0), box(48)])).toEqual({ gap: 32 });
+    expect(gapUsed(sx(32), 2, [box(0), box(480)])).toEqual({ gap: 32 });
+    expect(gapUsed(sx(0), 2, [box(0), box(16)])).toEqual({ gap: 0 });
+  });
+
+  it('pieces of an odd size that ended closer than the rounded gap: the gap between them is the one used', () => {
+    // A 15/16"-wide piece then a gap of exactly 1 15/16": nothing was rounded.
+    expect(gapUsed(sx(31), 2, [box(0, 15), box(46)])).toEqual({ gap: 31 });
+  });
+
+  it('on a 1/16" grid nothing is rounded', () => {
+    expect(gapUsed(sx(31), 1, [box(0), box(47)])).toEqual({ gap: 31 });
+  });
+});
+
+describe('blockersOf (G8)', () => {
+  const zone = rect(inches(3), inches(3), inches(138), inches(90));
+  const doc = addFrames(doorWall(), pile(2));
+  const piece = Object.keys(doc.items)[0] ?? '';
+  const feature = { id: 'door', rect: rect(inches(100), 0, inches(30), inches(80)), clearance: inches(3) };
+  const locked = { id: piece, rect: rect(inches(40), inches(40), inches(20), inches(20)), clearance: inches(2) };
+  // The baseboard: a band under the zone, which does not reach into it.
+  const trim = { id: 'trim:baseboard', rect: rect(0, 0, inches(144), inches(1)), clearance: inches(1) };
+
+  it('tells wall features from pieces that are staying put, by what the doc has under the id', () => {
+    expect(blockersOf(doc, { zone, obstacles: [feature] })).toBe('features');
+    expect(blockersOf(doc, { zone, obstacles: [locked] })).toBe('pieces');
+    expect(blockersOf(doc, { zone, obstacles: [feature, locked] })).toBe('both');
+  });
+
+  it('leaves out what does not reach into the zone, and says nothing when nothing does', () => {
+    expect(blockersOf(doc, { zone, obstacles: [trim, locked] })).toBe('pieces');
+    expect(blockersOf(doc, { zone, obstacles: [trim] })).toBeUndefined();
+    expect(blockersOf(doc, { zone, obstacles: [] })).toBeUndefined();
+  });
 });
 
 describe('seedFor', () => {
@@ -139,6 +190,7 @@ describe('layout session with a fake engine', () => {
         minGap: inches(2),
         centerlineHeight: inches(58),
         warnings: [{ code: 'off-centerline', detail: 'moved' }],
+        scope: { kind: 'wall', key: '' },
       },
     });
 
@@ -166,6 +218,36 @@ describe('layout session with a fake engine', () => {
     expect(labels(store)).toEqual(['Set wall width']);
     expect(ui.getState().layout).toEqual({ status: 'idle' });
     expect(ui.getState().selection).toEqual([]);
+  });
+
+  it('drops a result that arrives while a pointer gesture is in flight, and goes back to idle (G1)', async () => {
+    const engine = manualEngine();
+    const store: DocStore = createDocStore(addFrames(doorWall(), pile(4)));
+    const ui: UiStore = createUiStore();
+    let dragging = false;
+    const session = createLayoutSession({ doc: store, ui, runLayout: engine.runLayout, now: () => 1000, gestureInFlight: () => dragging });
+    const before = corners(store.getState().doc);
+    const running = session.run(WALL, 'grid');
+    const job = engine.jobs[0]?.job;
+    if (job === undefined) throw new Error('no job');
+    expect(ui.getState().layout.status).toBe('running');
+
+    // The pointer goes down on a piece while the engine is working; the doc itself has not changed.
+    dragging = true;
+    engine.answer(0, inARow(job));
+
+    expect(await running).toBe('stale');
+    expect(corners(store.getState().doc)).toEqual(before);
+    expect(store.getState().undoStack).toHaveLength(0);
+    expect(ui.getState().layout).toEqual({ status: 'idle' });
+
+    // The drag over, the same run goes through.
+    dragging = false;
+    const again = session.run(WALL, 'grid');
+    const second = engine.jobs[1]?.job;
+    if (second === undefined) throw new Error('no job');
+    engine.answer(1, inARow(second));
+    expect(await again).toBe('committed');
   });
 
   it('drops a result that arrives after an undo, too', async () => {
@@ -623,6 +705,63 @@ describe('Shuffle and the pool', () => {
     expect(await session.run({ kind: 'selection', ids: [itemId('f4'), itemId('f5'), itemId('f6')] }, 'salon', { shuffle: true })).toBe('committed');
     expect(summaryOf(ui).seed).toBe(0);
     expect(store.getState().doc.zone).toMatchObject({ lastMode: 'salon', seed: 2 });
+  });
+
+  it('G7: the panel’s Shuffle and "Layout N of M" follow the scope it is on, and go after an undo', async () => {
+    const NEVER = 'never';
+    const { store, ui, session } = setup(addFrames(doorWall(), pile(5)), apart(() => 3));
+    const three: LayoutScope = { kind: 'selection', ids: [itemId('f1'), itemId('f2'), itemId('f3')] };
+    const others: LayoutScope = { kind: 'selection', ids: [itemId('f4'), itemId('f5')] };
+    /** What the panel would show with `scope` chosen, read the way the panel reads it. */
+    const hintsFor = (scope: LayoutScope) => {
+      const { doc, revision } = store.getState();
+      const shown = shownFor(ui.getState().layout, revision, { kind: scope.kind, key: layoutScopeKey(doc, scope) });
+      return shuffleHints(scope.kind === 'selection' ? 'selection' : 'wall', doc.zone, shown, NEVER);
+    };
+
+    // The wall was last arranged with Grid: that is what it remembers.
+    store.getState().commit('seed', (draft) => {
+      draft.zone.lastMode = 'grid';
+    });
+    expect(hintsFor(WALL)).toMatchObject({ lastMode: 'grid', layoutHint: null });
+    expect(hintsFor(WALL).shuffleBlocked).toMatch(/Grid and Row/);
+
+    // Three pieces, Salon: the result carries what it was run on, and the selection's hints read it.
+    expect(await session.run(three, 'salon')).toBe('committed');
+    expect(summaryOf(ui).scope).toEqual({ kind: 'selection', key: layoutScopeKey(store.getState().doc, three) });
+    expect(hintsFor(three)).toEqual({ lastMode: 'salon', shuffleMode: 'salon', shuffleBlocked: null, layoutHint: 'Layout 1 of 3' });
+    // The wall's own are untouched by it: still Grid, no Shuffle, no layout count borrowed from the selection.
+    expect(hintsFor(WALL)).toMatchObject({ lastMode: 'grid', layoutHint: null });
+    expect(hintsFor(WALL).shuffleBlocked).toMatch(/Grid and Row/);
+    // Other pieces selected: that result is not theirs.
+    expect(hintsFor(others)).toEqual({ lastMode: null, shuffleMode: 'salon', shuffleBlocked: NEVER, layoutHint: null });
+
+    // Shuffle steps the selection's own pool, and the hint with it.
+    expect(await session.run(three, 'salon', { shuffle: true })).toBe('committed');
+    expect(hintsFor(three).layoutHint).toBe('Layout 2 of 3');
+
+    // After an undo there is no layout hint at all, for either scope, until the next run.
+    store.getState().undo();
+    expect(hintsFor(three)).toEqual({ lastMode: null, shuffleMode: 'salon', shuffleBlocked: NEVER, layoutHint: null });
+    expect(hintsFor(WALL).layoutHint).toBeNull();
+    expect(await session.run(three, 'salon')).toBe('committed');
+    expect(hintsFor(three).layoutHint).toBe('Layout 1 of 3');
+  });
+
+  it('G7: a wall Salon run shows its count, and after an undo the wall keeps Shuffle but shows no count', async () => {
+    const { store, ui, session } = setup(addFrames(doorWall(), pile(5)), apart(() => 7));
+    const hints = () => {
+      const { doc, revision } = store.getState();
+      return shuffleHints('wall', doc.zone, shownFor(ui.getState().layout, revision, { kind: 'wall', key: '' }), 'never');
+    };
+    expect(await session.run(WALL, 'salon')).toBe('committed');
+    expect(hints().layoutHint).toBe('Layout 1 of 7');
+    expect(await session.run(WALL, 'salon', { shuffle: true })).toBe('committed');
+    expect(hints().layoutHint).toBe('Layout 2 of 7');
+    // Undo the shuffle: the wall is on layout 1 again, and the panel does not guess a count for it.
+    store.getState().undo();
+    expect(store.getState().doc.zone).toMatchObject({ lastMode: 'salon', seed: 0 });
+    expect(hints()).toEqual({ lastMode: 'salon', shuffleMode: 'salon', shuffleBlocked: null, layoutHint: null });
   });
 
   it('m8: the pool size comes only from a result of the same kind of run', async () => {

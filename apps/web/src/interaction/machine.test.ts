@@ -327,6 +327,11 @@ describe('interaction machine: Alt-drag copies', () => {
     expect(run([down('a', ['a'], { alt: true }), up]).effects).toEqual([]);
     expect(run([down('a', ['a'], { alt: true }), moveBy(80, 0), moveBy(0, 0), up]).effects).toEqual([]);
     expect(run([down('a', ['a'], { alt: true }), moveBy(80, 0), cancel, up]).effects).toEqual([]);
+    // G3: the same with the piece one of several selected, and with the pointer moving on after the Escape.
+    const after = run([down('a', ['a', 'c'], { alt: true }), moveBy(80, 0), cancel, moveBy(120, 40), up]);
+    expect(after).toEqual({ state: IDLE, effects: [] });
+    // And when the press itself selected it.
+    expect(run([down('a', [], { alt: true }), moveBy(80, 0), cancel, moveBy(120, 40), up]).effects).toEqual([{ type: 'select', ids: ['a'] }]);
   });
 });
 
@@ -661,6 +666,51 @@ describe('interaction machine: resizing', () => {
   it('ignores a second press mid-resize', () => {
     const during = run([grab('ne'), drag(20, 0)]);
     expect(reduce(during.state, down('b')).state).toBe(during.state);
+  });
+});
+
+describe('interaction machine: Shift-click on a wall feature in planning (G4)', () => {
+  const planning: Scene = { ...scene, pieces: scene.pieces.map((p) => (p.kind === 'fixture' ? { ...p, locked: true } : p)) };
+  const press = (id: string, selection: string[], mods: Partial<typeof NO_MODS>): InteractionEvent => ({
+    type: 'down',
+    screen: { x: 100, y: 100 },
+    wall: { x: 230, y: 250 },
+    target: { kind: 'piece', id },
+    mods: { ...NO_MODS, ...mods },
+    selection,
+    scene: planning,
+  });
+  const up: InteractionEvent = { type: 'up' };
+  const effectsOf = (events: InteractionEvent[]) => events.reduce<{ state: InteractionState; effects: InteractionEffect[] }>((acc, event) => {
+    const next = reduce(acc.state, event);
+    return { state: next.state, effects: [...acc.effects, ...next.effects] };
+  }, { state: IDLE, effects: [] });
+
+  it('toggles the feature into the selection and keeps what was selected, with Shift and with Cmd/Ctrl', () => {
+    for (const mods of [{ shift: true }, { toggle: true }]) {
+      expect(effectsOf([press('switch', ['a'], mods), up])).toEqual({ state: IDLE, effects: [{ type: 'select', ids: ['a', 'switch'] }] });
+      expect(effectsOf([press('switch', ['a', 'b'], mods), up]).effects).toEqual([{ type: 'select', ids: ['a', 'b', 'switch'] }]);
+      expect(effectsOf([press('switch', [], mods), up]).effects).toEqual([{ type: 'select', ids: ['switch'] }]);
+    }
+  });
+
+  it('a second Shift-click takes it out again and leaves the rest', () => {
+    expect(effectsOf([press('switch', ['a', 'switch'], { shift: true }), up]).effects).toEqual([{ type: 'select', ids: ['a'] }]);
+    expect(effectsOf([press('switch', ['switch'], { shift: true }), up]).effects).toEqual([{ type: 'select', ids: [] }]);
+  });
+
+  it('nothing is selected or dropped on the press itself, and a drift of the hand under the threshold is still a click', () => {
+    const pressed = reduce(IDLE, press('switch', ['a'], { shift: true }));
+    expect(pressed.effects).toEqual([]);
+    const drift: InteractionEvent = { type: 'move', screen: { x: 102, y: 100 }, wall: { x: 232, y: 250 } };
+    expect(effectsOf([press('switch', ['a'], { shift: true }), drift, up]).effects).toEqual([{ type: 'select', ids: ['a', 'switch'] }]);
+  });
+
+  it('a drag from it with Shift draws a marquee that adds to the selection: the pieces stay selected and the feature does not move', () => {
+    const far: InteractionEvent = { type: 'move', screen: { x: 140, y: 100 }, wall: { x: 270, y: 250 } };
+    const { effects } = effectsOf([press('switch', ['a'], { shift: true }), far, up]);
+    expect(effects.filter((e) => e.type === 'move' || e.type === 'duplicate')).toEqual([]);
+    for (const effect of effects) if (effect.type === 'select') expect(effect.ids).toContain('a');
   });
 });
 

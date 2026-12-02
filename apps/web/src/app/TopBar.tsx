@@ -7,8 +7,10 @@ import type { UnitSystem } from '../doc/types';
 import { chordsFor } from '../interaction/keymap';
 import { AUTO_ARRANGE_ID } from '../panels/inspector/AutoArrangeSection';
 import { docStore, useDocStore } from '../store/useDocStore';
+import { historyModes, useHistoryGate } from '../store/useHistoryModes';
 import { uiStore } from '../store/useUiStore';
 import { useWallEditStore, wallEditStore } from '../wallEdit/useWallEditStore';
+import { EDIT_WALL_BUTTON_ID } from '../wallEdit/EditWallPanel';
 import { FileMenu, WALL_NAME_FIELD_ID } from './FileMenu';
 import { isApplePlatform } from './platform';
 import { SaveStatus } from './SaveStatus';
@@ -52,11 +54,18 @@ function WallName() {
   );
 }
 
+/** A history button that is refused keeps its place in the tab order and under the pointer, so its tooltip can say why. */
+const REFUSED = 'aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:hover:bg-transparent';
+
+/**
+ * Undo and Redo. History is partitioned by mode (`store/historyModes.ts`): in planning the
+ * buttons step through the edits to the pieces and stop at an edit to the wall, and while
+ * the wall is open for editing, the other way round. A button stopped like that is disabled
+ * (`aria-disabled`, so it can still be hovered and focused) and its tooltip says where the
+ * step can be undone. With nothing left at all it is plainly disabled.
+ */
 function History() {
-  const canUndo = useDocStore((s) => s.canUndo);
-  const canRedo = useDocStore((s) => s.canRedo);
-  const undoLabel = useDocStore((s) => s.undoStack.at(-1)?.label);
-  const redoLabel = useDocStore((s) => s.redoStack.at(-1)?.label);
+  const { canUndo, canRedo, undoRefusal, redoRefusal, undoLabel, redoLabel } = useHistoryGate();
 
   return (
     <div role="group" aria-label="History" className="flex items-center gap-0.5">
@@ -67,15 +76,16 @@ function History() {
             size="icon-sm"
             aria-label="Undo"
             aria-keyshortcuts="Meta+Z Control+Z"
-            disabled={!canUndo}
-            onClick={() => docStore.getState().undo()}
+            disabled={!canUndo && undoRefusal === null}
+            aria-disabled={undoRefusal !== null ? true : undefined}
+            data-refused={undoRefusal !== null ? 'true' : undefined}
+            className={REFUSED}
+            onClick={() => historyModes.undo()}
           >
             <Undo2 />
           </Button>
         </TooltipTrigger>
-        <TooltipContent>
-          Undo{undoLabel === undefined ? '' : `: ${undoLabel}`} ({UNDO_KEYS})
-        </TooltipContent>
+        <TooltipContent>{undoRefusal ?? `Undo${undoLabel === undefined ? '' : `: ${undoLabel}`} (${UNDO_KEYS})`}</TooltipContent>
       </Tooltip>
       <Tooltip>
         <TooltipTrigger asChild>
@@ -84,15 +94,16 @@ function History() {
             size="icon-sm"
             aria-label="Redo"
             aria-keyshortcuts="Meta+Shift+Z Control+Shift+Z"
-            disabled={!canRedo}
-            onClick={() => docStore.getState().redo()}
+            disabled={!canRedo && redoRefusal === null}
+            aria-disabled={redoRefusal !== null ? true : undefined}
+            data-refused={redoRefusal !== null ? 'true' : undefined}
+            className={REFUSED}
+            onClick={() => historyModes.redo()}
           >
             <Redo2 />
           </Button>
         </TooltipTrigger>
-        <TooltipContent>
-          Redo{redoLabel === undefined ? '' : `: ${redoLabel}`} ({REDO_KEYS})
-        </TooltipContent>
+        <TooltipContent>{redoRefusal ?? `Redo${redoLabel === undefined ? '' : `: ${redoLabel}`} (${REDO_KEYS})`}</TooltipContent>
       </Tooltip>
     </div>
   );
@@ -139,6 +150,7 @@ function EditWall() {
   const open = useWallEditStore((s) => s.mode === 'edit');
   return (
     <Button
+      id={EDIT_WALL_BUTTON_ID}
       variant="outline"
       size="sm"
       aria-pressed={open}

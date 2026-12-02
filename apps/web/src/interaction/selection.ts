@@ -195,8 +195,9 @@ export const EDITING_WALL: WallEditAccess = { open: true };
  *
  * Everything that could change a fixture asks here, directly or through `isPieceMovable`
  * and `removableIds`: the scene the pointer machine drags (`sceneOf`), nudge, Delete, the
- * inspector's fields and the library. Undo and redo do not ask: stepping back through
- * earlier fixture edits while planning is history, not editing.
+ * inspector's fields and the library. Undo and redo keep the same lock by another route:
+ * history is partitioned by mode (`store/historyModes.ts`), so in planning they stop at an
+ * edit to the wall and never step back through one.
  */
 export function canEditFixtures(setup: WallEditAccess): boolean {
   return setup.open;

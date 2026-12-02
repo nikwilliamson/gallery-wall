@@ -14,6 +14,7 @@ import {
 } from '../doc/shopping';
 import { setOwned } from '../store/actions/items';
 import { docStore, useDocStore } from '../store/useDocStore';
+import { historyModes } from '../store/useHistoryModes';
 import { uiStore } from '../store/useUiStore';
 import { downloadText } from './download';
 import { fileBaseName } from './walls';
@@ -222,7 +223,7 @@ function ShoppingListBody() {
             undoable !== null && (
               <>
                 <span>Marked {pieces(undoable.count)} as owned.</span>
-                <Button variant="outline" size="xs" onClick={() => docStore.getState().undo()}>
+                <Button variant="outline" size="xs" onClick={() => historyModes.undo()}>
                   Undo
                 </Button>
               </>

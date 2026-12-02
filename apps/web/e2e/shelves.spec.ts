@@ -407,6 +407,30 @@ test('(f) a locked shelf does not move, and neither do the pieces on it', async 
   expect(errors).toEqual([]);
 });
 
+test('a shelf held by a locked piece on it says which piece holds it (G8)', async ({ page }) => {
+  const errors = await openPlanner(page);
+  await addShelf(page);
+  await addFrame(page, 60, 40);
+  // Lock the frame that stands on the shelf, not the shelf.
+  await row(page, 'Frame 1').click();
+  await inspector(page).getByRole('checkbox', { name: 'Locked' }).check();
+  await row(page, 'Shelf 1').click();
+  await expect(inspector(page).getByRole('checkbox', { name: 'Locked' })).not.toBeChecked();
+  await expect(fromLeft(page)).toBeDisabled();
+  await expect(inspector(page).getByTestId('held-by-child-note')).toHaveText('Held in place by a locked piece on it: Frame 1. Unlock that piece to move the shelf.');
+
+  // Unlock the frame and the shelf is free again, with no note.
+  await row(page, 'Frame 1').click();
+  await inspector(page).getByRole('checkbox', { name: 'Locked' }).uncheck();
+  await row(page, 'Shelf 1').click();
+  await expect(fromLeft(page)).toBeEnabled();
+  await expect(inspector(page).getByTestId('held-by-child-note')).toHaveCount(0);
+  // A shelf that is locked itself says so the usual way, not this way.
+  await inspector(page).getByRole('checkbox', { name: 'Locked' }).check();
+  await expect(inspector(page).getByTestId('held-by-child-note')).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
 test('(g) a whole-wall Grid moves the shelf and its pieces as one block, with nothing colliding', async ({ page }) => {
   const errors = await openPlanner(page);
   await addShelf(page, 10, 20);
