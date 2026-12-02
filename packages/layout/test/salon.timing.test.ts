@@ -18,10 +18,10 @@ declare const console: { log(...args: unknown[]): void };
 
 const RUNS = 20;
 
-function time(fn: () => LayoutResult): { times: number[]; result: LayoutResult } {
+function time(fn: () => LayoutResult, runs = RUNS): { times: number[]; result: LayoutResult } {
   let result = fn(); // warm-up, so the JIT is not what gets timed
   const times: number[] = [];
-  for (let i = 0; i < RUNS; i++) {
+  for (let i = 0; i < runs; i++) {
     const t0 = performance.now();
     result = fn();
     times.push(performance.now() - t0);
@@ -37,7 +37,7 @@ describe('salon timing', () => {
   // Wall-clock limits here are loose sanity bounds: CI runs these under coverage on a slow
   // shared runner (about 9x a developer machine). The real budget, 100 ms for 30 frames,
   // is measured in docs/spikes/M1.10-salon.md; the evaluation caps below are the hard bound.
-  it('30 frames: median under 5 s on any runner (budget: 100 ms on a developer machine)', { timeout: 60_000 }, () => {
+  it('30 frames: median under 5 s on any runner (budget: 100 ms on a developer machine)', { timeout: 300_000 }, () => {
     const { items, obstacles, zone } = salonThirty;
     const { times, result } = time(() => distribute(items, obstacles, zone, salonOpts(0)));
     console.log(`salon, 30 frames: median ${median(times).toFixed(1)} ms, max ${Math.max(...times).toFixed(1)} ms over ${RUNS} runs`);
@@ -55,17 +55,19 @@ describe('salon timing', () => {
     expect(median(times)).toBeLessThan(5000);
   });
 
-  it('60 frames that fit: under 20 seconds on any runner', { timeout: 60_000 }, () => {
+  // The 60-frame cases run a few times only: one run takes seconds under coverage on CI, and
+  // twenty of them outlasted the test's own timeout there.
+  it('60 frames that fit: under 20 seconds on any runner', { timeout: 300_000 }, () => {
     const zone = rect(0, 0, 400 * IN, 200 * IN);
-    const { times, result } = time(() => distribute(frames(60), salonWindow.obstacles, zone, salonOpts(0)));
+    const { times, result } = time(() => distribute(frames(60), salonWindow.obstacles, zone, salonOpts(0)), 3);
     console.log(`salon, 60 frames, fits: median ${median(times).toFixed(1)} ms, max ${Math.max(...times).toFixed(1)} ms`);
     expect(result.ok).toBe(true);
     expect(Math.max(...times)).toBeLessThan(20000);
   });
 
-  it('60 frames that do not fit: a failure in under 20 seconds on any runner', { timeout: 60_000 }, () => {
+  it('60 frames that do not fit: a failure in under 20 seconds on any runner', { timeout: 300_000 }, () => {
     // The window on the smaller 12' x 8' wall: no room, and all three failure questions get asked.
-    const { times, result } = time(() => distribute(frames(60), salonWindow.obstacles, salonClear.zone, salonOpts(0)));
+    const { times, result } = time(() => distribute(frames(60), salonWindow.obstacles, salonClear.zone, salonOpts(0)), 3);
     console.log(`salon, 60 frames, does not fit: median ${median(times).toFixed(1)} ms, max ${Math.max(...times).toFixed(1)} ms`);
     expect(result.ok).toBe(false);
     expect(Math.max(...times)).toBeLessThan(20000);
