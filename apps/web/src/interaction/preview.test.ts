@@ -1,7 +1,9 @@
 import { inches, rect } from '@salon/geometry';
 import { describe, expect, it } from 'vitest';
 import { createArea, withArea } from '../doc/areas';
-import { createEmptyDoc, createFrame } from '../doc/defaults';
+import { collisionsWith, severityByItem } from '../doc/collisions';
+import { createEmptyDoc, createFrame, createTv } from '../doc/defaults';
+import { itemMovedBy } from '../doc/items';
 import { newFixtureId, newItemId } from '../doc/ids';
 import type { ItemId, WallDoc } from '../doc/types';
 import { collisionPreviewer, previewCollisions, previewCopyId, previewPieces, resizeCollisionPreviewer } from './preview';
@@ -192,5 +194,63 @@ describe('collision previews while an area is dragged or resized', () => {
     const at = resizeCollisionPreviewer(doc, 'kc');
     expect(at(rect(inches(40), inches(40), inches(20), inches(20))).get('a')).toBeUndefined();
     expect(at(rect(inches(25), inches(40), inches(35), inches(20))).get('a')).toBe('amber');
+  });
+});
+
+describe('collision previews agree with the rules at rest: the TV clearance and keep-clear areas', () => {
+  /** An empty wall with a TV (60".."100" x 40".."60"), a keep-clear area (120".."140" x 40".."60") and frame `f` (20".."28" x 43".."53"). */
+  function withTvAndClear(): WallDoc {
+    const base = createEmptyDoc();
+    const tv = createTv(rect(inches(60), inches(40), inches(40), inches(20)), { id: id('tv') });
+    const frame = createFrame(rect(inches(20), inches(43), inches(8), inches(10)), { id: id('f') });
+    const withItems: WallDoc = { ...base, items: { [tv.id]: tv, [frame.id]: frame }, itemOrder: [tv.id, frame.id] };
+    return withArea(withItems, createArea(withItems, 'clear', rect(inches(120), inches(40), inches(20), inches(20)), 'KC', () => 'kc'));
+  }
+  const atRest = (doc: WallDoc) => severityByItem(collisionsWith(doc, {}));
+  const sorted = (map: Map<string, unknown>) => [...map].sort(([a], [b]) => (a < b ? -1 : 1));
+
+  it('a frame moved to 4" from the TV is amber on that frame, and a frame moved into the keep-clear area too', () => {
+    const doc = withTvAndClear();
+    const preview = collisionPreviewer(doc, { ids: ['f'], copy: false });
+    // The frame's right edge 28" -> 56": 4" from the TV, under its 6" and over the wall's 2".
+    const nearTv = { x: inches(28), y: 0 };
+    expect(preview(nearTv).get('f')).toBe('amber');
+    expect(preview(nearTv).get('tv')).toBe('amber');
+    // Into the keep-clear area.
+    const inClear = { x: inches(105), y: 0 };
+    expect(preview(inClear).get('f')).toBe('amber');
+    expect(preview({ x: 0, y: 0 }).size).toBe(0);
+  });
+
+  it('a move, a copy move and a resize give what the doc has at rest once it is released', () => {
+    const doc = withTvAndClear();
+    const frame = doc.items[id('f')];
+    if (frame === undefined) throw new Error('no f');
+    const deltas = [{ x: 0, y: 0 }, { x: inches(28), y: 0 }, { x: inches(31), y: 0 }, { x: inches(105), y: 0 }, { x: inches(95), y: 0 }, { x: inches(60), y: inches(30) }];
+    for (const delta of deltas) {
+      const released: WallDoc = { ...doc, items: { ...doc.items, [frame.id]: itemMovedBy(frame, delta) } };
+      expect(sorted(collisionPreviewer(doc, { ids: ['f'], copy: false })(delta))).toEqual(sorted(atRest(released)));
+      // A copy dropped there: the doc then has the frame and its copy.
+      const copy = { ...itemMovedBy(frame, delta), id: id(previewCopyId('f')) };
+      const copied: WallDoc = { ...doc, items: { ...doc.items, [copy.id]: copy }, itemOrder: [...doc.itemOrder, copy.id] };
+      expect(sorted(collisionPreviewer(doc, { ids: ['f'], copy: true })(delta))).toEqual(sorted(atRest(copied)));
+    }
+    const resizes = [rect(inches(20), inches(43), inches(34), inches(10)), rect(inches(20), inches(43), inches(38), inches(10)), rect(inches(20), inches(43), inches(8), inches(10)), rect(inches(110), inches(43), inches(15), inches(10))];
+    for (const to of resizes) {
+      const released: WallDoc = { ...doc, items: { ...doc.items, [frame.id]: { ...frame, rect: to } } };
+      expect(sorted(resizeCollisionPreviewer(doc, 'f')(to))).toEqual(sorted(atRest(released)));
+    }
+  });
+
+  it('a TV dragged beside a frame is judged by the TV clearance too', () => {
+    const doc = withTvAndClear();
+    const tv = doc.items[id('tv')];
+    if (tv === undefined) throw new Error('no tv');
+    // The TV's left edge 60" -> 32": 4" from the frame's right edge (28").
+    const delta = { x: -inches(28), y: 0 };
+    const released: WallDoc = { ...doc, items: { ...doc.items, [tv.id]: itemMovedBy(tv, delta) } };
+    const preview = collisionPreviewer(doc, { ids: ['tv'], copy: false })(delta);
+    expect(sorted(preview)).toEqual(sorted(atRest(released)));
+    expect(preview.get('f')).toBe('amber');
   });
 });

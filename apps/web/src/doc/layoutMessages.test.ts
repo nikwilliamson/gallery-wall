@@ -56,6 +56,16 @@ describe('layoutCommitLabel', () => {
   });
 });
 
+describe('layoutCommitLabel over areas in several modes', () => {
+  it('names each mode the areas that got pieces were arranged in', () => {
+    expect(layoutCommitLabel(14, 'salon', undefined, undefined, ['salon', 'grid'])).toBe('Arrange 14 pieces: Salon and Grid');
+    expect(layoutCommitLabel(14, 'salon', undefined, undefined, ['grid', 'row', 'salon'])).toBe('Arrange 14 pieces: Grid, Row and Salon');
+    // The one area that got pieces has a mode of its own: it, not the run's, is named.
+    expect(layoutCommitLabel(6, 'salon', undefined, undefined, ['grid'])).toBe('Arrange 6 pieces: Grid');
+    expect(layoutCommitLabel(6, 'salon', undefined, undefined, [])).toBe('Arrange 6 pieces: Salon');
+  });
+});
+
 describe('describeSummary', () => {
   it('says how many pieces were arranged', () => {
     expect(describeSummary(summary, 'imperial')).toEqual(['Arranged 12 pieces.']);
@@ -94,6 +104,34 @@ describe('describeSummary', () => {
       "Between the doors: Couldn't center on 57\"; moved to fit.",
       'Hall: Skipped 2 grid positions blocked by fixtures.',
     ]);
+  });
+
+  it('names the mode of an area that was arranged in another one than the run’s, and only there', () => {
+    const mixed = {
+      ...summary,
+      mode: 'salon' as const,
+      pieces: 14,
+      areas: [
+        { id: 'a' as AreaId, name: 'Between the doors', mode: 'salon' as const, pieces: 8, warnings: [] },
+        { id: 'b' as AreaId, name: 'Right of the door', mode: 'grid' as const, pieces: 6, warnings: [] },
+      ],
+    };
+    expect(describeSummary(mixed, 'imperial')).toEqual(['Arranged 14 pieces.', '8 in Between the doors, 6 in Right of the door (Grid).']);
+    expect(describeSummary({ ...mixed, mode: 'grid' }, 'imperial')[1]).toBe('8 in Between the doors (Salon), 6 in Right of the door.');
+    // Areas that all follow the run say nothing of modes.
+    expect(describeSummary({ ...mixed, areas: mixed.areas.map((area) => ({ ...area, mode: 'salon' as const })) }, 'imperial')[1]).toBe('8 in Between the doors, 6 in Right of the door.');
+  });
+
+  it('says which areas above the ceiling margin were left out', () => {
+    expect(describeSummary({ ...summary, skippedAboveCeiling: ['Ceiling strip'] }, 'imperial')).toEqual(['Arranged 12 pieces.', 'Skipped Ceiling strip: it is above the ceiling margin.']);
+    expect(describeSummary({ ...summary, skippedAboveCeiling: ['Area 2', 'Area 3'] }, 'imperial')[1]).toBe('Skipped Area 2 and Area 3: they are above the ceiling margin.');
+    expect(describeSummary({ ...summary, skippedAboveCeiling: [] }, 'imperial')).toEqual(['Arranged 12 pieces.']);
+  });
+
+  it('counts a TV that stayed put apart from the locked pieces', () => {
+    expect(describeSummary({ ...summary, tvsLeft: 1 }, 'imperial')).toEqual(['Arranged 12 pieces.', '1 TV stayed put.']);
+    expect(describeSummary({ ...summary, tvsLeft: 2 }, 'imperial')[1]).toBe('2 TVs stayed put.');
+    expect(describeSummary({ ...summary, lockedLeft: 2, tvsLeft: 1 }, 'imperial')).toEqual(['Arranged 12 pieces.', '2 locked pieces stayed put.', '1 TV stayed put.']);
   });
 
   it('over one area that got everything, still names it', () => {

@@ -151,7 +151,14 @@ export function AutoArrangeSection({ collapsible }: { collapsible: boolean }) {
   const hasLayoutAreas = layoutAreas(doc).length > 0;
   // A whole-wall run over layout areas steps each area through its own pool: there is no one "Layout N of M".
   const areasRun = useMemo(() => usableAreas(doc).length > 0, [doc]) && scopeKind === 'wall';
-  const nothing = pieces === 0 ? (Object.keys(doc.items).length === 0 ? 'Add some pieces to the wall first.' : 'Every piece is locked, so there is nothing to arrange.') : null;
+  const nothing =
+    pieces === 0
+      ? Object.keys(doc.items).length === 0
+        ? 'Add some pieces to the wall first.'
+        : choice.wallTvs > 0
+          ? 'Every piece is locked, or a TV, which stays where it hangs, so there is nothing to arrange.'
+          : 'Every piece is locked, so there is nothing to arrange.'
+      : null;
 
   const run = (mode: LayoutMode, shuffle = false): void => {
     // A whole-wall run arranges the wall's own pieces and groups, so it starts from the wall, not from inside a group.

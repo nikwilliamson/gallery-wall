@@ -411,6 +411,71 @@ test('a keep-clear area is avoided by a whole-wall arrange, and a piece dragged 
   expect(errors).toEqual([]);
 });
 
+test('a frame dragged into a keep-clear area is marked amber WHILE it is dragged, before the button is released', async ({ page }) => {
+  const errors = await blankPlanner(page);
+  const keepClear = await addArea(page, 'clear');
+  await deselect(page);
+  await addFrame(page, 4, 30);
+  await deselect(page);
+  const piece = (await frameRects(page))[0] as PieceRect;
+  expect(overlap(piece, keepClear)).toBe(false);
+  const pieceEl = page.locator(`svg [data-kind="item"][data-id="${piece.id}"]`);
+  await expect(pieceEl).not.toHaveAttribute('data-collision');
+
+  const from = await centreOfRect(page, piece);
+  const inside = await centreOfRect(page, keepClear);
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move((from.x + inside.x) / 2, (from.y + inside.y) / 2, { steps: 4 });
+  await page.mouse.move(inside.x, inside.y, { steps: 4 });
+  // The button is still down: the preview already says amber, and only amber.
+  await expect(pieceEl).toHaveAttribute('data-collision', 'amber');
+  await expect(page.locator('svg [data-kind="item"][data-collision="red"]')).toHaveCount(0);
+  // Back out of the area, still holding: the mark goes; in again: it comes back.
+  await page.mouse.move(from.x, from.y, { steps: 6 });
+  await expect(pieceEl).not.toHaveAttribute('data-collision');
+  await page.mouse.move(inside.x, inside.y, { steps: 6 });
+  await expect(pieceEl).toHaveAttribute('data-collision', 'amber');
+  await page.mouse.up();
+  await expect(pieceEl).toHaveAttribute('data-collision', 'amber');
+  expect(errors).toEqual([]);
+});
+
+test('"Follow the whole wall" returns an area that was arranged on its own to following the wall, in one undo step', async ({ page }) => {
+  const errors = await blankPlanner(page);
+  const area = await addArea(page);
+  await addFrame(page, area.x + 2, area.y + 2);
+  await addFrame(page, area.x + 30, area.y + 20);
+  await addFrame(page, area.x + 14, area.y + 12);
+  await areaRows(page).first().click();
+  await expect(areaInspector(page)).toBeVisible();
+  const follow = areaInspector(page).getByRole('group', { name: 'Area layout' }).getByRole('button', { name: 'Follow the whole wall' });
+  const hint = areaInspector(page).getByTestId('area-layout-hint');
+  // Following the wall to begin with: that is the active state.
+  await expect(follow).toHaveAttribute('aria-pressed', 'true');
+  await expect(hint).toHaveText('No layout yet');
+
+  await areaInspector(page).getByRole('group', { name: 'Area layout' }).getByRole('button', { name: 'Grid', exact: true }).click();
+  await expect(areaInspector(page).getByTestId('layout-status')).toContainText('Arranged 3 pieces');
+  await expect(follow).toHaveAttribute('aria-pressed', 'false');
+  await expect(hint).toHaveText('Arranged as Grid');
+  const arranged = await frameRects(page);
+
+  // Back to following the wall: the frames stay where they are, the area has no mode of its own.
+  await follow.click();
+  await expect(follow).toHaveAttribute('aria-pressed', 'true');
+  await expect(hint).toHaveText('No layout yet');
+  expect(await frameRects(page)).toEqual(arranged);
+  // One undo step: it gives the area's own mode back and nothing else.
+  await undo(page).click();
+  await expect(follow).toHaveAttribute('aria-pressed', 'false');
+  await expect(hint).toHaveText('Arranged as Grid');
+  expect(await frameRects(page)).toEqual(arranged);
+  await redo(page).click();
+  await expect(follow).toHaveAttribute('aria-pressed', 'true');
+  expect(errors).toEqual([]);
+});
+
 test('"Suggest areas" adds the areas a wall has room for, and is then disabled with the reason', async ({ page }) => {
   const errors = await blankPlanner(page);
   await expect(suggestAreas(page)).toBeEnabled();

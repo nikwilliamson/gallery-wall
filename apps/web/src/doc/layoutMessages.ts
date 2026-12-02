@@ -35,6 +35,8 @@ export interface LayoutSummary {
   readonly pieces: number;
   /** Locked pieces in scope, which stayed where they were. */
   readonly lockedLeft: number;
+  /** TVs in scope that were not locked but stayed where they were: arranging never moves a TV. Left out when none. */
+  readonly tvsLeft?: number;
   /**
    * The gap the run actually used: the gap asked for, rounded up to the grid the engine
    * places on (pieces land on 1/8"), or the smallest gap between two arranged pieces when
@@ -60,12 +62,16 @@ export interface LayoutSummary {
   readonly areas?: ReadonlyArray<{
     readonly id: AreaId;
     readonly name: string;
+    /** The mode this area was arranged in: its own where it has one, else the run's. The summary names it where it is not the run's. */
+    readonly mode?: LayoutMode;
     readonly pieces: number;
     readonly warnings: readonly LayoutWarning[];
     readonly variants?: { readonly index: number; readonly count: number };
   }>;
   /** A whole-wall run that left out layout areas because they overlap another layout area. */
   readonly skippedAreas?: boolean;
+  /** A whole-wall run that left out these layout areas, by name, because they lie wholly above the ceiling margin. */
+  readonly skippedAboveCeiling?: readonly string[];
   /**
    * What the run was on: the kind of scope and, within that kind, which thing (`layoutScopeKey`:
    * nothing for the wall, the ids arranged for a selection, a group's or a shelf's id). The
@@ -105,15 +111,25 @@ export interface LayoutFitFailure {
 }
 
 const count = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
+/** "Area 2", "Area 2 and Area 3", "Area 2, Area 3 and Area 4". */
+const listNames = (names: readonly string[]): string => (names.length <= 1 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1] ?? ''}`);
 const capital = (text: string): string => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
+
+/** "Salon", "Salon and Grid", "Salon, Grid and Row": the modes in the order given. */
+export function modeNames(modes: readonly LayoutMode[]): string {
+  const names = modes.map((mode) => LAYOUT_MODE_NAMES[mode]);
+  return names.length <= 1 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1] ?? ''}`;
+}
 
 /**
  * "Arrange 12 pieces: Grid", "Arrange Group 1: Row" for a group run, or "Arrange 6 pieces in
- * Between the doors: Salon" for an area run: the undo step's label.
+ * Between the doors: Salon" for an area run: the undo step's label. A whole-wall run over
+ * layout areas names the modes the areas that got pieces were arranged in (`modes`), which are the
+ * run's unless an area has its own: "Arrange 14 pieces: Salon and Grid".
  */
-export function layoutCommitLabel(pieces: number, mode: LayoutMode, groupName?: string, areaName?: string): string {
+export function layoutCommitLabel(pieces: number, mode: LayoutMode, groupName?: string, areaName?: string, modes?: readonly LayoutMode[]): string {
   const what = groupName ?? (areaName === undefined ? count(pieces, 'piece', 'pieces') : `${count(pieces, 'piece', 'pieces')} in ${areaName}`);
-  return `Arrange ${what}: ${LAYOUT_MODE_NAMES[mode]}`;
+  return `Arrange ${what}: ${modes !== undefined && modes.length > 0 ? modeNames(modes) : LAYOUT_MODE_NAMES[mode]}`;
 }
 
 /** One engine warning in plain words. */
@@ -140,7 +156,7 @@ export function describeWarning(warning: LayoutWarning, summary: Pick<LayoutSumm
 
 /**
  * A successful run, one sentence per line: how many pieces were arranged, each engine
- * warning, how many locked pieces stayed put, and a note when the gap used is under the
+ * warning, how many locked pieces and TVs stayed put, and a note when the gap used is under the
  * wall's minimum (the pieces are then marked as too close, which is true to the wall's rules).
  */
 export function describeSummary(summary: LayoutSummary, unit: UnitSystem): string[] {
@@ -150,13 +166,19 @@ export function describeSummary(summary: LayoutSummary, unit: UnitSystem): strin
   }
   // Over layout areas: where the pieces went (an area with none is left out), then each area's own warnings under its name.
   const placed = (summary.areas ?? []).filter((area) => area.pieces > 0);
-  if (placed.length > 0) lines.push(`${placed.map((area) => `${area.pieces} in ${area.name}`).join(', ')}.`);
+  // An area that was arranged in a mode other than the run's says which.
+  const where = (area: (typeof placed)[number]): string => `${area.pieces} in ${area.name}${area.mode !== undefined && area.mode !== summary.mode ? ` (${LAYOUT_MODE_NAMES[area.mode]})` : ''}`;
+  if (placed.length > 0) lines.push(`${placed.map(where).join(', ')}.`);
   for (const area of summary.areas ?? []) {
     for (const warning of area.warnings) lines.push(`${area.name}: ${describeWarning(warning, summary, unit)}`);
   }
   for (const warning of summary.warnings) lines.push(describeWarning(warning, summary, unit));
   if (summary.skippedAreas === true) lines.push('Overlapping areas were skipped.');
+  const above = summary.skippedAboveCeiling ?? [];
+  if (above.length > 0) lines.push(`Skipped ${listNames(above)}: ${above.length === 1 ? 'it is' : 'they are'} above the ceiling margin.`);
   if (summary.lockedLeft > 0) lines.push(`${count(summary.lockedLeft, 'locked piece', 'locked pieces')} stayed put.`);
+  // Arranging never moves a TV, locked or not: one that is not locked is told apart from the locked pieces.
+  if (summary.tvsLeft !== undefined && summary.tvsLeft > 0) lines.push(`${count(summary.tvsLeft, 'TV', 'TVs')} stayed put.`);
   if (summary.gap < summary.minGap) {
     lines.push(
       `This gap is under the wall’s minimum of ${formatDocLength(summary.minGap, unit)}, so the pieces are marked as too close. Lower the minimum gap in the wall settings to clear the marks.`,

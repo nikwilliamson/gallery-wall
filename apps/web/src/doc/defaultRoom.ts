@@ -14,10 +14,10 @@
  */
 import { DEFAULT_CONSTRAINTS, rect, sx } from '@salon/geometry';
 import { createEmptyDoc, createTv, DEFAULT_WALL_COLOR, type EmptyDocOptions } from './defaults';
-import { createArea, withArea } from './areas';
+import { areaList, createArea, withArea } from './areas';
 import { newFixtureId } from './ids';
 import { suggestAreas } from './suggestAreas';
-import type { Fixture, Sx, WallDoc } from './types';
+import type { Fixture, LayoutAreaDoc, Sx, WallDoc } from './types';
 
 /** 280" (23' 4") wide. */
 export const DEFAULT_ROOM_WIDTH: Sx = sx(4480);
@@ -68,4 +68,29 @@ export function createDefaultWall(opts: Omit<EmptyDocOptions, 'width' | 'height'
   };
   // The suggestions are worked out from the room as it now stands: its openings and margins.
   return suggestAreas(room).reduce((next, { rect: area, name }) => withArea(next, createArea(next, 'layout', area, name)), room);
+}
+
+/** What makes an area the user's own: everything about it but its id. */
+const areaKey = (area: LayoutAreaDoc): string => JSON.stringify([area.name, area.rect, area.kind, area.layoutMode, area.layoutSeed, area.gap]);
+
+/**
+ * The doc with the example room's two shipped areas worked out again for the room as it now
+ * stands, for a wall the user has changed since (a door moved or deleted, the wall resized)
+ * but whose areas they have not touched. The areas are replaced by `suggestAreas` of the room
+ * as it is, in the same places in `areaOrder`.
+ *
+ * The same doc, untouched, when
+ *  - the areas are not exactly the ones the example room ships (an area moved, renamed,
+ *    given a layout, removed, or another one drawn: those are the user's, and kept), or
+ *  - they still are what the suggestions for this room would be (nothing about the room
+ *    changed that matters to them).
+ */
+export function withRefreshedExampleAreas(doc: WallDoc): WallDoc {
+  const shipped = areaList(createDefaultWall()).map(areaKey);
+  const current = areaList(doc);
+  if (current.length !== shipped.length || current.some((area, i) => areaKey(area) !== shipped[i])) return doc;
+  const bare: WallDoc = { ...doc, areas: {}, areaOrder: [] };
+  const suggested = suggestAreas(bare);
+  const same = suggested.length === current.length && suggested.every(({ rect: r, name }, i) => current[i]?.name === name && areaKey(current[i] as LayoutAreaDoc) === areaKey(createArea(bare, 'layout', r, name)));
+  return same ? doc : suggested.reduce((next, { rect: r, name }) => withArea(next, createArea(next, 'layout', r, name)), bare);
 }

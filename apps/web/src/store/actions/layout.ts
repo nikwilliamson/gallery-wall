@@ -6,7 +6,6 @@
 import type { LayoutFitFailure } from '../../doc/layoutMessages';
 import { movablePieces, type LayoutScope } from '../../doc/toLayoutRequest';
 import type { LayoutMode, Sx, WallDoc } from '../../doc/types';
-import { selectAllIds } from '../../interaction/selection';
 import type { LayoutSession, RunOptions, RunOutcome } from '../layoutSession';
 import type { UiState, UiStore } from '../uiStore';
 
@@ -75,23 +74,28 @@ export interface ScopeChoice {
   readonly selectedIds: readonly string[];
   /** What the panel starts on for this selection. */
   readonly defaultKind: LayoutScope['kind'];
-  /** Unlocked pieces on the whole wall, a group counting as one. */
+  /** Pieces on the whole wall that a run would move, a group counting as one. Neither locked pieces nor TVs, which arranging leaves where they are. */
   readonly wallCount: number;
+  /** TVs on the wall that are not locked and so are not counted in `wallCount`, though a run leaves them where they hang too. */
+  readonly wallTvs: number;
 }
 
 /**
- * Which scopes this selection offers. "Selected pieces" needs two or more unlocked pieces
- * selected, and is then the default, unless they are every unlocked piece on the wall:
+ * Which scopes this selection offers. "Selected pieces" needs two or more pieces that a run
+ * would move (unlocked, and not a TV) selected, and is then the default, unless they are every
+ * such piece on the wall:
  * that is the whole wall by another name, and it is what a whole-wall run leaves selected.
  */
 export function scopeChoice(doc: WallDoc, selection: readonly string[]): ScopeChoice {
   const selectedIds = movablePieces(doc, { kind: 'selection', ids: selection }).movable.map((unit) => unit.id);
-  const wallCount = selectAllIds(doc).length;
+  const wall = movablePieces(doc, { kind: 'wall' });
+  const wallCount = wall.movable.length;
   const selectionAvailable = selectedIds.length >= 2;
   return {
     selectionAvailable,
     selectedIds,
     defaultKind: selectionAvailable && selectedIds.length < wallCount ? 'selection' : 'wall',
     wallCount,
+    wallTvs: wall.tvsInScope,
   };
 }

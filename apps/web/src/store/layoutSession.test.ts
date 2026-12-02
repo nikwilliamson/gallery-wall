@@ -2,6 +2,7 @@ import { contains, inches, rect, sx } from '@salon/geometry';
 import { distribute, type AreasResult, type LayoutResult, type LayoutSuccess } from '@salon/layout';
 import { describe, expect, it } from 'vitest';
 import { createArea, withArea } from '../doc/areas';
+import { createTv } from '../doc/defaults';
 import { selectCollisions } from '../doc/collisions';
 import { groupBounds, groupItems } from '../doc/groups';
 import { newGroupId } from '../doc/ids';
@@ -22,16 +23,20 @@ import {
   gapUsed,
   keepClearOf,
   layoutScopeKey,
+  AREA_ABOVE_CEILING_MARGIN,
   GROUP_LOCKED,
   INVALID_LAYOUT,
   NO_LAYOUT_AREA,
   NOTHING_IN_AREA_TO_ARRANGE,
   NOTHING_IN_GROUP_TO_ARRANGE,
   NOTHING_SELECTED_TO_ARRANGE,
+  NOTHING_SELECTED_TO_ARRANGE_TV,
   NOTHING_TO_ARRANGE,
+  NOTHING_TO_ARRANGE_TV,
   seedFor,
   type LayoutSession,
 } from './layoutSession';
+import { addSuggestedAreas, removeArea, updateArea } from './actions/areas';
 import { setWallWidth } from './actions/wall';
 import { createUiStore, type UiStore } from './uiStore';
 
@@ -1061,7 +1066,7 @@ describe('layout session with areas', () => {
     expect(shownFor(shown, store.getState().revision, { kind: 'wall', key: '' })).toBeNull();
     expect(ui.getState().selection).toEqual([]);
     store.getState().undo();
-    expect(store.getState().doc.areas[aid('left')]).toMatchObject({ layoutMode: null, layoutSeed: 1 });
+    expect(store.getState().doc.areas[aid('left')]).toMatchObject({ layoutMode: null, layoutSeed: 0 });
     expect(corners(store.getState().doc)).toEqual(corners(before));
   });
 
@@ -1458,5 +1463,147 @@ describe('layout session: the whole wall over layout areas', () => {
     expect(await session.run({ kind: 'selection', ids: [itemId('m1'), itemId('m2'), itemId('m3')] }, 'salon')).toBe('committed');
     expect(engine.jobs[0]?.areas).toBeUndefined();
     expect(areasOf(store.getState().doc).map((area) => area.layoutSeed)).toEqual(areasOf(start).map((area) => area.layoutSeed));
+  });
+
+  it('a new area on a wall already arranged in that mode starts from layout 0, not 1', async () => {
+    const engine = recording();
+    const { store, ui, session } = setup(addFrames(doorWall(), mixedDozen()), engine.runLayout);
+    expect(await session.run(WALL, 'salon')).toBe('committed');
+    expect(store.getState().doc.zone).toMatchObject({ lastMode: 'salon', seed: 0 });
+    const added = addSuggestedAreas(store);
+    expect(added.length).toBeGreaterThan(0);
+    expect(areasOf(store.getState().doc).map((area) => area.layoutSeed)).toEqual(added.map(() => 0));
+    expect(await session.run(WALL, 'salon')).toBe('committed');
+    const job = engine.jobs[1];
+    expect(job?.areas?.map((area) => area.id)).toEqual(added);
+    expect(job?.areas?.map((area) => area.seed)).toEqual(added.map(() => 0));
+    for (const entry of summaryOf(ui).areas ?? []) expect(entry.variants?.index).toBe(0);
+  });
+
+  describe('a TV in the run never moves', () => {
+    const tvAt = (doc: WallDoc, locked: boolean): WallDoc => {
+      const tv = createTv(rect(inches(100), inches(40), inches(40), inches(24)), { id: itemId('tv'), label: 'TV 1', locked });
+      return { ...doc, items: { ...doc.items, [tv.id]: tv }, itemOrder: [...doc.itemOrder, tv.id] };
+    };
+
+    it('an unlocked TV stays, frames keep the TV clearance from it, and the summary counts it as a TV, not a locked piece', async () => {
+      const start = tvAt(addFrames(doorWall(), mixedDozen()), false);
+      const { store, ui, session } = setup(start, realEngine);
+      expect(await session.run(WALL, 'salon')).toBe('committed');
+      const after = store.getState().doc;
+      expect(tvOf(after).rect).toEqual(tvOf(start).rect);
+      expect(selectCollisions(after)).toEqual([]);
+      const summary = summaryOf(ui);
+      expect(summary).toMatchObject({ pieces: 12, lockedLeft: 0, tvsLeft: 1 });
+      const lines = describeSummary(summary, 'imperial');
+      expect(lines).toContain('1 TV stayed put.');
+      expect(lines.join(' ')).not.toContain('locked');
+      expect(labels(store)).toEqual(['Arrange 12 pieces: Salon']);
+    });
+
+    it('a locked TV is still counted as a locked piece', async () => {
+      const { ui, session } = setup(tvAt(addFrames(doorWall(), mixedDozen()), true), realEngine);
+      expect(await session.run(WALL, 'salon')).toBe('committed');
+      expect(summaryOf(ui)).toMatchObject({ lockedLeft: 1 });
+      expect(summaryOf(ui).tvsLeft).toBeUndefined();
+      expect(describeSummary(summaryOf(ui), 'imperial')).toContain('1 locked piece stayed put.');
+    });
+
+    it('over layout areas it stays too', async () => {
+      const start = tvAt(room(), false);
+      const { store, ui, session } = setup(start, realEngine);
+      expect(await session.run(WALL, 'salon')).toBe('committed');
+      expect(tvOf(store.getState().doc).rect).toEqual(tvOf(start).rect);
+      expect(summaryOf(ui).tvsLeft).toBe(1);
+    });
+
+    it('a TV alone is nothing to arrange, and the message says why', async () => {
+      const { store, ui, session } = setup(tvAt(doorWall(), false), realEngine);
+      expect(await session.run(WALL, 'salon')).toBe('nothing');
+      expect(ui.getState().layout).toMatchObject({ status: 'error', message: NOTHING_TO_ARRANGE_TV });
+      expect(await session.run({ kind: 'selection', ids: [itemId('tv')] }, 'salon')).toBe('nothing');
+      expect(ui.getState().layout).toMatchObject({ status: 'error', message: NOTHING_SELECTED_TO_ARRANGE_TV });
+      expect(store.getState().undoStack).toHaveLength(0);
+    });
+  });
+
+  it('when areas are arranged in different modes the summary and the undo label say so', async () => {
+    const base = room();
+    const [first] = base.areaOrder;
+    const doc = { ...base, areas: { ...base.areas, [first as AreaId]: { ...(base.areas[first as AreaId] as WallDoc['areas'][AreaId]), layoutMode: 'grid' as const } } };
+    const { store, ui, session } = setup(doc, realEngine);
+    expect(await session.run(WALL, 'salon')).toBe('committed');
+    const summary = summaryOf(ui);
+    expect(summary.areas?.map((area) => area.mode)).toEqual(['grid', 'salon']);
+    const [one, two] = summary.areas ?? [];
+    expect(describeSummary(summary, 'imperial')).toContain(`${one?.pieces} in ${BETWEEN} (Grid), ${two?.pieces} in ${RIGHT}.`);
+    expect(labels(store)).toEqual(['Arrange 12 pieces: Grid and Salon']);
+  });
+
+  it('an area’s own mode, set by an area run, goes back to following the wall in one undo step', async () => {
+    const engine = recording();
+    const base = room();
+    const [first] = base.areaOrder as [AreaId, AreaId];
+    const { store, ui, session } = setup(base, engine.runLayout);
+    expect(await session.run({ kind: 'area', id: first }, 'grid')).toBe('committed');
+    expect(store.getState().doc.areas[first]?.layoutMode).toBe('grid');
+    // The whole wall keeps arranging that area in its own mode, and says so.
+    expect(await session.run(WALL, 'salon')).toBe('committed');
+    expect(engine.jobs.at(-1)?.areas?.map((area) => area.mode)).toEqual(['grid', 'salon']);
+    expect(describeSummary(summaryOf(ui), 'imperial').some((line) => line.includes('(Grid)'))).toBe(true);
+
+    const steps = store.getState().undoStack.length;
+    updateArea(store, first, { mode: null });
+    expect(store.getState().doc.areas[first]?.layoutMode).toBeNull();
+    expect(store.getState().undoStack.length).toBe(steps + 1);
+    // One undo brings the area's own mode back, one redo clears it again.
+    store.getState().undo();
+    expect(store.getState().doc.areas[first]?.layoutMode).toBe('grid');
+    store.getState().redo();
+    expect(store.getState().doc.areas[first]?.layoutMode).toBeNull();
+    expect(await session.run(WALL, 'salon')).toBe('committed');
+    expect(engine.jobs.at(-1)?.areas?.map((area) => area.mode)).toEqual(['salon', 'salon']);
+    expect(describeSummary(summaryOf(ui), 'imperial').some((line) => line.includes('(Grid)'))).toBe(false);
+  });
+
+  it('an area above the ceiling margin: the area run says so, and a whole-wall run skips it and names it', async () => {
+    const doc = withLayoutArea(room(), 'strip', 'Ceiling strip', r(100, 88, 30, 11));
+    const { store, ui, session } = setup(doc, realEngine);
+    expect(await session.run({ kind: 'area', id: 'strip' as AreaId }, 'salon')).toBe('nothing');
+    expect(ui.getState().layout).toMatchObject({ status: 'error', message: AREA_ABOVE_CEILING_MARGIN });
+    expect(AREA_ABOVE_CEILING_MARGIN).toBe('This area is above the ceiling margin. Move it down or make the ceiling margin smaller.');
+
+    expect(await session.run(WALL, 'salon')).toBe('committed');
+    const summary = summaryOf(ui);
+    expect(summary.skippedAboveCeiling).toEqual(['Ceiling strip']);
+    expect(summary.areas?.map((area) => area.name)).toEqual([BETWEEN, RIGHT]);
+    expect(describeSummary(summary, 'imperial')).toContain('Skipped Ceiling strip: it is above the ceiling margin.');
+    expect(store.getState().undoStack).toHaveLength(1);
+  });
+
+  it('Shuffle over areas does not advance the wall’s own seed, so removing the areas leaves layout 0', async () => {
+    const { store, ui, session } = setup(room(), realEngine);
+    expect(await session.run(WALL, 'salon')).toBe('committed');
+    for (let i = 0; i < 3; i++) {
+      expect(await session.run(WALL, 'salon', { shuffle: true })).toBe('committed');
+      expect(store.getState().doc.zone).toMatchObject({ lastMode: 'salon', seed: 0 });
+    }
+    // The areas go; the first plain run repeats the wall's seed, which is the best layout.
+    for (const id of [...store.getState().doc.areaOrder]) removeArea(store, id);
+    expect(await session.run(WALL, 'salon')).toBe('committed');
+    expect(summaryOf(ui).variants?.index).toBe(0);
+    expect(store.getState().doc.zone.seed).toBe(0);
+  });
+
+  it('the pieces in each area add up to the headline: a group counts as one, in the headline and in its area', async () => {
+    const made = groupItems(room(), ['m1', 'm2', 'm3'], () => 'g');
+    if (!made.ok) throw new Error(made.message);
+    const { ui, session } = setup(made.doc, realEngine);
+    expect(await session.run(WALL, 'salon')).toBe('committed');
+    const summary = summaryOf(ui);
+    // Nine frames and one group of three: ten blocks, and a group is one in the headline and in its area.
+    expect(summary.pieces).toBe(10);
+    expect(summary.areas?.reduce((n, area) => n + area.pieces, 0)).toBe(summary.pieces);
+    expect(describeSummary(summary, 'imperial')[0]).toBe('Arranged 10 pieces.');
   });
 });

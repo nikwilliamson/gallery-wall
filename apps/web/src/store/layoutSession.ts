@@ -42,7 +42,9 @@
  *  - Shuffle advances every area's seed by one, wrapping on that area's own pool size from the
  *    result on show (`seedFor`);
  *  - the commit writes each area's seed back (the `variants.index` the engine used, as for a
- *    group), and the wall's `zone.lastMode`, `seed` and `gridGap` as for any whole-wall run.
+ *    group), and the wall's `zone.lastMode` and `gridGap` as for any whole-wall run. The wall's own `zone.seed` is
+ *    written as 0 and never advanced: the areas use their own, and a large one left behind by Shuffle would be what
+ *    the first plain run repeats once the areas are removed.
  *    An area that got no pieces keeps its own mode's seed, and an area that follows the run's
  *    mode goes back to 0 so a stale seed is not mistaken for this mode's later.
  *  What the engine returns is told apart by the job: an areas job's answer is `AreasResult`.
@@ -111,6 +113,11 @@ export interface LayoutSession {
 
 export const NOTHING_TO_ARRANGE = 'There are no unlocked pieces to arrange.';
 export const NOTHING_SELECTED_TO_ARRANGE = 'None of the selected pieces can move: they are locked.';
+/** The same three, when a TV in scope is why nothing can move: arranging never moves a TV, locked or not. */
+export const NOTHING_TO_ARRANGE_TV = 'There are no pieces to move: arranging leaves TVs and locked pieces where they are.';
+export const NOTHING_SELECTED_TO_ARRANGE_TV = 'None of the selected pieces can move: they are locked, or TVs, which arranging leaves where they are.';
+export const NOTHING_IN_AREA_TO_ARRANGE_TV = 'There are no pieces in this area to move: arranging leaves TVs and locked pieces where they are.';
+export const AREA_ABOVE_CEILING_MARGIN = 'This area is above the ceiling margin. Move it down or make the ceiling margin smaller.';
 export const NO_LAYOUT_AREA = 'The edge margin and trim leave no room on this wall. Make the edge margin smaller in the wall settings.';
 export const GROUP_LOCKED = 'This group is locked, so its pieces stay where they are. Unlock it to arrange them.';
 export const NOTHING_IN_GROUP_TO_ARRANGE = 'None of this group’s pieces can move: they are locked.';
@@ -271,6 +278,7 @@ export function createLayoutSession(deps: LayoutSessionDeps): LayoutSession {
     placements: ReadonlyArray<{ id: string; x: Sx; y: Sx }>,
     areaGap: Sx | undefined,
     areaSeeds: ReadonlyArray<{ readonly id: string; readonly seed: number }> = [],
+    modes?: readonly LayoutMode[],
   ): void {
     const { opts, scope } = request;
     const gridGap = mode === 'grid' && opts.gapX !== undefined && opts.gapY !== undefined ? { x: opts.gapX, y: opts.gapY } : null;
@@ -278,7 +286,7 @@ export function createLayoutSession(deps: LayoutSessionDeps): LayoutSession {
     const group = scope.kind === 'group' ? groupOf(doc.getState().doc, scope.id) : undefined;
     const shelf = scope.kind === 'shelf' ? shelfOf(doc.getState().doc, scope.id) : undefined;
     const area = scope.kind === 'area' ? areaOf(doc.getState().doc, scope.id) : undefined;
-    const label = shelf !== undefined ? `Arrange pieces along ${itemName(shelf)}` : layoutCommitLabel(request.movable.length, mode, group?.name, area?.name);
+    const label = shelf !== undefined ? `Arrange pieces along ${itemName(shelf)}` : layoutCommitLabel(request.movable.length, mode, group?.name, area?.name, modes);
     doc.getState().commit(label, (draft) => {
       // A block's move goes to each of its members: a group's pieces keep their places in it.
       for (const move of moves) {
@@ -379,22 +387,31 @@ export function createLayoutSession(deps: LayoutSessionDeps): LayoutSession {
         ...(areaSeeds === undefined ? {} : { areaSeeds }),
       });
       if (!request.ok) {
+        const tv = request.reason === 'nothing-to-arrange' && request.tvsInScope > 0;
         const message =
           request.reason === 'no-layout-area'
             ? NO_LAYOUT_AREA
-            : request.reason === 'group-locked'
-              ? GROUP_LOCKED
-              : request.reason === 'shelf-locked'
-                ? SHELF_LOCKED
-                : scope.kind === 'shelf'
-                  ? NOTHING_ON_SHELF_TO_ARRANGE
-                  : scope.kind === 'selection'
-                ? NOTHING_SELECTED_TO_ARRANGE
-                : scope.kind === 'group'
-                  ? NOTHING_IN_GROUP_TO_ARRANGE
-                  : scope.kind === 'area'
-                    ? NOTHING_IN_AREA_TO_ARRANGE
-                    : NOTHING_TO_ARRANGE;
+            : request.reason === 'area-above-ceiling'
+              ? AREA_ABOVE_CEILING_MARGIN
+              : request.reason === 'group-locked'
+                ? GROUP_LOCKED
+                : request.reason === 'shelf-locked'
+                  ? SHELF_LOCKED
+                  : scope.kind === 'shelf'
+                    ? NOTHING_ON_SHELF_TO_ARRANGE
+                    : scope.kind === 'selection'
+                      ? tv
+                        ? NOTHING_SELECTED_TO_ARRANGE_TV
+                        : NOTHING_SELECTED_TO_ARRANGE
+                      : scope.kind === 'group'
+                        ? NOTHING_IN_GROUP_TO_ARRANGE
+                        : scope.kind === 'area'
+                          ? tv
+                            ? NOTHING_IN_AREA_TO_ARRANGE_TV
+                            : NOTHING_IN_AREA_TO_ARRANGE
+                          : tv
+                            ? NOTHING_TO_ARRANGE_TV
+                            : NOTHING_TO_ARRANGE;
         fail(mode, message);
         return 'nothing';
       }
@@ -478,8 +495,11 @@ export function createLayoutSession(deps: LayoutSessionDeps): LayoutSession {
       const perArea = 'assignment' in result ? areaOutcomes(request.areas ?? [], result) : undefined;
       const single = 'assignment' in result ? undefined : result;
       // The seed kept is where this layout sits in the pool, so it never runs past the pool's size.
-      const kept = single?.variants === undefined ? seed : single.variants.index;
-      commit(request, mode, kept, placements, scope.kind === 'area' ? options.areaGap : undefined, perArea === undefined ? [] : areaSeedsToWrite(request.areas ?? [], perArea, seed));
+      // Over layout areas the wall's own seed is not used (each area keeps its own), so it is not advanced: Shuffle would
+      // otherwise leave a large one behind for the first plain run once the areas are gone. It goes back to 0, the best layout.
+      const kept = perArea !== undefined ? 0 : single?.variants === undefined ? seed : single.variants.index;
+      const modes = perArea === undefined ? undefined : [...new Set(perArea.filter((outcome) => outcome.pieces > 0).map((outcome) => outcome.mode))];
+      commit(request, mode, kept, placements, scope.kind === 'area' ? options.areaGap : undefined, perArea === undefined ? [] : areaSeedsToWrite(request.areas ?? [], perArea, seed), modes);
       const after = doc.getState();
       // The gap really used: the one asked for, rounded up to the grid the pieces were placed on.
       // Over layout areas, the one asked for is the smallest own gap among the areas that got pieces.
@@ -506,6 +526,7 @@ export function createLayoutSession(deps: LayoutSessionDeps): LayoutSession {
           ...(scope.kind === 'area' ? { areaId: scope.id } : {}),
           pieces: items.length,
           lockedLeft: request.lockedInScope,
+          ...(request.tvsInScope > 0 ? { tvsLeft: request.tvsInScope } : {}),
           ...used,
           // Pieces on one shelf go by the shelf's gap, which is the one they were just spaced at.
           minGap: scope.kind === 'shelf' ? request.minItemGap : after.doc.constraints.minGap,
@@ -515,6 +536,7 @@ export function createLayoutSession(deps: LayoutSessionDeps): LayoutSession {
           ...(single?.variants === undefined ? {} : { variants: single.variants }),
           ...(perArea === undefined ? {} : { areas: perArea }),
           ...(request.skippedAreas === undefined ? {} : { skippedAreas: true }),
+          ...(request.areasAboveCeiling === undefined ? {} : { skippedAboveCeiling: request.areasAboveCeiling }),
           scope: { kind: scope.kind, key },
         },
       });

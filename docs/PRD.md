@@ -191,7 +191,7 @@ Everything that shapes the architecture is settled, so v0 can start.
 
 - **Audience:** a personal tool first. Once it works on a real wall, it ships as a free static app on GitHub Pages. That means no accounts and no backend.
 - **Scope:** one flat wall per document in v1. Stair walls stay in v2.
-- **TV:** a gallery item like any other, which can be locked. Auto-distribute arranges around it once it's locked.
+- **TV:** a gallery item like any other, which can be locked. Auto-distribute never moves a TV, locked or not: it arranges around it and keeps 6" clear of it.
 - **Artwork images:** not in v1. Frames show the mat opening as a neutral fill with an optional text label. Photo upload stays a later add.
 - **Shelves:** containers. Items placed on a shelf become its children, sit on its top surface and move with it. Row mode lays them out along the shelf with their own gap. At wall level, a shelf and its contents count as one unit in auto-distribute.
 - **Weight and anchors:** out of scope. The tool tracks hanging hardware type and position but doesn't recommend anchors.

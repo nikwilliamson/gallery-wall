@@ -110,7 +110,7 @@ export function createArea(
     rect: onWall(doc, area ?? defaultAreaRect(doc)),
     kind,
     layoutMode: null,
-    layoutSeed: 1,
+    layoutSeed: 0,
     gap: null,
   };
 }

@@ -169,9 +169,9 @@ describe('buildLayoutRequest', () => {
 
   it('with nothing unlocked in scope there is no request', () => {
     const doc = addFrames(doorWall(), [{ id: 'a', x: 60, y: 30, w: 8, h: 10, locked: true }]);
-    expect(buildLayoutRequest(doc, WALL, grid)).toEqual({ ok: false, reason: 'nothing-to-arrange', lockedInScope: 1 });
-    expect(buildLayoutRequest(doorWall(), WALL, grid)).toEqual({ ok: false, reason: 'nothing-to-arrange', lockedInScope: 0 });
-    expect(buildLayoutRequest(doc, { kind: 'selection', ids: [] }, grid)).toEqual({ ok: false, reason: 'nothing-to-arrange', lockedInScope: 0 });
+    expect(buildLayoutRequest(doc, WALL, grid)).toEqual({ ok: false, reason: 'nothing-to-arrange', lockedInScope: 1, tvsInScope: 0 });
+    expect(buildLayoutRequest(doorWall(), WALL, grid)).toEqual({ ok: false, reason: 'nothing-to-arrange', lockedInScope: 0, tvsInScope: 0 });
+    expect(buildLayoutRequest(doc, { kind: 'selection', ids: [] }, grid)).toEqual({ ok: false, reason: 'nothing-to-arrange', lockedInScope: 0, tvsInScope: 0 });
   });
 
   it('a wall with no layout area is an error', () => {
@@ -224,12 +224,50 @@ describe('a TV in a layout request', () => {
     expect(both.obstacles.find((o) => o.id === frameId)?.clearance).toBe(inches(2));
   });
 
-  it('unlocked, it moves like any other piece, at its outer size', () => {
+  it('unlocked, it stays put all the same: an obstacle at the TV clearance, counted apart from the locked pieces', () => {
     const request = buildLayoutRequest(withTv(false), WALL, grid);
     if (!request.ok) throw new Error('expected a request');
-    expect(request.items).toContainEqual({ id: 'tv', w: 922, h: 526 });
-    expect(request.obstacles.map((o) => o.id)).not.toContain('tv');
+    expect(request.movable).not.toContain('tv');
+    expect(request.items.map((item) => item.id)).not.toContain('tv');
+    expect(request.obstacles.find((o) => o.id === 'tv')).toEqual({ id: 'tv', rect: at, clearance: TV_CLEARANCE, role: 'piece' });
     expect(request.lockedInScope).toBe(0);
+    expect(request.tvsInScope).toBe(1);
+    // A locked TV is counted as a locked piece, not as a TV that stays.
+    const locked = buildLayoutRequest(withTv(true), WALL, grid);
+    if (!locked.ok) throw new Error('expected a request');
+    expect(locked).toMatchObject({ lockedInScope: 1, tvsInScope: 0 });
+  });
+
+  it('holds in a selection run and an area run too, and a TV alone leaves nothing to arrange', () => {
+    const doc = withTv(false);
+    const picked = buildLayoutRequest(doc, { kind: 'selection', ids: ['f1', 'f2', 'tv'].map(itemId) }, grid);
+    if (!picked.ok) throw new Error('expected a request');
+    expect([...picked.movable].sort()).toEqual(['f1', 'f2']);
+    expect(picked.tvsInScope).toBe(1);
+    expect(picked.obstacles.find((o) => o.id === 'tv')?.clearance).toBe(TV_CLEARANCE);
+    expect(buildLayoutRequest(doc, { kind: 'selection', ids: [itemId('tv')] }, grid)).toEqual({ ok: false, reason: 'nothing-to-arrange', lockedInScope: 0, tvsInScope: 1 });
+    const alone = doorWall();
+    const tv = createTv(at, { id: itemId('tv'), label: 'TV 1' });
+    alone.items[tv.id] = tv;
+    alone.itemOrder.push(tv.id);
+    expect(buildLayoutRequest(alone, WALL, grid)).toEqual({ ok: false, reason: 'nothing-to-arrange', lockedInScope: 0, tvsInScope: 1 });
+    const inArea = withArea(doc, createArea(doc, 'layout', rect(inches(20), inches(20), inches(100), inches(60)), 'Mid', () => 'mid'));
+    const run = buildLayoutRequest(inArea, { kind: 'area', id: 'mid' as AreaId }, grid);
+    if (!run.ok) throw new Error('expected a request');
+    expect(run.movable).not.toContain('tv');
+    expect(run.obstacles.map((o) => o.id)).toContain('tv');
+    expect(run.tvsInScope).toBe(1);
+  });
+
+  it('a TV in a group or on a shelf is the exception: it moves with its block', () => {
+    const doc = withTv(false);
+    const made = groupItems(doc, ['tv', 'f1'], () => 'g');
+    if (!made.ok) throw new Error(made.message);
+    const run = buildLayoutRequest(made.doc, WALL, grid);
+    if (!run.ok) throw new Error('expected a request');
+    expect(run.movable).toContain('g');
+    expect(run.tvsInScope).toBe(0);
+    expect(run.blocks.find((block) => block.id === 'g')?.members.slice().sort()).toEqual(['f1', 'tv']);
   });
 });
 
@@ -328,7 +366,7 @@ describe('buildLayoutRequest with groups (A-14, A-15)', () => {
 
   it('group run: a locked group, a group in a locked group, and a group that is gone are refused', () => {
     expect(buildLayoutRequest(grouped({ locked: true }), { kind: 'group', id: gid('g') }, grid)).toEqual({ ok: false, reason: 'group-locked' });
-    expect(buildLayoutRequest(grouped(), { kind: 'group', id: gid('gone') }, grid)).toEqual({ ok: false, reason: 'nothing-to-arrange', lockedInScope: 0 });
+    expect(buildLayoutRequest(grouped(), { kind: 'group', id: gid('gone') }, grid)).toEqual({ ok: false, reason: 'nothing-to-arrange', lockedInScope: 0, tvsInScope: 0 });
     const nested = groupItems(grouped({ locked: true }), ['a', 'c'], () => 'n');
     if (!nested.ok) throw new Error(nested.message);
     expect(buildLayoutRequest(nested.doc, { kind: 'group', id: gid('n') }, grid)).toEqual({ ok: false, reason: 'group-locked' });
@@ -507,13 +545,39 @@ describe('buildLayoutRequest with areas', () => {
   });
 
   it('an area wholly in the margins leaves no layout area to arrange in', () => {
-    // The strip above the layout area: 84" to 96".
-    const doc = withAreaAt(addFrames(doorWall(), [{ id: 'hi', x: 52, y: 85, w: 8, h: 10 }]), 'top', r(50, 84, 40, 12));
+    // With a 20" edge margin the layout area stops at 76": the strip 84" to 96" is wholly in the margin, not in the ceiling band.
+    const wide = (doc: WallDoc): WallDoc => ({ ...doc, constraints: { ...doc.constraints, edgeMargin: inches(20) } });
+    const doc = wide(withAreaAt(addFrames(doorWall(), [{ id: 'hi', x: 52, y: 85, w: 8, h: 10 }]), 'top', r(50, 84, 40, 12)));
     expect(movablePieces(doc, area('top')).movable.map((unit) => unit.id)).toEqual(['hi']);
     expect(buildLayoutRequest(doc, area('top'), grid)).toEqual({ ok: false, reason: 'no-layout-area' });
     // With margins that leave no layout area at all, the same.
     const none = { ...twoAreas(), constraints: { ...twoAreas().constraints, edgeMargin: inches(60) } };
     expect(buildLayoutRequest(none, area('left'), grid)).toEqual({ ok: false, reason: 'no-layout-area' });
+  });
+
+  it('an area wholly in the band under the ceiling margin is refused for that, with or without pieces in it', () => {
+    // The ceiling margin is 12" of the 96" wall: arranging stops at 84". This strip is 84" to 96".
+    const doc = withAreaAt(addFrames(doorWall(), [{ id: 'hi', x: 52, y: 85, w: 8, h: 10 }]), 'top', r(50, 84, 40, 12));
+    expect(movablePieces(doc, area('top')).movable.map((unit) => unit.id)).toEqual(['hi']);
+    expect(buildLayoutRequest(doc, area('top'), grid)).toEqual({ ok: false, reason: 'area-above-ceiling' });
+    expect(buildLayoutRequest(withAreaAt(doorWall(), 'top', r(50, 84, 40, 12)), area('top'), grid)).toEqual({ ok: false, reason: 'area-above-ceiling' });
+    // One the arrange area reaches into is arranged, within the part of it that is.
+    const reaching = withAreaAt(addFrames(doorWall(), [{ id: 'm', x: 55, y: 76, w: 8, h: 10 }]), 'mid', r(50, 70, 40, 20));
+    expect(buildLayoutRequest(reaching, area('mid'), grid)).toMatchObject({ ok: true });
+  });
+
+  it('a whole-wall run names the areas above the ceiling margin that it leaves out, and counts overlapping ones apart', () => {
+    const base = addFrames(doorWall(), [{ id: 'a', x: 55, y: 30, w: 8, h: 10 }]);
+    const doc = withAreaAt(withAreaAt(base, 'left', r(50, 10, 40, 60)), 'top', r(100, 84, 30, 12), 'layout', { name: 'Ceiling strip' });
+    const built = request(doc, WALL);
+    expect(built.areasAboveCeiling).toEqual(['Ceiling strip']);
+    expect(built.areas?.map((run) => run.id)).toEqual(['left']);
+    // Overlapping the area beside it, it is the overlap that is counted, not the ceiling.
+    const both = withAreaAt(withAreaAt(withAreaAt(base, 'left', r(50, 10, 40, 60)), 'top', r(100, 84, 30, 12)), 'top2', r(110, 86, 30, 10));
+    expect(request(both, WALL)).toMatchObject({ skippedAreas: 2 });
+    expect(request(both, WALL).areasAboveCeiling).toBeUndefined();
+    // Nothing above the ceiling margin: nothing to say.
+    expect(request(twoAreas(), WALL).areasAboveCeiling).toBeUndefined();
   });
 
   it('the anchor is the centerline, held inside the zone', () => {
@@ -557,16 +621,16 @@ describe('buildLayoutRequest with areas', () => {
     expect(movablePieces(locked, area('left'))).toMatchObject({ lockedInScope: 1 });
     // Every piece locked: nothing to arrange, and the lock is counted.
     const all = lock(locked, 'b');
-    expect(buildLayoutRequest(all, area('left'), grid)).toEqual({ ok: false, reason: 'nothing-to-arrange', lockedInScope: 2 });
+    expect(buildLayoutRequest(all, area('left'), grid)).toEqual({ ok: false, reason: 'nothing-to-arrange', lockedInScope: 2, tvsInScope: 0 });
   });
 
   it('an empty area, an unknown id and a keep-clear area have nothing to arrange', () => {
     const doc = withAreaAt(twoAreas(), 'empty', r(10, 10, 20, 20));
-    expect(buildLayoutRequest(doc, area('empty'), grid)).toEqual({ ok: false, reason: 'nothing-to-arrange', lockedInScope: 0 });
-    expect(buildLayoutRequest(doc, area('nope'), grid)).toEqual({ ok: false, reason: 'nothing-to-arrange', lockedInScope: 0 });
+    expect(buildLayoutRequest(doc, area('empty'), grid)).toEqual({ ok: false, reason: 'nothing-to-arrange', lockedInScope: 0, tvsInScope: 0 });
+    expect(buildLayoutRequest(doc, area('nope'), grid)).toEqual({ ok: false, reason: 'nothing-to-arrange', lockedInScope: 0, tvsInScope: 0 });
     const clear = withAreaAt(doc, 'hole', r(50, 10, 40, 60), 'clear');
     expect(areaOf(clear, 'hole')?.kind).toBe('clear');
-    expect(buildLayoutRequest(clear, area('hole'), grid)).toEqual({ ok: false, reason: 'nothing-to-arrange', lockedInScope: 0 });
+    expect(buildLayoutRequest(clear, area('hole'), grid)).toEqual({ ok: false, reason: 'nothing-to-arrange', lockedInScope: 0, tvsInScope: 0 });
   });
 
   it('a group and a shelf go as blocks, by their own center', () => {

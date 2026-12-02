@@ -91,8 +91,8 @@ describe('a shelf and what is on it are one block (LAYOUT-12)', () => {
     const after = run(doc, request);
     for (const id of ['s', 'a', 'b', 'c']) expect(rectOf(after, id)).toEqual(rectOf(doc, id));
     // Selected on its own, or with its shelf, the locked piece is counted and nothing of the shelf moves.
-    expect(buildLayoutRequest(doc, { kind: 'selection', ids: ['s', 'b'] }, { mode: 'row', seed: 0 })).toEqual({ ok: false, reason: 'nothing-to-arrange', lockedInScope: 4 });
-    expect(buildLayoutRequest(doc, { kind: 'selection', ids: ['b'] }, { mode: 'row', seed: 0 })).toEqual({ ok: false, reason: 'nothing-to-arrange', lockedInScope: 1 });
+    expect(buildLayoutRequest(doc, { kind: 'selection', ids: ['s', 'b'] }, { mode: 'row', seed: 0 })).toEqual({ ok: false, reason: 'nothing-to-arrange', lockedInScope: 4, tvsInScope: 0 });
+    expect(buildLayoutRequest(doc, { kind: 'selection', ids: ['b'] }, { mode: 'row', seed: 0 })).toEqual({ ok: false, reason: 'nothing-to-arrange', lockedInScope: 1, tvsInScope: 0 });
   });
 
   it('a shelf in a group is part of the group’s block, children and all', () => {
@@ -218,10 +218,10 @@ describe('row along the shelf (LAYOUT-12)', () => {
   it('refuses a locked shelf, an empty one, and one that is not a shelf', () => {
     expect(buildLayoutRequest(lock(shelfWall(), 's'), SHELF(), { mode: 'row', seed: 0 })).toEqual({ ok: false, reason: 'shelf-locked' });
     const bare = withItems(empty(), [shelfAt('s', 50, 40)]);
-    expect(buildLayoutRequest(bare, SHELF(), { mode: 'row', seed: 0 })).toEqual({ ok: false, reason: 'nothing-to-arrange', lockedInScope: 0 });
-    expect(buildLayoutRequest(shelfWall(), SHELF('a'), { mode: 'row', seed: 0 })).toEqual({ ok: false, reason: 'nothing-to-arrange', lockedInScope: 0 });
+    expect(buildLayoutRequest(bare, SHELF(), { mode: 'row', seed: 0 })).toEqual({ ok: false, reason: 'nothing-to-arrange', lockedInScope: 0, tvsInScope: 0 });
+    expect(buildLayoutRequest(shelfWall(), SHELF('a'), { mode: 'row', seed: 0 })).toEqual({ ok: false, reason: 'nothing-to-arrange', lockedInScope: 0, tvsInScope: 0 });
     const all = ['a', 'b', 'c'].reduce(lock, shelfWall());
-    expect(buildLayoutRequest(all, SHELF(), { mode: 'row', seed: 0 })).toEqual({ ok: false, reason: 'nothing-to-arrange', lockedInScope: 3 });
+    expect(buildLayoutRequest(all, SHELF(), { mode: 'row', seed: 0 })).toEqual({ ok: false, reason: 'nothing-to-arrange', lockedInScope: 3, tvsInScope: 0 });
   });
 
   it('has no band when the shelf is at the very top of the wall', () => {

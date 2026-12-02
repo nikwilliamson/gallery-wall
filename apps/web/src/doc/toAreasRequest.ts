@@ -25,7 +25,7 @@
 import { separation, sx } from '@salon/geometry';
 import { validatePlacements, type AreasSuccess, type LayoutAreaSpec, type LayoutItem, type LayoutWarning, type Obstacle, type Violation } from '@salon/layout';
 import { layoutAreas, overlappingAreas } from './areas';
-import { selectArrangeArea } from './selectors';
+import { selectArrangeArea, selectLayoutArea } from './selectors';
 import type { AreaId, LayoutAreaDoc, LayoutMode, Rect, Sx, WallDoc } from './types';
 
 /** The rectangle two rects share, or null where they do not overlap (touching is not overlapping). */
@@ -60,12 +60,38 @@ export function skippedOverlapping(doc: WallDoc): number {
   return overlappingAreas(doc).length;
 }
 
+/**
+ * Whether the rect of a layout area lies wholly in the band under the ceiling that automatic arranging keeps clear
+ * (`ceilingMargin`): part of it is inside the layout area, but none of it is at or below the top of the arrange
+ * area, so nothing can be placed in it. False for an area that the arrange area reaches, for one wholly outside
+ * the layout area (in the edge margin or the trim, which the edge-margin message is about), and when the wall
+ * has no arrange area at all.
+ */
+export function aboveCeilingMargin(doc: WallDoc, area: Rect): boolean {
+  const arrange = selectArrangeArea(doc);
+  const layout = selectLayoutArea(doc);
+  return arrange !== null && layout !== null && area.y >= arrange.y + arrange.h && intersection(area, layout) !== null;
+}
+
+/**
+ * The names of the layout areas a whole-wall run leaves out because they lie wholly above the ceiling margin, in
+ * `areaOrder`. An area that overlaps another is counted by `skippedOverlapping` instead.
+ */
+export function skippedAboveCeiling(doc: WallDoc): string[] {
+  const overlapping = new Set<string>(overlappingAreas(doc));
+  return layoutAreas(doc)
+    .filter((area) => !overlapping.has(area.id) && aboveCeilingMargin(doc, area.rect))
+    .map((area) => area.name);
+}
+
 /** One layout area as a whole-wall run uses it. */
 export interface AreaRun {
   readonly id: AreaId;
   readonly name: string;
   /** What the engine gets. `gap` is set only when the area has a gap of its own. */
   readonly spec: LayoutAreaSpec;
+  /** The mode the area is arranged in: its own, else the run's. */
+  readonly mode: LayoutMode;
   /** The smallest gap the engine keeps between two pieces in this area. */
   readonly minGap: Sx;
   /** The area has its own mode (`layoutMode`), so the run's does not apply to it. */
@@ -89,6 +115,7 @@ export function areaRuns(usable: readonly UsableArea[], options: AreaRunOptions)
     id: area.id,
     name: area.name,
     ownMode: area.layoutMode !== null,
+    mode: area.layoutMode ?? options.mode,
     minGap: area.gap ?? options.runMinGap,
     spec: {
       id: area.id,
@@ -150,7 +177,9 @@ export function validateAreasResult(
 export interface AreaOutcome {
   readonly id: AreaId;
   readonly name: string;
-  /** Blocks placed in it: a piece, or a group or shelf as one. */
+  /** The mode the area was arranged in: its own, or the run's. */
+  readonly mode: LayoutMode;
+  /** Blocks placed in it, counted as the headline counts them: a piece, or a group or shelf as one. */
   readonly pieces: number;
   readonly warnings: readonly LayoutWarning[];
   readonly variants?: { readonly index: number; readonly count: number };
@@ -164,6 +193,7 @@ export function areaOutcomes(runs: readonly AreaRun[], result: AreasSuccess): Ar
     return {
       id: run.id,
       name: run.name,
+      mode: run.mode,
       pieces: summary?.itemIds.length ?? 0,
       warnings: summary?.warnings ?? [],
       ...(summary?.variants === undefined ? {} : { variants: summary.variants }),

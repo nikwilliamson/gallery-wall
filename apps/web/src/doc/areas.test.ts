@@ -103,7 +103,7 @@ describe('createArea and the lists', () => {
 
   it('starts with no mode, seed 1 and no gap of its own, at the default rect', () => {
     const area = createArea(createEmptyDoc(), 'layout');
-    expect(area).toMatchObject({ kind: 'layout', layoutMode: null, layoutSeed: 1, gap: null, rect: defaultAreaRect(createEmptyDoc()) });
+    expect(area).toMatchObject({ kind: 'layout', layoutMode: null, layoutSeed: 0, gap: null, rect: defaultAreaRect(createEmptyDoc()) });
   });
 
   it('puts a given rect on the 1/8" grid, at least 12" each way and on the wall', () => {

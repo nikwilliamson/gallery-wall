@@ -2,6 +2,7 @@ import { inches, rect } from '@salon/geometry';
 import { distribute } from '@salon/layout';
 import { describe, expect, it } from 'vitest';
 import { createArea, withArea } from '../../doc/areas';
+import { createTv } from '../../doc/defaults';
 import { groupItems } from '../../doc/groups';
 import { addFrames, doorWall, itemId, pile } from '../../doc/layoutTesting';
 import { handleRequest } from '../../worker/handleRequest';
@@ -15,7 +16,7 @@ describe('scopeChoice', () => {
   const doc = addFrames(doorWall(), [...pile(4), { id: 'locked', x: 100, y: 30, w: 8, h: 10, locked: true }]);
 
   it('offers "Selected pieces" for two or more unlocked selected pieces, and starts on it', () => {
-    expect(scopeChoice(doc, [])).toEqual({ selectionAvailable: false, selectedIds: [], defaultKind: 'wall', wallCount: 4 });
+    expect(scopeChoice(doc, [])).toEqual({ selectionAvailable: false, selectedIds: [], defaultKind: 'wall', wallCount: 4, wallTvs: 0 });
     expect(scopeChoice(doc, ['f1'])).toMatchObject({ selectionAvailable: false, defaultKind: 'wall' });
     expect(scopeChoice(doc, ['f1', 'locked', 'door'])).toMatchObject({ selectionAvailable: false, defaultKind: 'wall' });
     const two = scopeChoice(doc, ['f3', 'f1', 'locked']);
@@ -34,6 +35,19 @@ describe('scopeChoice', () => {
     if (group === undefined) throw new Error('no group');
     const held = { ...made.doc, groups: { [group.id]: { ...group, locked: true } } };
     expect(scopeChoice(held, ['g', 'f3'])).toMatchObject({ selectionAvailable: false, selectedIds: ['f3'], wallCount: 2 });
+  });
+
+  it('leaves a TV out: it is not counted, nor offered as a selection to arrange, whether or not it is locked', () => {
+    const tv = createTv(rect(inches(100), inches(40), inches(40), inches(24)), { id: itemId('tv'), label: 'TV 1' });
+    const withTv = { ...doc, items: { ...doc.items, [tv.id]: tv }, itemOrder: [...doc.itemOrder, tv.id] };
+    expect(scopeChoice(withTv, [])).toMatchObject({ wallCount: 4, wallTvs: 1 });
+    expect(scopeChoice(withTv, ['f1', 'tv'])).toMatchObject({ selectionAvailable: false, selectedIds: ['f1'] });
+    // Everything but the TV selected is every piece that moves: the whole wall by another name.
+    expect(scopeChoice(withTv, ['f1', 'f2', 'f3', 'f4', 'tv'])).toMatchObject({ selectionAvailable: true, defaultKind: 'wall' });
+    const only = { ...doorWall(), items: { [tv.id]: tv }, itemOrder: [tv.id] };
+    expect(scopeChoice(only, ['tv'])).toMatchObject({ selectionAvailable: false, selectedIds: [], wallCount: 0, wallTvs: 1 });
+    const locked = { ...withTv, items: { ...withTv.items, [tv.id]: { ...tv, locked: true } } };
+    expect(scopeChoice(locked, [])).toMatchObject({ wallCount: 4, wallTvs: 0 });
   });
 
   it('starts on the whole wall when every unlocked piece is selected: it is the same run', () => {

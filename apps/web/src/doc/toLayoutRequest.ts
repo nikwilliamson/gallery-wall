@@ -10,6 +10,12 @@
  * layout the engine accepts shows no warning as long as the gap is at least the wall's
  * minimum gap.
  *
+ * A TV never moves in an automatic arrangement (`staysPut`): a TV at the top level of the
+ * wall, locked or not, is an obstacle like a staying piece, held `gapFromTv` away, and is
+ * counted in `tvsInScope` when it is not locked. A TV in a group or on a shelf is the
+ * exception: it goes with its block, and is held to the TV clearance where it ends up by
+ * the collision warnings alone.
+ *
  * Groups (A-14, A-15). What the engine moves is a BLOCK: a piece on its own, or a group
  * as one rigid rectangle, its bounding box, whose members are all moved by the amount
  * the box moves.
@@ -60,10 +66,10 @@
 
 import { sx, union, wallBounds } from '@salon/geometry';
 import { validatePlacements, type LayoutItem, type LayoutOptions, type Obstacle, type Placement } from '@salon/layout';
-import { groupOf, isGroupLocked, lockingGroup, memberUnits, selectionUnits, unitOf, wallUnits, type Unit } from './groups';
+import { groupOf, isGroupLocked, lockingGroup, memberUnits, parentGroupId, selectionUnits, unitOf, wallUnits, type Unit } from './groups';
 import { itemList } from './items';
 import { areaOf, itemsInArea } from './areas';
-import { areaRuns, intersection, skippedOverlapping, usableAreas, type AreaRun } from './toAreasRequest';
+import { aboveCeilingMargin, areaRuns, intersection, skippedAboveCeiling, skippedOverlapping, usableAreas, type AreaRun } from './toAreasRequest';
 import { selectArrangeArea, selectClearAreas, selectKeepOuts } from './selectors';
 import { shelfChildren, shelfOf, withCarried } from './shelves';
 import { gapFromTv } from './tv';
@@ -121,7 +127,7 @@ export interface LayoutBlock {
 export interface BuiltLayoutRequest {
   readonly ok: true;
   readonly scope: LayoutScope;
-  /** The movable blocks in reading order: top row first, each row left to right (by id for an areas run in Salon or Symmetric). */
+  /** The movable blocks in reading order: top row first, each row left to right (by id for an areas run with any area in Salon or Symmetric). */
   readonly items: LayoutItem[];
   readonly obstacles: Obstacle[];
   readonly zone: Rect;
@@ -134,6 +140,8 @@ export interface BuiltLayoutRequest {
   readonly minItemGap: Sx;
   /** Pieces in scope that a lock holds, so they stay where they are. */
   readonly lockedInScope: number;
+  /** TVs in scope that are not locked but stay where they are all the same: arranging never moves a TV. */
+  readonly tvsInScope: number;
   /** A group run: the group's bounding box before the run, which the result is centered on. */
   readonly groupBox: Rect | null;
   /**
@@ -144,15 +152,19 @@ export interface BuiltLayoutRequest {
   readonly areas?: readonly AreaRun[];
   /** A whole-wall run that left out this many layout areas because they overlap another. Left out when none. */
   readonly skippedAreas?: number;
+  /** A whole-wall run that left out these layout areas, by name, because they lie wholly above the ceiling margin. Left out when none. */
+  readonly areasAboveCeiling?: readonly string[];
 }
 
 export type LayoutRequestProblem =
-  /** No unlocked piece in scope. */
-  | { readonly ok: false; readonly reason: 'nothing-to-arrange'; readonly lockedInScope: number }
+  /** No piece in scope that can move: all are locked, or TVs. */
+  | { readonly ok: false; readonly reason: 'nothing-to-arrange'; readonly lockedInScope: number; readonly tvsInScope: number }
   /** A group run on a group that is locked, or inside a locked group. */
   | { readonly ok: false; readonly reason: 'group-locked' }
   /** The margins and trim leave no layout area. */
   | { readonly ok: false; readonly reason: 'no-layout-area' }
+  /** An area run on a layout area that lies wholly above the ceiling margin, where nothing is arranged. */
+  | { readonly ok: false; readonly reason: 'area-above-ceiling' }
   /** A shelf run on a shelf that a lock holds. */
   | { readonly ok: false; readonly reason: 'shelf-locked' };
 
@@ -194,14 +206,24 @@ export function areaUnits(doc: WallDoc, id: string): Unit[] {
 }
 
 /**
- * The blocks a run over `scope` may move, and how many pieces in scope a lock holds. A
- * block is a unit that no lock holds; a pinned unit's pieces are counted and left alone.
+ * A TV that automatic arranging leaves where it is: one hanging at the top level of the wall,
+ * in no group and on no shelf, whether or not it is locked. A TV in a group or on a shelf
+ * moves with its block (a group run or a shelf run, too, takes its members as they come).
  */
-export function movablePieces(doc: WallDoc, scope: LayoutScope): { movable: Unit[]; lockedInScope: number } {
+export function staysPut(doc: WallDoc, unit: Unit): boolean {
+  return unit.kind === 'item' && unit.item.type === 'tv' && unit.item.parentId === null && parentGroupId(doc, unit.id) === null;
+}
+
+/**
+ * The blocks a run over `scope` may move, how many pieces in scope a lock holds, and how many
+ * TVs in scope stay put without being locked (`staysPut`). A block is a unit that no lock holds
+ * and that is not such a TV; a pinned unit's pieces are counted and left alone.
+ */
+export function movablePieces(doc: WallDoc, scope: LayoutScope): { movable: Unit[]; lockedInScope: number; tvsInScope: number } {
   if (scope.kind === 'shelf') {
     // The shelf's own pieces, left to right. One that is locked itself stays where it is.
     const children = shelfChildren(doc, scope.id).flatMap((child) => unitOf(doc, child.id) ?? []);
-    return { movable: children.filter((unit) => !unit.locked), lockedInScope: children.filter((unit) => unit.locked).length };
+    return { movable: children.filter((unit) => !unit.locked), lockedInScope: children.filter((unit) => unit.locked).length, tvsInScope: 0 };
   }
   const all =
     scope.kind === 'wall'
@@ -212,9 +234,11 @@ export function movablePieces(doc: WallDoc, scope: LayoutScope): { movable: Unit
           ? areaUnits(doc, scope.id)
           : memberUnits(doc, scope.id);
   const inScope = withoutCarried(doc, all);
-  const movable = inScope.filter((unit) => !unit.pinned);
+  // A group run takes the group's members as they are: a TV in it is a block of the run.
+  const tvs = scope.kind === 'group' ? [] : inScope.filter((unit) => !unit.pinned && staysPut(doc, unit));
+  const movable = inScope.filter((unit) => !unit.pinned && !tvs.includes(unit));
   const lockedInScope = inScope.filter((unit) => unit.pinned).reduce((n, unit) => n + blockOf(doc, unit).members.length, 0);
-  return { movable, lockedInScope };
+  return { movable, lockedInScope, tvsInScope: tvs.length };
 }
 
 /**
@@ -252,13 +276,13 @@ function wallObstacles(doc: WallDoc): Obstacle[] {
 
 function buildShelfRequest(doc: WallDoc, shelfId: ItemId, options: LayoutRequestOptions): LayoutRequestResult {
   const shelf = shelfOf(doc, shelfId);
-  if (shelf === undefined) return { ok: false, reason: 'nothing-to-arrange', lockedInScope: 0 };
+  if (shelf === undefined) return { ok: false, reason: 'nothing-to-arrange', lockedInScope: 0, tvsInScope: 0 };
   // The shelf's own lock, or a locked group round it. A locked piece on it holds the shelf
   // in place, but not the other pieces along it: those are still arranged.
   if (shelf.locked || lockingGroup(doc, shelf.id) !== null) return { ok: false, reason: 'shelf-locked' };
   const scope: LayoutScope = { kind: 'shelf', id: shelf.id };
-  const { movable, lockedInScope } = movablePieces(doc, scope);
-  if (movable.length === 0) return { ok: false, reason: 'nothing-to-arrange', lockedInScope };
+  const { movable, lockedInScope, tvsInScope } = movablePieces(doc, scope);
+  if (movable.length === 0) return { ok: false, reason: 'nothing-to-arrange', lockedInScope, tvsInScope };
 
   // From the shelf's top up to the top of the layout area; of the wall, if the shelf is above that.
   const top = shelf.rect.y + shelf.rect.h;
@@ -299,6 +323,7 @@ function buildShelfRequest(doc: WallDoc, shelfId: ItemId, options: LayoutRequest
     movable: movable.map((unit) => unit.id),
     minItemGap: gap,
     lockedInScope,
+    tvsInScope,
     groupBox: null,
   };
 }
@@ -306,14 +331,17 @@ function buildShelfRequest(doc: WallDoc, shelfId: ItemId, options: LayoutRequest
 export function buildLayoutRequest(doc: WallDoc, scope: LayoutScope, options: LayoutRequestOptions): LayoutRequestResult {
   if (scope.kind === 'shelf') return buildShelfRequest(doc, scope.id, options);
   if (scope.kind === 'group' && (groupOf(doc, scope.id) === undefined || isGroupLocked(doc, scope.id))) {
-    return groupOf(doc, scope.id) === undefined ? { ok: false, reason: 'nothing-to-arrange', lockedInScope: 0 } : { ok: false, reason: 'group-locked' };
+    return groupOf(doc, scope.id) === undefined ? { ok: false, reason: 'nothing-to-arrange', lockedInScope: 0, tvsInScope: 0 } : { ok: false, reason: 'group-locked' };
   }
   const layoutArea = scope.kind === 'area' ? areaOf(doc, scope.id) : undefined;
   const usable = scope.kind === 'wall' ? usableAreas(doc) : [];
   const skipped = scope.kind === 'wall' ? skippedOverlapping(doc) : 0;
-  if (scope.kind === 'area' && layoutArea?.kind !== 'layout') return { ok: false, reason: 'nothing-to-arrange', lockedInScope: 0 };
-  const { movable: unordered, lockedInScope } = movablePieces(doc, scope);
-  if (unordered.length === 0) return { ok: false, reason: 'nothing-to-arrange', lockedInScope };
+  const aboveCeiling = scope.kind === 'wall' ? skippedAboveCeiling(doc) : [];
+  if (scope.kind === 'area' && layoutArea?.kind !== 'layout') return { ok: false, reason: 'nothing-to-arrange', lockedInScope: 0, tvsInScope: 0 };
+  // An area in the band under the ceiling that arranging keeps clear has nowhere to put anything: say that, not "no pieces".
+  if (layoutArea !== undefined && aboveCeilingMargin(doc, layoutArea.rect)) return { ok: false, reason: 'area-above-ceiling' };
+  const { movable: unordered, lockedInScope, tvsInScope } = movablePieces(doc, scope);
+  if (unordered.length === 0) return { ok: false, reason: 'nothing-to-arrange', lockedInScope, tvsInScope };
   const area = selectArrangeArea(doc);
   // A group run keeps to the group's own box: the pieces in it now, held or not.
   const groupBox = scope.kind === 'group' ? union(memberUnits(doc, scope.id).map((unit) => blockOf(doc, unit).rect)) : null;
@@ -342,7 +370,9 @@ export function buildLayoutRequest(doc: WallDoc, scope: LayoutScope, options: La
   // Over areas in a size-driven mode, which block goes where is settled by size, with ties (equal frames) by the order they
   // are handed over. In reading order that would follow where the pieces happen to sit, so a re-run of the layout just made
   // would split them differently. Sorted by id instead, the same pieces give the same job whatever they were doing before.
-  // Grid and Row keep reading order: it is how they decide the order of what they lay out.
+  // An areas run in which every area is Grid or Row keeps reading order, which is how those decide the order of what they lay out.
+  // The order is one for the whole job, though: when ANY area is Salon or Symmetric, a Grid or Row area in the same run is handed
+  // its blocks by id too, not in reading order.
   const byId = areas?.some((run) => run.spec.mode === 'salon' || run.spec.mode === 'symmetric') === true;
   const movable = byId ? [...blocksNow].sort((p, q) => (p.id < q.id ? -1 : p.id > q.id ? 1 : 0)) : readingOrder(blocksNow);
   const moving = new Set<string>(movable.flatMap((block) => block.members));
@@ -374,9 +404,11 @@ export function buildLayoutRequest(doc: WallDoc, scope: LayoutScope, options: La
     movable: movable.map((block) => block.id),
     minItemGap,
     lockedInScope,
+    tvsInScope,
     groupBox,
     ...(areas === undefined ? {} : { areas }),
     ...(skipped === 0 ? {} : { skippedAreas: skipped }),
+    ...(aboveCeiling.length === 0 ? {} : { areasAboveCeiling: aboveCeiling }),
   };
 }
 

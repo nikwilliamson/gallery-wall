@@ -18,7 +18,12 @@ export const TV_PRESETS = [43, 50, 55, 65, 75, 85] as const;
  * How far art keeps from a TV's outline: 6". A screen needs more air than the 2" between
  * frames, or a piece beside it reads as crowding it; larger than that is wasted wall.
  * Auto-arrange, the collision warnings and a newly added piece all use it, so a layout the
- * engine accepts shows no warning.
+ * engine accepts shows no warning. That holds because automatic arranging never moves a TV
+ * (`staysPut` in `doc/toLayoutRequest.ts`): a TV hanging on the wall, locked or not, is an
+ * obstacle held `gapFromTv` away, never a piece the engine spaces at the ordinary gap.
+ * The one exception is a TV that is a member of a group or sits on a shelf. It moves with
+ * its block, which the engine spaces at the plain gap from the pieces round it, so a layout
+ * can leave frames closer to such a TV than this, and the collision warning says so.
  */
 export const TV_CLEARANCE: Sx = inches(6);
 

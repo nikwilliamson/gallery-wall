@@ -8,6 +8,7 @@ import { itemsInArea, layoutAreas, type AreaKind } from '../../doc/areas';
 import { formatDocLength } from '../../doc/display';
 import { LAYOUT_MODE_NAMES, shownFor, shuffleHints } from '../../doc/layoutMessages';
 import type { LayoutAreaDoc, LayoutMode } from '../../doc/types';
+import { aboveCeilingMargin } from '../../doc/toAreasRequest';
 import { checkAreaSide } from '../../doc/validate';
 import { moveArea, removeAreaAndDeselect, resizeArea, updateArea } from '../../store/actions/areas';
 import { runAutoLayout } from '../../store/actions/layout';
@@ -44,7 +45,13 @@ function AreaLayout({ area }: { area: LayoutAreaDoc }) {
   const unit = doc.displayUnit;
   const mine = layout.status !== 'idle' && layout.groupId === area.id ? layout : ({ status: 'idle' } as const);
   const pieces = itemsInArea(doc, area.id).length;
-  const blocked = pieces === 0 ? 'There are no pieces in this area. Drag some into it first.' : null;
+  // Nothing is arranged in the band under the ceiling that "Ceiling margin" keeps clear.
+  const aboveCeiling = aboveCeilingMargin(doc, area.rect);
+  const blocked = aboveCeiling
+    ? 'This area is above the ceiling margin, so nothing is arranged in it. Move it down or make the ceiling margin smaller.'
+    : pieces === 0
+      ? 'There are no pieces in this area. Drag some into it first.'
+      : null;
   // As for a group (G7): "Layout N of M" comes only from a result of this area's own run that is still on show.
   const never = 'Arrange the area with Salon or Symmetric first, then shuffle for another layout.';
   const shown = shownFor(mine, revision, { kind: 'area', key: area.id });
@@ -85,6 +92,11 @@ function AreaLayout({ area }: { area: LayoutAreaDoc }) {
           )}
         </div>
       </div>
+      {aboveCeiling && (
+        <p data-testid="area-ceiling" role="note" className="rounded-md bg-amber-50 px-2 py-1.5 text-xs text-amber-950">
+          This area is above the ceiling margin, so arranging skips it. Move it down or make the ceiling margin smaller.
+        </p>
+      )}
       <div role="group" aria-label="Area layout" className="grid grid-cols-2 gap-1">
         {LAYOUT_MODES.map(({ mode, name, Icon, title }) => (
           <span key={mode} title={blocked ?? title} className="contents">
@@ -102,6 +114,20 @@ function AreaLayout({ area }: { area: LayoutAreaDoc }) {
             </Button>
           </span>
         ))}
+        {/* The area's own mode, set by running it here or by an area run, goes back to following the wall's. */}
+        <Button
+          variant="outline"
+          size="sm"
+          className="col-span-2 px-1.5 data-[last=true]:border-primary/40 data-[last=true]:bg-primary/5 data-[last=true]:text-primary"
+          aria-pressed={area.layoutMode === null}
+          data-last={area.layoutMode === null ? 'true' : undefined}
+          title={area.layoutMode === null ? 'This area is arranged in the mode chosen for the whole wall' : 'Arrange this area in the mode chosen for the whole wall, not its own'}
+          onClick={() => {
+            if (area.layoutMode !== null) updateArea(docStore, area.id, { mode: null });
+          }}
+        >
+          Follow the whole wall
+        </Button>
       </div>
       <div className="flex items-center gap-2">
         <span title={shuffleBlocked ?? (shuffleMode === 'symmetric' ? 'Show the next mirrored layout' : 'Show the next Salon layout')}>
