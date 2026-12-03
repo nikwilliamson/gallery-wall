@@ -1,0 +1,378 @@
+/**
+ * The retailer frame list as one catalogue: every drawable row an entry with a stable id,
+ * a finish family, prices in cents and the art sizes it holds; entries gathered into
+ * products (one retailer's frame in one finish, in its sizes); and the filter the picker
+ * and Fill the wall share. Pure TS with no file in it: the list itself lives in
+ * `catalogData.ts`, which only `loadCatalog` reaches, so it stays out of the main bundle.
+ * Lengths are sixteenths of an inch (`Sx`); prices are whole cents.
+ */
+import { catalogFrameItem, parseSizePair, type CatalogFrame, type InchSize } from './frameCatalog';
+import type { FrameItem, Sx } from './types';
+
+// ── Finish families ───────────────────────────────────────────────
+
+export type FinishFamily = 'black' | 'white' | 'natural-wood' | 'dark-wood' | 'brass-gold' | 'silver-chrome' | 'colour' | 'other';
+
+export const FINISH_FAMILIES: readonly FinishFamily[] = ['black', 'white', 'natural-wood', 'dark-wood', 'brass-gold', 'silver-chrome', 'colour', 'other'];
+
+export const FINISH_FAMILY_NAMES: Readonly<Record<FinishFamily, string>> = {
+  black: 'Black',
+  white: 'White',
+  'natural-wood': 'Natural wood',
+  'dark-wood': 'Dark wood',
+  'brass-gold': 'Brass and gold',
+  'silver-chrome': 'Silver and chrome',
+  colour: 'Colour',
+  other: 'Other',
+};
+
+/** The first keyword a finish contains, as whole words, decides its family, so the more specific come first. */
+const FAMILY_KEYWORDS: readonly (readonly [keyword: string, family: FinishFamily, pattern: RegExp])[] = (
+  [
+    ['marble', 'other'],
+    ['travertine', 'other'],
+    ['graphite', 'black'],
+    ['black', 'black'],
+    ['white', 'white'],
+    ['ivory', 'white'],
+    ['cream', 'white'],
+    ['bone', 'white'],
+    ['light walnut', 'natural-wood'],
+    ['walnut', 'dark-wood'],
+    ['dark ash', 'dark-wood'],
+    ['dark oak', 'dark-wood'],
+    ['dark brown', 'dark-wood'],
+    ['burlwood', 'dark-wood'],
+    ['brown', 'dark-wood'],
+    ['brass', 'brass-gold'],
+    ['gold', 'brass-gold'],
+    ['bronze', 'brass-gold'],
+    ['silver', 'silver-chrome'],
+    ['chrome', 'silver-chrome'],
+    ['nickel', 'silver-chrome'],
+    ['natural', 'natural-wood'],
+    ['oak', 'natural-wood'],
+    ['ash', 'natural-wood'],
+    ['birch', 'natural-wood'],
+    ['pine', 'natural-wood'],
+    ['wheat', 'natural-wood'],
+    ['light wood', 'natural-wood'],
+    ['lightwood', 'natural-wood'],
+    ['rattan', 'natural-wood'],
+    ['acacia', 'natural-wood'],
+    ['tan', 'natural-wood'],
+    ['gray-blue', 'colour'],
+    ['gray-green', 'colour'],
+    ['olive', 'colour'],
+    ['green', 'colour'],
+    ['red', 'colour'],
+    ['multicolored', 'colour'],
+  ] as const satisfies readonly (readonly [string, FinishFamily])[]
+).map(([keyword, family]) => [keyword, family, new RegExp(`\\b${keyword}\\b`)] as const);
+
+/**
+ * The family of a finish. A list of finishes (`brass, black, silver`, `Black/Brass`) counts
+ * as its first; anything not recognised (gray, acrylic, clear, blank) is `other`.
+ */
+export function finishFamily(finish: string): FinishFamily {
+  const first = (finish.split(/[,/&]/)[0] ?? '').trim().toLowerCase();
+  if (first === '') return 'other';
+  return FAMILY_KEYWORDS.find(([, , pattern]) => pattern.test(first))?.[1] ?? 'other';
+}
+
+// ── Ids, sizes and prices ─────────────────────────────────────────
+
+const tidy = (text: string): string => text.trim().replace(/\s+/g, ' ').toLowerCase();
+
+/** A row's stable id: its retailer, product, finish and size label, lower-cased, spaces collapsed, joined with `|`. */
+export function catalogId(row: Pick<CatalogFrame, 'retailer' | 'product' | 'finish' | 'sizeLabel'>): string {
+  return [row.retailer, row.product, row.finish, row.sizeLabel].map(tidy).join('|');
+}
+
+/** An outer size as a key with the short side first, in sixteenths: `144x176`. */
+export function sizeKey(w: Sx, h: Sx): string {
+  return `${Math.min(w, h)}x${Math.max(w, h)}`;
+}
+
+/** Dollars as whole cents. */
+export function toCents(dollars: number | null): number | null {
+  return dollars === null ? null : Math.round(dollars * 100);
+}
+
+/** Cents as a price: `$80`, `$63.50`, `$1,234`. */
+export function formatPrice(cents: number): string {
+  const whole = Math.floor(cents / 100);
+  const rest = cents - whole * 100;
+  const dollars = whole.toLocaleString('en-US');
+  return rest === 0 ? `$${dollars}` : `$${dollars}.${String(rest).padStart(2, '0')}`;
+}
+
+const artKey = (s: InchSize): string => `${Math.min(s.w, s.h)}x${Math.max(s.w, s.h)}`;
+
+// ── Entries and products ──────────────────────────────────────────
+
+export interface CatalogEntry {
+  readonly id: string;
+  readonly row: CatalogFrame;
+  readonly family: FinishFamily;
+  /** `catalogFrameItem`'s drawing, at the origin, as listed. */
+  readonly item: FrameItem;
+  /** `${retailer}\u0000${product}\u0000${finish}` */
+  readonly productKey: string;
+  /** `${retailer}\u0000${product}` */
+  readonly lineKey: string;
+  readonly priceCents: number | null;
+  readonly regPriceCents: number | null;
+  /** Art sizes it holds, short side first, in inches: `8x10`, `4.5x6.5`. */
+  readonly artSizes: readonly string[];
+}
+
+export interface CatalogProduct {
+  readonly key: string;
+  readonly retailer: string;
+  readonly product: string;
+  readonly finish: string;
+  readonly family: FinishFamily;
+  /** Smallest outer area first, then id. */
+  readonly entries: readonly CatalogEntry[];
+  readonly minPriceCents: number | null;
+  readonly maxPriceCents: number | null;
+}
+
+export interface Catalog {
+  /** File order, drawable rows only. */
+  readonly entries: readonly CatalogEntry[];
+  readonly byId: ReadonlyMap<string, CatalogEntry>;
+  /** In the order of each product's first row. */
+  readonly products: readonly CatalogProduct[];
+  readonly undrawn: readonly { readonly row: CatalogFrame; readonly reason: string }[];
+  /** First-appearance order. */
+  readonly retailers: readonly string[];
+  /** By area, then key. */
+  readonly artSizes: readonly string[];
+}
+
+const area = (e: CatalogEntry): number => e.item.rect.w * e.item.rect.h;
+
+function priceRange(entries: readonly CatalogEntry[]): { min: number | null; max: number | null } {
+  let min: number | null = null;
+  let max: number | null = null;
+  for (const e of entries) {
+    if (e.priceCents === null) continue;
+    if (min === null || e.priceCents < min) min = e.priceCents;
+    if (max === null || e.priceCents > max) max = e.priceCents;
+  }
+  return { min, max };
+}
+
+/** The catalogue of a list of rows. Throws `Duplicate catalogue id: <id>` when two rows share an id. */
+export function buildCatalog(rows: readonly CatalogFrame[]): Catalog {
+  const entries: CatalogEntry[] = [];
+  const undrawn: { row: CatalogFrame; reason: string }[] = [];
+  const byId = new Map<string, CatalogEntry>();
+  for (const row of rows) {
+    const drawing = catalogFrameItem(row);
+    if (!drawing.ok) {
+      undrawn.push({ row, reason: drawing.reason });
+      continue;
+    }
+    const id = catalogId(row);
+    if (byId.has(id)) throw new Error(`Duplicate catalogue id: ${id}`);
+    const artSizes = new Set<string>();
+    if (row.art !== null) artSizes.add(artKey(row.art));
+    const mat = parseSizePair(row.matText);
+    if (mat !== null) artSizes.add(artKey(mat));
+    const entry: CatalogEntry = {
+      id,
+      row,
+      family: finishFamily(row.finish),
+      item: drawing.item,
+      productKey: `${row.retailer}\u0000${row.product}\u0000${row.finish}`,
+      lineKey: `${row.retailer}\u0000${row.product}`,
+      priceCents: toCents(row.price),
+      regPriceCents: toCents(row.regPrice),
+      artSizes: [...artSizes],
+    };
+    byId.set(id, entry);
+    entries.push(entry);
+  }
+
+  const grouped = new Map<string, CatalogEntry[]>();
+  for (const e of entries) {
+    const list = grouped.get(e.productKey);
+    if (list === undefined) grouped.set(e.productKey, [e]);
+    else list.push(e);
+  }
+  const products = [...grouped].map(([key, list]): CatalogProduct => {
+    const sorted = [...list].sort((a, b) => area(a) - area(b) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    const first = sorted[0] as CatalogEntry;
+    const { min, max } = priceRange(sorted);
+    return {
+      key,
+      retailer: first.row.retailer,
+      product: first.row.product,
+      finish: first.row.finish,
+      family: first.family,
+      entries: sorted,
+      minPriceCents: min,
+      maxPriceCents: max,
+    };
+  });
+
+  const retailers = [...new Set(entries.map((e) => e.row.retailer))];
+  const artAreas = new Map<string, number>();
+  for (const e of entries)
+    for (const key of e.artSizes) {
+      const [short = 0, long = 0] = key.split('x').map(Number);
+      artAreas.set(key, short * long);
+    }
+  const artSizes = [...artAreas.keys()].sort((a, b) => (artAreas.get(a) ?? 0) - (artAreas.get(b) ?? 0) || (a < b ? -1 : a > b ? 1 : 0));
+
+  return { entries, byId, products, undrawn, retailers, artSizes };
+}
+
+/** The entries whose outer size is `key` (see `sizeKey`), in input order. */
+export function entriesOfSize(entries: readonly CatalogEntry[], key: string): CatalogEntry[] {
+  return entries.filter((e) => sizeKey(e.item.rect.w, e.item.rect.h) === key);
+}
+
+// ── Loading ───────────────────────────────────────────────────────
+
+let loading: Promise<Catalog> | null = null;
+
+/** The catalogue, fetched as its own chunk on first use and the same object after that. */
+export function loadCatalog(): Promise<Catalog> {
+  loading ??= import('./catalogData').then((m) => m.CATALOG);
+  return loading;
+}
+
+// ── Filter ────────────────────────────────────────────────────────
+
+export type SizeBand = 'small' | 'medium' | 'large';
+
+/** An outer long side under 14 inches is small. */
+export const SIZE_BAND_SMALL_BELOW = 224;
+/** An outer long side over 24 inches is large; in between is medium. */
+export const SIZE_BAND_LARGE_ABOVE = 384;
+
+export function sizeBand(w: Sx, h: Sx): SizeBand {
+  const long = Math.max(w, h);
+  return long < SIZE_BAND_SMALL_BELOW ? 'small' : long > SIZE_BAND_LARGE_ABOVE ? 'large' : 'medium';
+}
+
+export type ShapeFilter = 'any' | 'square' | 'rectangular';
+
+/** Every list is "any of"; an empty list means no limit. */
+export interface CatalogFilter {
+  readonly retailers: readonly string[];
+  readonly families: readonly FinishFamily[];
+  readonly sizeBands: readonly SizeBand[];
+  /** An art size key (`8x10`) the frame holds. */
+  readonly artSize: string | null;
+  readonly minPriceCents: number | null;
+  readonly maxPriceCents: number | null;
+  readonly onSale: boolean;
+  readonly shape: ShapeFilter;
+  readonly text: string;
+}
+
+export const EMPTY_FILTER: CatalogFilter = {
+  retailers: [],
+  families: [],
+  sizeBands: [],
+  artSize: null,
+  minPriceCents: null,
+  maxPriceCents: null,
+  onSale: false,
+  shape: 'any',
+  text: '',
+};
+
+/** Lower case, with `8 x 10` or `8×10` between digits written `8x10`. */
+const searchable = (text: string): string => text.toLowerCase().replace(/(?<=\d)\s*[x×]\s*(?=\d)/g, 'x');
+
+export function matchesFilter(entry: CatalogEntry, filter: CatalogFilter): boolean {
+  const { row, item } = entry;
+  if (filter.retailers.length > 0 && !filter.retailers.includes(row.retailer)) return false;
+  if (filter.families.length > 0 && !filter.families.includes(entry.family)) return false;
+  if (filter.sizeBands.length > 0 && !filter.sizeBands.includes(sizeBand(item.rect.w, item.rect.h))) return false;
+  if (filter.artSize !== null && !entry.artSizes.includes(filter.artSize)) return false;
+  if (filter.minPriceCents !== null || filter.maxPriceCents !== null) {
+    if (entry.priceCents === null) return false;
+    if (filter.minPriceCents !== null && entry.priceCents < filter.minPriceCents) return false;
+    if (filter.maxPriceCents !== null && entry.priceCents > filter.maxPriceCents) return false;
+  }
+  if (filter.onSale && entry.regPriceCents === null) return false;
+  if (filter.shape !== 'any' && (item.rect.w === item.rect.h) !== (filter.shape === 'square')) return false;
+  const query = searchable(filter.text).split(/\s+/).filter(Boolean);
+  if (query.length > 0) {
+    const haystack = searchable(`${row.retailer} ${row.product} ${row.finish} ${FINISH_FAMILY_NAMES[entry.family]} ${row.sizeLabel}`);
+    if (!query.every((token) => haystack.includes(token))) return false;
+  }
+  return true;
+}
+
+/** The entries that match, in file order. */
+export function applyFilter(catalog: Catalog, filter: CatalogFilter): CatalogEntry[] {
+  return catalog.entries.filter((e) => matchesFilter(e, filter));
+}
+
+/** The products with a matching entry, each holding only its matching entries (and their price range). */
+export function filteredProducts(catalog: Catalog, filter: CatalogFilter): CatalogProduct[] {
+  const out: CatalogProduct[] = [];
+  for (const product of catalog.products) {
+    const entries = product.entries.filter((e) => matchesFilter(e, filter));
+    if (entries.length === 0) continue;
+    const { min, max } = priceRange(entries);
+    out.push({ ...product, entries, minPriceCents: min, maxPriceCents: max });
+  }
+  return out;
+}
+
+const compare = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+
+/**
+ * Products already on the wall first, then those in a finish family already on it, then
+ * cheapest first (unpriced last), then by retailer, product and finish.
+ */
+export function sortProducts(
+  products: readonly CatalogProduct[],
+  onWall: { readonly productKeys: ReadonlySet<string>; readonly families: ReadonlySet<FinishFamily> },
+): CatalogProduct[] {
+  const rank = (p: CatalogProduct): number => (onWall.productKeys.has(p.key) ? 0 : onWall.families.has(p.family) ? 1 : 2);
+  return [...products].sort((a, b) => {
+    if (rank(a) !== rank(b)) return rank(a) - rank(b);
+    if (a.minPriceCents !== b.minPriceCents) {
+      if (a.minPriceCents === null) return 1;
+      if (b.minPriceCents === null) return -1;
+      return a.minPriceCents - b.minPriceCents;
+    }
+    return compare(a.retailer, b.retailer) || compare(a.product, b.product) || compare(a.finish, b.finish);
+  });
+}
+
+// ── Saying it ─────────────────────────────────────────────────────
+
+/** `A`, `A and B`, `A, B and C`. */
+function list(items: readonly string[]): string {
+  return items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
+}
+
+/** The filter in words, then how many products it leaves: `West Elm and CB2, black, under $80: 41 products`. */
+export function describeFilter(filter: CatalogFilter, productCount: number): string {
+  const parts: string[] = [];
+  if (filter.retailers.length > 0) parts.push(list(filter.retailers));
+  if (filter.families.length > 0) parts.push(list(filter.families.map((f) => FINISH_FAMILY_NAMES[f].toLowerCase())));
+  if (filter.sizeBands.length > 0) parts.push(list(filter.sizeBands));
+  if (filter.artSize !== null) parts.push(`for ${filter.artSize.replace('x', ' × ')} art`);
+  const { minPriceCents: min, maxPriceCents: max } = filter;
+  if (min !== null && max !== null) parts.push(`${formatPrice(min)} to ${formatPrice(max)}`);
+  else if (max !== null) parts.push(`under ${formatPrice(max)}`);
+  else if (min !== null) parts.push(`over ${formatPrice(min)}`);
+  if (filter.onSale) parts.push('on sale');
+  if (filter.shape !== 'any') parts.push(filter.shape);
+  const text = filter.text.trim();
+  if (text !== '') parts.push(`matching "${text}"`);
+  const count = `${productCount} ${productCount === 1 ? 'product' : 'products'}`;
+  return `${parts.length === 0 ? 'All frames' : parts.join(', ')}: ${count}`;
+}
