@@ -422,7 +422,9 @@ function realise(s: Setup, band: Band, w: number, x0: number, rng: Rng, span: bo
   const pickW = (o: readonly number[]): number => pickBy(o, (v) => preference(s, Math.max(v, h)) * single(v), rng);
   const options = slotWidths(s, h).filter((v) => v <= w);
   for (let attempt = 0; attempt < 4; attempt++) {
-    // A retry closes a little short, leaving slack to put odd sizes on the grid.
+    // A retry closes the row a little short, leaving slack to put odd sizes on the grid. The slots are laid
+    // over the length they closed to, centred in `w`, so no gap stretches past STRETCH_MAX. Each slot's own
+    // stack still closes to the band's full height `h` (a single cell of height h can close nothing shorter).
     const short = attempt * 2 * q;
     let rest: readonly number[] = [];
     if (forced.length === 0 || w > F) {
@@ -437,7 +439,7 @@ function realise(s: Setup, band: Band, w: number, x0: number, rng: Rng, span: bo
     type Slot = { readonly frame: FillFrame } | { readonly w: number };
     const slots = fromMiddle<Slot>([...forced.map((frame) => ({ frame })), ...rest.map((v) => ({ w: v }))]);
     const widthOf = (sl: Slot): number => ('frame' in sl ? sl.frame.w : sl.w);
-    const xs = layoutStack(slots.map(widthOf), x0, w, gap, q);
+    const xs = layoutStack(slots.map(widthOf), x0 + short / 2, w - short, gap, q);
     if (xs.length === 0) continue;
     const cells: Cell[] = [];
     let closed = true;
@@ -449,7 +451,7 @@ function realise(s: Setup, band: Band, w: number, x0: number, rng: Rng, span: bo
         continue;
       }
       const tall = (v: number): number => (v === h ? (span ? 1 : 3) : 1);
-      const st = closeStack(sideOptions(s.req.menu, sl.w), gap, h - short, STRETCH_MAX, (o) => pickBy(o, (v) => preference(s, Math.max(v, sl.w)) * tall(v), rng));
+      const st = closeStack(sideOptions(s.req.menu, sl.w), gap, h, STRETCH_MAX, (o) => pickBy(o, (v) => preference(s, Math.max(v, sl.w)) * tall(v), rng));
       // The largest cell nearest the anchor line.
       const below = band.y + h / 2 < s.anchorY;
       const stack = st === null ? [] : [...st.cells].sort((a, b) => (below ? a - b : b - a));
