@@ -1,28 +1,32 @@
 import { FILL_FLOOR_DEFAULT, type FillLook, type SizePreference } from '@salon/layout';
-import { ChevronDown, ChevronRight } from 'lucide-react';
+import { Check } from 'lucide-react';
+import { ToggleGroup as ToggleGroupPrimitive } from 'radix-ui';
 import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
+import { artTint } from '../canvas/items/artTint';
+import { canvasTheme } from '../canvas/theme';
 import { areaOf, itemsInArea, layoutAreas } from '../doc/areas';
-import { applyFilter, describeFilter, filteredProducts, FINISH_FAMILIES, FINISH_FAMILY_NAMES, type FinishFamily } from '../doc/catalog';
+import { applyFilter, FINISH_FAMILIES, FINISH_FAMILY_NAMES, type FinishFamily } from '../doc/catalog';
 import { formatDocLength, formatDocSize } from '../doc/display';
+import { resolveColor } from '../doc/framing';
 import { chooseFillFamily, hangsOnWall } from '../doc/fillMenu';
 import { describeFillAnswers } from '../doc/fillMessages';
 import { itemList, itemName } from '../doc/items';
 import { DEFAULT_FILL_ANSWERS, fillGap, fillPlan, type FillAmount, type FillAnswers, type FillContents, type FillDensity, type FillScope } from '../doc/toFillRequest';
-import type { WallDoc } from '../doc/types';
-import { CatalogFilters } from '../panels/library/CatalogFilters';
-import { CheckField } from '../panels/inspector/fields';
+import type { FrameItem, WallDoc } from '../doc/types';
 import { FIELD_LABEL } from '../panels/inspector/LengthField';
 import { setOwned } from '../store/actions/items';
 import { readFillPrefs, writeFillPrefs } from '../store/fillPrefs';
 import { docStore, useDocStore } from '../store/useDocStore';
 import { uiStore, useUiStore } from '../store/useUiStore';
 import { SECTION_TITLE } from '../ui/headings';
+import { PieceThumb } from '../ui/PieceThumb';
 import { Segmented, SegmentedItem } from '../ui/Segmented';
 import { CHOSEN } from '../ui/states';
+import { ContentsArt, DensityArt, LookArt, SizeArt } from './fillIllustrations';
 import { fillSession } from './fillSession';
 import { safeLocalStorage } from './platform';
 import { useCatalogStatus } from './useCatalog';
@@ -68,9 +72,9 @@ export function openFillSetup(scope: FillScope): void {
 // ── The answers ───────────────────────────────────────────────────
 
 /** "Mostly smaller" is not offered: its fills read as rows of tiny frames. A stored 'smaller' shows (and fills) as medium. */
-const SIZES: ReadonlyArray<{ value: SizePreference; text: string }> = [
-  { value: 'medium', text: 'Mostly medium' },
-  { value: 'larger', text: 'Mostly larger' },
+const SIZES: ReadonlyArray<{ value: SizePreference; text: string; about: string }> = [
+  { value: 'medium', text: 'Mostly medium', about: 'More frames, each a modest size.' },
+  { value: 'larger', text: 'Mostly larger', about: 'Fewer frames, with a few big statement pieces.' },
 ];
 /** The looks, most regular first, each with the line shown under the track while it is chosen. */
 const LOOKS: ReadonlyArray<{ value: FillLook; text: string; about: string }> = [
@@ -159,7 +163,7 @@ function removalSentence(removed: number): string {
 /** The frames the checklist lists: every frame on the wall, or in the area. */
 function framesIn(doc: WallDoc, scope: FillScope) {
   const ids = scope.kind === 'area' ? new Set<string>(itemsInArea(doc, scope.id)) : null;
-  return itemList(doc).filter((item) => item.type === 'frame' && (ids === null || ids.has(item.id)));
+  return itemList(doc).filter((item): item is FrameItem => item.type === 'frame' && (ids === null || ids.has(item.id)));
 }
 
 // ── The dialog ────────────────────────────────────────────────────
@@ -167,8 +171,7 @@ function framesIn(doc: WallDoc, scope: FillScope) {
 /**
  * "Fill the wall", as a wizard of four short steps: what you have (the frames on the wall to
  * tick as already owned, and whether the layout stays), what goes on the wall (photographs or
- * artwork, and canvases, mirrors and objects), the frames (their colours, the pool the fill
- * draws from, a budget), and the arrangement (size, look, density, how far down). Every step
+ * artwork, and canvases, mirrors and objects), the frames (their colours and a budget), and the arrangement (size, look, density, how far down). Every step
  * has an answer already, so any step can be gone to at any time and "Fill" on the last one
  * always works. Ticking a frame marks it at once (its own undo step, as in the inspector); the
  * other answers are kept only when "Fill" is pressed.
@@ -196,7 +199,7 @@ export function FillSetupDialog({ selfMounted = false }: { selfMounted?: boolean
     >
       <DialogContent
         data-testid="fill-setup"
-        className="max-h-[min(44rem,calc(100dvh-2rem))] grid-rows-[auto_minmax(0,1fr)_auto] sm:max-w-xl"
+        className="max-h-[min(48rem,calc(100dvh-2rem))] grid-rows-[auto_minmax(0,1fr)_auto] sm:max-w-2xl"
         onOpenAutoFocus={() => {
           opener.current = document.activeElement;
         }}
@@ -249,6 +252,122 @@ function OneOf<T extends string>({ label, value, options, onChange }: { label: s
   );
 }
 
+/**
+ * A one-of-several answer as a row of cards, each with a drawing of what it does: a radio
+ * group (arrow keys move between cards). Two to a row, a card puts its drawing beside its
+ * words; more, over them. The card's name is its title alone; its line of
+ * help, when it has one, is its description.
+ */
+function ChoiceCards<T extends string>({
+  label,
+  value,
+  options,
+  art,
+  columns,
+  onChange,
+}: {
+  label: string;
+  value: T;
+  options: ReadonlyArray<{ value: T; text: string; about?: string }>;
+  art: (value: T) => ReactNode;
+  columns: 2 | 3 | 5;
+  onChange: (value: T) => void;
+}) {
+  const ids = useId();
+  return (
+    <ToggleGroupPrimitive.Root
+      type="single"
+      aria-label={label}
+      value={value}
+      // Radix reports '' when the pressed card is pressed again.
+      onValueChange={(next) => {
+        const option = options.find((o) => o.value === next);
+        if (option !== undefined) onChange(option.value);
+      }}
+      className={`grid gap-2 ${CARD_COLUMNS[columns]}`}
+    >
+      {options.map((o) => {
+        const on = o.value === value;
+        return (
+          <ToggleGroupPrimitive.Item
+            key={o.value}
+            value={o.value}
+            aria-label={o.text}
+            aria-describedby={o.about === undefined ? undefined : `${ids}-${o.value}`}
+            className={`flex min-w-0 rounded-lg border p-1.5 text-left ${columns === 2 ? 'flex-row items-center gap-3' : 'flex-col items-stretch gap-1.5'} outline-none transition-colors focus-visible:ring-3 focus-visible:ring-ring/70 ${on ? `${CHOSEN} text-foreground` : 'border-input text-muted-foreground hover:border-foreground/30 hover:text-foreground'}`}
+          >
+            {columns === 2 ? <span className="w-28 shrink-0">{art(o.value)}</span> : art(o.value)}
+            <span className="flex min-w-0 flex-col gap-0.5 px-0.5 pb-0.5">
+              <span className={`text-[13px] leading-tight text-foreground ${on ? 'font-medium' : ''}`}>{o.text}</span>
+              {o.about !== undefined && (
+                <span id={`${ids}-${o.value}`} className="text-[11.5px] leading-snug text-muted-foreground">
+                  {o.about}
+                </span>
+              )}
+            </span>
+          </ToggleGroupPrimitive.Item>
+        );
+      })}
+    </ToggleGroupPrimitive.Root>
+  );
+}
+const CARD_COLUMNS = { 2: 'grid-cols-2', 3: 'grid-cols-3', 5: 'grid-cols-5' } as const;
+
+/** The largest a frame's thumbnail is drawn on its card, along its longer side. */
+const OWNED_THUMB_PX = 36;
+/** And the smallest. */
+const OWNED_THUMB_MIN_PX = 14;
+
+/**
+ * The frames to tick as already yours: a card for each, the frame drawn as it looks on the
+ * wall (to one scale for the cards, by the square root of its share of the largest, so small
+ * ones still show their mat), its name and size, and a tick when it is yours. Ticking marks it
+ * at once, its own undo step, as in the inspector.
+ */
+function OwnedFrames({ frames, unit }: { frames: readonly FrameItem[]; unit: WallDoc['displayUnit'] }) {
+  const largest = Math.max(...frames.map((f) => Math.max(f.rect.w, f.rect.h)));
+  return (
+    <div data-part="owned-list" className="-mx-0.5 grid max-h-64 grid-cols-2 gap-1.5 overflow-y-auto px-0.5 py-0.5 sm:grid-cols-3">
+      {frames.map((item) => {
+        const on = item.owned === true;
+        const longer = Math.max(item.rect.w, item.rect.h);
+        const long = Math.min(OWNED_THUMB_PX, Math.max(OWNED_THUMB_MIN_PX, Math.round(Math.sqrt(longer / largest) * OWNED_THUMB_PX)));
+        const short = Math.max(4, Math.round((Math.min(item.rect.w, item.rect.h) / longer) * long));
+        const size = item.rect.w >= item.rect.h ? { w: long, h: short } : { w: short, h: long };
+        // The same tint as the frame's opening on the wall; with no mat, the picture fills the frame.
+        const art = artTint(item.id, canvasTheme.artTints);
+        const name = itemName(item);
+        const dims = formatDocSize(item.rect.w, item.rect.h, unit);
+        return (
+          <button
+            key={item.id}
+            type="button"
+            role="checkbox"
+            aria-checked={on}
+            aria-label={`${name} · ${dims}`}
+            className={`relative flex min-w-0 items-center gap-2.5 rounded-lg border py-2 pr-7 pl-2 text-left outline-none transition-colors focus-visible:ring-3 focus-visible:ring-ring/70 ${on ? CHOSEN : 'border-input hover:border-foreground/30'}`}
+            onClick={() => setOwned(docStore, [item.id], !on)}
+          >
+            <span aria-hidden className="flex size-10 shrink-0 items-center justify-center rounded-md bg-muted/60">
+              <PieceThumb w={size.w} h={size.h} look={{ kind: 'frame', frame: resolveColor(item.frameColor), mat: item.mat !== null ? resolveColor(item.mat.color) : art, art }} />
+            </span>
+            <span className="flex min-w-0 flex-col">
+              <span className="truncate text-[13px] text-foreground">{name}</span>
+              <span className="truncate text-[11.5px] text-muted-foreground tabular-nums">{dims}</span>
+            </span>
+            <span
+              aria-hidden
+              className={`absolute top-1.5 right-1.5 flex size-4 items-center justify-center rounded-full border ${on ? 'border-foreground bg-foreground text-background' : 'border-input bg-background'}`}
+            >
+              {on && <Check className="size-3" strokeWidth={3} />}
+            </span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 /** How much of one kind of piece: its name beside the track. */
 function AmountRow({ label, value, onChange }: { label: string; value: FillAmount; onChange: (value: FillAmount) => void }) {
   return (
@@ -281,7 +400,6 @@ function FillSetupBody({ scope }: { scope: FillScope }) {
   /** The colours ticked, in the order they were ticked; null until one is touched on a wall with no answers yet, which shows the colour Salon would choose. */
   const [picked, setPicked] = useState<readonly FinishFamily[] | null>(() => stored?.answers.families ?? null);
   const [budget, setBudget] = useState(() => budgetText(answers.budgetCents));
-  const [filtersOpen, setFiltersOpen] = useState(false);
   const [step, setStep] = useState(0);
   const heading = useRef<HTMLHeadingElement>(null);
   const budgetBox = useRef<HTMLInputElement>(null);
@@ -378,16 +496,10 @@ function FillSetupBody({ scope }: { scope: FillScope }) {
               {frames.length === 0 ? (
                 <Help>There are no frames here yet.</Help>
               ) : (
-                <div data-part="owned-list" className="flex max-h-56 flex-col gap-1.5 overflow-y-auto rounded-lg border border-input px-2.5 py-2">
-                  {frames.map((item) => (
-                    <CheckField
-                      key={item.id}
-                      label={`${itemName(item)} · ${formatDocSize(item.rect.w, item.rect.h, unit)}`}
-                      checked={item.owned === true}
-                      onChange={(on) => setOwned(docStore, [item.id], on)}
-                    />
-                  ))}
-                </div>
+                <>
+                  <OwnedFrames frames={frames} unit={unit} />
+                  <Help>{`${frames.filter((f) => f.owned === true).length} of ${frames.length} marked as yours. Salon keeps these and buys nothing for them.`}</Help>
+                </>
               )}
             </Question>
 
@@ -411,7 +523,14 @@ function FillSetupBody({ scope }: { scope: FillScope }) {
         {step === 1 && (
           <>
             <Question id={`${ids}-contents`} title="Photographs or artwork">
-              <OneOf label="Photographs or artwork" value={answers.contents} options={CONTENTS} onChange={(contents) => set({ contents })} />
+              <ChoiceCards
+                label="Photographs or artwork"
+                value={answers.contents}
+                options={CONTENTS.map(({ value, text }) => ({ value, text }))}
+                art={(v) => <ContentsArt value={v} />}
+                columns={5}
+                onChange={(contents) => set({ contents })}
+              />
               <Help data-testid="fill-contents-about" aria-live="polite">
                 {CONTENTS.find((c) => c.value === answers.contents)?.about}
               </Help>
@@ -469,40 +588,14 @@ function FillSetupBody({ scope }: { scope: FillScope }) {
               </Help>
             </Question>
 
-            <Question id={`${ids}-pool`} title="Frames to choose from">
-              <Help data-testid="fill-pool">
-                {catalog !== null
-                  ? describeFilter(filter, filteredProducts(catalog, filter).length)
-                  : catalogStatus === 'failed'
-                    ? 'The frame list did not load.'
-                    : 'Loading the frame list…'}
-              </Help>
-              {catalogStatus === 'failed' && (
-                <Button variant="outline" size="sm" className="self-start" onClick={retry}>
+            {catalogStatus === 'failed' && (
+              <div className="flex items-center gap-2">
+                <Help data-testid="fill-catalog-failed">The frame list did not load, so the colours cannot be checked.</Help>
+                <Button variant="outline" size="xs" onClick={retry}>
                   Try again
                 </Button>
-              )}
-              {catalog !== null && (
-                <>
-                  <Button
-                    variant="ghost"
-                    size="xs"
-                    className="-ml-2 self-start"
-                    aria-expanded={filtersOpen}
-                    aria-controls={`${ids}-filters`}
-                    onClick={() => setFiltersOpen((o) => !o)}
-                  >
-                    {filtersOpen ? <ChevronDown data-icon="inline-start" /> : <ChevronRight data-icon="inline-start" />}
-                    Edit filters
-                  </Button>
-                  {filtersOpen && (
-                    <div id={`${ids}-filters`} className="rounded-lg border border-input p-3">
-                      <CatalogFilters catalog={catalog} idPrefix="fill" />
-                    </div>
-                  )}
-                </>
-              )}
-            </Question>
+              </div>
+            )}
 
             <div className="flex flex-col gap-1">
               <label htmlFor={`${ids}-budget`} className={FIELD_LABEL}>
@@ -537,20 +630,17 @@ function FillSetupBody({ scope }: { scope: FillScope }) {
         {step === 3 && (
           <>
             <Question id={`${ids}-size`} title="Frame size">
-              <OneOf label="Frame size" value={answers.sizePreference} options={SIZES} onChange={(sizePreference) => set({ sizePreference })} />
+              <ChoiceCards label="Frame size" value={answers.sizePreference} options={SIZES} art={(v) => <SizeArt value={v} />} columns={2} onChange={(sizePreference) => set({ sizePreference })} />
             </Question>
 
             <Question id={`${ids}-look`} title="Look">
-              <OneOf label="Look" value={answers.look} options={LOOKS} onChange={(look) => set({ look })} />
-              <Help data-testid="fill-look-about" aria-live="polite">
-                {LOOKS.find((l) => l.value === answers.look)?.about}
-              </Help>
+              <ChoiceCards label="Look" value={answers.look} options={LOOKS} art={(v) => <LookArt value={v} />} columns={3} onChange={(look) => set({ look })} />
             </Question>
 
             <Question id={`${ids}-density`} title="Density">
-              <OneOf label="Density" value={answers.density} options={DENSITIES} onChange={(density) => set({ density })} />
+              <ChoiceCards label="Density" value={answers.density} options={DENSITIES} art={(v) => <DensityArt value={v} />} columns={3} onChange={(density) => set({ density })} />
               <Help data-testid="fill-density-about" aria-live="polite">
-                {`${DENSITIES.find((d) => d.value === answers.density)?.about} Frames hang at least ${formatDocLength(fillGap(wallGap, answers.density), unit)} apart, and the fill adds as many as fit.`}
+                {`Frames hang at least ${formatDocLength(fillGap(wallGap, answers.density), unit)} apart, and the fill adds as many as fit.`}
               </Help>
             </Question>
 
