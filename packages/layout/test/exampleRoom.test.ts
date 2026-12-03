@@ -3,7 +3,8 @@
  * default room, its two layout areas and the locked TV, Salon, four mixes per frame count (the fixed one and
  * three random ones), every layout of each area's pool measured (metrics.ts). Later tasks tighten the bounds
  * below as the engine improves; these are the numbers on the engine after Task 6 (the score's `lines` credits lines that
- * run through and counts an accidental bottom run against all its frames; centre lines count as aligned in placement;
+ * run through and counts an accidental bottom run, along the bottom only, against all its frames; centre lines within
+ * a quantum count as aligned in placement;
  * bottom and top shelf credits go only to pieces of the most common height). After Task 5 (clusters grow from a focal
  * frame on the centerline, more reluctantly downward; no low-start variants; the clean-up passes charge for low frames;
  * the focal frame starts clear of small fixtures; up to two re-packs) the table read, 12/18/24 (re-measured in Task 6:
@@ -30,18 +31,18 @@
  * Part 1 "Centre" of the plan (it counts the TV); the with-TV numbers are printed as well, and no assertion uses them:
  *
  *   frames                                   12       18       24
- *   mean frames centred below 40"           0.93     2.04     5.16
+ *   mean frames centred below 40"           0.93     1.99     5.10
  *   layouts with none below 40"             0.51     0.14     0.01
- *   layouts with an accidental bottom run   0.08     0.10     0.11
- *   mean frames cut off from their cluster  0.02     0.39     0.67    (max 1 / 3 / 5)
+ *   layouts with an accidental bottom run   0.08     0.11     0.08
+ *   mean frames cut off from their cluster  0.02     0.39     0.63    (max 1 / 3 / 5)
  *   lowest bottom, fixed mix                17"      13"      11"
  *   structure at seed 0                     0.46     0.35     0.28
  *   banded share of the pool   doors / TV   0.06/0.63  0/0.15   0/0.38
  *   centre of frames within 1" doors / TV   0.59/0.47   0.59/0.35 0.61/0.02
- *   centre of frames within 3" doors / TV   0.73/0.56   0.85/0.65 0.67/0.44
+ *   centre of frames within 3" doors / TV   0.73/0.56   0.85/0.67 0.67/0.42
  *   (with the TV counted, reported only)
  *   centre within 1"           doors / TV   0.59/0.02   0.59/0    0.61/0.02
- *   centre within 3"           doors / TV   0.73/0.05   0.85/0.04 0.67/0.10
+ *   centre within 3"           doors / TV   0.73/0.05   0.85/0.10 0.67/0.10
  *   distinct layouts (smallest over mixes)  8 / 4     6 / 3    3 / 1   (doors / TV; pool sizes are the same)
  *
  * Need against clear wall at or above 34" (centreline - 24"), square inches, "need" being the frames with
@@ -59,6 +60,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { sx } from '@salon/geometry';
 import { distribute, distributeAreas, validatePlacements, type LayoutItem, type Placement } from '../src';
 import { separation, type Box } from '../src/salon/box';
+import { lines } from '../src/salon/shape';
 import { haloArea } from '../src/salon/targets';
 import { coveredArea, keepOuts } from '../src/areas/room';
 import {
@@ -368,6 +370,19 @@ describe.each([12, 18, 24] as const)('example room, %i frames', (n) => {
     }
   });
 
+  it.skipIf(n === 12)('scores the lines of every layout as it scores the layout mirrored left to right', () => {
+    // An accident is only along the bottom: nothing in `lines` may tell left from right.
+    for (const runs of runsPerMix) {
+      for (const run of runs) {
+        for (const layout of run.pool.layouts) {
+          const frames = boxesOf(layout);
+          const mirrored = frames.map((f) => ({ ...f, x: -f.x - f.w }));
+          expect(lines(mirrored, run.env.gap, run.env.q)).toBe(lines(frames, run.env.gap, run.env.q));
+        }
+      }
+    }
+  });
+
   it('prints the baseline and stays within its loose bounds', { timeout: 300_000 }, () => {
     const s = summarise(runsPerMix);
     const lines = [`example room, ${n} frames (fixed mix + 3 random mixes${failed.length === 0 ? '' : `; the app cannot arrange mix ${failed.join(', ')}, left out`})`, formatSummary(s)];
@@ -396,11 +411,11 @@ describe.each([12, 18, 24] as const)('example room, %i frames', (n) => {
     // rest; Task 13 pins 0.9.
     if (n === 12) expect(s.shareNoLow).toBeGreaterThanOrEqual(0.5);
     // Task 6: lines that run through, not accidental ones. The brief's target is at most 0.10 of wall layouts with an
-    // accidental bottom run at every frame count; these are the ceilings measured after Task 6, rounded up (0.08, 0.10
-    // and 0.11; they were 0.11, 0.13 and 0.24). Task 8 (banded share: lined layouts in every pool; the runs left are
+    // accidental bottom run at every frame count; these are the ceilings measured after Task 6, rounded up (0.08, 0.11
+    // and 0.08; they were 0.11, 0.13 and 0.24). Task 8 (banded share: lined layouts in every pool; the runs left are
     // greedy top rows of small frames resting on the base, and at 24 banded blocks standing on the TV's bottom line)
     // owns the rest.
-    expect(s.accidentalShare).toBeLessThanOrEqual({ 12: 0.1, 18: 0.15, 24: 0.15 }[n]);
+    expect(s.accidentalShare).toBeLessThanOrEqual({ 12: 0.1, 18: 0.15, 24: 0.1 }[n]);
     expect(s.meanCutOff).toBeLessThanOrEqual({ 12: 6, 18: 8, 24: 10 }[n]);
     expect(Object.values(s.poolSize).every((p) => p >= 1)).toBe(true);
     // Layouts are measured on the boxes the pool holds.

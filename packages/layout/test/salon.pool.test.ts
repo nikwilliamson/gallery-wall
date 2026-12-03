@@ -23,7 +23,8 @@ describe('buildPool', () => {
     const ranks = pool.layouts.map((l) => l.rank);
     expect(ranks).toEqual([...ranks].sort((a, b) => b - a));
     for (const l of pool.layouts) expect(l.rank).toBe(l.score.total * (l.banded ? 1 : GREEDY_HANDICAP));
-    expect(pool.layouts[0]!.banded).toBe(true);
+    // On the narrow wall a greedy layout ranks first since Task 6 (salon.walls GREEDY_LEADS).
+    expect(pool.layouts[0]!.banded).toBe(fixture !== salonNarrow);
     expect(new Set(pool.layouts.map((l) => l.key)).size).toBe(pool.layouts.length);
     for (const l of pool.layouts) {
       expect(l.frames).toHaveLength(fixture.items.length);

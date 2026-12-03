@@ -172,6 +172,16 @@ describe('lines', () => {
     expect(lines([base, ...hung], 32, 2)).toBe(4 / 7);
   });
 
+  it('has accidents only along the bottom: a mixed-width column flush left scores as its mirror, flush right', () => {
+    // Three widths stacked on one left edge, 544 of the cluster's 900 high, and a tall frame beside them.
+    const left = [b(0, 0, 160, 160), b(0, 192, 100, 160), b(0, 384, 200, 160), b(232, 0, 160, 900)];
+    const mirrored = left.map((f) => b(392 - f.x - f.w, f.y, f.w, f.h));
+    // Across: the first frame and the tall one share the bottom edge (1 each), the third shares nothing; up and down
+    // the column's shared edge is the cluster's outer edge, 1 each (as an accident it scored -1 each, and 0 in all).
+    expect(lines(left, 32, 2)).toBe(5 / 6);
+    expect(lines(mirrored, 32, 2)).toBe(lines(left, 32, 2));
+  });
+
   it('puts edges within a quantum on one line', () => {
     expect(lines([b(0, 0, 160, 160), b(192, 2, 160, 160), b(384, 0, 160, 160)], 32, 2)).toBe(1);
     expect(lines([b(0, 0, 160, 160), b(192, 4, 160, 160)], 32, 2)).toBe(0);

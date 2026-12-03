@@ -236,8 +236,9 @@ export function place(board: Board, piece: Piece, x: number, y: number): void {
  * A neighbour "touches" when it faces the piece at its required distance, or
  * within a quantum more (for gaps that are not on the grid). An edge is
  * "aligned" when it continues a touching neighbour's edge line; where neither
- * edge across that side does, a centre line that continues the neighbour's
- * counts as one (the centerpiece's lines within a quantum). The loop over
+ * edge across that side does, a centre line within a quantum of the
+ * neighbour's counts as one, the same tolerance shape.ts `lines` gives centres
+ * (the centerpiece's edges too are within a quantum). The loop over
  * the placed pieces is the hottest code in Salon, hence the local variables.
  */
 export function probe(board: Board, x: number, y: number, w: number, h: number, skip: number): boolean {
@@ -268,18 +269,20 @@ export function probe(board: Board, x: number, y: number, w: number, h: number, 
       if (p.x > x) rightSide += length;
       else left += length;
       const lines = (Math.abs(y - p.y) < q ? 1 : 0) + (Math.abs(y1 - top(p)) < q ? 1 : 0);
-      aligned += lines > 0 ? lines : Math.abs(2 * y + h - 2 * p.y - p.h) < 2 * q ? 1 : 0;
+      aligned += lines > 0 ? lines : Math.abs(2 * y + h - 2 * p.y - p.h) <= 2 * q ? 1 : 0;
     } else if (gx < 0 && gy < c.need + q) {
       const length = Math.min(x1, right(p)) - Math.max(x, p.x);
       if (p.y > y) topSide += length;
       else bottom += length;
       const lines = (Math.abs(x - p.x) < q ? 1 : 0) + (Math.abs(x1 - right(p)) < q ? 1 : 0);
-      aligned += lines > 0 ? lines : Math.abs(2 * x + w - 2 * p.x - p.w) < 2 * q ? 1 : 0;
+      aligned += lines > 0 ? lines : Math.abs(2 * x + w - 2 * p.x - p.w) <= 2 * q ? 1 : 0;
     }
   }
 
   const { placed } = board;
   const near = gap + q;
+  // Centres within a quantum of each other are level, as in shape.ts `lines` (twice the centre, so twice the quantum).
+  const q2 = 2 * q;
   const focalFirst = board.focalFirst && skip !== 0;
   for (let i = 0; i < placed.length; i++) {
     if (i === skip) continue;
@@ -296,7 +299,7 @@ export function probe(board: Board, x: number, y: number, w: number, h: number, 
       else left += length;
       if (y === p.y) aligned++;
       if (y1 === py1) aligned++;
-      else if (y !== p.y && 2 * y + h === p.y + py1) aligned++;
+      else if (y !== p.y && Math.abs(2 * y + h - p.y - py1) <= q2) aligned++;
       if (i === 0 && focalFirst) focal = sharedLines(p, x, y, w, h, true);
     } else if (gx < 0 && gy < near) {
       const length = Math.min(x1, px1) - Math.max(x, p.x);
@@ -304,7 +307,7 @@ export function probe(board: Board, x: number, y: number, w: number, h: number, 
       else bottom += length;
       if (x === p.x) aligned++;
       if (x1 === px1) aligned++;
-      else if (x !== p.x && 2 * x + w === p.x + px1) aligned++;
+      else if (x !== p.x && Math.abs(2 * x + w - p.x - px1) <= q2) aligned++;
       if (i === 0 && focalFirst) focal = sharedLines(p, x, y, w, h, false);
     }
   }

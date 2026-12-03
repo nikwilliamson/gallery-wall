@@ -150,13 +150,26 @@ describe.each(walls)('%s: contract, seeds 0-15', (_name, fixture) => {
  * Walls whose best-ranked layout is not banded. On the switch wall the banded clusters are slid straight up or down off
  * the switch and so sit off the line, and since Task 3 a greedy cluster round the switch, on the line, ranks first. It
  * must still not be banded, like LOOSE_SEEDS: the list may only shrink. Task 8 (sideways slides) restores it.
- *
- * The same walls are excused the S1b-8 fill floor below, strictly. Since Task 6 (lines) the switch wall's seed 0 is
- * again the greedy cluster Task 5 first listed there: the 16x20 on the line just above the switch, looser on the right
- * (fill 0.773 against 0.80; it differs from Task 5's only in a 5x7 and a 7x5 trading places and the 10x8 moved over).
- * Task 8 owns it.
  */
 const GREEDY_FIRST: readonly string[] = ['Salon: switch mid-wall'];
+
+/**
+ * Walls whose best-ranked layout is greedy because it scores higher, with the banded layouts still in the top five (two
+ * or more), unlike GREEDY_FIRST. On the narrow wall the score's `lines` (Task 6) credits the greedy clusters' columns:
+ * in the app's (canonical) order the best layout has been greedy since Task 6 (a centred 16x20 flanked by columns,
+ * fill 0.93); in this fixture order it is since `lines` stopped counting a left edge shared down a column as an accident
+ * (a 7x5 and two 11x14s flush left, fill 0.87). Strict like the others: the list may only shrink.
+ */
+const GREEDY_LEADS: readonly string[] = ['Salon: narrow wall'];
+
+/**
+ * Walls whose seed 0 misses its S1b-8 fill floor, with the fill it must still reach. Since Task 6 (lines) the switch
+ * wall's seed 0 is again the greedy cluster Task 5 first listed there: the 16x20 on the line just above the switch,
+ * looser on the right (fill 0.773 against 0.80; it differs from Task 5's only in a 5x7 and a 7x5 trading places and the
+ * 10x8 moved over). Strict like LOOSE_SEEDS: an entry must still miss its floor, and the list may only shrink. The
+ * lower bound (measured, rounded down) keeps the fill from collapsing unnoticed. Task 8 owns it.
+ */
+const FILL_SHORT: Readonly<Record<string, number>> = { 'Salon: switch mid-wall': 0.75 };
 
 describe('S1b-8: the best-ranked layout is compact, per wall', () => {
   // Measured fill of seed 0, less a small margin. A drop below the floor means the packing got looser.
@@ -174,8 +187,10 @@ describe('S1b-8: the best-ranked layout is compact, per wall', () => {
   ];
   it.each(floors.map(([f, floor]) => [f.name, f, floor] as const))('%s', (_name, fixture, floor) => {
     const fill = score(fixture, 0).fill;
-    // A GREEDY_FIRST wall must still miss its floor: the exception may only shrink.
-    expect(fill >= floor, `fill ${fill}`).toBe(!GREEDY_FIRST.includes(fixture.name));
+    const short = FILL_SHORT[fixture.name];
+    // A FILL_SHORT wall must still miss its floor (the exception may only shrink), and not fall below its lower bound.
+    expect(fill >= floor, `fill ${fill}`).toBe(short === undefined);
+    if (short !== undefined) expect(fill).toBeGreaterThanOrEqual(short);
   });
 });
 
@@ -314,7 +329,7 @@ describe('salon-r3: the banded layouts lead, and the gap stays uniform', () => {
   it.each(walls)('%s: the best-ranked layout is banded and every frame of the top five has a neighbour at exactly the gap', (_name, fixture) => {
     const { env, plan } = planOf(fixture);
     const pool = buildPool(env, plan, fixture.items).layouts;
-    expect(pool[0]!.banded).toBe(!GREEDY_FIRST.includes(fixture.name));
+    expect(pool[0]!.banded).toBe(!GREEDY_FIRST.includes(fixture.name) && !GREEDY_LEADS.includes(fixture.name));
     // At least two of the top five everywhere (the narrow wall has two; the others three to five).
     // (On a GREEDY_FIRST wall the banded layouts have dropped out of the top five as well: none there today.)
     const banded = pool.slice(0, 5).filter((l) => l.banded).length;

@@ -266,9 +266,15 @@ describe('probe', () => {
     // A 160 x 160 piece beside the 160 x 320 one, centres level.
     expect(probe(board, 392, 280, 160, 160, -1)).toBe(true);
     expect(board.aligned).toBe(1);
-    // Off by a quantum: not level.
+    // Centres a quantum apart are level (as in shape.ts `lines`); two quanta apart they are not.
     expect(probe(board, 392, 282, 160, 160, -1)).toBe(true);
+    expect(board.aligned).toBe(1);
+    expect(probe(board, 392, 284, 160, 160, -1)).toBe(true);
     expect(board.aligned).toBe(0);
+    // Heights an odd number of quanta apart (162 beside 320) can never have centres exactly level on the grid; a
+    // quantum off is level.
+    expect(probe(board, 392, 278, 160, 162, -1)).toBe(true);
+    expect(board.aligned).toBe(1);
     // Stacked on the 320 x 160 one, centred on it.
     expect(probe(board, 680, 792, 160, 160, -1)).toBe(true);
     expect(board.aligned).toBe(1);
@@ -282,12 +288,14 @@ describe('probe', () => {
     const tvEnv = envOf([tv], SQUARE, { anchorY: 50 * IN });
     const frames = [item('a', 160, 160)];
     const board = createBoard(tvEnv, choosePlan(tvEnv, frames), variantOf(frames.map(pieceOf), tvEnv.zone), 100);
-    // Right of the TV (640..960 high), centred on it at 800, and a sixteenth off.
+    // Right of the TV (640..960 high), centred on it at 800, a sixteenth off, a quantum off, two quanta off.
     expect(probe(board, 960 + 40, 720, 160, 160, -1)).toBe(true);
     expect(board.aligned).toBe(1);
     expect(probe(board, 960 + 40, 721, 160, 160, -1)).toBe(true);
     expect(board.aligned).toBe(1);
     expect(probe(board, 960 + 40, 722, 160, 160, -1)).toBe(true);
+    expect(board.aligned).toBe(1);
+    expect(probe(board, 960 + 40, 724, 160, 160, -1)).toBe(true);
     expect(board.aligned).toBe(0);
     // Above it, centred on it.
     expect(probe(board, 720, 960 + 40, 160, 160, -1)).toBe(true);

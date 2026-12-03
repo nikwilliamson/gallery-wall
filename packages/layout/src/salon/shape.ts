@@ -176,14 +176,26 @@ const ACROSS_Y: Axis = { along: (b) => b.y, alongEnd: top, lo: (b) => b.x, hi: r
 
 /**
  * The credit each frame earns from the lines of one axis (horizontal lines for `ACROSS_X`): the best among its
- * lines, -1 when it is on an accidental bottom run whatever else it shares, or -Infinity where it is on none. A line is a run of frames whose edge (or middle) is on one line within a
- * quantum (from the run's lowest up), each facing the next along it within `near`.
+ * lines, -1 when it is on an accidental bottom run whatever else it shares, or -Infinity where it is on none. A line
+ * is a run of frames whose edge (or middle) is on one line within a quantum (from the run's lowest up), each facing
+ * the next along it within `near`. Only `bottoms` (the horizontal axis) has accidents: a column flush on its left
+ * edge is no more an accident than one flush on its right, so a layout and its mirror score alike.
  */
-function lineCredits(frames: readonly Box[], axis: Axis, length: number, edgeLo: number, edgeHi: number, near: number, q: number, rest: number | null): number[] {
+function lineCredits(
+  frames: readonly Box[],
+  axis: Axis,
+  length: number,
+  edgeLo: number,
+  edgeHi: number,
+  near: number,
+  q: number,
+  rest: number | null,
+  bottoms: boolean,
+): number[] {
   const best = frames.map(() => -Infinity);
   const accident = frames.map(() => false);
   const keys: Array<{ key: (b: Box) => number; tol: number; edge: number | null; bottom: boolean }> = [
-    { key: axis.lo, tol: q, edge: edgeLo, bottom: true },
+    { key: axis.lo, tol: q, edge: edgeLo, bottom: bottoms },
     { key: axis.hi, tol: q, edge: edgeHi, bottom: false },
     { key: axis.mid2, tol: 2 * q, edge: null, bottom: false },
   ];
@@ -268,8 +280,8 @@ export function lines(frames: readonly Box[], gap: number, q: number, rest: numb
       else if (gx < 0 && gy >= 0 && gy <= near) stacked[i] = stacked[j] = true;
     }
   }
-  const across = lineCredits(frames, ACROSS_X, bb.w, bb.y, top(bb), near, q, rest);
-  const upDown = lineCredits(frames, ACROSS_Y, bb.h, bb.x, right(bb), near, q, null);
+  const across = lineCredits(frames, ACROSS_X, bb.w, bb.y, top(bb), near, q, rest, true);
+  const upDown = lineCredits(frames, ACROSS_Y, bb.h, bb.x, right(bb), near, q, null, false);
   let sum = 0;
   let counted = 0;
   for (let i = 0; i < frames.length; i++) {
