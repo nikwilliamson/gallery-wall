@@ -16,6 +16,7 @@ import { layoutScopeKey } from '../../store/layoutSession';
 import { docStore, useDocStore } from '../../store/useDocStore';
 import { uiStore, useUiStore } from '../../store/useUiStore';
 import { CheckField } from './fields';
+import { FillControls } from './FillControls';
 import { LAYOUT_MODES, LayoutRunStatus } from './LayoutRunStatus';
 import { FIELD_LABEL, FIELD_ROW, LengthField } from './LengthField';
 import { AreaGlyph } from '../../ui/AreaGlyph';
@@ -279,6 +280,7 @@ export function AutoArrangeSection({ collapsible }: { collapsible: boolean }) {
             </p>
           </div>
           <LayoutRunStatus layout={wallLayout} revision={revision} unit={unit} />
+          <FillControls scope={{ kind: 'wall' }} />
         </>
       )}
     </section>

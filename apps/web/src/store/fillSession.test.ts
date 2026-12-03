@@ -150,10 +150,10 @@ describe('the fill session', () => {
   it('Shuffle with Keep layout off: the removed frame returns on the undo and is removed again; one Undo restores the wall exactly', async () => {
     const original = withItems(smallWall(), [frameAt('P', 30, 50)]);
     const P = itemId('P');
-    const { doc, sent, session, shown } = setup({ doc: original, answers: { keepLayout: false, style: 'salon' } });
+    const { doc, sent, session, shown } = setup({ doc: original, answers: { keepLayout: false, style: 'salon', sizePreference: 'smaller' } });
     expect(await session.run(WALL)).toBe('committed');
-    // Dense salon is not built yet: it fills as mosaic.
-    expect(sent[0]?.fill.options.style).toBe('mosaic');
+    // Dense salon is not built yet: it fills as mosaic. 'Mostly smaller' is not offered: it fills as medium.
+    expect([sent[0]?.fill.options.style, sent[0]?.fill.options.sizePreference]).toEqual(['mosaic', 'medium']);
     expect(doc.getState().doc.items[P]).toBeUndefined();
     expect(await session.run(WALL, { shuffle: true })).toBe('committed');
     expect(shown().removed).toBe(1);
@@ -249,11 +249,12 @@ describe('the fill session', () => {
   });
 
   it('a near-full wall: the summary says fewer were added', async () => {
-    // 498 small frames to the right of the area; the fill may add 2.
-    const pieces = Array.from({ length: 498 }, (_, i) => frameAt(`n${i}`, 64 + (i % 24) * 2.25, 4 + Math.floor(i / 24) * 2.25, 2, 2));
-    const { session, shown, sent } = setup({ doc: withItems(smallWall(), pieces), answers: { sizePreference: 'smaller' } });
+    // 499 small frames to the right of the area; the fill may add 1. ('Mostly smaller', which
+    // packed more frames into the area, now fills as medium, so the room left is one frame.)
+    const pieces = Array.from({ length: 499 }, (_, i) => frameAt(`n${i}`, 64 + (i % 24) * 2.25, 4 + Math.floor(i / 24) * 2.25, 2, 2));
+    const { session, shown, sent } = setup({ doc: withItems(smallWall(), pieces), answers: { sizePreference: 'medium' } });
     expect(await session.run(WALL)).toBe('committed');
-    expect(sent[0]?.fill.options.maxAdditions).toBe(2);
+    expect(sent[0]?.fill.options.maxAdditions).toBe(1);
     expect(describeFillSummary(shown())).toContain('Fewer frames were added than would fit: a wall holds at most 500 pieces.');
   });
 

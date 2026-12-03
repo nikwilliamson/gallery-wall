@@ -21,7 +21,7 @@
  * `checkFillRequest`: space ids are unique, every space and must-use frame has a positive
  * size, and the menu leaves out unpriced sizes under a budget (`buildFillMenu`).
  */
-import type { FillFrame, FillRequest, FillStyle, Obstacle, SizePreference } from '@salon/layout';
+import { FILL_ADDITIONS_DEFAULT, FILL_FLOOR_DEFAULT, type FillFrame, type FillRequest, type FillStyle, type Obstacle, type SizePreference } from '@salon/layout';
 import { areaOf, areaOfItem, itemsInArea, layoutAreas } from './areas';
 import { applyFilter, type Catalog, type CatalogEntry, type CatalogFilter, type FinishFamily } from './catalog';
 import { buildFillMenu, chooseFillFamily } from './fillMenu';
@@ -46,9 +46,21 @@ export interface FillAnswers {
   /** A hard cap on what the additions cost, in whole cents, or null for none. */
   readonly budgetCents: number | null;
   readonly mixedFinishes: boolean;
+  /** Yes: no added frame hangs lower than `FILL_FLOOR_DEFAULT` above the floor. No: the fill runs down to the arrange area's foot. */
+  readonly aboveFloor: boolean;
+  /** The most frames the fill adds, or null for no limit but the wall's own (`MAX_ITEMS`). */
+  readonly maxFrames: number | null;
 }
 
-export const DEFAULT_FILL_ANSWERS: FillAnswers = { keepLayout: true, sizePreference: 'medium', style: 'mosaic', budgetCents: null, mixedFinishes: false };
+export const DEFAULT_FILL_ANSWERS: FillAnswers = {
+  keepLayout: true,
+  sizePreference: 'larger',
+  style: 'mosaic',
+  budgetCents: null,
+  mixedFinishes: false,
+  aboveFloor: true,
+  maxFrames: FILL_ADDITIONS_DEFAULT,
+};
 
 /** What a fill does to the pieces on the wall now, each list back to front (`itemOrder`). */
 export interface FillPlan {
@@ -174,6 +186,7 @@ export function buildFillRequest(
   const menu = buildFillMenu(filtered, family, budgetSet);
   const entries = family === 'mixed' ? filtered : filtered.filter((e) => e.family === family);
   const count = Object.keys(doc.items).length - plan.removals.length;
+  const room = Math.max(0, MAX_ITEMS - count);
 
   const request: FillRequest = {
     spaces: where.spaces,
@@ -187,8 +200,10 @@ export function buildFillRequest(
       anchorY: doc.constraints.centerlineHeight,
       seed,
       budgetCents: answers.budgetCents,
-      maxAdditions: Math.max(0, MAX_ITEMS - count),
+      maxAdditions: answers.maxFrames === null ? room : Math.min(answers.maxFrames, room),
       quantum: LAYOUT_QUANTUM,
+      // Wall coordinates run up from the floor, as `anchorY` does.
+      ...(answers.aboveFloor ? { floorY: FILL_FLOOR_DEFAULT } : {}),
     },
   };
   return { ok: true, request, scope, removals: plan.removals, family, entries, usedWholeWall: where.usedWholeWall };
