@@ -507,6 +507,86 @@ describe('a frame from a product', () => {
     expect(product(other.store)?.id).toBe(abel8x10.id);
   });
 
+  it('the palette colour the product frame already shows keeps it; a different colour does not', () => {
+    // The catalogue stores `#1f1f1f`; the palette stores `black`, which draws the same.
+    expect(abel8x10.item.frameColor).toBe('#1f1f1f');
+    const viaUpdate = setup();
+    updateItem(viaUpdate.store, viaUpdate.p.id, { frameColor: 'black' });
+    expect(product(viaUpdate.store)?.id).toBe(abel8x10.id);
+    const viaBulk = setup();
+    expect(bulkEdit(viaBulk.store, [viaBulk.p.id, viaBulk.g.id], { field: 'frameColor', value: 'black' })).toMatchObject({ ok: true });
+    expect(product(viaBulk.store)?.id).toBe(abel8x10.id);
+    for (const colour of ['white', '#202020', 'walnut']) {
+      const a = setup();
+      updateItem(a.store, a.p.id, { frameColor: colour });
+      expect(product(a.store)).toBeUndefined();
+      const b = setup();
+      bulkEdit(b.store, [b.p.id], { field: 'frameColor', value: colour });
+      expect(product(b.store)).toBeUndefined();
+    }
+  });
+
+  /** A product frame with a mat whose colour is a palette id, on a wall with nothing else. */
+  function matted(): { store: DocStore; p: FrameItem } {
+    const entry = catalog.entries.find((e) => e.item.mat?.color === 'bright-white' && e.item.rect.w !== e.item.rect.h && e.item.rect.w < e.item.rect.h);
+    if (entry === undefined) throw new Error('no matted frame in the catalogue');
+    const store = fresh();
+    const p = { ...productFrameItem(docOf(store), entry, 'portrait', { x: sx(inches(20)), y: sx(inches(40)) }), id: id('product') };
+    addItem(store, p);
+    return { store, p };
+  }
+
+  it('the mat colour in another form that draws the same keeps it; a different mat colour does not', () => {
+    const { store, p } = matted();
+    if (p.mat === null) throw new Error('no mat');
+    // `bright-white` is `#ffffff`.
+    updateItem(store, p.id, { mat: { ...p.mat, color: '#ffffff' } });
+    expect(product(store)?.id).toBeDefined();
+    const bulk = matted();
+    bulkEdit(bulk.store, [bulk.p.id], { field: 'matColor', value: '#ffffff' });
+    expect(product(bulk.store)?.id).toBeDefined();
+    updateItem(store, p.id, { mat: { ...p.mat, color: 'black' } });
+    expect(product(store)).toBeUndefined();
+    const other = matted();
+    bulkEdit(other.store, [other.p.id], { field: 'matColor', value: 'off-white' });
+    expect(product(other.store)).toBeUndefined();
+  });
+
+  it('a width and height swap keeps the product and turns the mat with it, so the opening is a quarter turn about', () => {
+    const { store, p } = matted();
+    if (p.mat === null) throw new Error('no mat');
+    const opening = (item: FrameItem): { w: number; h: number } => ({
+      w: item.rect.w - 2 * item.frameWidth - 2 * (item.mat?.side ?? 0),
+      h: item.rect.h - 2 * item.frameWidth - (item.mat?.top ?? 0) - (item.mat?.bottom ?? 0),
+    });
+    const before = opening(p);
+    updateItem(store, p.id, { rect: { ...p.rect, w: p.rect.h, h: p.rect.w } });
+    const after = docOf(store).items[p.id];
+    if (after?.type !== 'frame') throw new Error('gone');
+    expect(after.productRef?.id).toBeDefined();
+    expect(after.mat?.color).toBe(p.mat.color);
+    expect(Math.abs(opening(after).w - before.h)).toBeLessThanOrEqual(1);
+    expect(Math.abs(opening(after).h - before.w)).toBeLessThanOrEqual(1);
+    // One undo step, labelled for what it did to the size, and it comes back whole.
+    expect(labels(store).at(-1)).toBe(`Resize ${p.label}`);
+    store.getState().undo();
+    expect(docOf(store).items[p.id]).toEqual(p);
+    valid(store);
+  });
+
+  it('a swap that also names a mat, or comes with a square or a frame with no mat, is left as asked', () => {
+    const { store, p } = matted();
+    const mat = { color: 'bright-white', top: sx(32), side: sx(32), bottom: sx(32) };
+    updateItem(store, p.id, { rect: { ...p.rect, w: p.rect.h, h: p.rect.w }, mat });
+    // A new mat is an edit of its own: the product goes.
+    expect(product(store)).toBeUndefined();
+    const plain = setup();
+    updateItem(plain.store, plain.p.id, { rect: { ...plain.p.rect, w: plain.p.rect.h, h: plain.p.rect.w } });
+    const turned = docOf(plain.store).items[plain.p.id];
+    expect(turned?.type === 'frame' && turned.mat).toBeNull();
+    expect(product(plain.store)?.id).toBe(abel8x10.id);
+  });
+
   it('a name, a move, a turned size, a lock, owned and a rotation keep it', () => {
     const { store, ui, p } = setup();
     for (const keep of [{ label: 'Hall' }, { rect: { ...p.rect, x: sx(64) } }, { rect: { ...p.rect, x: sx(64), w: p.rect.h, h: p.rect.w } }]) {

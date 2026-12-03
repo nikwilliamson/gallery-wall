@@ -5,11 +5,14 @@
  * entries it is given. Lengths are sixteenths of an inch; prices are whole cents.
  */
 import { rect } from '@salon/geometry';
-import { rowFamily, sizeKey, type CatalogEntry, type FinishFamily } from './catalog';
-import { matForOpening, openingFor, oriented, sizePresetFor, type Orientation } from './framing';
+import { rowFamily, type CatalogEntry, type FinishFamily } from './catalog';
+import { FRAME_COLORS, oriented, resolveColor, sizePresetFor, type Orientation } from './framing';
 import { newItemId } from './ids';
 import { nextItemLabel } from './items';
-import type { FrameItem, MatSpec, ProductRef, Pt, Rect, Sx, WallDoc } from './types';
+import { turnedMat } from './productEdit';
+import type { FrameItem, ProductRef, Pt, WallDoc } from './types';
+
+export { detachesProduct } from './productEdit';
 
 /** What a frame keeps of the catalogue entry it was made from. */
 export function productRefOf(entry: CatalogEntry): ProductRef {
@@ -36,11 +39,7 @@ export function productFrameItem(doc: WallDoc, entry: CatalogEntry, orientation:
   const listed = entry.item;
   const size = oriented(listed.rect, orientation);
   const turned = size.w !== listed.rect.w;
-  const opening = listed.mat === null ? null : openingFor(listed.rect, listed.frameWidth, listed.mat);
-  const mat =
-    !turned || listed.mat === null || opening === null
-      ? listed.mat
-      : matForOpening(size, listed.frameWidth, { w: opening.h, h: opening.w }, listed.mat.color);
+  const mat = turned ? turnedMat(listed.rect, listed.frameWidth, listed.mat) : listed.mat;
   return {
     ...listed,
     id: newItemId(),
@@ -52,27 +51,6 @@ export function productFrameItem(doc: WallDoc, entry: CatalogEntry, orientation:
   };
 }
 
-const sameMat = (a: MatSpec | null, b: MatSpec | null): boolean =>
-  a === b || (a !== null && b !== null && a.color === b.color && a.top === b.top && a.side === b.side && a.bottom === b.bottom);
-
-/**
- * Whether a hand edit makes a product frame something else, so it stops naming its product:
- * the size changes as a set (a move, or width and height swapped, is not a change), or the
- * moulding, the colour or the mat differs. A name, a place, a lock, "owned" and a rotation
- * are not edits to the frame.
- */
-export function detachesProduct(
-  current: FrameItem,
-  change: { readonly rect?: Rect; readonly frameWidth?: Sx; readonly frameColor?: string; readonly mat?: MatSpec | null },
-): boolean {
-  const { rect: next, frameWidth, frameColor, mat } = change;
-  if (next !== undefined && sizeKey(next.w, next.h) !== sizeKey(current.rect.w, current.rect.h)) return true;
-  if (frameWidth !== undefined && frameWidth !== current.frameWidth) return true;
-  if (frameColor !== undefined && frameColor !== current.frameColor) return true;
-  return mat !== undefined && !sameMat(mat, current.mat);
-}
-
-/** The finish family of each palette frame colour. */
 const PALETTE_FAMILY: Readonly<Record<string, FinishFamily>> = {
   black: 'black',
   white: 'white',
@@ -82,13 +60,23 @@ const PALETTE_FAMILY: Readonly<Record<string, FinishFamily>> = {
   silver: 'silver-chrome',
 };
 
+/** The finish family of each palette frame colour, by the colour it draws: a palette id and the same colour as hex are one. */
+const FAMILY_OF_COLOR: ReadonlyMap<string, FinishFamily> = new Map(
+  FRAME_COLORS.flatMap((c): Array<[string, FinishFamily]> => {
+    const family = PALETTE_FAMILY[c.id];
+    return family === undefined ? [] : [[c.hex, family]];
+  }),
+);
+
 /**
  * The finish family a frame reads as: its product's (a blank finish reads the product name,
- * as the catalogue does), or its palette colour's. A custom colour has none.
+ * as the catalogue does), or else that of the palette colour it is drawn in, whether stored
+ * as the palette id or as its hex (a product frame that has been detached keeps its hex). Any
+ * other colour has none.
  */
 export function frameFamily(item: FrameItem): FinishFamily | null {
   if (item.productRef !== undefined) return rowFamily(item.productRef);
-  return PALETTE_FAMILY[item.frameColor] ?? null;
+  return FAMILY_OF_COLOR.get(resolveColor(item.frameColor)) ?? null;
 }
 
 /** The products (by `productKeyOf`) and finish families the frames on the wall already have. */

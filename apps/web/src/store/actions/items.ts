@@ -6,12 +6,12 @@
 import { sx } from '@salon/geometry';
 import { castDraft, type Draft } from 'immer';
 import { bulkUpdate, type BulkChange, type BulkResult } from '../../doc/bulk';
-import { sizePresetFor, type Orientation } from '../../doc/framing';
+import { contentSize, sizePresetFor, type Orientation } from '../../doc/framing';
 import { isEffectivelyLocked, selectionLeaves, withEffectiveLocks } from '../../doc/groups';
 import { defaultItemRect, itemName } from '../../doc/items';
 import { createPiece, libraryPiece, pieceSize } from '../../doc/library';
 import { addingProblem, clampPosition, MAX_DIAGONAL_INCHES, rectWithinLimits } from '../../doc/limits';
-import { detachesProduct } from '../../doc/product';
+import { detachesProduct, turnedMat } from '../../doc/productEdit';
 import { settleShelves, withItemRect } from '../../doc/shelves';
 import { clampTvUtility, diagonalFromOuter } from '../../doc/tv';
 import type {
@@ -237,6 +237,11 @@ export function updateItem(store: DocStore, id: ItemId, change: ItemChange): voi
   if (nextRect === undefined && Object.keys(rest).length === 0) return;
   // A hand edit that makes a product frame something else (its size, moulding, colour or mat) ends its link to the product, in the same step.
   const detach = current.type === 'frame' && current.productRef !== undefined && detachesProduct(current, applied);
+  // Width and height swapped is no edit to the product, but it turns the frame: the mat turns with it (what was top and bottom is now the sides), as for a product frame placed the other way up.
+  if (current.type === 'frame' && current.productRef !== undefined && !detach && nextRect !== undefined && rest.mat === undefined && nextRect.w === current.rect.h && nextRect.h === current.rect.w && nextRect.w !== nextRect.h) {
+    const mat = turnedMat(contentSize(current.rect, current.rotation), current.frameWidth, current.mat);
+    if (!same(mat, current.mat)) rest.mat = mat;
+  }
   store.getState().commit(`${describeChange(applied, current)} ${itemName(current)}`, (draft) => {
     const item = draft.items[id];
     if (item === undefined) return;

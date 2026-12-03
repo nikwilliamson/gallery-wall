@@ -144,6 +144,39 @@ describe('detachesProduct', () => {
   });
 });
 
+describe('detachesProduct, colours as drawn', () => {
+  const f = productFrameItem(doc, abel8x10, 'portrait', at(0, 0));
+
+  it('the palette id of the colour a frame already has is no change; any other colour is', () => {
+    expect(f.frameColor).toBe('#1f1f1f');
+    expect(detachesProduct(f, { frameColor: 'black' })).toBe(false);
+    expect(detachesProduct(f, { frameColor: '#1F1F1F' })).toBe(false);
+    expect(detachesProduct(f, { frameColor: '#202020' })).toBe(true);
+    expect(detachesProduct(f, { frameColor: 'white' })).toBe(true);
+  });
+
+  it('the same goes for the colour of the mat', () => {
+    const withMat: FrameItem = { ...f, mat: { color: 'bright-white', top: sx(32), side: sx(32), bottom: sx(32) } };
+    expect(detachesProduct(withMat, { mat: { ...withMat.mat!, color: '#ffffff' } })).toBe(false);
+    expect(detachesProduct(withMat, { mat: { ...withMat.mat!, color: 'off-white' } })).toBe(true);
+    expect(detachesProduct(withMat, { mat: { ...withMat.mat!, color: '#ffffff', top: sx(48) } })).toBe(true);
+  });
+});
+
+describe('frameFamily, without a product', () => {
+  it('a frame that was a product and has been detached still reads as the palette colour its hex is', () => {
+    const detached: FrameItem = { ...productFrameItem(doc, abel8x10, 'portrait', at(0, 0)) };
+    delete detached.productRef;
+    expect(detached.frameColor).toBe('#1f1f1f');
+    expect(frameFamily(detached)).toBe('black');
+    const walnut = createFrame(rect(0, 0, inches(8), inches(10)), { id: newItemId(() => 'w'), frameColor: '#5c3d2a' });
+    expect(frameFamily(walnut)).toBe('dark-wood');
+    const wall: WallDoc = { ...doc, items: { [detached.id]: detached }, itemOrder: [detached.id] };
+    expect([...wallFinishes(wall).families]).toEqual(['black']);
+    expect(wallFinishes(wall).productKeys.size).toBe(0);
+  });
+});
+
 describe('frameFamily', () => {
   const generic = (frameColor: string): FrameItem => createFrame(rect(0, 0, inches(8), inches(10)), { frameColor });
 
