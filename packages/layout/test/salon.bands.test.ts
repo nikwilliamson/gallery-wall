@@ -180,6 +180,29 @@ describe('besideWaste (columns on one side of a staying piece)', () => {
   });
 });
 
+describe('besideWaste, the capped shape (Task 8)', () => {
+  const sizes = [size(100, 100)];
+  // The same 400 x 300 piece: columns may be at most 300 + 96 - 32 = 364 long; rows run over the piece and the columns.
+  const capped = (rows: number, roomAbove = 300) =>
+    problem(sizes, [1, 1, ...new Array<BinRole>(rows).fill('top')], { centerW: 496, centerH: 300, roomAbove, beside: { over: true, clearance: 96, capped: true } });
+
+  it('charges a column past the cap as overflow, and nothing for one under it beyond the shortfall', () => {
+    const one = capped(1);
+    expect(besideWaste(one, one.beside!, [measure(100, 364), measure(100, 364), measure(100, 728)])).toBe(0);
+    expect(besideWaste(one, one.beside!, [measure(100, 380), measure(100, 380), measure(100, 728)])).toBe(2 * OVERFLOW_COST * 16);
+    // Two short columns of one length: no shortfall between them, and no charge against the cap.
+    expect(besideWaste(one, one.beside!, [measure(100, 200), measure(100, 200), measure(100, 728)])).toBe(0);
+  });
+
+  it('takes two rows, each as long as the piece and the columns, their heights and the gap between within the room', () => {
+    const two = capped(2);
+    expect(besideWaste(two, two.beside!, [measure(100, 364), measure(100, 364), measure(100, 728), measure(100, 728)])).toBe(0);
+    expect(besideWaste(two, two.beside!, [measure(100, 364), measure(100, 364), measure(100, 728), measure(100, 696)])).toBe(TOP_SPAN_COST * 32 * two.rowH);
+    // 150 + 32 + 150 = 332 against 300 of room above.
+    expect(besideWaste(two, two.beside!, [measure(100, 364), measure(100, 364), measure(150, 728), measure(150, 728)])).toBe(OVERFLOW_COST * 32);
+  });
+});
+
 describe('partition', () => {
   it('finds the columns a person would: equal widths together, equal heights overall', () => {
     // Two 11x14, a 16x20 with a 10x8, in two columns: [11x14, 11x14] and [16x20, 10x8], both 30" tall.

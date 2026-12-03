@@ -41,6 +41,7 @@ import {
   BAND_SHAPES_UNTIL,
   BANDED_UNTIL,
   BANDS_EXTRA,
+  BESIDE_COLUMN_LEVELS,
   BESIDE_COLUMNS,
   BESIDE_LEVELS,
   BESIDE_REACH,
@@ -96,11 +97,13 @@ interface Job {
 }
 
 /**
- * Beside a piece: one to five columns on its open side standing on its bottom line, and above a
- * short piece that hangs low (`rowAbove`: a TV) a row starting at its far edge, in the two shapes of
- * `Beside`: the row over the piece and the columns, or the row over the piece alone with the columns
- * rising beside it. Either way the piece and the frames make one rectangle. Without a row the columns
- * are as long as the piece.
+ * Beside a piece: one to five columns on its open side, and above a short piece that hangs low (`rowAbove`: a TV) a row
+ * starting at its far edge, in the shapes of `Beside`: the row over the piece and the columns, or the row over the piece
+ * alone with the columns rising beside it; and (Task 8) the capped shape, columns no taller than the piece's keep-out
+ * under one or two rows that run over the piece and the columns alike. Each way the piece and the frames make one
+ * rectangle. Without a row the columns are as long as the piece. The columns stand on the piece's bottom line, their
+ * middle on its middle, or their top under the row (`BESIDE_COLUMN_LEVELS`); one layout is one partition laid out, and
+ * the pool's key would keep only one level of it, so the score chooses the level here, as `bestLevel` does for blocks.
  */
 function besideJobs(
   env: Env,
@@ -134,10 +137,13 @@ function besideJobs(
     const length = halo / (count * (across / sizes.length));
     return length >= BESIDE_REACH[0] * p.h && length <= BESIDE_REACH[1] * p.h;
   };
+  // [over, capped, rows]: the two shapes of Task 7 with one row, then the capped shape with one row and with two.
+  const capShapes: Array<readonly [boolean, boolean, number]> = sizes.length <= BAND_SHAPES_UNTIL ? [[true, true, 1], [true, true, 2]] : [];
+  const shapes: Array<readonly [boolean, boolean, number]> = short ? [[true, false, 1], [false, false, 1], ...capShapes] : [[false, false, 0]];
   const jobs: Job[] = [];
-  for (const over of short ? [true, false] : [false]) {
+  for (const [over, capped, rows] of shapes) {
     for (const count of BESIDE_COLUMNS) {
-      const bins: BinRole[] = [...new Array<BinRole>(count).fill(side), ...(short ? (['top'] as const) : [])];
+      const bins: BinRole[] = [...new Array<BinRole>(count).fill(side), ...new Array<BinRole>(rows).fill('top')];
       // No more columns than there are frames, or than the narrowest frame fills beside the piece.
       if (bins.length > items.length || count * (narrowest + gap) > room + gap || !near(count)) continue;
       const problem: Problem = {
@@ -151,34 +157,49 @@ function besideJobs(
         maxW: side > 0 ? right(env.zone) - p.x : right(p) - env.zone.x,
         maxH: env.zone.h,
         roomAbove: short ? top(env.zone) - top(keepOut) : 0,
-        beside: { over, clearance: piece.clearance },
+        beside: capped ? { over, clearance: piece.clearance, capped } : { over, clearance: piece.clearance },
       };
       const build = (bands: Band[]): void => {
         const columns = bands.slice(0, count);
         // Columns that end more than a row apart make a staircase, not the rectangle this shape is for.
         const lengths = columns.map((b) => b.h);
         if (Math.max(...lengths) - Math.min(...lengths) > base.rowH) return;
-        const parts = { left: side < 0 ? columns : [], right: side > 0 ? columns : [], above: short ? bands[count]! : null };
-        for (const near of short ? [false, true] : [false]) {
+        const above = short ? bands[count]! : null;
+        const parts = { left: side < 0 ? columns : [], right: side > 0 ? columns : [], above, above2: rows > 1 ? bands[count + 1]! : null };
+        const firstRow = new Set<number>();
+        for (const shelf of above?.shelves ?? []) for (const id of shelf.ids) firstRow.add(id);
+        for (const rowNear of short && !capped ? [false, true] : [false]) {
           for (const rowAlign of short ? ROW_ALIGNS : [-1 as const]) {
-            const frames = toFrames(arrangeAround(env, piece, p.y + p.h / 2, parts, sizes, flipped, side, near, rowAlign), items, false);
-            // A row pushed up by columns that ran long floats over a hole above the piece: the shape failed, so it is not kept.
-            // Up to two gaps over the keep-out the hole is no more than a wider clearance. A centred row is judged by where
-            // its frames would stand bottom-aligned: each lifted by half of what it is shorter than the row's tallest. (Judging
-            // it on its lowest frame alone was tried in Task 7's fix round: it let through rows the measure above refuses (one
-            // held a stack of two 8x10s), and on the example room at 18 frames they ranked first with frames against the
-            // area's top and two at knee height, while the 12-frame row it was meant for still floats 4.1": it stands on
-            // the 24x36's column, not the keep-out.)
-            const row = frames.filter((f) => f.x < right(p) && f.x + f.w > p.x);
-            let tallest = 0;
-            for (const f of row) tallest = Math.max(tallest, f.h);
-            const lift = (h: number): number => (rowAlign === 0 ? (tallest - h) / 2 : 0);
-            if (!row.every((f) => f.y - lift(f.h) <= top(keepOut) + 2 * env.gap)) continue;
-            // A shape whose frames fall into two groups (columns short of the row, or anything else that splits it) is not
-            // the one rectangle this shape is for: the score's `together` would mark it down, but a centred one still
-            // ranked into the top five.
-            if (together(frames, env.gap + HELD_SLACK * env.gap + env.q) < 1) continue;
-            keep(frames);
+            let best: PlacedItem[] | null = null;
+            let most = -Infinity;
+            for (const level of BESIDE_COLUMN_LEVELS) {
+              const spots = arrangeAround(env, piece, p.y + p.h / 2, parts, sizes, flipped, side, rowNear, rowAlign, level);
+              const frames = toFrames(spots, items, false);
+              if (!isValid(frames, env)) continue;
+              // A row pushed up by columns that ran long floats over a hole above the piece: the shape failed, so it is not
+              // kept. Up to two gaps over the keep-out the hole is no more than a wider clearance. A centred row is judged by
+              // where its frames would stand bottom-aligned: each lifted by half of what it is shorter than the row's
+              // tallest. (Judging it on its lowest frame alone was tried in Task 7's fix round: it let through rows the
+              // measure above refuses (one held a stack of two 8x10s), and on the example room at 18 frames they ranked
+              // first with frames against the area's top and two at knee height, while the 12-frame row it was meant for
+              // still floats 4.1": it stands on the 24x36's column, not the keep-out.) Only the first row is judged: a
+              // second row stands on it.
+              const row = frames.filter((f, i) => firstRow.has(spots[i]!.id) && f.x < right(p) && f.x + f.w > p.x);
+              let tallest = 0;
+              for (const f of row) tallest = Math.max(tallest, f.h);
+              const lift = (h: number): number => (rowAlign === 0 ? (tallest - h) / 2 : 0);
+              if (!row.every((f) => f.y - lift(f.h) <= top(keepOut) + 2 * env.gap)) continue;
+              // A shape whose frames fall into two groups (columns short of the row, or anything else that splits it) is
+              // not the one rectangle this shape is for: the score's `together` would mark it down, but a centred one
+              // still ranked into the top five.
+              if (together(frames, env.gap + HELD_SLACK * env.gap + env.q) < 1) continue;
+              const total = scoreLayout(frames, env, plan).total;
+              if (total > most) {
+                best = frames;
+                most = total;
+              }
+            }
+            keep(best);
           }
         }
       };

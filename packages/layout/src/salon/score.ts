@@ -135,8 +135,8 @@ export function together(frames: readonly Box[], reach: number): number {
 /**
  * Beside a piece: whether the frames beside it (not above or below it) stand against it and share a
  * line with it. 1 when the nearest is at exactly its clearance and their block's bottom, middle or
- * top is on the piece's, each falling to nothing at `RELATION_REACH` gaps off. 0 with no frame beside
- * the piece.
+ * top is on the piece's, or, under a row standing on the keep-out over the piece, its top a gap under that row
+ * (Task 8), each falling to nothing at `RELATION_REACH` gaps off. 0 with no frame beside the piece.
  */
 export function relation(frames: readonly Box[], piece: Fixture, side: -1 | 1, gap: number): number {
   const p = piece.box;
@@ -146,7 +146,11 @@ export function relation(frames: readonly Box[], piece: Fixture, side: -1 | 1, g
   if (bb === null) return 0;
   const reach = Math.max(1, RELATION_REACH * gap);
   const off = side > 0 ? bb.x - right(k) : k.x - right(bb);
-  const line = Math.min(Math.abs(bb.y - p.y), Math.abs(top(bb) - top(p)), Math.abs(2 * bb.y + bb.h - 2 * p.y - p.h) / 2);
+  let line = Math.min(Math.abs(bb.y - p.y), Math.abs(top(bb) - top(p)), Math.abs(2 * bb.y + bb.h - 2 * p.y - p.h) / 2);
+  // Under a row standing on the keep-out over the piece, the block may end a gap under the row instead (Task 8's capped
+  // shape): it shares the row's bottom line, as the piece's top shares the keep-out's.
+  const rowOver = frames.some((b) => b.x < right(p) && right(b) > p.x && Math.abs(b.y - top(k)) <= gap);
+  if (rowOver) line = Math.min(line, Math.abs(top(bb) - (top(k) - gap)));
   return unit(1 - off / reach) * unit(1 - line / reach);
 }
 

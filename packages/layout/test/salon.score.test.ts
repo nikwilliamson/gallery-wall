@@ -328,6 +328,10 @@ describe('relation and together', () => {
     expect(relation([box(100, 1000, 100, 100)], art, 1, gap)).toBe(0);
     // On the left: the frames' right edge at the clearance.
     expect(relation([box(100 - 64 - 100, 650, 100, 100)], art, -1, gap)).toBe(1);
+    // Task 8: under a row standing on the keep-out (top 950 + 64), a block ending a gap under the row shares its line.
+    const block = box(k, 700, 100, 1014 - gap - 700);
+    expect(relation([block], art, 1, gap)).toBe(0.5); // its top a gap over the piece's, nothing under it shares it
+    expect(relation([block, box(150, 1014, 100, 100)], art, 1, gap)).toBe(1);
   });
 
   it('together: the share of frame area in the largest group of frames within reach of each other', () => {

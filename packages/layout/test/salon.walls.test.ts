@@ -32,7 +32,7 @@ import { compositionCentreY } from '../src/salon/centre';
 import { canonicalOrder } from '../src/salon/layout';
 import { buildPool } from '../src/salon/pool';
 import { scoreLayout, together, type Score } from '../src/salon/score';
-import { framesOf, GAP, IN, nearestAtGap, planOf, salonOpts, withoutRoles, type Frame } from './salon.helpers';
+import { ANCHOR_Y as H_ANCHOR, framesOf, GAP, IN, nearestAtGap, planOf, salonOpts, withoutRoles, type Frame } from './salon.helpers';
 
 const ALL_SEEDS = Array.from({ length: 16 }, (_, i) => i);
 const TOP_SEEDS = [0, 1, 2, 3, 4];
@@ -427,7 +427,9 @@ describe.each([salonLockedFrame, ...salonPieceWalls].map((f) => [f.name, f] as c
       // Task 7: a block beside the piece is also tried with the frames' visual centre on the centerline (BESIDE_LEVELS 2).
       const { env } = planOf(fixture);
       const centred = Math.abs(compositionCentreY(frames, null) - env.anchorY) <= env.q;
-      expect(bb.y === p.y || top(bb) === top(p) || 2 * bb.y + bb.h === 2 * p.y + p.h || centred).toBe(true);
+      // Task 8: under a row standing on the keep-out (the capped shape), the block may end a gap under that row instead.
+      const underRow = top(bb) === top(keepOut) - GAP && frames.some((f) => f.x < right(p) && right(f) > p.x && f.y === top(keepOut));
+      expect(bb.y === p.y || top(bb) === top(p) || 2 * bb.y + bb.h === 2 * p.y + p.h || centred || underRow).toBe(true);
       expect(together(frames, 2 * GAP + 2)).toBe(1);
       for (const f of frames) expect(f.y).toBeGreaterThanOrEqual(p.y);
     });
@@ -463,11 +465,12 @@ describe.each([salonLockedFrame, ...salonPieceWalls].map((f) => [f.name, f] as c
 const UNDER_TV: readonly string[] = [];
 
 /**
- * Top-five seeds on a beside wall whose frames fall into two groups. TV-14 seed 4 is a greedy layout, unchanged since
- * before Task 7 (together 0.60): a 16x20 and eight 8x10s over the TV, and the second 16x20 with four 8x10s beside
- * the TV, more than two gaps below them. Strict: an entry whose layout holds together must leave. Task 10 (one group) owns it.
+ * Top-five seeds on a beside wall whose frames fall into two groups. TV-14 seed 4 was a greedy layout, unchanged from
+ * before Task 7 to Task 7 (together 0.60); since Task 8 seed 4 is a capped shape (two 16x20s and four 8x10s in a row over
+ * the TV, two rows of four 8x10s under its far end) and holds together. Empty. Strict: an entry whose layout holds
+ * together must leave. Task 10 (one group) owns any that come back.
  */
-const SPLIT_SEEDS: Readonly<Record<string, readonly number[]>> = { 'Salon: default room, TV and 14 frames beside it': [4] };
+const SPLIT_SEEDS: Readonly<Record<string, readonly number[]>> = {};
 
 describe('Task 7 hardening: nothing under the TV, and the top five hold together beside a piece', () => {
   /** Frames lying under the piece: within its width and below its top. */
@@ -496,6 +499,14 @@ describe('Task 7 hardening: nothing under the TV, and the top five hold together
       'Salon: default room, TV and 14 frames beside it',
       'Salon: locked 24x36 near the left end, 9 frames',
     ]);
+  });
+
+  it('TV and 8 frames: at least four of the top five hang no frame centred under the low line (Task 8: column levels)', () => {
+    // Before Task 8 the columns stood on the TV's bottom line: five-high 8x10 towers and a lone 8x10 under the 16x20s
+    // hung frames at knee height in seeds 2 to 4. Now every seed of the five is clear of it.
+    const lowLine = H_ANCHOR - 18 * IN;
+    const clear = TOP_SEEDS.filter((seed) => layout(salonRoomTvEight, seed).frames.every((f) => f.y + f.h / 2 >= lowLine));
+    expect(clear.length).toBeGreaterThanOrEqual(4);
   });
 
   it.each(besideWalls.map((f) => [f.name, f] as const))('%s: every top-five layout is one group (the condition for BESIDE_WEIGHTS.low at 4)', (name, fixture) => {

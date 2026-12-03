@@ -82,6 +82,12 @@ export interface Beside {
   readonly over: boolean;
   /** The piece's clearance. */
   readonly clearance: number;
+  /**
+   * Capped (Task 8, with `over`): a column may not run past the row's bottom (the piece's height plus its clearance
+   * less a gap): what does not fit beside the piece goes into the rows above, one or two of them (`'top'` bins, the
+   * first on the keep-out, the second on the first), each as long as everything under it.
+   */
+  readonly capped?: boolean;
 }
 
 export interface Problem {
@@ -210,6 +216,7 @@ export function wasteOf(p: Problem, bands: readonly Measure[], binOf: readonly n
  * `centerH` is the piece's height and `centerW` its width plus its clearance.
  */
 export function besideWaste(p: Problem, shape: Beside, bands: readonly Measure[]): number {
+  if (shape.capped === true) return cappedWaste(p, shape, bands);
   const { gap } = p;
   let topBand: Measure | null = null;
   for (let b = 0; b < bands.length; b++) if (p.bins[b] === 'top') topBand = bands[b]!;
@@ -236,6 +243,40 @@ export function besideWaste(p: Problem, shape: Beside, bands: readonly Measure[]
     waste += OVERFLOW_COST * Math.max(0, topBand.w - p.roomAbove, topBand.h - p.maxW);
   }
   return waste + OVERFLOW_COST * (Math.max(0, across - gap - p.maxW) + Math.max(0, long - p.maxH));
+}
+
+/**
+ * The capped shape beside a piece (`Beside.capped`): columns no longer than the piece plus its clearance less a gap
+ * (overflow past that costs as overflow does), equal in length; one or two rows above, each as long as the piece and the
+ * columns together, their heights and the gaps between them within the room above the keep-out.
+ */
+function cappedWaste(p: Problem, shape: Beside, bands: readonly Measure[]): number {
+  const { gap } = p;
+  const cap = p.centerH + shape.clearance - gap;
+  let waste = 0;
+  let long = 0;
+  let columns = 0;
+  let total = 0;
+  let across = p.centerW;
+  let rowsHigh = -gap;
+  for (let b = 0; b < bands.length; b++) {
+    const band = bands[b]!;
+    if (p.bins[b] === 'top') continue;
+    waste += SLACK_COST * ((band.w + gap) * (band.h + gap) - band.used) + OVERFLOW_COST * Math.max(0, band.h - cap);
+    if (band.h > long) long = band.h;
+    total += band.h;
+    columns++;
+    across += band.w + gap;
+  }
+  waste += (SIDE_SHORT_COST * (long * columns - total) * (across - p.centerW)) / Math.max(1, columns);
+  for (let b = 0; b < bands.length; b++) {
+    if (p.bins[b] !== 'top') continue;
+    const row = bands[b]!;
+    rowsHigh += row.w + gap;
+    waste += SLACK_COST * ((row.w + gap) * (row.h + gap) - row.used) + TOP_SPAN_COST * Math.abs(across - gap - row.h) * p.rowH;
+    waste += OVERFLOW_COST * Math.max(0, row.h - p.maxW);
+  }
+  return waste + OVERFLOW_COST * (Math.max(0, rowsHigh - p.roomAbove) + Math.max(0, across - gap - p.maxW));
 }
 
 /** Around a centerpiece: what unequal sides cost. */

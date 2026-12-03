@@ -417,13 +417,18 @@ describe.each([12, 18, 24] as const)('example room, %i frames', (n) => {
     // frames; this is the floor measured after Task 7 (0.63, rounded down to 0.60; 0.51 after Task 6, 0.53 after Task 5's
     // fix round, 0.44 after Task 4). Right of the door the low layouts left are greedy ones and blocks too tall to
     // centre; between the doors Task 8 (banded share) and Task 9 (fit) own the rest; Task 13 pins 0.9.
-    if (n === 12) expect(s.shareNoLow).toBeGreaterThanOrEqual(0.6);
+    // Task 8 measured 0.71 (banded clusters beside the switch lift clear of the low line; columns beside the TV may end
+    // under the row above instead of standing on the TV's bottom line), asserted at 0.70.
+    if (n === 12) expect(s.shareNoLow).toBeGreaterThanOrEqual(0.7);
     // Task 6: lines that run through, not accidental ones. The brief's target is at most 0.10 of wall layouts with an
     // accidental bottom run at every frame count; these are the ceilings measured after Task 6, rounded up (0.08, 0.11
     // and 0.08; they were 0.11, 0.13 and 0.24), at 24 frames tightened to Task 7's 0.04 (blocks beside the TV no longer
     // stand on its bottom line). Task 8 (banded share: lined layouts in every pool; the runs left are greedy top rows
     // of small frames resting on the base) owns the rest.
-    expect(s.accidentalShare).toBeLessThanOrEqual({ 12: 0.1, 18: 0.15, 24: 0.05 }[n]);
+    // Task 8 measured 0.06, 0.104 and 0.04; at 18 frames the ceiling is tightened to 0.11, short of the target 0.10 by one
+    // layout in 96 (the runs left are greedy shelves between the doors, where no banded layout fits at 18 frames, and one
+    // greedy layout beside the TV); Task 13 pins 0.10.
+    expect(s.accidentalShare).toBeLessThanOrEqual({ 12: 0.1, 18: 0.11, 24: 0.05 }[n]);
     expect(s.meanCutOff).toBeLessThanOrEqual({ 12: 6, 18: 8, 24: 10 }[n]);
     expect(Object.values(s.poolSize).every((p) => p >= 1)).toBe(true);
     // Layouts are measured on the boxes the pool holds.

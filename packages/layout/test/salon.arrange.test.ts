@@ -295,6 +295,23 @@ describe('arrangeAround beside a piece', () => {
     expect(isValid(toFrames(near, items, false), env)).toBe(true);
   });
 
+  it('Task 8: columns end level with the longest (level 0) or a gap under the keep-out (1); a second row stands on the first', () => {
+    // Columns 320 and 200 long; the keep-out's top is 56" + 96 = 992, the piece's bottom 34" = 544.
+    const parts = { left: [], right: [shelve(sizes, [0], GAP, 2), shelve(sizes, [1], GAP, 2)], above: null };
+    const level = (l: -1 | 0 | 1) => arrangeAround(env, center, 0, parts, sizes, flipped, 1, false, -1, l);
+    expect([at(level(-1), 0).y, at(level(-1), 1).y]).toEqual([544, 544]);
+    expect([at(level(0), 0).y, at(level(0), 1).y]).toEqual([544, 664]);
+    // 992 - 32 - 320 = 640, above the bottom line: each column ends a gap under the keep-out's top.
+    expect([at(level(1), 0).y, at(level(1), 1).y]).toEqual([640, 760]);
+    // Two rows: a 120 x 100 and a 100 x 120 in the first (120 tall), a 100 x 100 in the second, both from the far edge.
+    const rows = { left: [], right: [], above: shelve(flipped, [2, 3], GAP, 2), above2: shelve(flipped, [4], GAP, 2) };
+    const out = arrangeAround(env, center, 0, rows, sizes, flipped, 1);
+    expect(at(out, 2).y).toBe(992);
+    expect(at(out, 4).y).toBe(992 + 120 + 32);
+    expect(at(out, 4).x).toBe(10 * IN);
+    expect(isValid(toFrames(out, items, false), env)).toBe(true);
+  });
+
   it('lays the row above centred on one line when rowAlign is 0', () => {
     // Heights 100, 120 and 100: bottom-aligned (the default) they share the keep-out's top; centred, one middle line.
     const parts = { left: [], right: [shelve(sizes, [0], GAP, 2)], above: shelve(flipped, [2, 3, 4], GAP, 2) };

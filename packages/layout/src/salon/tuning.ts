@@ -257,6 +257,16 @@ export const BESIDE_REACH: readonly [number, number] = [0.5, 2];
 export const BESIDE_LEVELS: ReadonlyArray<-1 | 0 | 1 | 2> = [-1, 0, 1, 2];
 
 /**
+ * How the columns of a shape beside a piece (`besideJobs`) stand: on the piece's bottom line (-1); ending level with
+ * the longest column, which stands there (0); or ending a gap under the keep-out's top, where the row above starts (1).
+ * None goes lower than the bottom line. Each is laid and the score chooses. Standing on the bottom line alone (before
+ * Task 8) hung the low 8x10s of five-high towers, and a short column beside a tall one, at knee height. Middle on the
+ * piece's middle was tried too: long columns then hung below the TV, a 24x30 at 18-48". Each level costs one layout and
+ * one score per shape.
+ */
+export const BESIDE_COLUMN_LEVELS: ReadonlyArray<-1 | 0 | 1> = [-1, 0, 1];
+
+/**
  * How the row above a short centerpiece or a low piece is laid (`arrangeAround`'s `rowAlign`): every frame's
  * bottom on the keep-out's top (-1), and every frame's middle on one line with the tallest on the keep-out (0).
  * Both are made and the score chooses: the bottom line runs under the row, the middle line through it, and a row

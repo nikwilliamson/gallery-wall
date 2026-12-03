@@ -178,6 +178,8 @@ export interface Around {
   readonly right: readonly Band[];
   /** The row above, shelved on flipped sizes, or null. */
   readonly above: Band | null;
+  /** Beside a piece, a second row over the first (Task 8's capped shape), shelved on flipped sizes. */
+  readonly above2?: Band | null;
 }
 
 /**
@@ -186,7 +188,10 @@ export interface Around {
  * bottom line, and the row above starts at the piece's far edge, so the piece and the row share
  * that line, and runs toward the columns; with `rowNear` it is set from the other end instead: on
  * the columns' outer edge when it runs over them, else a gap short of them. `rowAlign` -1 stands every frame
- * of the row on the line under it; 0 centres them on one line, the tallest standing on it.
+ * of the row on the line under it; 0 centres them on one line, the tallest standing on it. Beside a piece `columnLevel`
+ * 0 ends each column level with the longest, which stands on the piece's bottom line, and 1 ends each a gap under the
+ * keep-out's top (neither lower than the piece's bottom line), and
+ * `parts.above2` is a second row a gap over the first, from the same end.
  */
 export function arrangeAround(
   env: Env,
@@ -198,14 +203,21 @@ export function arrangeAround(
   side: -1 | 0 | 1 = 0,
   rowNear = false,
   rowAlign: -1 | 0 = -1,
+  columnLevel: -1 | 0 | 1 = -1,
 ): Spot[] {
   const { gap, q, zone } = env;
   const keep = grow(center.box, center.clearance);
   const out: Spot[] = [];
   const byLength = (bands: readonly Band[]): Band[] => [...bands].sort((a, b) => b.h - a.h);
   const columns: Box[] = [];
+  let longest = 0;
+  for (const b of [...parts.left, ...parts.right]) longest = Math.max(longest, b.h);
+  // Beside a piece a column stands on the piece's bottom line (-1); ends level with the longest column, which stands
+  // there (0); or ends a gap under the keep-out's top, where a row above starts (1). Never lower than the bottom line.
+  const besideY = (h: number): number =>
+    columnLevel < 0 ? center.box.y : Math.max(center.box.y, (columnLevel > 0 ? top(keep) - gap : center.box.y + longest) - h);
   const stand = (band: Band, x: number, align: -1 | 1): void => {
-    const want = side === 0 ? roundQ(midY - band.h / 2, q) : roundQ(center.box.y, q);
+    const want = side === 0 ? roundQ(midY - band.h / 2, q) : roundQ(besideY(band.h), q);
     const y = clamp(want, ceilQ(zone.y, q), floorQ(top(zone) - band.h, q));
     layBand(band, sizes, gap, q, x, y, align, -1, out);
     columns.push({ x, y, w: band.w, h: band.h });
@@ -222,8 +234,9 @@ export function arrangeAround(
     stand(band, x, -1);
     edge = x + band.w + gap;
   }
-  const above = parts.above;
-  if (above !== null) {
+  let rowBase = top(keep);
+  for (const above of [parts.above, parts.above2 ?? null]) {
+    if (above === null) continue;
     // In flipped space the band runs along the wall's x and its width is the row's height.
     let from = side === 0 ? center.box.x + center.box.w / 2 - above.h / 2 : side > 0 ? center.box.x : right(center.box) - above.h;
     if (side !== 0 && rowNear) {
@@ -235,7 +248,7 @@ export function arrangeAround(
       from = side > 0 ? end - above.h : end;
     }
     const x = clamp(roundQ(from, q), ceilQ(zone.x, q), floorQ(right(zone) - above.h, q));
-    let y = top(keep);
+    let y = rowBase;
     for (const c of columns) if (c.x < x + above.h + gap && right(c) > x - gap) y = Math.max(y, top(c) + gap);
     // Laid in flipped space at the origin: there x is up the wall and y along it, so a shelf is a frame (or a stack)
     // and aligning it across the band sets its height in the row.
@@ -243,6 +256,8 @@ export function arrangeAround(
     layBand(above, flipped, gap, q, 0, 0, rowAlign, -1, row);
     const y0 = ceilQ(y, q);
     for (const s of row) out.push({ id: s.id, x: x + s.y, y: y0 + s.x });
+    // A second row stands a gap over the first: its height is the band's width in flipped space.
+    rowBase = ceilQ(y0 + above.w + gap, q);
   }
   return out;
 }
