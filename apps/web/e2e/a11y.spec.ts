@@ -143,7 +143,7 @@ test('axe: a brand-new wall in onboarding, on both of its steps', async ({ page 
   await panel.getByRole('tab', { name: /^Any size/ }).click();
   // Some chosen, one turned, a custom size, the other kinds unfolded, and over the cap so its message shows.
   const row = (name: string): Locator => panel.getByRole('group', { name, exact: true });
-  for (const name of ['5 × 7 frame', '8 × 10 frame', '11 × 14 frame']) {
+  for (const name of ['6 × 8 frame', '8 × 10 frame', '11 × 14 frame']) {
     await row(name).getByRole('textbox', { name: 'Quantity' }).fill('20');
   }
   await row('11 × 14 frame').getByRole('button', { name: 'Landscape' }).click();

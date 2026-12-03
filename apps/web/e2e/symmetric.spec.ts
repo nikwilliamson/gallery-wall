@@ -127,7 +127,7 @@ test('Symmetric mirrors three matching pairs about a 24 × 36 anchor, and one un
 });
 
 test('Symmetric falls back to Salon, and says why, when no two pieces match', async ({ page }) => {
-  const errors = await openWall(page, ['5x7', '8x10', '11x14', '16x20', '24x36']);
+  const errors = await openWall(page, ['6x8', '8x10', '11x14', '16x20', '24x36']);
   const before = await placed(page);
 
   await modeButton(page, 'Symmetric').click();

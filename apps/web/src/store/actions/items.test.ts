@@ -111,7 +111,7 @@ describe('updateItem', () => {
   it('ignores fields that belong to another type', () => {
     const store = withAll();
     const before = docOf(store);
-    updateItem(store, id('canvas'), { mat: null, frameWidth: inches(3), shape: 'oval', sizePreset: '5x7' });
+    updateItem(store, id('canvas'), { mat: null, frameWidth: inches(3), shape: 'oval', sizePreset: '6x8' });
     updateItem(store, id('frame'), { floater: { width: inches(1), color: 'black' }, shape: 'round' });
     updateItem(store, id('mirror'), { floater: null, mat: null });
     expect(docOf(store)).toBe(before);

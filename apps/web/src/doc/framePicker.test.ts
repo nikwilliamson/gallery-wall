@@ -75,7 +75,7 @@ describe('quantities', () => {
   it('are set per piece, and a piece back at zero leaves no trace', () => {
     const one = setQuantity(EMPTY_PICKER, 'frame:8x10', 3);
     expect(quantityOf(one, 'frame:8x10')).toBe(3);
-    expect(quantityOf(one, 'frame:5x7')).toBe(0);
+    expect(quantityOf(one, 'frame:6x8')).toBe(0);
     expect(setQuantity(one, 'frame:8x10', 3)).toBe(one);
     expect(setQuantity(one, 'frame:8x10', 99).quantities).toEqual({ 'frame:8x10': 20 });
     expect(setQuantity(one, 'frame:8x10', 0)).toEqual(EMPTY_PICKER);
@@ -127,7 +127,7 @@ describe('the total and its cap', () => {
   });
 
   it('allows up to 60 pieces at once, and says how many to take off beyond that', () => {
-    const sixty = setQuantity(setQuantity(setQuantity(EMPTY_PICKER, 'frame:5x7', 20), 'frame:8x10', 20), 'frame:11x14', 20);
+    const sixty = setQuantity(setQuantity(setQuantity(EMPTY_PICKER, 'frame:6x8', 20), 'frame:8x10', 20), 'frame:11x14', 20);
     expect(pickerTotal(sixty)).toBe(PICKER_MAX_PIECES);
     expect(pickerProblem(sixty)).toBeNull();
     const over = setQuantity(sixty, 'frame:16x20', 4);
@@ -211,7 +211,7 @@ describe('createPickedItems', () => {
   });
 
   it('makes all 60 of a full picker', () => {
-    const sixty = setQuantity(setQuantity(setQuantity(EMPTY_PICKER, 'frame:5x7', 20), 'frame:8x10', 20), 'frame:11x14', 20);
+    const sixty = setQuantity(setQuantity(setQuantity(EMPTY_PICKER, 'frame:6x8', 20), 'frame:8x10', 20), 'frame:11x14', 20);
     const items = createPickedItems(createEmptyDoc(), sixty);
     expect(items).toHaveLength(60);
     expect(new Set(items.map((item) => item.label)).size).toBe(60);

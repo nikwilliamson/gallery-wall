@@ -53,7 +53,7 @@ function TileThumb({ piece, orientation }: { piece: LibraryPiece; orientation: O
   return <PieceThumb w={size.w} h={size.h} look={look} />;
 }
 
-/** Sizes as a grid of tiles: fifteen frame sizes take five short rows instead of fifteen long ones. */
+/** Sizes as a grid of tiles: twenty-one sizes take six short rows instead of twenty-one long ones. */
 function SizeChips({ label, pieces, orientation, unit, dragging, handlersFor }: PieceListProps) {
   return (
     <ul aria-label={label} className="grid grid-cols-4 gap-1.5 px-3 pb-1">
@@ -138,7 +138,7 @@ export function OrientationToggle() {
 }
 
 /**
- * The gallery pieces in the library: every standard frame size, a few canvases, three
+ * The gallery pieces in the library: every standard size as a frame and as a canvas, three
  * mirrors, the TV presets (always landscape, whichever way the toggle is), the object
  * shapes and three shelves (which come as listed too). Click one to add it at the centerline, or drag it onto the wall. The group's
  * heading and its orientation toggle are drawn by the panel (`OrientationToggle`). The

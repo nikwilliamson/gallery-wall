@@ -226,7 +226,7 @@ test('a frame inside a folding door’s clearance is amber and one overlapping i
   const collisions = panel.getByRole('list', { name: 'Collisions' });
   await library(page).getByRole('radio', { name: 'Landscape' }).click();
   await showAnySizes(page);
-  await library(page).locator('[data-piece="frame:5x7"]').click();
+  await library(page).locator('[data-piece="frame:6x8"]').click();
   await expect(items(page)).toHaveCount(1);
 
   // 4" from the casing is clear of the 3" clearance.

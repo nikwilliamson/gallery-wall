@@ -60,10 +60,11 @@ describe('palettes', () => {
 });
 
 describe('standard sizes', () => {
-  it('lists 5 × 7 through 24 × 36, then the A-series', () => {
+  it('lists 6 × 8 through 28 × 40, then the A-series', () => {
     expect(FRAME_SIZES.map((s) => s.id)).toEqual([
-      '5x7', '8x10', '11x14', '12x12', '12x16', '16x20', '18x24', '20x24', '24x30', '24x36',
-      'a5', 'a4', 'a3', 'a2', 'a1',
+      '6x8', '8x10', '8x12', '12x12', '11x14', '12x16', '12x18', '16x16', '16x20', '20x20', '18x24',
+      '20x28', '24x32', '24x36', '28x28', '28x40',
+      'a4', 'a3', 'a2', 'a1', 'a0',
     ]);
     expect(new Set(FRAME_SIZES.map((s) => s.id)).size).toBe(FRAME_SIZES.length);
   });
@@ -84,13 +85,16 @@ describe('standard sizes', () => {
     const a4 = frameSize('a4');
     expect(a4).toMatchObject({ name: 'A4', label: 'A4 (210 × 297 mm)', w: sx(132), h: sx(187) });
     // Within half a sixteenth (0.8 mm) of the ISO size.
-    for (const [id, mm] of [['a5', [148, 210]], ['a3', [297, 420]], ['a2', [420, 594]], ['a1', [594, 841]]] as const) {
+    for (const [id, mm] of [['a3', [297, 420]], ['a2', [420, 594]], ['a1', [594, 841]], ['a0', [841, 1189]]] as const) {
       const s = frameSize(id);
       expect(Math.abs((s?.w ?? 0) * 1.5875 - mm[0])).toBeLessThanOrEqual(0.8);
       expect(Math.abs((s?.h ?? 0) * 1.5875 - mm[1])).toBeLessThanOrEqual(0.8);
     }
-    expect(frameSize('a4')?.opening).toEqual({ w: frameSize('a5')?.w, h: frameSize('a5')?.h });
-    expect(frameSize('a5')?.opening).toBeNull();
+    // A4 is matted for A5, which is not a size of its own.
+    expect(frameSize('a4')?.opening).toEqual({ w: sx(93), h: sx(132) });
+    expect(frameSize('a0')?.opening).toEqual({ w: frameSize('a1')?.w, h: frameSize('a1')?.h });
+    expect(frameSize('a5')).toBeNull();
+    expect(frameSize('28x40')?.label).toBe('28 × 40 (70 × 100 cm)');
   });
 
   it('carries the conventional mat openings', () => {
@@ -99,7 +103,8 @@ describe('standard sizes', () => {
     expect(openings['11x14']).toEqual(size(8, 10));
     expect(openings['16x20']).toEqual(size(11, 14));
     expect(openings['18x24']).toEqual(size(12, 18));
-    expect(openings['20x24']).toEqual(size(16, 20));
+    expect(openings['20x28']).toEqual(size(16, 20));
+    expect(openings['28x40']).toEqual(size(20, 28));
     expect(openings['24x36']).toEqual(size(20, 30));
   });
 
@@ -206,8 +211,8 @@ describe('defaultMat', () => {
   });
 
   it('narrows the fallback so an inch of opening is left, and gives up when none fits', () => {
-    // 5 × 7 with 1" moulding: 3" inside, so the common 3 1/2" opening cannot fit.
-    const mat = defaultMat(size(5, 7), inches(1), '5x7');
+    // 5 × 7 with 1" moulding: 3" inside, so 6 × 8's common 4" opening cannot fit.
+    const mat = defaultMat(size(5, 7), inches(1), '6x8');
     expect(mat).toEqual({ color: 'bright-white', top: inches(1), side: inches(1), bottom: inches(1) });
     expect(openingFor(size(5, 7), inches(1), mat)).toEqual(size(1, 3));
     expect(defaultMat(size(3, 3), inches(1), null)).toBeNull();

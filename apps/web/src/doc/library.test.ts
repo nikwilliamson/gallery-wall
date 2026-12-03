@@ -29,9 +29,9 @@ const piece = (id: string): LibraryPiece => {
 const at = { x: inches(10), y: inches(20) };
 
 describe('library pieces', () => {
-  it('offers every standard frame size, three canvases and three mirrors', () => {
+  it('offers every standard size as a frame and as a canvas, and three mirrors', () => {
     expect(FRAME_PIECES.map((p) => p.sizeId)).toEqual(FRAME_SIZES.map((s) => s.id));
-    expect(CANVAS_PIECES.map((p) => p.id)).toEqual(['canvas:12x16', 'canvas:16x20', 'canvas:24x36']);
+    expect(CANVAS_PIECES.map((p) => p.id)).toEqual(FRAME_SIZES.map((s) => `canvas:${s.id}`));
     expect(MIRROR_PIECES.map((p) => [p.shape, p.w, p.h])).toEqual([
       ['rect', inches(24), inches(36)],
       ['round', inches(24), inches(24)],
@@ -73,8 +73,7 @@ describe('createPiece', () => {
   });
 
   it('leaves the mat off where the common opening does not fit, or there is none', () => {
-    expect(createPiece(createEmptyDoc(), piece('frame:5x7'), 'portrait', at)).toMatchObject({ mat: null, sizePreset: '5x7' });
-    expect(createPiece(createEmptyDoc(), piece('frame:a5'), 'portrait', at)).toMatchObject({ mat: null });
+    expect(createPiece(createEmptyDoc(), piece('frame:6x8'), 'portrait', at)).toMatchObject({ mat: null, sizePreset: '6x8' });
   });
 
   it('makes canvases and mirrors of the right shape', () => {

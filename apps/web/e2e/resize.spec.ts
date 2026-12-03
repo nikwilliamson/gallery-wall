@@ -174,28 +174,28 @@ test('an edge handle changes one side only, and the far side stays put whichever
   await addFrame(page);
 
   // The right edge, with the pointer wandering upwards as it goes: the height does not follow.
-  await dragHandle(page, 'e', 3, 4);
+  await dragHandle(page, 'e', 7, 4);
   await page.mouse.up();
-  expect(await placement(page)).toEqual({ x: 40, y: 30, w: 19, h: 20 });
+  expect(await placement(page)).toEqual({ x: 40, y: 30, w: 23, h: 20 });
 
   // The top edge: the bottom stays.
   await dragHandle(page, 'n', 5, 1.5);
   await page.mouse.up();
-  expect(await placement(page)).toEqual({ x: 40, y: 30, w: 19, h: 21.5 });
+  expect(await placement(page)).toEqual({ x: 40, y: 30, w: 23, h: 21.5 });
 
-  // The left edge: the right edge stays at 59".
+  // The left edge: the right edge stays at 63".
   await dragHandle(page, 'w', -2.5, 0);
   await page.mouse.up();
-  expect(await placement(page)).toEqual({ x: 37.5, y: 30, w: 21.5, h: 21.5 });
+  expect(await placement(page)).toEqual({ x: 37.5, y: 30, w: 25.5, h: 21.5 });
 
-  // The bottom-left corner, free: the top-right corner stays at (59", 51 1/2").
+  // The bottom-left corner, free: the top-right corner stays at (63", 51 1/2").
   await page.keyboard.down('Shift');
-  await dragHandle(page, 'sw', 1.5, 2.5);
+  await dragHandle(page, 'sw', 1.5, 0.5);
   await page.mouse.up();
   await page.keyboard.up('Shift');
   const after = await placement(page);
-  expect(after).toEqual({ x: 39, y: 32.5, w: 20, h: 19 });
-  expect([after.x + after.w, after.y + after.h]).toEqual([59, 51.5]);
+  expect(after).toEqual({ x: 39, y: 30.5, w: 24, h: 21 });
+  expect([after.x + after.w, after.y + after.h]).toEqual([63, 51.5]);
   expect(errors).toEqual([]);
 });
 
@@ -243,8 +243,8 @@ test('a resize is one undo step, and Escape mid-drag changes nothing', async ({ 
   const before = await placement(page);
 
   // Escape mid-drag: the preview goes, and letting go afterwards commits nothing.
-  await dragHandle(page, 'e', 5, 0);
-  await expect(sizeReadout(page)).toHaveText('21" × 20"');
+  await dragHandle(page, 'e', 7, 0);
+  await expect(sizeReadout(page)).toHaveText('23" × 20"');
   await page.keyboard.press('Escape');
   await expect(sizeReadout(page)).toHaveCount(0);
   await page.mouse.up();
@@ -254,9 +254,9 @@ test('a resize is one undo step, and Escape mid-drag changes nothing', async ({ 
   await expect(handles(page)).toHaveCount(8);
 
   // A real resize, then one undo: the original size is back, and the frame is still there.
-  await dragHandle(page, 'e', 5, 0);
+  await dragHandle(page, 'e', 7, 0);
   await page.mouse.up();
-  expect(await placement(page)).toEqual({ ...before, w: 21 });
+  expect(await placement(page)).toEqual({ ...before, w: 23 });
   await undo(page).click();
   expect(await placement(page)).toEqual(before);
   await expect(standardSize(page)).toHaveValue('16x20');

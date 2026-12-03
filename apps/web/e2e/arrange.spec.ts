@@ -56,7 +56,7 @@ async function openPlanner(page: Page): Promise<string[]> {
   return errors;
 }
 
-type FrameSize = '5x7' | '8x10' | '11x14' | '16x20';
+type FrameSize = '6x8' | '8x10' | '11x14' | '16x20';
 
 /** Adds a frame of the given library size with its left/bottom corner at the given inches. It ends up selected. */
 async function addFrame(page: Page, xIn: number, yIn: number, size: FrameSize = '8x10'): Promise<void> {

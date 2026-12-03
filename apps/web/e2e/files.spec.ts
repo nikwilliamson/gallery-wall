@@ -104,7 +104,7 @@ test('New wall starts a fresh wall in onboarding, and Open recent goes back: eac
   await expect(items(page)).toHaveCount(0);
   await closeEditWall(page);
   await rename(page, 'Second wall');
-  await addFrames(page, '5x7', '5x7', '16x20');
+  await addFrames(page, '6x8', '6x8', '16x20');
   await expect(saved(page)).toHaveText('Saved');
 
   // Most recently changed first; the open wall is the marked one.
@@ -177,7 +177,7 @@ test('Duplicate wall opens a copy with the same pieces, and the original is unto
   expect((await pieceRects(page)).map(({ x, y, w, h }) => [x, y, w, h])).toEqual(rects.map(({ x, y, w, h }) => [x, y, w, h]));
   await expect(onboardingPanel(page)).toHaveCount(0);
 
-  await addFrames(page, '5x7');
+  await addFrames(page, '6x8');
   await expect(saved(page)).toHaveText('Saved');
   const walls = await storedWalls(page);
   expect(Object.fromEntries(walls.map((w) => [w.name, w.itemOrder.length]))).toEqual({ Original: 2, 'Original copy': 3 });
@@ -193,7 +193,7 @@ test('Delete wall asks first; deleting the open wall opens the next, and deletin
   await fileCommand(page, 'New wall');
   await closeEditWall(page);
   await rename(page, 'Throw me away');
-  await addFrames(page, '5x7', '5x7');
+  await addFrames(page, '6x8', '6x8');
   await expect(saved(page)).toHaveText('Saved');
 
   // Cancel changes nothing, and focus goes back to the File button.
@@ -237,7 +237,7 @@ test('Delete wall asks first; deleting the open wall opens the next, and deletin
 test('Export JSON downloads the wall, and importing it makes a NEW wall with the same contents', async ({ page }) => {
   const errors = await openPlanner(page);
   await rename(page, 'Hall: north/south');
-  await addFrames(page, '8x10', '11x14', '5x7');
+  await addFrames(page, '8x10', '11x14', '6x8');
   await expect(saved(page)).toHaveText('Saved');
   const rects = await pieceRects(page);
 

@@ -184,7 +184,7 @@ test('screenshot: the planner with the person for scale and the File menu open',
   test.skip(!process.env.SALON_SCREENSHOTS, 'only when refreshing docs/screenshots');
   await openPlanner(page);
   await showAnySizes(page);
-  for (const size of ['16x20', '11x14', '11x14', '8x10', '8x10', '5x7']) await library(page).locator(`[data-piece="frame:${size}"]`).click();
+  for (const size of ['16x20', '11x14', '11x14', '8x10', '8x10', '6x8']) await library(page).locator(`[data-piece="frame:${size}"]`).click();
   await expect(items(page)).toHaveCount(6);
   await page.getByRole('complementary', { name: 'Inspector' }).getByRole('button', { name: 'Arrange automatically' }).click();
   await page.getByTestId('auto-arrange').getByRole('group', { name: 'Layout' }).getByRole('button', { name: 'Salon', exact: true }).click();

@@ -266,8 +266,8 @@ describe('adopting and releasing', () => {
 
   it('a piece added on the shelf’s top edge is its child from the start', () => {
     const { store, ui } = setup();
-    const piece = libraryPiece('frame:5x7');
-    if (piece === null) throw new Error('no 5x7');
+    const piece = libraryPiece('frame:6x8');
+    if (piece === null) throw new Error('no 6x8');
     const id = placeLibraryPiece(store, ui, piece.id, 'portrait', { x: inches(78), y: inches(40) });
     expect(docOf(store).items[id as never]).toMatchObject({ parentId: 's' });
     expect(childIdsOf(docOf(store)).s).toEqual(['a', 'b', 'c', id]);

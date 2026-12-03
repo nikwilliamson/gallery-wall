@@ -101,8 +101,10 @@ export interface FrameSize {
 
 const size = (w: number, h: number): Size => ({ w: inches(w), h: inches(h) });
 
-function inchSize(w: number, h: number, opening: Size | null): FrameSize {
-  return { id: `${w}x${h}`, name: `${w} × ${h}`, label: `${w} × ${h}`, w: inches(w), h: inches(h), opening };
+function inchSize(w: number, h: number, opening: Size | null, cm?: readonly [number, number]): FrameSize {
+  const name = `${w} × ${h}`;
+  const label = cm === undefined ? name : `${name} (${cm[0]} × ${cm[1]} cm)`;
+  return { id: `${w}x${h}`, name, label, w: inches(w), h: inches(h), opening };
 }
 
 /**
@@ -118,6 +120,7 @@ const ISO_MM = {
   a3: [297, 420],
   a2: [420, 594],
   a1: [594, 841],
+  a0: [841, 1189],
 } as const;
 
 function isoSize(id: keyof typeof ISO_MM, opening: keyof typeof ISO_MM | null): FrameSize {
@@ -134,24 +137,34 @@ function isoSize(id: keyof typeof ISO_MM, opening: keyof typeof ISO_MM | null): 
   };
 }
 
-/** The standard frame sizes (FRAME-2), smallest first, inch sizes then A-series. */
+/**
+ * The standard sizes (FRAME-2) for frames and canvases: the sizes drool-art.com sells,
+ * smallest first, inch sizes then A-series. Metric-named sizes keep their centimetre name
+ * in the label; their stored size is the inch size the shop gives.
+ */
 export const FRAME_SIZES: readonly FrameSize[] = [
-  inchSize(5, 7, size(3.5, 5)),
-  inchSize(8, 10, size(5, 7)),
-  inchSize(11, 14, size(8, 10)),
-  inchSize(12, 12, size(8, 8)),
-  inchSize(12, 16, size(8, 12)),
-  inchSize(16, 20, size(11, 14)),
-  inchSize(18, 24, size(12, 18)),
-  inchSize(20, 24, size(16, 20)),
-  inchSize(24, 30, size(18, 24)),
-  inchSize(24, 36, size(20, 30)),
-  // An A-series frame is conventionally matted for the next size down.
-  isoSize('a5', null),
+  inchSize(6, 8, size(4, 6), [15, 20]),
+  inchSize(8, 10, size(5, 7), [20, 25]),
+  inchSize(8, 12, size(5, 7), [20, 30]),
+  inchSize(12, 12, size(8, 8), [30, 30]),
+  inchSize(11, 14, size(8, 10), [28, 35.5]),
+  inchSize(12, 16, size(8, 12), [30, 40]),
+  inchSize(12, 18, size(8, 12), [30, 45]),
+  inchSize(16, 16, size(12, 12), [40, 40]),
+  inchSize(16, 20, size(11, 14), [40, 50]),
+  inchSize(20, 20, size(16, 16), [50, 50]),
+  inchSize(18, 24, size(12, 18), [45, 60]),
+  inchSize(20, 28, size(16, 20), [50, 70]),
+  inchSize(24, 32, size(18, 24), [60, 80]),
+  inchSize(24, 36, size(20, 30), [60, 90]),
+  inchSize(28, 28, size(20, 20), [70, 70]),
+  inchSize(28, 40, size(20, 28), [70, 100]),
+  // An A-series frame is conventionally matted for the next size down (A4 for A5, not a size of its own).
   isoSize('a4', 'a5'),
   isoSize('a3', 'a4'),
   isoSize('a2', 'a3'),
   isoSize('a1', 'a2'),
+  isoSize('a0', 'a1'),
 ];
 
 export function frameSize(id: string | null): FrameSize | null {
