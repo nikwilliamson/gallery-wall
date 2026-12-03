@@ -143,7 +143,8 @@ export const VARIANTS_MIN = 6;
 
 /**
  * A pool with fewer distinct layouts than this is thin: Shuffle would soon repeat. When the first variants leave a pool
- * this thin, the call packs as many variants again (`extensionCount`) and ranks them with the rest. Higher extends more
+ * this thin, the call packs as many variants again (`extensionCount`) and ranks them behind the rest; an extension layout
+ * leads only when no first layout passes `clearOfPiece` and `heldTogether`, which run over both. Higher extends more
  * pools, at up to twice the packing time for those calls.
  */
 export const POOL_MIN_DISTINCT = 8;

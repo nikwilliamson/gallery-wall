@@ -73,6 +73,8 @@
  *   centre within 1"           doors / TV   0.59/0.03   0.59/0.04 0.61/0
  *   centre within 3"           doors / TV   0.76/0.06   0.85/0.11 0.67/0.05
  *   distinct layouts (smallest over mixes)  10 / 3    6 / 4    3 / 1   (doors / TV; pool sizes are the same)
+ *   right of the door, 18 frames only: within 3" over the first three of each pool 0.67 (8 of 12); layouts within 1"
+ *   over the four mixes 3
  *
  * Need against clear wall at or above 34" (centreline - 24"), square inches, "need" being the frames with
  * half a gap around each. Clear wall is 3,367 (doors) and 3,409 (TV), 6,776 together.
@@ -515,6 +517,21 @@ describe.each([12, 18, 24] as const)('example room, %i frames', (n) => {
     // 60% of the area's layouts at 12 and 18 frames, measured on the frames alone; these are the floors measured after
     // Task 7's fix round, rounded down to 0.05 (0.66 and 0.72).
     if (n !== 24) expect(s.within3['right-of-door']).toBeGreaterThanOrEqual({ 12: 0.65, 18: 0.7 }[n]);
+    // Task 11 review: pool rules beside the TV (the extension's tail, heldTogether, cleanFirst) must not quietly take
+    // centring away there. At 18 frames: within 1" over every layout, within 3" over the first three of each pool (a
+    // share of 12), and layouts within 1" counted over the four mixes. Floors at the values measured after Task 11.
+    if (n === 18) {
+      const tvRuns = runsPerMix.map((runs) => runs.find((r) => r.id === 'right-of-door')).filter((r) => r !== undefined);
+      const off = (run: AreaRun, l: AreaRun['pool']['layouts'][number]): number => Math.abs(compositionCentreY(boxesOf(l), null) - run.env.anchorY);
+      const firstThree = tvRuns.flatMap((run) => run.pool.layouts.slice(0, 3).map((l) => off(run, l)));
+      const all = tvRuns.flatMap((run) => run.pool.layouts.map((l) => off(run, l)));
+      const firstThreeWithin3 = firstThree.filter((o) => o <= 3 * IN).length / 12;
+      const within1Count = all.filter((o) => o <= IN).length;
+      console.log(`  right of the door: within 3" over the first three of each pool ${firstThreeWithin3.toFixed(2)}; layouts within 1" ${within1Count}`);
+      expect(s.within1['right-of-door']).toBeGreaterThanOrEqual(0.15);
+      expect(firstThreeWithin3).toBeGreaterThanOrEqual(0.65);
+      expect(within1Count).toBeGreaterThanOrEqual(3);
+    }
   });
 
   it('right of the door (a plan beside the TV): warns off-centerline only when no layout in the pool is centred', { timeout: 300_000 }, () => {

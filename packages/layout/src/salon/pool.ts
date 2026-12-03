@@ -6,15 +6,17 @@
  *    left-out set is remembered for the failure report.
  * 2. Drop exact repeats: layouts with the same canonical key (canonical.ts).
  * 3. Score the rest (score.ts) and sort by rank, best first: the score, with a
- *    greedy layout's multiplied by `GREEDY_HANDICAP`. The sort is stable, so
- *    equal ranks keep the order the layouts were made in.
+ *    greedy layout's multiplied by `GREEDY_HANDICAP`; equal ranks are ordered by
+ *    canonical key.
  *    Beside or around a staying piece, layouts with a frame under the piece are
  *    then dropped, unless every layout has one (`clearOfPiece`), and so are
  *    layouts with a frame standing apart from the rest (`heldTogether`).
  *    A thin pool (fewer than `POOL_MIN_DISTINCT` looks, up to `EXTEND_UNTIL`
  *    frames) packs as many variants again (`extensionCount`); their layouts are
- *    ranked the same way but behind the first ones, so an extension never
- *    changes what the first shuffles show, only adds to the end.
+ *    ranked the same way but behind the first ones. `clearOfPiece` and
+ *    `heldTogether` then run over both batches, so when the first batch has no
+ *    layout clear of the piece, or none held together, an extension layout can
+ *    lead the pool; otherwise an extension only adds to the end.
  * 4. Walk down the list and keep a layout only if it does not look like one
  *    already kept (70% of its frame area in the same place), until 16 are kept.
  * 5. After the first layout, a centred one with a frame at knee height moves
@@ -151,7 +153,7 @@ export function rankAll(env: Env, plan: Plan, items: readonly LayoutItem[]): Poo
   let ranked = rankRules(layouts, made, env, plan);
   const more = extensionCount(items.length);
   if (more > 0 && distinct(ranked, lookTolerance(env)).length < POOL_MIN_DISTINCT) {
-    // A thin pool: pack the next variants of the same fixed sequence. Their layouts rank behind the first ones.
+    // A thin pool: pack the next variants of the same fixed sequence. Their layouts rank behind the first ones (but see `rankRules`).
     packEach(env, plan, makeVariants(env, plan, items, k + more).slice(k), budget, collect);
     ranked = rankRules(layouts, made, env, plan);
   }
@@ -163,11 +165,15 @@ function lookTolerance(env: Env): number {
   return SAME_LOOK_GAPS * env.gap + env.q;
 }
 
-const byRank = (layouts: readonly Ranked[]): Ranked[] => [...layouts].sort((a, b) => b.rank - a.rank);
+/** The final tie-break of the pool's sorts: the canonical key, unique within a call. */
+const byKey = (a: Ranked, b: Ranked): number => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0);
+
+const byRank = (layouts: readonly Ranked[]): Ranked[] => [...layouts].sort((a, b) => b.rank - a.rank || byKey(a, b));
 
 /**
- * The pool's order: the layouts made first (`layouts[0..made)`), sorted by rank (stable: equal ranks keep the order
- * made), then the extension's (`layouts[made..]`), sorted the same way, and the plan's rules applied over both.
+ * The pool's order: the layouts made first (`layouts[0..made)`), sorted by rank (ties by key), then the
+ * extension's (`layouts[made..]`), sorted the same way, and the plan's rules applied over both. Because `clearOfPiece` and
+ * `heldTogether` filter the two batches together, an extension layout leads when no first-batch layout passes them.
  */
 function rankRules(layouts: readonly Ranked[], made: number, env: Env, plan: Plan): Ranked[] {
   const head = byRank(layouts.slice(0, made));
@@ -248,7 +254,7 @@ export function cleanFirst(layouts: readonly Ranked[], env: Env): Ranked[] {
     k++;
     return { ...l, rank: anchor.rank * (1 - RANK_STEP * k) };
   });
-  return out.sort((a, b) => b.rank - a.rank);
+  return out.sort((a, b) => b.rank - a.rank || byKey(a, b));
 }
 
 /** Frames lying under the box: within its width and below its top. */
