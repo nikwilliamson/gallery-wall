@@ -436,7 +436,7 @@ test('no layout zone is drawn, and a frame hangs beside and above a door without
   const frame = items(page).first();
   await library(page).getByRole('radio', { name: 'Landscape' }).click();
   await showAnySizes(page);
-  await library(page).locator('[data-piece="frame:5x7"]').click();
+  await library(page).locator('[data-piece="frame:6x8"]').click();
   await expect(items(page)).toHaveCount(1);
   await type(field(panel, 'Left edge, from left wall'), '51');
   await type(field(panel, 'Bottom edge, from floor'), '40');

@@ -186,15 +186,16 @@ test('the library lists every standard and A-series frame size, the canvases and
   const frames = library(page).getByRole('list', { name: 'Frame sizes' });
 
   expect(FRAME_SIZES.map((s) => s.id)).toEqual([
-    '5x7', '8x10', '11x14', '12x12', '12x16', '16x20', '18x24', '20x24', '24x30', '24x36',
-    'a5', 'a4', 'a3', 'a2', 'a1',
+    '6x8', '8x10', '8x12', '12x12', '11x14', '12x16', '12x18', '16x16', '16x20', '20x20', '18x24',
+    '20x28', '24x32', '24x36', '28x28', '28x40',
+    'a4', 'a3', 'a2', 'a1', 'a0',
   ]);
   await expect(frames.getByRole('button')).toHaveCount(FRAME_SIZES.length);
   await expect(frames.getByRole('button')).toHaveText(FRAME_SIZES.map((s) => s.name));
   for (const size of FRAME_SIZES) await expect(piece(page, `frame:${size.id}`)).toHaveAttribute('title', new RegExp(`^${size.label.replace(/[()]/g, '\\$&')} frame, `));
   // A-series entries carry the true millimetre size, and the stored size beside it.
   await expect(piece(page, 'frame:a4')).toHaveAttribute('title', 'A4 (210 × 297 mm) frame, 8 1/4" × 11 11/16"');
-  await expect(piece(page, 'frame:24x36')).toHaveAttribute('title', '24 × 36 frame, 24" × 36"');
+  await expect(piece(page, 'frame:24x36')).toHaveAttribute('title', '24 × 36 (60 × 90 cm) frame, 24" × 36"');
 
   await expect(library(page).getByRole('list', { name: 'Canvas sizes' }).getByRole('button')).toHaveText(CANVAS_PIECES.map((p) => p.name));
   await expect(library(page).getByRole('list', { name: 'Mirrors' }).getByRole('button')).toHaveCount(MIRROR_PIECES.length);
@@ -396,7 +397,7 @@ test('a frame dragged onto a switch is marked red, within its clearance amber, a
   await expect(fromFloor(page)).toHaveValue(start[1] ?? '');
 
   // Two pieces closer than the 2" gap warn about each other.
-  await piece(page, 'frame:5x7').click();
+  await piece(page, 'frame:6x8').click();
   await type(fromLeft(page), String(inchesOf(start[0] ?? '') + 9));
   await type(fromFloor(page), start[1] ?? '');
   await expect(warnings(page).getByRole('listitem')).toHaveText(['Closer than 2" to Frame 1']);
@@ -498,7 +499,7 @@ test('a wall with a matted frame, a floated canvas, a round mirror and a collisi
   await panel.getByRole('group', { name: 'Frame colour' }).getByRole('button', { name: 'Walnut' }).click();
   await type(field(panel, 'Label'), 'Harbour print');
   await library(page).getByRole('radio', { name: 'Landscape' }).click();
-  await piece(page, 'frame:5x7').click();
+  await piece(page, 'frame:6x8').click();
   await place('20', '87');
   await library(page).getByRole('radio', { name: 'Portrait' }).click();
 
@@ -512,7 +513,7 @@ test('a wall with a matted frame, a floated canvas, a round mirror and a collisi
   await panel.getByRole('group', { name: 'Frame colour' }).getByRole('button', { name: 'Gold' }).click();
 
   // One collision: a small frame hung over the switch.
-  await piece(page, 'frame:5x7').click();
+  await piece(page, 'frame:6x8').click();
   await place('53', '46');
   await expect(warnings(page).getByRole('listitem')).toHaveText(['Overlaps Single switch']);
 

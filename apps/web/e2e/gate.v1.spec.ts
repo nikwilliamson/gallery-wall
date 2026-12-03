@@ -21,7 +21,7 @@ const CLEARANCE = 3;
 const GAP = 2;
 
 /** Twelve frames of mixed standard sizes, by their library ids. */
-const FRAMES = ['16x20', '11x14', '11x14', '11x14', '8x10', '8x10', '8x10', '8x10', '5x7', '5x7', '5x7', '5x7'];
+const FRAMES = ['16x20', '11x14', '11x14', '11x14', '8x10', '8x10', '8x10', '8x10', '6x8', '6x8', '6x8', '6x8'];
 
 const library = (page: Page): Locator => page.getByRole('region', { name: 'Library' });
 const inspector = (page: Page): Locator => page.getByRole('complementary', { name: 'Inspector' });

@@ -240,7 +240,7 @@ test('an object’s depth is kept across a reload, and several objects share one
   await expect(depth).toHaveValue('3"');
   // An object and a frame have nothing type-specific in common.
   await showAnySizes(page);
-  await library(page).locator('[data-piece="frame:5x7"]').click();
+  await library(page).locator('[data-piece="frame:6x8"]').click();
   await row(page, 'Object 1').click({ modifiers: ['Shift'] });
   await expect(panel.getByRole('heading', { name: 'Objects' })).toHaveCount(0);
   await expect(depth).toHaveCount(0);

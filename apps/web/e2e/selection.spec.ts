@@ -810,7 +810,7 @@ test('at a 720 px high window the library has gallery pieces while planning and 
   await showAnySizes(page);
   await expect(pieces).toBeInViewport({ ratio: 1 });
   await expect(features).toHaveCount(0);
-  await expect(lib.locator('[data-piece="frame:5x7"]')).toBeInViewport({ ratio: 1 });
+  await expect(lib.locator('[data-piece="frame:6x8"]')).toBeInViewport({ ratio: 1 });
   expect(await layersShare()).toBeGreaterThanOrEqual(0.28);
 
   // Edit wall: the wall features come first and have the room; the gallery pieces are folded under them.
@@ -818,7 +818,7 @@ test('at a 720 px high window the library has gallery pieces while planning and 
   await expect(features).toBeInViewport({ ratio: 1 });
   await expect(pieces).toBeInViewport({ ratio: 1 });
   await expect(pieces).toHaveAttribute('aria-expanded', 'false');
-  await expect(lib.locator('[data-piece="frame:5x7"]')).toHaveCount(0);
+  await expect(lib.locator('[data-piece="frame:6x8"]')).toHaveCount(0);
   await expect(lib.getByRole('radio', { name: 'Landscape' })).toHaveCount(0);
   await expect(lib.locator('[data-feature="door"]')).toBeInViewport({ ratio: 1 });
   await expect(lib.locator('[data-feature="outlet"]')).toBeInViewport({ ratio: 1 });
@@ -832,7 +832,7 @@ test('at a 720 px high window the library has gallery pieces while planning and 
   await expect(features).toBeInViewport({ ratio: 1 });
   await expect(pieces).toBeInViewport({ ratio: 1 });
   await showAnySizes(page);
-  await expect(lib.locator('[data-piece="frame:5x7"]')).toBeInViewport({ ratio: 1 });
+  await expect(lib.locator('[data-piece="frame:6x8"]')).toBeInViewport({ ratio: 1 });
   await expect(lib.locator('[data-feature="door"]')).toBeInViewport({ ratio: 1 });
   expect((await featureList.boundingBox())?.height ?? 0).toBeLessThan(alone - 60);
   expect(await layersShare()).toBeGreaterThanOrEqual(0.28);
@@ -848,7 +848,7 @@ test('at a 720 px high window the library has gallery pieces while planning and 
   await expect(features).toHaveCount(0);
   await expect(pieces).toHaveAttribute('aria-expanded', 'true');
   await showAnySizes(page);
-  await expect(lib.locator('[data-piece="frame:5x7"]')).toBeInViewport({ ratio: 1 });
+  await expect(lib.locator('[data-piece="frame:6x8"]')).toBeInViewport({ ratio: 1 });
 });
 
 test('screenshot: a three-piece selection mid-drag beside a locked piece', async ({ page }) => {

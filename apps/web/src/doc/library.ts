@@ -1,6 +1,6 @@
 /**
- * The gallery pieces the library offers (SEL-2): every standard frame size, a few common
- * canvases, three mirrors, the TV presets, five object shapes and three shelves, any size
+ * The gallery pieces the library offers (SEL-2): every standard size as a frame and as a
+ * canvas, three mirrors, the TV presets, five object shapes and three shelves, any size
  * of a retailer's product (`productPiece`), and the factory that turns one into an item.
  * Pure TS. The catalogue is only a type here: its list stays out of the main bundle.
  */
@@ -51,18 +51,17 @@ export const FRAME_PIECES: readonly LibraryPiece[] = FRAME_SIZES.map((s) => ({
   shape: null,
 }));
 
-const canvasPiece = (w: number, h: number): LibraryPiece => ({
-  id: `canvas:${w}x${h}`,
+/** One canvas per standard size: canvases come in the same sizes as frames. */
+export const CANVAS_PIECES: readonly LibraryPiece[] = FRAME_SIZES.map((s) => ({
+  id: `canvas:${s.id}`,
   kind: 'canvas',
-  name: `${w} × ${h}`,
-  label: `${w} × ${h}`,
-  w: inches(w),
-  h: inches(h),
+  name: s.name,
+  label: s.label,
+  w: s.w,
+  h: s.h,
   sizeId: null,
   shape: null,
-});
-
-export const CANVAS_PIECES: readonly LibraryPiece[] = [canvasPiece(12, 16), canvasPiece(16, 20), canvasPiece(24, 36)];
+}));
 
 const mirrorPiece = (shape: MirrorItem['shape'], name: string, w: number, h: number): LibraryPiece => ({
   id: `mirror:${shape}`,

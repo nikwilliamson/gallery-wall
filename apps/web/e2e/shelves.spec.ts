@@ -154,7 +154,7 @@ async function addShelf(page: Page, xIn = 50, topIn = 40, length: 24 | 36 | 48 =
 }
 
 /** A 5 x 7 frame with its left edge at `xIn` and its bottom at `yIn`. Frames are numbered as they are added. */
-const addFrame = (page: Page, xIn: number, yIn: number): Promise<void> => addPiece(page, 'frame:5x7', xIn, yIn);
+const addFrame = (page: Page, xIn: number, yIn: number): Promise<void> => addPiece(page, 'frame:6x8', xIn, yIn);
 
 /** The names of the pieces listed under the shelf called `shelf` in the Layers panel, in order. */
 async function listedOn(page: Page, shelf: string): Promise<string[]> {
@@ -317,8 +317,8 @@ test('(d) children closer than the shelf’s gap are amber; arranging along the 
   await arrangeAlong(page).click();
   await expect(shelfStatus(page)).toHaveText('Arranged 3 pieces along the shelf.');
   const after = await placed(page);
-  // 5 + 2 + 5 + 2 + 5 = 19" centered on the 36" shelf from 50".
-  expect(['Frame 1', 'Frame 2', 'Frame 3'].map((name) => after[name]?.x)).toEqual([58.5, 65.5, 72.5]);
+  // 6 + 2 + 6 + 2 + 6 = 22" centered on the 36" shelf from 50".
+  expect(['Frame 1', 'Frame 2', 'Frame 3'].map((name) => after[name]?.x)).toEqual([57, 65, 73]);
   expect(['Frame 1', 'Frame 2', 'Frame 3'].map((name) => after[name]?.y)).toEqual([40, 40, 40]);
   expect([after['Shelf 1']?.x, after['Shelf 1']?.y]).toEqual([50, 40 - BOARD]);
   await expect(marks(page)).toHaveCount(0);
@@ -335,12 +335,12 @@ test('(d) children closer than the shelf’s gap are amber; arranging along the 
   await type(field(inspector(page), 'Gap between pieces on the shelf'), '11');
   await arrangeAlong(page).click();
   await expect(shelfStatus(page)).toHaveAttribute('data-status', 'failed');
-  await expect(shelfStatus(page)).toContainText('These pieces need 1" more length than the shelf has at a 11" gap.');
-  await shelfStatus(page).getByRole('button', { name: 'Use a 10 1/2" gap' }).click();
+  await expect(shelfStatus(page)).toContainText('These pieces need 4" more length than the shelf has at a 11" gap.');
+  await shelfStatus(page).getByRole('button', { name: 'Use a 9" gap' }).click();
   await expect(shelfStatus(page)).toHaveText('Arranged 3 pieces along the shelf.');
-  await expect(field(inspector(page), 'Gap between pieces on the shelf')).toHaveValue('10 1/2"');
+  await expect(field(inspector(page), 'Gap between pieces on the shelf')).toHaveValue('9"');
   const wide = await placed(page);
-  expect(['Frame 1', 'Frame 2', 'Frame 3'].map((name) => wide[name]?.x)).toEqual([50, 65.5, 81]);
+  expect(['Frame 1', 'Frame 2', 'Frame 3'].map((name) => wide[name]?.x)).toEqual([50, 65, 80]);
   await expect(marks(page)).toHaveCount(0);
   expect(errors).toEqual([]);
 });
@@ -558,9 +558,9 @@ test('screenshot: a shelf with three pieces on it, one overhanging, and two obje
   await canvasSettled(page);
   await addShelf(page, 46, 44);
   await addPiece(page, 'frame:8x10', 49, 44);
-  await addPiece(page, 'frame:5x7', 60, 44);
+  await addPiece(page, 'frame:6x8', 60, 44);
   // 79" to 84" on a shelf that ends at 82".
-  await addPiece(page, 'frame:5x7', 79, 44);
+  await addPiece(page, 'frame:6x8', 79, 44);
   await addPiece(page, 'object:polygon', 96, 58);
   await addPiece(page, 'object:circle', 22, 60);
   await row(page, 'Shelf 1').click();

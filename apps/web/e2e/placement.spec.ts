@@ -13,7 +13,7 @@ test.beforeEach(async ({ page }) => {
 test('six frames added by clicking the library have no collision mark between them', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await openPlanner(page);
-  const sizes = ['frame:8x10', 'frame:8x10', 'frame:11x14', 'frame:16x20', 'frame:5x7', 'frame:8x10'];
+  const sizes = ['frame:8x10', 'frame:8x10', 'frame:11x14', 'frame:16x20', 'frame:6x8', 'frame:8x10'];
   for (const [i, size] of sizes.entries()) {
     await showAnySizes(page);
     await library(page).locator(`[data-piece="${size}"]`).click();

@@ -495,16 +495,16 @@ test('the picker counts from 0 to 20 a row and adds at most 60 pieces at once, s
   const problem = panel.getByTestId('picker-problem');
 
   // A row goes from 0 to 20, by the buttons or typed; anything else typed is not taken.
-  const row = pick(page, '5 × 7 frame');
+  const row = pick(page, '6 × 8 frame');
   await expect(row.getByRole('button', { name: 'Fewer' })).toBeDisabled();
-  await quantity(page, '5 × 7 frame').fill('99');
-  await expect(quantity(page, '5 × 7 frame')).toHaveValue('20');
+  await quantity(page, '6 × 8 frame').fill('99');
+  await expect(quantity(page, '6 × 8 frame')).toHaveValue('20');
   await expect(row.getByRole('button', { name: 'More' })).toBeDisabled();
   await row.getByRole('button', { name: 'Fewer' }).click();
-  await expect(quantity(page, '5 × 7 frame')).toHaveValue('19');
-  await quantity(page, '5 × 7 frame').fill('1x');
-  await expect(quantity(page, '5 × 7 frame')).toHaveValue('19');
-  await quantity(page, '5 × 7 frame').fill('20');
+  await expect(quantity(page, '6 × 8 frame')).toHaveValue('19');
+  await quantity(page, '6 × 8 frame').fill('1x');
+  await expect(quantity(page, '6 × 8 frame')).toHaveValue('19');
+  await quantity(page, '6 × 8 frame').fill('20');
   await expect(total(page)).toHaveText('20 pieces');
 
   // Sixty is fine.

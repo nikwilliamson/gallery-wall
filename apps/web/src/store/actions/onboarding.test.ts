@@ -145,7 +145,7 @@ describe('addPickedPieces', () => {
       ['frame:16x20', 2],
       ['frame:11x14', 4],
       ['frame:8x10', 6],
-      ['frame:5x7', 4],
+      ['frame:6x8', 4],
     ].reduce((p, [id, n]) => setQuantity(p, id as string, n as number), EMPTY_PICKER);
     stores.wallEdit.getState().setPicker(picked);
 
@@ -326,7 +326,7 @@ describe('addPickedPieces', () => {
 
   it('adds nothing for an empty picker or one over the cap, and an empty one still ends onboarding', async () => {
     const over = rig(createDefaultWall());
-    over.wallEdit.getState().setPicker(['frame:5x7', 'frame:8x10', 'frame:11x14', 'frame:16x20'].reduce((p, id) => setQuantity(p, id, 20), EMPTY_PICKER));
+    over.wallEdit.getState().setPicker(['frame:6x8', 'frame:8x10', 'frame:11x14', 'frame:16x20'].reduce((p, id) => setQuantity(p, id, 20), EMPTY_PICKER));
     expect(await addPickedPieces(over)).toEqual({ ids: [], arranged: null });
     expect(over.doc.getState().canUndo).toBe(false);
     // Over the cap the panel stays, with its message.
