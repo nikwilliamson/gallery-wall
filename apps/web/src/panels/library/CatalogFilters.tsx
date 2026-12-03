@@ -2,11 +2,11 @@ import { useEffect, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { Input } from '@/components/ui/input';
 import { FINISH_FAMILIES, FINISH_FAMILY_NAMES, type Catalog, type CatalogFilter, type ShapeFilter, type SizeBand } from '../../doc/catalog';
 import { priceLimitsCross } from '../../doc/productPicker';
-import { uiStore, useUiStore } from '../../store/useUiStore';
 import { Segmented, SegmentedItem } from '../../ui/Segmented';
 import { CheckField } from '../inspector/fields';
 import { SELECT_CLASS } from '../inspector/itemFields';
 import { FIELD_LABEL } from '../inspector/LengthField';
+import { useBrowse, useBrowseNow } from './browseState';
 
 const SIZE_BANDS: readonly { readonly band: SizeBand; readonly name: string; readonly title: string }[] = [
   { band: 'small', name: 'Small', title: 'Under 14" on the long side' },
@@ -87,12 +87,13 @@ const keepArrows = (e: KeyboardEvent): void => {
 
 /**
  * The catalogue's filters: finish family, size, retailer, price, art size, shape and "on
- * sale". Whoever shows them gives the way to clear them (`clearedFilters`). Reads and writes `uiStore.catalogFilter`, so the picker
- * and Fill the wall see the same filters. `idPrefix` keeps the ids of two copies apart.
+ * sale". Whoever shows them gives the way to clear them (`clearedFilters`). Reads and writes the browser's filter (`browseState`: the
+ * ui store's for the Library, so the picker and Fill the wall see the same filters). `idPrefix` keeps the ids of two copies apart.
  */
 export function CatalogFilters({ catalog, idPrefix }: { catalog: Catalog; idPrefix: string }) {
-  const filter = useUiStore((s) => s.catalogFilter);
-  const set = (change: Partial<CatalogFilter>): void => uiStore.getState().setCatalogFilter({ ...filter, ...change });
+  const filter = useBrowse((s) => s.catalogFilter);
+  const now = useBrowseNow();
+  const set = (change: Partial<CatalogFilter>): void => now().setCatalogFilter({ ...filter, ...change });
   const id = (name: string): string => `${idPrefix}-filter-${name}`;
 
   return (

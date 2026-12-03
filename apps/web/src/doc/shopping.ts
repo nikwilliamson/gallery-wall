@@ -8,18 +8,41 @@
  * piece "the same" is in `identify` below. Hanging hardware is not listed here; it belongs
  * to the hang guide.
  *
- * Later, a piece will be able to name a real product from an inventory (an optional
- * `productRef` on the item). When it does: add the reference to the identity key, so pieces
- * tied to different products stay on separate lines, and carry it on `ShoppingLine` next to
- * `details`. Nothing else here needs to change, and nothing for it is built yet.
+ * A frame that is a retailer's product (it carries a `productRef`) is a line of its own: the
+ * same product in the same finish and size merges, a generic frame of the same size does not,
+ * and the line carries what to buy (retailer, product, finish, the size it is sold as), its
+ * price and its link. Prices are the ones the frame saved, in whole cents; the lines that have
+ * one add up to a total, which is only approximate while a piece has no price or is a finish
+ * of a listing shared with other finishes (`shoppingPriceTotal`, `shoppingPriceNote`).
  */
+import { formatPrice } from './catalog';
 import { formatDocLength, formatDocSize } from './display';
 import { colorName, frameOpening, normalizeHex, type Size } from './framing';
 import { ITEM_TYPE_NAMES, itemList, itemName } from './items';
 import { OBJECT_SHAPE_NAMES, polygonSides } from './objects';
+import { productLink, sharedListingNote } from './product';
+import { chipLabel, finishLabel } from './productPicker';
 import { bracketSpec } from './shelves';
 import { tvDiagonalName } from './tv';
-import type { CanvasItem, FrameItem, GalleryItem, ItemId, ItemType, MirrorItem, ObjectItem, ShelfItem, Sx, TvItem, UnitSystem, WallDoc } from './types';
+import type { CanvasItem, FrameItem, GalleryItem, ItemId, ItemType, MirrorItem, ObjectItem, ProductRef, ShelfItem, Sx, TvItem, UnitSystem, WallDoc } from './types';
+
+/** The retailer's product a line is, as it reads: finish and size in the picker's words, the link only when it is a safe one. */
+export interface ShoppingProduct {
+  readonly retailer: string;
+  readonly product: string;
+  /** `Black`, `Dark walnut`; empty when the list gives none. */
+  readonly finish: string;
+  /** The size it is sold as, short side first: `8 × 10`. */
+  readonly sizeLabel: string;
+  /** Whole cents, or null when the list has no price. */
+  readonly unitPriceCents: number | null;
+  /** The retailer's page (`productLink`), or null when what was saved is not an https:// link. */
+  readonly url: string | null;
+  /** The price and link are those of a listing shared with other finishes, so the price may differ for this one. */
+  readonly sharedListing: boolean;
+  /** What to tell a shopper about a shared listing (`sharedListingNote`); null otherwise. */
+  readonly note: string | null;
+}
 
 /** One thing to buy, and how many of it. */
 export interface ShoppingLine {
@@ -37,6 +60,10 @@ export interface ShoppingLine {
   readonly itemIds: readonly ItemId[];
   /** What those pieces are called: `Frame 2`, `Frame 5`, `Frame 7`. */
   readonly labels: readonly string[];
+  /** The retailer's product this line is; null for a generic piece. */
+  readonly product: ShoppingProduct | null;
+  /** The unit price times the quantity, in cents; null when the line has no price. */
+  readonly lineTotalCents: number | null;
 }
 
 export interface ShoppingList {
@@ -47,6 +74,16 @@ export interface ShoppingList {
   readonly owned: number;
   /** Pieces still to buy, by type. Every type is present, at 0 when there are none. */
   readonly byType: Readonly<Record<ItemType, number>>;
+  /** What the priced lines add up to, in cents. A line without a price adds nothing. */
+  readonly totalCents: number;
+  /** Lines without a price: every one, the generic pieces included. */
+  readonly unpricedLines: number;
+  /** Frames (pieces) with a price: product frames the list prices. Only frames are ever priced. */
+  readonly pricedFrames: number;
+  /** Frames (pieces) with no price, generic ones included. Other pieces (a TV, a shelf) are never counted: they are not sold from a list here. */
+  readonly unpricedFrames: number;
+  /** Frames that are a finish of a listing shared with other finishes. */
+  readonly sharedPieces: number;
 }
 
 /** The order the lines come in: what a wall is mostly made of first. */
@@ -71,6 +108,10 @@ interface Identity {
   readonly facts: ReadonlyArray<string | number | null>;
   readonly size: string;
   readonly details: readonly string[];
+  /** Set when the piece is a retailer's product: its line carries it. */
+  readonly product?: ProductRef;
+  /** What the description names after the size: the retailer's product. */
+  readonly title?: string;
 }
 
 /**
@@ -81,6 +122,7 @@ interface Identity {
  */
 function frameIdentity(item: FrameItem, unit: UnitSystem): Identity {
   const outer = shortLong(item.rect);
+  if (item.productRef !== undefined) return productIdentity(item.productRef, outer, unit);
   const hung = frameOpening(item);
   // Turn the opening with the frame. A square frame has no way up, so its opening is short side first too.
   const opening = hung === null ? null : item.rect.w === item.rect.h ? shortLong(hung) : item.rect.w > item.rect.h ? { w: hung.h, h: hung.w } : hung;
@@ -91,6 +133,35 @@ function frameIdentity(item: FrameItem, unit: UnitSystem): Identity {
     details.push(`${colorWords(item.mat.color)} mat${opening === null ? '' : ` with ${formatDocSize(opening.w, opening.h, unit)} opening`}`);
   }
   return { facts: [outer.w, outer.h, item.frameWidth, colorKey(item.frameColor), ...mat], size: formatDocSize(outer.w, outer.h, unit), details };
+}
+
+/** The retailer's name before the product's, unless the product's own name starts with it (`West Elm Metal Gallery Frames`). */
+export function productTitle(ref: Pick<ProductRef, 'retailer' | 'product'>): string {
+  return ref.product.toLowerCase().startsWith(ref.retailer.toLowerCase()) ? ref.product : `${ref.retailer} ${ref.product}`;
+}
+
+/** The size a product is sold as, short side first (`8 × 10`); on a metric wall, where nothing else says inches, `8 × 10 in`. */
+function soldSize(ref: ProductRef, unit: UnitSystem): string {
+  const size = chipLabel(ref.sizeLabel, 'portrait');
+  return unit === 'metric' ? `${size} in` : size;
+}
+
+/**
+ * A product frame is the product itself: its catalogue id and the facts it saved (so frames
+ * saved from an older list do not take one another's price or link). A generic frame of the
+ * same size is another line. The size is the outside, either way up.
+ */
+function productIdentity(ref: ProductRef, outer: Size, unit: UnitSystem): Identity {
+  const finish = finishLabel(ref.finish);
+  const sold = soldSize(ref, unit);
+  return {
+    facts: ['product', ref.id, ref.retailer, ref.product, ref.finish, ref.sizeLabel, ref.priceCents, ref.url, ref.sharedListing === true ? 1 : 0],
+    size: formatDocSize(outer.w, outer.h, unit),
+    // `Black, sold as 8 × 10`; with no finish, `Sold as 8 × 10`.
+    details: finish === '' ? [`Sold as ${sold}`] : [finish, `sold as ${sold}`],
+    product: ref,
+    title: productTitle(ref),
+  };
 }
 
 /** Canvas: size either way up, depth when it has one, and the floater frame (width and colour) when it has one. */
@@ -204,15 +275,32 @@ export function shoppingList(doc: WallDoc): ShoppingList {
     // By name, so the list reads "Frame 2, Frame 5, Frame 7"; pieces of one name keep their z-order.
     const pieces = [...items].sort((a, b) => byLabel.compare(itemName(a), itemName(b)));
     const details = identity.details.join(', ');
+    const ref = identity.product;
+    const product: ShoppingProduct | null =
+      ref === undefined
+        ? null
+        : {
+            retailer: ref.retailer,
+            product: ref.product,
+            finish: finishLabel(ref.finish),
+            sizeLabel: soldSize(ref, unit),
+            unitPriceCents: ref.priceCents,
+            url: productLink(ref),
+            sharedListing: ref.sharedListing === true,
+            note: sharedListingNote(ref),
+          };
     const line: ShoppingLine = {
       key,
       type,
       quantity: pieces.length,
       size: identity.size,
       details,
-      description: [ITEM_TYPE_NAMES[type], identity.size, details].filter((part) => part !== '').join(', '),
+      // In running text a product with no finish reads `…, sold as 9 × 11`, not `…, Sold as 9 × 11`.
+      description: [ITEM_TYPE_NAMES[type], identity.size, identity.title ?? '', details.replace(/^Sold as /, 'sold as ')].filter((part) => part !== '').join(', '),
       itemIds: pieces.map((item) => item.id),
       labels: pieces.map(itemName),
+      product,
+      lineTotalCents: product === null || product.unitPriceCents === null ? null : product.unitPriceCents * pieces.length,
     };
     return { line, area };
   });
@@ -224,7 +312,20 @@ export function shoppingList(doc: WallDoc): ShoppingList {
       plain(a.line.description, b.line.description) ||
       plain(a.line.key, b.line.key),
   );
-  return { lines: lines.map((entry) => entry.line), toBuy, owned, byType };
+  const sorted = lines.map((entry) => entry.line);
+  const frames = sorted.filter((line) => line.type === 'frame');
+  const piecesOf = (of: readonly ShoppingLine[]): number => of.reduce((sum, line) => sum + line.quantity, 0);
+  return {
+    lines: sorted,
+    toBuy,
+    owned,
+    byType,
+    totalCents: sorted.reduce((sum, line) => sum + (line.lineTotalCents ?? 0), 0),
+    unpricedLines: sorted.filter((line) => line.lineTotalCents === null).length,
+    pricedFrames: piecesOf(frames.filter((line) => line.lineTotalCents !== null)),
+    unpricedFrames: piecesOf(frames.filter((line) => line.lineTotalCents === null)),
+    sharedPieces: sorted.reduce((sum, line) => sum + (line.product?.sharedListing === true ? line.quantity : 0), 0),
+  };
 }
 
 /** `9 to buy · 4 already have`: the dialog's heading and the last line of the text. */
@@ -238,22 +339,79 @@ export function shoppingEmptyMessage(list: ShoppingList): string | null {
   return list.owned > 0 ? 'Nothing to buy: every piece is marked as owned.' : 'No pieces on this wall yet.';
 }
 
-/** `3 × Frame, 11" × 14", black, 1" moulding` */
-export function shoppingLineText(line: ShoppingLine): string {
-  return `${line.quantity} × ${line.description}`;
+/** A line's price as the dialog says it: `$63`, or `$63 × 2 = $126` for several; null when it has none. */
+export function shoppingLinePrice(line: ShoppingLine): string | null {
+  const unit = line.product?.unitPriceCents ?? null;
+  if (unit === null || line.lineTotalCents === null) return null;
+  return line.quantity === 1 ? formatPrice(unit) : `${formatPrice(unit)} × ${line.quantity} = ${formatPrice(line.lineTotalCents)}`;
 }
 
 /**
- * The list as plain text, for the clipboard: one line per thing to buy, then the totals.
- * With nothing to buy it is the sentence that says so. Lines end with `\n`, the last included.
+ * What the priced frames come to, said as honestly as the list allows. Only frames count
+ * towards what is missing (a TV or a shelf is not something this list prices):
+ * - every frame priced, none shared: `Total $412`;
+ * - a finish of a shared listing (its price may differ), no frame unpriced: `About $412`;
+ * - a frame with no price, none shared: `At least $190.99`;
+ * - both: `About $190.99 so far`.
+ * Null when no frame is priced, so a wall of generic frames says nothing.
+ */
+export function shoppingPriceTotal(list: ShoppingList): string | null {
+  if (list.pricedFrames === 0) return null;
+  const price = formatPrice(list.totalCents);
+  const unpriced = list.unpricedFrames > 0;
+  const shared = list.sharedPieces > 0;
+  if (unpriced && shared) return `About ${price} so far`;
+  if (unpriced) return `At least ${price}`;
+  return shared ? `About ${price}` : `Total ${price}`;
+}
+
+/**
+ * Why a total is not the whole story, from what is the case: `3 frames have no listed
+ * price; 2 are listed with other finishes and may cost more or less.` Null when the total
+ * is exact, or when there is none.
+ */
+export function shoppingPriceNote(list: ShoppingList): string | null {
+  if (shoppingPriceTotal(list) === null) return null;
+  const { unpricedFrames: none, sharedPieces: shared } = list;
+  const parts: string[] = [];
+  if (none > 0) parts.push(`${none} ${none === 1 ? 'frame has' : 'frames have'} no listed price`);
+  if (shared > 0) {
+    const who = none > 0 ? (shared === 1 ? 'is' : 'are') : shared === 1 ? 'frame is' : 'frames are';
+    parts.push(`${shared} ${who} listed with other finishes and may cost more or less`);
+  }
+  return parts.length === 0 ? null : `${parts.join('; ')}.`;
+}
+
+/**
+ * `3 × Frame, 11" × 14", black, 1" moulding`. A product's ends with its price, `$63 each,
+ * $126`, then its link on a line of its own, indented, and a shared listing's note on another.
+ */
+export function shoppingLineText(line: ShoppingLine): string {
+  const { product } = line;
+  const text = `${line.quantity} × ${line.description}`;
+  if (product === null) return text;
+  const unit = product.unitPriceCents;
+  const price = unit === null || line.lineTotalCents === null ? 'no price' : line.quantity === 1 ? formatPrice(unit) : `${formatPrice(unit)} each, ${formatPrice(line.lineTotalCents)}`;
+  return [`${text}, ${price}`, ...(product.url === null ? [] : [`  ${product.url}`]), ...(product.note === null ? [] : [`  ${product.note}`])].join('\n');
+}
+
+/**
+ * The list as plain text, for the clipboard: one line per thing to buy, then what the priced
+ * ones come to (and why that is approximate), then the totals. With nothing to buy it is the
+ * sentence that says so. Lines end with `\n`, the last included.
  */
 export function shoppingListText(list: ShoppingList): string {
   const empty = shoppingEmptyMessage(list);
   if (empty !== null) return `${empty}\n`;
-  return [...list.lines.map(shoppingLineText), shoppingTotals(list)].map((line) => `${line}\n`).join('');
+  const price = shoppingPriceTotal(list);
+  const note = shoppingPriceNote(list);
+  return [...list.lines.map(shoppingLineText), ...(price === null ? [] : [price]), ...(note === null ? [] : [note]), shoppingTotals(list)].map((line) => `${line}\n`).join('');
 }
 
-export const SHOPPING_CSV_COLUMNS = ['Quantity', 'Type', 'Size', 'Details', 'Pieces'] as const;
+export const SHOPPING_CSV_COLUMNS = ['Quantity', 'Type', 'Size', 'Details', 'Retailer', 'Product', 'Finish', 'Size label', 'Unit price', 'Line total', 'Link', 'Pieces', 'Note'] as const;
+
+/** Whole cents as a spreadsheet number: `63.00`. */
+const centsField = (cents: number | null): string => (cents === null ? '' : `${Math.floor(cents / 100)}.${String(cents % 100).padStart(2, '0')}`);
 
 /**
  * One CSV field (RFC 4180): quoted when it holds a comma, a quote or a line break, with
@@ -267,12 +425,32 @@ function csvField(value: string): string {
 
 /**
  * The list as CSV (RFC 4180: comma-separated, CRLF line ends, the last line included): a
- * header row, then one row per thing to buy. With nothing to buy it is the header alone.
+ * header row, then one row per thing to buy (a generic piece leaves the product columns
+ * blank), then, when something is priced, a last row that says what it comes to. With
+ * nothing to buy it is the header alone.
  */
 export function shoppingListCsv(list: ShoppingList): string {
+  const blank = (n: number): string[] => Array.from({ length: n }, () => '');
+  const total = shoppingPriceTotal(list);
+  const note = shoppingPriceNote(list);
   const rows: string[][] = [
     [...SHOPPING_CSV_COLUMNS],
-    ...list.lines.map((line) => [String(line.quantity), ITEM_TYPE_NAMES[line.type], line.size, line.details, line.labels.join(', ')]),
+    ...list.lines.map((line) => {
+      const p = line.product;
+      return [
+        String(line.quantity),
+        ITEM_TYPE_NAMES[line.type],
+        line.size,
+        line.details,
+        ...(p === null
+          ? blank(7)
+          : [p.retailer, p.product, p.finish, p.sizeLabel, centsField(p.unitPriceCents), centsField(line.lineTotalCents), p.url ?? '']),
+        line.labels.join(', '),
+        p?.note ?? '',
+      ];
+    }),
+    // The wording and its note in Details, the number in Line total, so a spreadsheet can read it.
+    ...(total === null ? [] : [['', '', '', note === null ? total : `${total}. ${note}`, '', '', '', '', '', centsField(list.totalCents), '', '', '']]),
   ];
   return rows.map((row) => `${row.map(csvField).join(',')}\r\n`).join('');
 }

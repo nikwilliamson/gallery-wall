@@ -1,5 +1,6 @@
 import { inches, rect } from '@salon/geometry';
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { loadCatalog, type Catalog, type CatalogEntry } from './catalog';
 import { selectCollisions } from './collisions';
 import { createDefaultWall } from './defaultRoom';
 import { createEmptyDoc } from './defaults';
@@ -17,10 +18,12 @@ import {
   pickedEntries,
   pickerProblem,
   pickerTotal,
+  productQuantityOf,
   quantityOf,
   removeCustomRow,
   setCustomQuantity,
   setOrientation,
+  setProductQuantity,
   setQuantity,
   type PickerState,
 } from './framePicker';
@@ -137,7 +140,7 @@ describe('the total and its cap', () => {
 describe('pickedEntries', () => {
   it('lists what was asked for in row order, each frame row its own way up, then the custom sizes', () => {
     const picker = setQuantity(setQuantity(six(), 'mirror:round', 1), 'canvas:12x16', 2);
-    expect(pickedEntries(picker).map((e) => (e.kind === 'library' ? [e.piece.id, e.orientation, e.quantity] : ['custom', e.w, e.h, e.quantity]))).toEqual([
+    expect(pickedEntries(picker).map((e) => (e.kind === 'library' ? [e.piece.id, e.orientation, e.quantity] : e.kind === 'custom' ? ['custom', e.w, e.h, e.quantity] : ['product']))).toEqual([
       ['frame:8x10', 'portrait', 3],
       ['frame:11x14', 'landscape', 2],
       ['canvas:12x16', 'portrait', 2],
@@ -212,5 +215,38 @@ describe('createPickedItems', () => {
     const items = createPickedItems(createEmptyDoc(), sixty);
     expect(items).toHaveLength(60);
     expect(new Set(items.map((item) => item.label)).size).toBe(60);
+  });
+});
+
+describe('real frames in the picker', () => {
+  let catalog: Catalog;
+  let abel: CatalogEntry;
+  beforeAll(async () => {
+    catalog = await loadCatalog();
+    abel = catalog.byId.get('cb2|abel black picture frame|black|8x10') as CatalogEntry;
+  });
+
+  it('count in the total, list after the generic frame sizes, and make frames that carry their product, turned with their own row', () => {
+    let p = setProductQuantity(EMPTY_PICKER, abel.id, 2);
+    p = setQuantity(p, 'frame:8x10', 1);
+    expect(pickerTotal(p)).toBe(3);
+    expect(pickedEntries(setQuantity(p, 'canvas:12x16', 1), catalog).map((e) => e.kind)).toEqual(['library', 'product', 'library']);
+    const items = createPickedItems(createEmptyDoc(), setOrientation(p, `product:${abel.id}`, 'landscape'), catalog);
+    const product = items.filter((i) => i.type === 'frame' && i.productRef?.id === abel.id);
+    expect(product.map((i) => [i.rect.w, i.rect.h])).toEqual([[176, 144], [176, 144]]);
+    expect(items).toHaveLength(3);
+    expect(parseDoc(withItems(createEmptyDoc(), items)).ok).toBe(true);
+    // Held to the range; none removes the row and its way up, the others keep their order.
+    expect(productQuantityOf(setProductQuantity(p, abel.id, 99), abel.id)).toBe(20);
+    const gone = setProductQuantity(setOrientation(p, `product:${abel.id}`, 'landscape'), abel.id, 0);
+    expect(gone.products).toEqual({});
+    expect(gone.orientations).toEqual({});
+  });
+
+  it('skip an id the catalogue lacks, and wait for a catalogue that is not there yet', () => {
+    const p = setProductQuantity(setProductQuantity(EMPTY_PICKER, 'nobody|no such frame||1x1', 1), abel.id, 1);
+    expect(pickedEntries(p, catalog).map((e) => e.kind)).toEqual(['product']);
+    expect(pickedEntries(p, null)).toEqual([]);
+    expect(createPickedItems(createEmptyDoc(), p)).toEqual([]);
   });
 });

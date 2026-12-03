@@ -5,7 +5,7 @@ import { canonicalKey, similarity } from '../src/salon/canonical';
 import { choosePlan } from '../src/salon/plan';
 import { canonicalOrder } from '../src/salon/layout';
 import { pack, packOnce } from '../src/salon/pack';
-import { buildPool, centredFirst, distinct, firstFit, type Ranked } from '../src/salon/pool';
+import { buildPool, centredFirst, clearOfPiece, distinct, firstFit, type Ranked } from '../src/salon/pool';
 import { scoreLayout } from '../src/salon/score';
 import { GREEDY_HANDICAP, POOL_SIZE, SAME_LOOK } from '../src/salon/tuning';
 import { makeVariants } from '../src/salon/variants';
@@ -30,6 +30,25 @@ describe('centredFirst (region plans)', () => {
     // No greedy layout, or a greedy one first: unchanged.
     expect(centredFirst([far, near], plan).map((l) => l.key)).toEqual(['far', 'near']);
     expect(centredFirst([greedy, far], plan).map((l) => l.key)).toEqual(['greedy', 'far']);
+  });
+});
+
+describe('clearOfPiece (beside or around a staying piece)', () => {
+  const tv = { id: 'tv', box: rect(0, 400, 800, 400), clearance: 96, large: true, void: false, piece: true };
+  const beside = { mode: 'beside' as const, region: rect(900, 0, 700, 1600), axisX: 400, anchorY: 928, center: tv, side: 1 as const };
+  const at = (key: string, x: number, y: number): Ranked =>
+    ({ frames: [{ item: item(key, 160, 160), x, y, w: 160, h: 160 }], score: {} as Ranked['score'], key, banded: false, rank: 1 }) as Ranked;
+  const under = at('under', 300, 100); // within the TV's width, below its top
+  const clear = at('clear', 1000, 900);
+  const alsoUnder = at('alsoUnder', 700, 600); // overlaps the TV's width by 100, bottom under its top
+
+  it('drops the layouts with a frame under the piece when one has none', () => {
+    expect(clearOfPiece([under, clear], beside).map((l) => l.key)).toEqual(['clear']);
+  });
+
+  it('keeps them all when every layout has one, and leaves a plan without a staying piece alone', () => {
+    expect(clearOfPiece([under, alsoUnder], beside).map((l) => l.key)).toEqual(['under', 'alsoUnder']);
+    expect(clearOfPiece([under, clear], { ...beside, center: { ...tv, piece: false } }).map((l) => l.key)).toEqual(['under', 'clear']);
   });
 });
 

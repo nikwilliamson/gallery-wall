@@ -20,6 +20,11 @@
  *    sitting directly under it (a sofa), at `anchorY` clamped into the
  *    rectangle.
  *
+ *    Salon values regions by fit instead of size (`choosePlan` passes the frames' need to
+ *    `basePlan`): a region counts only as much area as a cluster of the frames' size can use
+ *    in it, so every region the frames fit in is worth the same, and of those the one whose
+ *    anchor point is nearest the natural anchor wins. Symmetric keeps "largest".
+ *
  * Those two rules are `basePlan`; Symmetric uses them as they are. Salon's
  * `choosePlan` adds two more for a large staying gallery piece (an obstacle with
  * the role 'piece': art, a mirror, a TV the user is keeping where it is), so the
@@ -42,7 +47,7 @@
  */
 import type { LayoutItem, LayoutOptions, Obstacle } from '../types';
 import { clamp, clearRects, grow, overlapArea, right, top, type Box } from './box';
-import { FURNITURE_SPAN, LARGE_OBSTACLE_AREA, REGION_OFF_ANCHOR, REGION_TOO_SMALL } from './tuning';
+import { FURNITURE_SPAN, LARGE_OBSTACLE_AREA, REGION_OFF_ANCHOR, REGION_TOO_SMALL, TARGET_ASPECTS, TARGET_FILLS } from './tuning';
 
 export interface Fixture {
   readonly id: string;
@@ -109,12 +114,22 @@ export function makeEnv(
 /**
  * What a clear rectangle is worth as a home for the cluster: its area, halved when it does not
  * span `anchorY` and quartered when it cannot hold a `maxW` x `maxH` frame. Symmetric mode ranks
- * its axis candidates with the same rule.
+ * its axis candidates with the same rule. With `need` (the room the frames take, Salon's plan),
+ * area counts only up to it: every region the frames fit in is worth the same, and room beyond
+ * the frames buys nothing. Area here is what a cluster of that size can use: a box of area `need`
+ * at one of the target proportions (`TARGET_ASPECTS`), clipped to the region. So a strip too narrow
+ * for a cluster counts only the part a column there would use, not its height.
  */
-export function regionValue(r: Box, anchorY: number, maxW: number, maxH: number): number {
+export function regionValue(r: Box, anchorY: number, maxW: number, maxH: number, need?: number): number {
   const spansAnchor = anchorY >= r.y && anchorY <= top(r);
   const holdsLargest = r.w >= maxW && r.h >= maxH;
-  return r.w * r.h * (spansAnchor ? 1 : REGION_OFF_ANCHOR) * (holdsLargest ? 1 : REGION_TOO_SMALL);
+  let area = r.w * r.h;
+  if (need !== undefined) {
+    let used = 0;
+    for (const a of TARGET_ASPECTS) used = Math.max(used, Math.min(r.w, Math.sqrt(need * a)) * Math.min(r.h, Math.sqrt(need / a)));
+    area = Math.min(used, need);
+  }
+  return area * (spansAnchor ? 1 : REGION_OFF_ANCHOR) * (holdsLargest ? 1 : REGION_TOO_SMALL);
 }
 
 /**
@@ -157,8 +172,12 @@ function largeInZone(env: Env): Fixture[] {
   return env.fixtures.filter((f) => f.large && overlapArea(grow(f.box, f.clearance), env.zone) > 0);
 }
 
-/** The plan without the rules for staying pieces: a centerpiece on the natural anchor, or a region. Symmetric uses this. */
-export function basePlan(env: Env, items: readonly LayoutItem[]): Plan {
+/**
+ * The plan without the rules for staying pieces: a centerpiece on the natural anchor, or a region. Symmetric uses this,
+ * without `need`. With `need` (Salon), regions are valued by fit (`regionValue`), and of those worth the same the one
+ * whose anchor point (its centre line, at `anchorY` clamped into it) is nearest the natural anchor wins.
+ */
+export function basePlan(env: Env, items: readonly LayoutItem[], need?: number): Plan {
   const { zone, anchorY } = env;
   const naturalX = zone.x + zone.w / 2;
   const { minW, maxW, maxH } = extents(items);
@@ -181,10 +200,20 @@ export function basePlan(env: Env, items: readonly LayoutItem[]): Plan {
 
   let region: Box = zone;
   let best = -1;
+  let bestOff = Infinity;
+  // Squared distance from the natural anchor to the point a region's cluster is centred on.
+  const off = (r: Box): number => {
+    const dx = r.x + r.w / 2 - naturalX;
+    const dy = clamp(anchorY, r.y, top(r)) - anchorY;
+    return dx * dx + dy * dy;
+  };
   for (const r of clearRects(zone, keepOuts)) {
-    const value = regionValue(r, anchorY, maxW, maxH);
-    if (value > best) {
+    const value = regionValue(r, anchorY, maxW, maxH, need);
+    // A tie on value is decided by distance only when valuing by fit; otherwise the first found keeps it, as before.
+    const d = need === undefined ? 0 : off(r);
+    if (value > best || (value === best && d < bestOff)) {
       best = value;
+      bestOff = d;
       region = r;
     }
   }
@@ -213,7 +242,11 @@ function largest(candidates: readonly Fixture[]): Fixture | null {
 
 /** Salon's plan: `basePlan`, then composed with a large staying piece where there is one (see the header). */
 export function choosePlan(env: Env, items: readonly LayoutItem[]): Plan {
-  const plan = basePlan(env, items);
+  // The room the frames take: their area with half a gap round each, at the middle target fill (as `haloArea` and
+  // `TARGET_FILLS` in targets.ts and variants.ts size a region's target box; computed here, as targets.ts imports this file).
+  let halo = 0;
+  for (const it of items) halo += (it.w + env.gap) * (it.h + env.gap);
+  const plan = basePlan(env, items, halo / TARGET_FILLS[1]!);
   if (plan.mode === 'centerpiece') return plan;
   const large = largeInZone(env);
   const pieces = large.filter((f) => f.piece === true && !f.void);

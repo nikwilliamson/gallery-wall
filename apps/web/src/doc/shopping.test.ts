@@ -14,12 +14,14 @@ import {
   shoppingListCsv,
   shoppingListFileName,
   shoppingListText,
+  shoppingPriceNote,
+  shoppingPriceTotal,
   shoppingTotals,
   type ShoppingList,
 } from './shopping';
 import { createSampleDoc } from './testing';
 import { tvOuterSize } from './tv';
-import type { FrameItem, GalleryItem, ItemId, UnitSystem, WallDoc } from './types';
+import type { FrameItem, GalleryItem, ItemId, ProductRef, UnitSystem, WallDoc } from './types';
 
 const id = (raw: string): ItemId => newItemId(() => raw);
 const box = (w: number, h: number) => rect(inches(10), inches(40), inches(w), inches(h));
@@ -48,6 +50,9 @@ function frame11x14(name: string, overrides: Partial<FrameItem> = {}): FrameItem
     ...overrides,
   });
 }
+
+/** A generic piece's CSV row: the product columns are blank, and so is the note. */
+const csvRow = (quantity: string, type: string, size: string, details: string, pieces: string): string[] => [quantity, type, size, details, '', '', '', '', '', '', '', pieces, ''];
 
 /** A minimal RFC 4180 reader, for checking what `shoppingListCsv` writes. */
 function parseCsv(text: string): string[][] {
@@ -82,7 +87,17 @@ function parseCsv(text: string): string[][] {
 describe('shoppingList: what is on it', () => {
   it('an empty wall has nothing on it', () => {
     const list = listOf([]);
-    expect(list).toEqual({ lines: [], toBuy: 0, owned: 0, byType: { frame: 0, canvas: 0, mirror: 0, tv: 0, shelf: 0, object: 0 } });
+    expect(list).toEqual({
+      lines: [],
+      toBuy: 0,
+      owned: 0,
+      byType: { frame: 0, canvas: 0, mirror: 0, tv: 0, shelf: 0, object: 0 },
+      totalCents: 0,
+      unpricedLines: 0,
+      pricedFrames: 0,
+      unpricedFrames: 0,
+      sharedPieces: 0,
+    });
   });
 
   it('lists every piece that is not owned: a piece with no answer, or false, is one to buy', () => {
@@ -425,16 +440,16 @@ describe('shoppingListCsv', () => {
     const csv = shoppingListCsv(list);
     expect(csv).toBe(
       [
-        'Quantity,Type,Size,Details,Pieces',
-        '2,Frame,"11"" × 14""","black, 1"" moulding, bright white mat with 8"" × 10"" opening","Frame 1, Frame 2"',
-        '1,TV,"55""",flat mount,TV 1',
+        'Quantity,Type,Size,Details,Retailer,Product,Finish,Size label,Unit price,Line total,Link,Pieces,Note',
+        '2,Frame,"11"" × 14""","black, 1"" moulding, bright white mat with 8"" × 10"" opening",,,,,,,,"Frame 1, Frame 2",',
+        '1,TV,"55""",flat mount,,,,,,,,TV 1,',
         '',
       ].join('\r\n'),
     );
     expect(parseCsv(csv)).toEqual([
       [...SHOPPING_CSV_COLUMNS],
-      ['2', 'Frame', '11" × 14"', 'black, 1" moulding, bright white mat with 8" × 10" opening', 'Frame 1, Frame 2'],
-      ['1', 'TV', '55"', 'flat mount', 'TV 1'],
+      csvRow('2', 'Frame', '11" × 14"', 'black, 1" moulding, bright white mat with 8" × 10" opening', 'Frame 1, Frame 2'),
+      csvRow('1', 'TV', '55"', 'flat mount', 'TV 1'),
     ]);
   });
 
@@ -449,7 +464,7 @@ describe('shoppingListCsv', () => {
     expect(csv).toContain('"Nan\'s ""Sunday, 1962"" print, Plain, Two\nlines"');
     const rows = parseCsv(csv);
     expect(rows).toHaveLength(2);
-    expect(rows[1]).toEqual(['3', 'Frame', '8" × 10"', 'black, 1" moulding', `${label}, Plain, Two\nlines`]);
+    expect(rows[1]).toEqual(csvRow('3', 'Frame', '8" × 10"', 'black, 1" moulding', `${label}, Plain, Two\nlines`));
     // The text keeps the label out of it: it lists what to buy.
     expect(shoppingListText(list)).toBe('3 × Frame, 8" × 10", black, 1" moulding\n3 to buy · 0 already have\n');
   });
@@ -457,17 +472,123 @@ describe('shoppingListCsv', () => {
   it('matches the list row for row', () => {
     const list = shoppingList(createSampleDoc());
     const rows = parseCsv(shoppingListCsv(list)).slice(1);
-    expect(rows).toEqual(list.lines.map((line) => [String(line.quantity), line.type === 'tv' ? 'TV' : line.type[0]?.toUpperCase() + line.type.slice(1), line.size, line.details, line.labels.join(', ')]));
+    expect(rows).toEqual(
+      list.lines.map((line) => csvRow(String(line.quantity), line.type === 'tv' ? 'TV' : line.type[0]?.toUpperCase() + line.type.slice(1), line.size, line.details, line.labels.join(', '))),
+    );
   });
 
   it('a label a spreadsheet would run as a formula is written as text', () => {
     const list = listOf([createFrame(box(8, 10), { id: id('a'), label: '=HYPERLINK("http://x","y")' }), createFrame(box(5, 7), { id: id('b'), label: '-1' }), createFrame(box(16, 20), { id: id('c'), label: 'A = B' })]);
     const rows = parseCsv(shoppingListCsv(list));
-    expect(rows.map((row) => row[4])).toEqual(['Pieces', 'A = B', '\'=HYPERLINK("http://x","y")', "'-1"]);
+    expect(rows.map((row) => row[11])).toEqual(['Pieces', 'A = B', '\'=HYPERLINK("http://x","y")', "'-1"]);
   });
 
   it('with nothing to buy it is the header alone', () => {
-    expect(shoppingListCsv(listOf([]))).toBe('Quantity,Type,Size,Details,Pieces\r\n');
+    expect(shoppingListCsv(listOf([]))).toBe(`${SHOPPING_CSV_COLUMNS.join(',')}\r\n`);
+  });
+});
+
+const ABEL: ProductRef = {
+  id: 'cb2|abel black picture frame|black|8x10',
+  retailer: 'CB2',
+  product: 'Abel Black Picture Frame',
+  finish: 'black',
+  sizeLabel: '8x10',
+  priceCents: 6300,
+  url: 'https://www.cb2.com/abel-black-picture-frame-8x10/s453702',
+};
+const ABEL_5X7: ProductRef = { ...ABEL, id: 'cb2|abel black picture frame|black|5x7', sizeLabel: '5x7', priceCents: null, url: 'https://www.cb2.com/abel-black-picture-frame-5x7/s453728' };
+/** A frame as a product makes it: 9 × 11 outside, no mat. */
+const productFrame = (name: string, ref: ProductRef, overrides: Partial<FrameItem> = {}): FrameItem =>
+  createFrame(box(9, 11), { id: id(name), label: name, productRef: ref, ...overrides });
+
+describe('shoppingList: product frames', () => {
+  const wall = (): WallDoc =>
+    docWith([
+      productFrame('Frame 1', ABEL),
+      // On its side, still the same product.
+      productFrame('Frame 2', ABEL, { rect: rect(inches(30), inches(40), inches(11), inches(9)) }),
+      createFrame(box(9, 11), { id: id('Frame 3'), label: 'Frame 3' }),
+      productFrame('Frame 4', ABEL_5X7, { rect: box(6, 8) }),
+    ]);
+
+  it('identical products merge with their price and total; a generic frame of the size is its own line; an unpriced product has no total', () => {
+    const list = shoppingList(wall());
+    const abel = list.lines.find((l) => l.product?.sizeLabel === '8 × 10')!;
+    expect([abel.quantity, abel.product!.unitPriceCents, abel.lineTotalCents]).toEqual([2, 6300, 12600]);
+    expect([abel.size, abel.details, abel.description]).toEqual(['9" × 11"', 'Black, sold as 8 × 10', 'Frame, 9" × 11", CB2 Abel Black Picture Frame, Black, sold as 8 × 10']);
+    expect(list.lines.filter((l) => l.size === '9" × 11"').length).toBe(2);
+    const five = list.lines.find((l) => l.product?.sizeLabel === '5 × 7')!;
+    expect([five.lineTotalCents, five.product!.unitPriceCents]).toEqual([null, null]);
+    expect([list.totalCents, list.unpricedLines, list.pricedFrames, list.unpricedFrames]).toEqual([12600, 2, 2, 2]);
+    expect(shoppingPriceTotal(list)).toBe('At least $126');
+    expect(shoppingPriceNote(list)).toBe('2 frames have no listed price.');
+  });
+
+  it('the text and the CSV give each product its price, link and the total', () => {
+    const list = shoppingList(wall());
+    expect(shoppingListText(list)).toBe(
+      [
+        '2 × Frame, 9" × 11", CB2 Abel Black Picture Frame, Black, sold as 8 × 10, $63 each, $126',
+        `  ${ABEL.url}`,
+        '1 × Frame, 9" × 11", black, 1" moulding',
+        '1 × Frame, 6" × 8", CB2 Abel Black Picture Frame, Black, sold as 5 × 7, no price',
+        `  ${ABEL_5X7.url}`,
+        'At least $126',
+        '2 frames have no listed price.',
+        '4 to buy · 0 already have',
+        '',
+      ].join('\n'),
+    );
+    const rows = parseCsv(shoppingListCsv(list));
+    expect(rows[0]).toEqual([...SHOPPING_CSV_COLUMNS]);
+    expect(rows[1]).toEqual(['2', 'Frame', '9" × 11"', 'Black, sold as 8 × 10', 'CB2', 'Abel Black Picture Frame', 'Black', '8 × 10', '63.00', '126.00', ABEL.url, 'Frame 1, Frame 2', '']);
+    expect(rows[2]).toEqual(csvRow('1', 'Frame', '9" × 11"', 'black, 1" moulding', 'Frame 3'));
+    expect(rows[3]?.slice(4, 11)).toEqual(['CB2', 'Abel Black Picture Frame', 'Black', '5 × 7', '', '', ABEL_5X7.url]);
+    // The wording and why in Details, the number in Line total.
+    expect(rows.at(-1)).toEqual(['', '', '', 'At least $126. 2 frames have no listed price.', '', '', '', '', '', '126.00', '', '', '']);
+  });
+
+  it('the total says what it is: Total, About, At least, About … so far; only frames count as unpriced; singular forms', () => {
+    const shared: ProductRef = { ...ABEL, id: 'x', finish: 'dark-walnut', sharedListing: true };
+    const words = (...items: GalleryItem[]): Array<string | null> => {
+      const list = listOf(items);
+      return [shoppingPriceTotal(list), shoppingPriceNote(list)];
+    };
+    const tv = createTv(box(49, 28), { id: id('TV 1'), label: 'TV 1' });
+    // Every frame priced, none shared; a TV with no price changes nothing.
+    expect(words(productFrame('Frame 1', ABEL))).toEqual(['Total $63', null]);
+    expect(words(productFrame('Frame 1', ABEL), tv)).toEqual(['Total $63', null]);
+    // A shared listing and no unpriced frame.
+    expect(words(productFrame('Frame 1', shared))).toEqual(['About $63', '1 frame is listed with other finishes and may cost more or less.']);
+    expect(words(productFrame('Frame 1', shared), productFrame('Frame 2', shared))[1]).toBe('2 frames are listed with other finishes and may cost more or less.');
+    // An unpriced frame, generic or a product the list does not price, and nothing shared.
+    expect(words(productFrame('Frame 1', ABEL), frame11x14('Frame 2'))).toEqual(['At least $63', '1 frame has no listed price.']);
+    // Both.
+    expect(words(productFrame('Frame 1', shared), frame11x14('Frame 2'), frame11x14('Frame 3', { rect: box(5, 7) }), tv)).toEqual([
+      'About $63 so far',
+      '2 frames have no listed price; 1 is listed with other finishes and may cost more or less.',
+    ]);
+    // No frame priced: no total, whatever else is on the wall.
+    expect(words(frame11x14('Frame 1'), tv)).toEqual([null, null]);
+  });
+
+  it('a shared listing carries its note under its link; no https, no link; a metric wall says inches', () => {
+    const shared: ProductRef = { ...ABEL, id: 'x', finish: 'dark-walnut', sharedListing: true, url: 'http://www.cb2.com/x' };
+    const list = shoppingList(docWith([productFrame('Frame 1', shared), productFrame('Frame 2', shared)]));
+    const line = list.lines[0]!;
+    expect([line.product!.url, line.product!.finish, line.details]).toEqual([null, 'Dark walnut', 'Dark walnut, sold as 8 × 10']);
+    expect(line.product!.note).toBe("Listed with other finishes. Choose dark walnut on the retailer's page; the price may differ.");
+    expect(shoppingLineText(line)).toBe(`2 × ${line.description}, $63 each, $126\n  ${line.product!.note}`);
+    const withLink = shoppingList(docWith([productFrame('Frame 1', { ...shared, url: 'https://www.cb2.com/x' })])).lines[0]!;
+    expect(shoppingLineText(withLink)).toBe(`1 × ${withLink.description}, $63\n  https://www.cb2.com/x\n  ${withLink.product!.note}`);
+    const metric = shoppingList(docWith([productFrame('Frame 1', ABEL)], 'metric')).lines[0]!;
+    expect([metric.details, metric.product!.sizeLabel]).toEqual(['Black, sold as 8 × 10 in', '8 × 10 in']);
+    // A product with no finish says only how it is sold.
+    const bare = shoppingList(docWith([productFrame('Frame 1', { ...ABEL, finish: '' })])).lines[0]!;
+    expect([bare.details, bare.description]).toEqual(['Sold as 8 × 10', 'Frame, 9" × 11", CB2 Abel Black Picture Frame, sold as 8 × 10']);
+    // Nothing priced: no total at all.
+    expect(shoppingPriceTotal(listOf([frame11x14('Frame 1')]))).toBeNull();
   });
 });
 

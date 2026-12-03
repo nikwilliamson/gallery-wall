@@ -20,7 +20,7 @@ import {
 } from '../../doc/productPicker';
 import type { UnitSystem } from '../../doc/types';
 import { chipGrid, tileHeight, tileOffsets, tileText, windowRange, type ChipCell, type TileText } from '../../doc/windowRange';
-import { uiStore, useUiStore } from '../../store/useUiStore';
+import { useBrowse, useBrowseNow } from './browseState';
 import { ENTRY } from './entryStyle';
 import { FinishSwatch, FrameThumb, Price } from './ProductParts';
 import type { ChipProps } from './ProductBrowser';
@@ -211,11 +211,13 @@ interface TileProps {
   current: ActiveChip | null;
   active: ActiveChip | null;
   scrollMargin: number;
+  markPhrase: string;
+  onChooseFinish: (productKey: string, finish: string) => void;
   chipProps: (entry: CatalogEntry) => ChipProps;
   onChipPointer: (chip: ActiveChip | null, touch: boolean) => void;
 }
 
-function ProductTile({ layout, top, position, count, orientation, unit, current, active, scrollMargin, chipProps, onChipPointer }: TileProps) {
+function ProductTile({ layout, top, position, count, orientation, unit, current, active, scrollMargin, markPhrase, onChooseFinish, chipProps, onChipPointer }: TileProps) {
   const { product, finish, sizes, labels, onWall, chipCells, text } = layout;
   const isStop = (key: string): boolean => current !== null && current.product === product.key && current.chip === key;
   const shown = active !== null && active.product === product.key ? sizes.find((s) => s.entry.id === active.chip) : undefined;
@@ -286,13 +288,13 @@ function ProductTile({ layout, top, position, count, orientation, unit, current,
                 aria-checked={i === layout.chosen}
                 aria-posinset={i + 1}
                 aria-setsize={product.finishes.length}
-                aria-label={onWallToo ? `${named}, on your wall` : named}
+                aria-label={onWallToo ? `${named}, ${markPhrase}` : named}
                 title={named}
                 tabIndex={isStop(key) ? 0 : -1}
                 data-chip-key={key}
                 data-finish={f.finish}
                 style={{ scrollMarginTop: scrollMargin, scrollMarginBottom: 8 }}
-                onClick={() => uiStore.getState().chooseFinish(product.key, f.finish)}
+                onClick={() => onChooseFinish(product.key, f.finish)}
               />
             );
           })}
@@ -315,8 +317,10 @@ function ProductTile({ layout, top, position, count, orientation, unit, current,
               data-chip-key={size.entry.id}
               data-on-wall={n > 0 || undefined}
               // Named by the size as it is shown (the label is in the name); `data-product-size` keeps the retailer's own.
-              aria-label={`${product.product}, ${labels[i]}, ${each.now ?? 'No price'}${n === 0 ? '' : n === 1 ? ', on your wall' : `, ${n} on your wall`}`}
-              className={`relative flex h-6 min-w-0 cursor-grab items-center justify-center rounded-md bg-muted/50 px-1.5 text-xs text-muted-foreground tabular-nums hover:text-foreground active:cursor-grabbing active:bg-muted ${ENTRY}`}
+              aria-label={`${product.product}, ${labels[i]}, ${each.now ?? 'No price'}${n === 0 ? '' : n === 1 ? `, ${markPhrase}` : `, ${n} ${markPhrase}`}`}
+              className={`relative flex h-6 min-w-0 items-center justify-center rounded-md bg-muted/50 px-1.5 text-xs text-muted-foreground tabular-nums hover:text-foreground active:bg-muted ${
+                handlers.onPointerDown === undefined ? 'cursor-pointer' : 'cursor-grab active:cursor-grabbing'
+              } ${ENTRY}`}
               style={{ gridColumn: `${cell.col + 1} / span ${cell.span}`, gridRow: cell.row + 1, scrollMarginTop: scrollMargin, scrollMarginBottom: 8 }}
               onPointerEnter={(e) => {
                 if (e.pointerType !== 'touch') onChipPointer(me, false);
@@ -333,12 +337,14 @@ function ProductTile({ layout, top, position, count, orientation, unit, current,
               <span className="min-w-0 truncate">{labels[i]}</span>
               {/* On the wall: a tick on the chip's corner, or how many when more than one. */}
               {n > 0 && (
+                // The count is drawn from `data-count` by CSS, not set as text: text in the button must be in its name (axe), and the name says the count in words.
                 <span
                   aria-hidden
                   data-part="on-wall"
-                  className="absolute -top-1 -right-1 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-foreground px-0.5 text-[9px] leading-none font-semibold text-background"
+                  data-count={n}
+                  className="absolute -top-1 -right-1 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-foreground px-0.5 text-[9px] leading-none font-semibold text-background after:content-[attr(data-count)] data-[count='1']:after:content-none"
                 >
-                  {n === 1 ? <Check className="size-2.5" strokeWidth={3} /> : n}
+                  {n === 1 && <Check className="size-2.5" strokeWidth={3} />}
                 </span>
               )}
             </button>
@@ -381,6 +387,7 @@ export function ProductList({
   resetKey,
   search,
   finishContext,
+  markPhrase = 'on your wall',
   chipProps,
   onHold,
 }: {
@@ -395,6 +402,8 @@ export function ProductList({
   search: string;
   /** The finish families ticked, and those on the wall: which finish a tile shows first, after the shopper's own choice and the search (`defaultFinish`). */
   finishContext: { readonly families: readonly FinishFamily[]; readonly wallFamilies: ReadonlySet<FinishFamily> };
+  /** What a size or finish that is marked is said to be: `on your wall`, or in onboarding `chosen`. */
+  markPhrase?: string;
   chipProps: (entry: CatalogEntry) => ChipProps;
   onHold: (held: boolean) => void;
 }) {
@@ -402,7 +411,8 @@ export function ProductList({
   const listRef = useRef<HTMLDivElement>(null);
   const [view, setView] = useState<View>({ scrollTop: 0, height: 900, listTop: 0, width: 280 });
   const fontsVersion = useFontsVersion();
-  const chosenFinishes = useUiStore((s) => s.chosenFinishes);
+  const chosenFinishes = useBrowse((s) => s.chosenFinishes);
+  const now = useBrowseNow();
   const [current, setCurrent] = useState<ActiveChip | null>(null);
   const [focusInside, setFocusInside] = useState(false);
   const [pointerInside, setPointerInside] = useState(false);
@@ -574,7 +584,7 @@ export function ProductList({
       }}
     >
       <p id={helpId} className="sr-only">
-        The arrow keys move between sizes; Enter adds the size in focus to the wall.
+        The arrow keys move between sizes; Enter adds the size in focus.
       </p>
       <div role="list" aria-label="Real frames" aria-describedby={helpId} onKeyDown={onKeyDown} onFocus={onFocus} onBlur={onBlur}>
         {shown.map((i) => {
@@ -594,6 +604,8 @@ export function ProductList({
               current={stop}
               active={active}
               scrollMargin={stickyPx + 8}
+              markPhrase={markPhrase}
+              onChooseFinish={(productKey, finish) => now().chooseFinish(productKey, finish)}
               chipProps={chipProps}
               onChipPointer={onChipPointer}
             />

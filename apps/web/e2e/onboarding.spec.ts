@@ -27,6 +27,8 @@ const pick = (page: Page, name: string): Locator => onboardingPanel(page).getByR
 const quantity = (page: Page, name: string): Locator => pick(page, name).getByRole('textbox', { name: 'Quantity' });
 const total = (page: Page): Locator => onboardingPanel(page).getByTestId('picker-total');
 const addToWall = (page: Page): Locator => onboardingPanel(page).getByRole('button', { name: 'Add to wall' });
+/** The frames step opens on "Real frames"; the generic sizes (and the custom size, and the other kinds) are under "Any size". */
+const anySize = (page: Page): Promise<void> => onboardingPanel(page).getByRole('tab', { name: /^Any size/ }).click();
 
 async function type(target: Locator, text: string): Promise<void> {
   await target.fill(text);
@@ -53,6 +55,7 @@ async function chooseSix(page: Page): Promise<void> {
   await panel.getByRole('button', { name: 'Next: choose your frames' }).click();
   await expect(panel.getByRole('heading', { name: 'Choose your frames' })).toBeVisible();
   await expect(total(page)).toHaveText('No pieces yet');
+  await anySize(page);
   // Three 8 × 10s by the plus button.
   for (let i = 0; i < 3; i++) await pick(page, '8 × 10 frame').getByRole('button', { name: 'More' }).click();
   await expect(quantity(page, '8 × 10 frame')).toHaveValue('3');
@@ -287,6 +290,73 @@ test('"Choose your frames": six pieces added and arranged in one go; none collid
   expect(errors).toEqual([]);
 });
 
+test('Choose your frames: two real frames and two generic sizes are added and arranged in one go', async ({ page }) => {
+  const errors = await firstRun(page);
+  const panel = onboardingPanel(page);
+  await panel.getByRole('button', { name: 'Next: choose your frames' }).click();
+  // "Real frames" comes first: the retailers' list, as the library has it, where a size is a click.
+  await expect(panel.getByRole('tab', { name: /^Real frames/ })).toHaveAttribute('aria-selected', 'true');
+  await panel.getByRole('searchbox', { name: 'Search frames' }).fill('abel black');
+  // The list's search is its own: the Library's, beside it, is untouched.
+  await expect(library(page).getByRole('searchbox', { name: 'Search frames' })).toHaveValue('');
+  const abel = (size: string): Locator => panel.getByRole('button', { name: new RegExp(`^Abel Black Picture Frame, ${size},`) });
+  await abel('8 × 10').click();
+  await abel('5 × 7').click();
+  await abel('5 × 7').click();
+  // Two sizes of one product are two rows of the chosen frames, in the order chosen, each with its count; the sizes say so too.
+  const chosen = panel.getByRole('region', { name: 'Chosen frames' });
+  await expect(chosen.locator('[data-row]')).toHaveCount(2);
+  expect(await chosen.locator('[data-row]').evaluateAll((els) => els.map((el) => el.getAttribute('aria-label')))).toEqual([
+    'Abel Black Picture Frame, Black, 8 × 10',
+    'Abel Black Picture Frame, Black, 5 × 7',
+  ]);
+  await expect(chosen.getByRole('group', { name: /5 × 7/ }).getByRole('textbox', { name: 'Quantity' })).toHaveValue('2');
+  await expect(abel('5 × 7')).toHaveAccessibleName(/, 2 chosen$/);
+  await expect(total(page)).toHaveText('3 pieces');
+  // A real frame comes off with its bin (the minus at one), and keyboard focus moves to the same control of the next row.
+  await chosen.getByRole('group', { name: /8 × 10/ }).getByRole('button', { name: 'Remove' }).click();
+  await expect(chosen.locator('[data-row]')).toHaveCount(1);
+  await expect(chosen.getByRole('group', { name: /5 × 7/ }).getByRole('button', { name: 'Fewer' })).toBeFocused();
+  // Past twenty of one frame the chip says so beside the total, and adds nothing.
+  await chosen.getByRole('group', { name: /5 × 7/ }).getByRole('textbox', { name: 'Quantity' }).fill('20');
+  await abel('5 × 7').click();
+  await expect(panel.getByTestId('picker-note')).toHaveText('Up to 20 of one frame.');
+  await expect(chosen.getByRole('group', { name: /5 × 7/ }).getByRole('textbox', { name: 'Quantity' })).toHaveValue('20');
+  await chosen.getByRole('group', { name: /5 × 7/ }).getByRole('textbox', { name: 'Quantity' }).fill('2');
+  await abel('8 × 10').click();
+  await chosen.getByRole('group', { name: /8 × 10/ }).getByRole('button', { name: 'Landscape' }).click();
+  await expect(chosen.getByRole('group', { name: /10 × 8/ })).toBeVisible();
+  // Two generic sizes beside them; the tabs count what is chosen in each.
+  await anySize(page);
+  await pick(page, '8 × 10 frame').getByRole('button', { name: 'More' }).click();
+  await pick(page, '11 × 14 frame').getByRole('button', { name: 'More' }).click();
+  await expect(panel.getByRole('tab', { name: /^Real frames\s*, 3 chosen/ })).toBeVisible();
+  await expect(panel.getByRole('tab', { name: /^Any size\s*, 2 chosen/ })).toBeVisible();
+  await expect(total(page)).toHaveText('5 pieces');
+  await pick(page, '11 × 14 frame').getByRole('button', { name: 'Fewer' }).click();
+  await expect(total(page)).toHaveText('4 pieces');
+
+  await addToWall(page).click();
+  await expect(onboardingPanel(page)).toHaveCount(0);
+  await expect(inspector(page).getByTestId('layout-status')).toContainText('Arranged 4 pieces.');
+  await canvasSettled(page);
+  // The real frames are the sizes chosen, one of them on its side, and they carry their product.
+  await expect(frames(page)).toHaveCount(4);
+  const sizes = await frameSizes(page);
+  expect(sizes).toContain('8x10');
+  expect(sizes.filter((size) => Number(size.split('x')[0]) > Number(size.split('x')[1]))).toHaveLength(1);
+  await expect(marks(page)).toHaveCount(0);
+  await layers(page).getByRole('button', { name: 'Frame 1', exact: true }).click();
+  await expect(inspector(page).getByRole('region', { name: 'Product' })).toHaveCount(0);
+  await layers(page).getByRole('button', { name: 'Frame 3', exact: true }).click();
+  await expect(inspector(page).getByRole('region', { name: 'Product' }).locator('[data-part="product-name"]')).toHaveText('Abel Black Picture Frame');
+  // One undo takes all four back.
+  await undo(page).click();
+  await expect(frames(page)).toHaveCount(0);
+  await expect(undo(page)).toBeDisabled();
+  expect(errors).toEqual([]);
+});
+
 test('with "Arrange them on the wall for me" off, the six pieces are added where the library would put them, selected', async ({ page }) => {
   const errors = await firstRun(page);
   const panel = onboardingPanel(page);
@@ -337,6 +407,9 @@ test('Skip at step 2 adds nothing, and Skip setup at step 1 leaves the example r
   await expect(library(page).locator('[data-feature="door"]')).toBeVisible();
   await panel.getByRole('button', { name: 'Next: choose your frames' }).click();
   await expect(total(page)).toHaveText('6 pieces');
+  // The frames step opens on its first tab again; the sizes are where they were left.
+  await expect(panel.getByRole('tab', { name: /^Real frames/ })).toHaveAttribute('aria-selected', 'true');
+  await anySize(page);
   await expect(quantity(page, '8 × 10 frame')).toHaveValue('3');
 
   // Skip: the six chosen are not added.
@@ -418,6 +491,7 @@ test('the picker counts from 0 to 20 a row and adds at most 60 pieces at once, s
   const errors = await firstRun(page);
   const panel = onboardingPanel(page);
   await panel.getByRole('button', { name: 'Next: choose your frames' }).click();
+  await anySize(page);
   const problem = panel.getByTestId('picker-problem');
 
   // A row goes from 0 to 20, by the buttons or typed; anything else typed is not taken.

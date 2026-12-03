@@ -3,6 +3,7 @@
  * starting point of a wall that is being set up, and "Add to wall" on the frame picker.
  * Plain TS over the stores, so it is tested without React.
  */
+import { loadCatalog } from '../../doc/catalog';
 import { createDefaultWall, withRefreshedExampleAreas } from '../../doc/defaultRoom';
 import { createEmptyDoc } from '../../doc/defaults';
 import { createPickedItems, pickerProblem } from '../../doc/framePicker';
@@ -74,7 +75,13 @@ export async function addPickedPieces(stores: { doc: DocStore; ui: UiStore; wall
   const { doc, ui, wallEdit, session } = stores;
   const { picker, arrange } = wallEdit.getState();
   if (pickerProblem(picker) !== null) return { ids: [], arranged: null };
-  const items = createPickedItems(doc.getState().doc, picker);
+  // The catalogue is fetched on its first use; a picker with no real frame in it never asks for it.
+  const catalog = Object.keys(picker.products).length > 0 ? await loadCatalog().catch(() => null) : null;
+  if (catalog === null && Object.keys(picker.products).length > 0) {
+    ui.getState().setNotice('The frame list did not load, so the real frames cannot be added. Try again, or take them off.');
+    return { ids: [], arranged: null };
+  }
+  const items = createPickedItems(doc.getState().doc, picker, catalog);
   // The picker's own cap is not the wall's: a wall that is nearly full takes none of them.
   const full = addingProblem(doc.getState().doc, { items: items.length });
   if (full !== null) {

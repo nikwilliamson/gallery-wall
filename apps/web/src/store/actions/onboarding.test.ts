@@ -5,7 +5,8 @@ import { selectCollisions } from '../../doc/collisions';
 import { createDefaultWall } from '../../doc/defaultRoom';
 import { suggestAreas } from '../../doc/suggestAreas';
 import { createEmptyDoc } from '../../doc/defaults';
-import { addCustomRow, EMPTY_PICKER, setOrientation, setQuantity, type PickerState } from '../../doc/framePicker';
+import { loadCatalog } from '../../doc/catalog';
+import { addCustomRow, EMPTY_PICKER, setOrientation, setProductQuantity, setQuantity, type PickerState } from '../../doc/framePicker';
 import { newDocId } from '../../doc/ids';
 import { parseDoc } from '../../doc/schema';
 import type { AreaId, FixtureId, Pt, WallDoc } from '../../doc/types';
@@ -279,6 +280,23 @@ describe('addPickedPieces', () => {
     // They sit in a staggered row on the centerline, no two square on each other.
     const corners = frames(stores.doc.getState().doc).map((f) => `${f.rect.x},${f.rect.y + f.rect.h}`);
     expect(new Set(corners).size).toBe(6);
+  });
+
+  it('with real frames: loads the catalogue, adds them with their product beside the generic sizes, as one undo step, the products remembered', async () => {
+    const catalog = await loadCatalog();
+    const abel = 'cb2|abel black picture frame|black|8x10';
+    const stores = rig(createDefaultWall());
+    stores.wallEdit.getState().setPicker(setQuantity(setProductQuantity(setProductQuantity(EMPTY_PICKER, abel, 2), 'nobody|no such frame||1x1', 1), 'frame:8x10', 1));
+    stores.wallEdit.getState().setArrange(false);
+    const result = await addPickedPieces(stores);
+    // The product the catalogue lacks is dropped; the rest are three frames, two of them Abel.
+    expect(result.ids).toHaveLength(3);
+    const added = frames(stores.doc.getState().doc);
+    expect(added.filter((f) => f.productRef?.id === abel)).toHaveLength(2);
+    expect(added.find((f) => f.productRef?.id === abel)?.productRef).toMatchObject({ retailer: 'CB2', product: 'Abel Black Picture Frame', id: catalog.byId.get(abel)?.id });
+    expect(labels(stores)).toEqual(['Add 3 pieces']);
+    stores.doc.getState().undo();
+    expect(frames(stores.doc.getState().doc)).toHaveLength(0);
   });
 
   it('when the pieces do not fit: still adds them, one step, and shows the fit failure in the unfolded panel', async () => {

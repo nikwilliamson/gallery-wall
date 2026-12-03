@@ -8,6 +8,8 @@
  * 3. Score the rest (score.ts) and sort by rank, best first: the score, with a
  *    greedy layout's multiplied by `GREEDY_HANDICAP`. The sort is stable, so
  *    equal ranks keep the order the layouts were made in.
+ *    Beside or around a staying piece, layouts with a frame under the piece are
+ *    then dropped, unless every layout has one (`clearOfPiece`).
  * 4. Walk down the list and keep a layout only if it does not look like one
  *    already kept (70% of its frame area in the same place), until 16 are kept.
  *
@@ -24,7 +26,7 @@
 import type { LayoutItem } from '../types';
 import { bandedLayouts } from './banded';
 import type { PlacedItem } from './blocks';
-import { boundsOf } from './box';
+import { boundsOf, right, top, type Box } from './box';
 import { canonicalKey, similarity } from './canonical';
 import { pack, packOnce, type Packed } from './pack';
 import type { Env, Plan } from './plan';
@@ -130,7 +132,27 @@ export function rankAll(env: Env, plan: Plan, items: readonly LayoutItem[]): Poo
     if (layouts.length === 0) return { layouts, unplaced, exhausted: budget.left <= 0 || reserve.left <= 0 };
   }
   layouts.sort((a, b) => b.rank - a.rank);
-  return { layouts: plan.mode === 'region' ? centredFirst(layouts, plan) : layouts, unplaced: [], exhausted: false };
+  return { layouts: plan.mode === 'region' ? centredFirst(layouts, plan) : clearOfPiece(layouts, plan), unplaced: [], exhausted: false };
+}
+
+/** Frames lying under the box: within its width and below its top. */
+function underCount(frames: readonly PlacedItem[], p: Box): number {
+  let n = 0;
+  for (const f of frames) if (f.x < right(p) && right(f) > p.x && f.y < top(p)) n++;
+  return n;
+}
+
+/**
+ * Beside or around a staying piece (role 'piece': a locked frame, a TV outside the run), a layout with a frame under the
+ * piece is offered only when there is no other: when at least one layout has nothing under it, those that do are
+ * dropped, the rest keeping their order. When every layout has one, all are kept (an over-full area: the frames do not
+ * fit above and beside the piece). Region plans have no piece and are left alone.
+ */
+export function clearOfPiece(layouts: readonly Ranked[], plan: Plan): Ranked[] {
+  const c = plan.center;
+  if (plan.mode === 'region' || c === null || c.piece !== true) return [...layouts];
+  const clear = layouts.filter((l) => underCount(l.frames, c.box) === 0);
+  return clear.length > 0 ? clear : [...layouts];
 }
 
 /** How far a layout's bounding box sits off the plan's axis. */

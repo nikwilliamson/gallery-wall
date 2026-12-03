@@ -141,7 +141,7 @@ async function rows(page: Page): Promise<Row[]> {
   return lines(page).evaluateAll((trs) =>
     trs.map((tr) => {
       const text = (selector: string): string => tr.querySelector(selector)?.textContent?.trim() ?? '';
-      return { qty: text('td:nth-child(1)'), item: text('th > span:nth-child(1)'), details: text('th > span:nth-child(2)'), pieces: text('td:nth-child(3)') };
+      return { qty: text('td:nth-child(1)'), item: text('th > span:nth-child(1)'), details: text('th > span:nth-child(2)'), pieces: text('[data-part="pieces"]') };
     }),
   );
 }
@@ -359,8 +359,8 @@ test('Download CSV saves the list as it reads on screen, and Copy as text puts i
   // A byte-order mark first, so a spreadsheet reads the × as it is.
   expect(csv.charCodeAt(0)).toBe(0xfeff);
   const [header, ...body] = parseCsv(csv.slice(1));
-  expect(header).toEqual(['Quantity', 'Type', 'Size', 'Details', 'Pieces']);
-  expect(body.map(([qty, kind, size, details, pieces]) => ({ qty: `${qty} ×`, item: `${kind}, ${size}`, details, pieces }))).toEqual(onScreen);
+  expect(header).toEqual(['Quantity', 'Type', 'Size', 'Details', 'Retailer', 'Product', 'Finish', 'Size label', 'Unit price', 'Line total', 'Link', 'Pieces', 'Note']);
+  expect(body.map(([qty, kind, size, details, , , , , , , , pieces]) => ({ qty: `${qty} ×`, item: `${kind}, ${size}`, details, pieces }))).toEqual(onScreen);
   // The dialog is still open after a download.
   await expect(dialog(page)).toBeVisible();
 
@@ -371,6 +371,61 @@ test('Download CSV saves the list as it reads on screen, and Copy as text puts i
   );
   // "Copied" goes away again.
   await expect(dialog(page).getByTestId('shopping-copied')).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test('product frames list with price, link and a total, and merge when identical', async ({ page }) => {
+  const errors = await openPlanner(page);
+  const search = library(page).getByRole('searchbox', { name: 'Search frames' });
+  const chip = (id: string): Locator => library(page).locator(`[data-product-size="${id}"]`);
+  await search.fill('abel black');
+  for (let n = 1; n <= 2; n++) {
+    await chip('cb2|abel black picture frame|black|8x10').click();
+    await expect(items(page)).toHaveCount(n);
+  }
+  // A finish of a shared listing, and a generic frame the same size as the first.
+  await search.fill('pottery barn wood gallery frames');
+  const tile = library(page).getByTestId('product-tile').filter({ hasText: 'Wood Gallery Frames' }).first();
+  await tile.getByRole('radio', { name: 'dark walnut' }).click();
+  await tile.locator('[data-product-size]').first().click();
+  await expect(items(page)).toHaveCount(3);
+  await addPieces(page, 'frame:8x10');
+
+  await openList(page);
+  const abel = lines(page).filter({ hasText: 'CB2 Abel Black Picture Frame' });
+  await expect(lines(page)).toHaveCount(3);
+  await expect(abel).toHaveCount(1);
+  await expect(abel.locator('[data-part="price"]')).toHaveText('$63 × 2 = $126');
+  await expect(abel.locator('th')).toContainText('Black, sold as 8 × 10');
+  await expect(abel.getByRole('link', { name: 'View Abel Black Picture Frame at CB2' })).toHaveAttribute('href', /^https:\/\/www\.cb2\.com\//);
+  const shared = lines(page).filter({ hasText: 'Wood Gallery Frames' });
+  await expect(shared.locator('[data-part="note"]')).toHaveText("Listed with other finishes. Choose dark walnut on the retailer's page; the price may differ.");
+  // The generic frame has no price and no link.
+  const generic = lines(page).filter({ hasNotText: 'CB2' }).filter({ hasNotText: 'Wood Gallery' });
+  await expect(generic.locator('[data-part="price"]')).toHaveText('–');
+  await expect(generic.getByRole('link')).toHaveCount(0);
+  // The total says it is approximate, and why.
+  await expect(totals(page)).toHaveText('4 to buy · 0 already have');
+  await expect(dialog(page).getByTestId('shopping-price-total')).toHaveText(/^About \$[\d.,]+ so far$/);
+  await expect(dialog(page).getByTestId('shopping-price-note')).toHaveText('1 frame has no listed price; 1 is listed with other finishes and may cost more or less.');
+
+  await audit(page, 'the shopping list with products');
+
+  const [download] = await Promise.all([page.waitForEvent('download'), dialog(page).getByRole('button', { name: 'Download CSV' }).click()]);
+  const [header, ...body] = parseCsv((await readFile(await download.path())).toString('utf8').slice(1));
+  const column = (name: string): number => header?.indexOf(name) ?? -1;
+  const abelRow = body.find((row) => row[column('Product')] === 'Abel Black Picture Frame');
+  expect(abelRow?.slice(0, 5)).toEqual(['2', 'Frame', '9" × 11"', 'Black, sold as 8 × 10', 'CB2']);
+  expect(abelRow?.slice(column('Size label'), column('Link') + 1)).toEqual(['8 × 10', '63.00', '126.00', 'https://www.cb2.com/abel-black-picture-frame-8x10/s453702']);
+  expect(body.find((row) => row[column('Product')] === 'Wood Gallery Frames')?.[column('Note')]).toContain('Choose dark walnut');
+  expect(body.at(-1)?.[3]).toMatch(/^About \$[\d.,]+ so far\. 1 frame has no listed price; /);
+  expect(body.at(-1)?.[column('Line total')]).toMatch(/^\d+\.\d\d$/);
+
+  await dialog(page).getByRole('button', { name: 'Copy as text' }).click();
+  await expect(dialog(page).getByTestId('shopping-copied')).toHaveText('Copied');
+  const text = await page.evaluate(() => navigator.clipboard.readText());
+  expect(text).toContain('2 × Frame, 9" × 11", CB2 Abel Black Picture Frame, Black, sold as 8 × 10, $63 each, $126\n  https://www.cb2.com/abel-black-picture-frame-8x10/s453702\n');
+  expect(text).toMatch(/\nAbout \$[\d.,]+ so far\n1 frame has no listed price; 1 is listed with other finishes and may cost more or less\.\n4 to buy · 0 already have\n$/);
   expect(errors).toEqual([]);
 });
 

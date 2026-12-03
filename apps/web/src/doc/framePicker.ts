@@ -1,12 +1,14 @@
 /**
  * The frame picker of onboarding's second step ("Choose your frames"): how many of each
- * library piece, which way up each frame size hangs, and any custom sizes. This is its
+ * library piece, which way up each frame size hangs, any custom sizes, and the retailers' real
+ * frames chosen from the catalogue (by id, each with its own way up). This is its
  * state and every rule about it: quantities, the total and its cap, and the items a filled-in
  * picker turns into. Pure TS; the panel only draws it.
  */
 import { rect } from '@salon/geometry';
+import type { Catalog, CatalogEntry } from './catalog';
 import { createFrame } from './defaults';
-import { defaultMat, sizePresetFor, type Orientation } from './framing';
+import { defaultMat, oriented, sizePresetFor, type Orientation } from './framing';
 import { defaultItemRect, nextItemLabel } from './items';
 import {
   CANVAS_PIECES,
@@ -19,6 +21,7 @@ import {
   TV_PIECES,
   type LibraryPiece,
 } from './library';
+import { productFrameItem } from './product';
 import type { GalleryItem, Sx, WallDoc } from './types';
 
 /** The most of one row: the stepper stops here. */
@@ -62,12 +65,14 @@ export interface PickerState {
   readonly quantities: Readonly<Record<string, number>>;
   /** Which way up a frame size hangs, by piece id. No entry is portrait. */
   readonly orientations: Readonly<Record<string, Orientation>>;
+  /** How many of each real frame, by catalogue id, in the order they were first chosen. A product with no entry is none. A real frame's way up is in `orientations` under `productRowKey`. */
+  readonly products: Readonly<Record<string, number>>;
   readonly custom: readonly CustomRow[];
   /** Counts the custom rows ever added, for their keys. */
   readonly customSerial: number;
 }
 
-export const EMPTY_PICKER: PickerState = { quantities: {}, orientations: {}, custom: [], customSerial: 0 };
+export const EMPTY_PICKER: PickerState = { quantities: {}, orientations: {}, products: {}, custom: [], customSerial: 0 };
 
 /** A quantity held to a whole number from 0 to `PICKER_MAX_QUANTITY`. Anything that is not a number is 0. */
 export function clampQuantity(n: number): number {
@@ -99,6 +104,23 @@ export function setQuantity(picker: PickerState, pieceId: string, quantity: numb
   return { ...picker, quantities };
 }
 
+/** Where a real frame's way up is kept among the picker's `orientations`. */
+export const productRowKey = (id: string): string => `product:${id}`;
+
+export function productQuantityOf(picker: PickerState, id: string): number {
+  return picker.products[id] ?? 0;
+}
+
+/** Sets how many of a catalogue entry. None removes it, and the way up it was turned to with it. */
+export function setProductQuantity(picker: PickerState, id: string, quantity: number): PickerState {
+  const next = clampQuantity(quantity);
+  if (next === productQuantityOf(picker, id)) return picker;
+  if (next > 0) return { ...picker, products: { ...picker.products, [id]: next } };
+  const products = { ...picker.products };
+  delete products[id];
+  return { ...setOrientation(picker, productRowKey(id), 'portrait'), products };
+}
+
 export function setOrientation(picker: PickerState, pieceId: string, orientation: Orientation): PickerState {
   if (orientation === orientationOfRow(picker, pieceId)) return picker;
   const orientations = { ...picker.orientations };
@@ -128,6 +150,7 @@ export function removeCustomRow(picker: PickerState, key: string): PickerState {
 export function pickerTotal(picker: PickerState): number {
   let total = 0;
   for (const quantity of Object.values(picker.quantities)) total += quantity;
+  for (const quantity of Object.values(picker.products)) total += quantity;
   for (const row of picker.custom) total += row.quantity;
   return total;
 }
@@ -148,15 +171,26 @@ export function pickerProblem(picker: PickerState): string | null {
 /** One kind of piece the picker asks for, and how many. */
 export type PickedEntry =
   | { readonly kind: 'library'; readonly piece: LibraryPiece; readonly orientation: Orientation; readonly quantity: number }
+  | { readonly kind: 'product'; readonly entry: CatalogEntry; readonly orientation: Orientation; readonly quantity: number }
   | { readonly kind: 'custom'; readonly w: Sx; readonly h: Sx; readonly quantity: number };
 
-/** What the picker asks for, in the order the rows are listed: each section's pieces, then the custom sizes. Rows at zero are left out. */
-export function pickedEntries(picker: PickerState): PickedEntry[] {
+/**
+ * What the picker asks for, in the order the rows are listed: each section's pieces, the real
+ * frames chosen right after the frame sizes, then the custom sizes. Rows at zero are left out,
+ * and so is a real frame the catalogue does not have (or has not loaded yet: with no `catalog`
+ * there are none).
+ */
+export function pickedEntries(picker: PickerState, catalog: Catalog | null = null): PickedEntry[] {
   const out: PickedEntry[] = [];
   for (const section of PICKER_SECTIONS) {
     for (const piece of section.pieces) {
       const quantity = quantityOf(picker, piece.id);
       if (quantity > 0) out.push({ kind: 'library', piece, orientation: section.turnable ? orientationOfRow(picker, piece.id) : 'portrait', quantity });
+    }
+    if (section.id !== 'frames' || catalog === null) continue;
+    for (const [id, quantity] of Object.entries(picker.products)) {
+      const entry = catalog.byId.get(id);
+      if (entry !== undefined && quantity > 0) out.push({ kind: 'product', entry, orientation: orientationOfRow(picker, productRowKey(id)), quantity });
     }
   }
   for (const row of picker.custom) {
@@ -170,10 +204,10 @@ export function pickedEntries(picker: PickerState): PickedEntry[] {
  * library would put it (`defaultItemRect`: on the centerline, clear of wall features where
  * it can be, and the minimum gap from every piece), worked out one after another, so each
  * sees the ones before it and they tile outward from the middle while the wall has room. Labels are numbered on from the doc's.
- * A custom size is a frame, matted like any frame of no standard size. Nothing is made
+ * A real frame is the catalogue's frame in its way up, carrying its product (`productFrameItem`). A custom size is a frame, matted like any frame of no standard size. Nothing is made
  * when the picker is over the cap (`pickerProblem`).
  */
-export function createPickedItems(doc: WallDoc, picker: PickerState): GalleryItem[] {
+export function createPickedItems(doc: WallDoc, picker: PickerState, catalog: Catalog | null = null): GalleryItem[] {
   if (pickerProblem(picker) !== null) return [];
   const out: GalleryItem[] = [];
   let working = doc;
@@ -181,12 +215,16 @@ export function createPickedItems(doc: WallDoc, picker: PickerState): GalleryIte
     out.push(item);
     working = { ...working, items: { ...working.items, [item.id]: item }, itemOrder: [...working.itemOrder, item.id] };
   };
-  for (const entry of pickedEntries(picker)) {
+  for (const entry of pickedEntries(picker, catalog)) {
     for (let i = 0; i < entry.quantity; i++) {
       if (entry.kind === 'library') {
         const size = pieceSize(entry.piece, entry.orientation);
         const at = defaultItemRect(working, size.w, size.h);
         add(createPiece(working, entry.piece, entry.orientation, { x: at.x, y: at.y }));
+      } else if (entry.kind === 'product') {
+        const size = oriented(entry.entry.item.rect, entry.orientation);
+        const at = defaultItemRect(working, size.w, size.h);
+        add(productFrameItem(working, entry.entry, entry.orientation, { x: at.x, y: at.y }));
       } else {
         const at = defaultItemRect(working, entry.w, entry.h);
         const sizePreset = sizePresetFor(entry.w, entry.h);
