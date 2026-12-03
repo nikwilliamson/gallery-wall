@@ -551,7 +551,7 @@ test('a wall with areas survives a reload, and Export JSON then Import JSON brin
 
   const exported = await fileDownload(page, 'Export JSON');
   const json = JSON.parse(exported.bytes.toString('utf8')) as { schemaVersion: number; areaOrder: string[]; areas: Record<string, { name: string; kind: string }> };
-  expect(json.schemaVersion).toBe(3);
+  expect(json.schemaVersion).toBe(4);
   expect(json.areaOrder).toHaveLength(2);
   expect(json.areaOrder.map((id) => json.areas[id]?.name)).toEqual(['Over the sofa', clear.name]);
   expect(json.areaOrder.map((id) => json.areas[id]?.kind)).toEqual(['layout', 'clear']);

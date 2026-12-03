@@ -1,0 +1,187 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { inches, rect, sx } from '@salon/geometry';
+import { describe, expect, it } from 'vitest';
+import { buildCatalog, finishFamily, type CatalogEntry } from './catalog';
+import { createEmptyDoc, createFrame } from './defaults';
+import { parseFrameCatalog } from './frameCatalog';
+import { newItemId } from './ids';
+import { detachesProduct, frameFamily, productFrameItem, productKeyOf, productLink, productRefOf, wallFinishes } from './product';
+import { parseDoc } from './schema';
+import type { FrameItem, Pt, WallDoc } from './types';
+
+const csv = readFileSync(fileURLToPath(new URL('../../../../items/frameInventory.csv', import.meta.url)), 'utf8');
+const catalog = buildCatalog(parseFrameCatalog(csv));
+const entry = (id: string): CatalogEntry => {
+  const found = catalog.byId.get(id);
+  if (found === undefined) throw new Error(`no catalogue entry ${id}`);
+  return found;
+};
+
+const abel8x10 = entry('cb2|abel black picture frame|black|8x10');
+const doc = createEmptyDoc();
+const at = (x: number, y: number): Pt => ({ x: sx(x), y: sx(y) });
+
+describe('productRefOf', () => {
+  it('keeps the tidied id and the retailer, product, finish, size, price and link as listed', () => {
+    expect(productRefOf(abel8x10)).toEqual({
+      id: 'cb2|abel black picture frame|black|8x10',
+      retailer: 'CB2',
+      product: 'Abel Black Picture Frame',
+      finish: 'Black',
+      sizeLabel: '8x10',
+      priceCents: 6300,
+      url: 'https://www.cb2.com/abel-black-picture-frame-8x10/s453702',
+    });
+  });
+
+  it('holds only what a saved wall may: every entry in the catalogue gives a reference the schema accepts', () => {
+    const frames = catalog.entries.map((e, i) => createFrame(rect(0, 0, inches(10), inches(12)), { id: newItemId(() => `f${i}`), label: `F${i}`, productRef: productRefOf(e) }));
+    // A wall holds at most 500 pieces, so the frames go on in lots.
+    for (let from = 0; from < frames.length; from += 300) {
+      const lot = frames.slice(from, from + 300);
+      const wall: WallDoc = { ...createEmptyDoc(), items: Object.fromEntries(lot.map((f) => [f.id, f])), itemOrder: lot.map((f) => f.id) };
+      const result = parseDoc(JSON.parse(JSON.stringify(wall)));
+      expect(result.ok ? [] : result.errors.slice(0, 5)).toEqual([]);
+    }
+  });
+
+  it('productKeyOf builds the key the catalogue groups a product by, and productLink is the link', () => {
+    for (const e of catalog.entries) expect(productKeyOf(productRefOf(e))).toBe(e.productKey);
+    expect(productLink(productRefOf(abel8x10))).toBe(abel8x10.row.url);
+  });
+});
+
+describe('productFrameItem', () => {
+  const landscape = productFrameItem(doc, abel8x10, 'landscape', at(32, 48));
+
+  it('is the listed frame turned to the orientation asked, at the corner, labelled, with its product', () => {
+    expect([landscape.rect.w, landscape.rect.h]).toEqual([176, 144]);
+    expect([landscape.rect.x, landscape.rect.y]).toEqual([32, 48]);
+    expect(landscape.label).toBe('Frame 1');
+    expect(landscape.sizePreset).toBeNull();
+    expect(landscape.productRef?.id).toBe(abel8x10.id);
+    expect(landscape.frameColor).toBe(abel8x10.item.frameColor);
+    expect(landscape.frameWidth).toBe(abel8x10.item.frameWidth);
+    expect(landscape.rotation).toBe(0);
+    expect(landscape.id).not.toBe(abel8x10.item.id);
+  });
+
+  it('as listed is the catalogue drawing; turned, the opening it shows turns with it', () => {
+    const portrait = productFrameItem(doc, abel8x10, 'portrait', at(0, 0));
+    expect([portrait.rect.w, portrait.rect.h]).toEqual([144, 176]);
+    expect(portrait.mat).toEqual(abel8x10.item.mat);
+    // Whatever shows through the listed frame shows through the turned one, a quarter turn about.
+    const was = abel8x10.item;
+    const wasOpening = frameOpeningOf(was);
+    const turnedOpening = frameOpeningOf(landscape);
+    expect(turnedOpening).toEqual(wasOpening === null ? null : { w: wasOpening.h, h: wasOpening.w });
+    if (was.mat !== null) expect(landscape.mat?.color).toBe(was.mat.color);
+  });
+
+  it('a matted frame turns its mat with it: the same opening, a quarter turn about, to within an odd sixteenth', () => {
+    const matted = catalog.entries.filter((e) => e.item.mat !== null && e.item.rect.w !== e.item.rect.h);
+    expect(matted.length).toBeGreaterThan(20);
+    for (const e of matted) {
+      const way = e.item.rect.w > e.item.rect.h ? 'portrait' : 'landscape';
+      const turned = productFrameItem(doc, e, way, at(0, 0));
+      const before = frameOpeningOf(e.item);
+      const after = frameOpeningOf(turned);
+      expect(turned.mat?.color).toBe(e.item.mat?.color);
+      expect(Math.abs((after?.w ?? 0) - (before?.h ?? 0))).toBeLessThanOrEqual(1);
+      expect(Math.abs((after?.h ?? 0) - (before?.w ?? 0))).toBeLessThanOrEqual(1);
+    }
+  });
+
+  it('a square stays as listed whichever way it is asked for', () => {
+    const square = catalog.entries.find((e) => e.item.rect.w === e.item.rect.h);
+    if (square === undefined) throw new Error('no square frame in the catalogue');
+    for (const way of ['portrait', 'landscape'] as const) {
+      const item = productFrameItem(doc, square, way, at(0, 0));
+      expect([item.rect.w, item.rect.h]).toEqual([square.item.rect.w, square.item.rect.h]);
+      expect(item.mat).toEqual(square.item.mat);
+    }
+  });
+
+  it('takes the next free label and a fresh id each time', () => {
+    const withOne: WallDoc = { ...doc, items: { [landscape.id]: landscape }, itemOrder: [landscape.id] };
+    const second = productFrameItem(withOne, abel8x10, 'portrait', at(0, 0));
+    expect(second.label).toBe('Frame 2');
+    expect(second.id).not.toBe(landscape.id);
+  });
+});
+
+function frameOpeningOf(item: FrameItem): { w: number; h: number } | null {
+  const w = item.rect.w - 2 * item.frameWidth - (item.mat === null ? 0 : 2 * item.mat.side);
+  const h = item.rect.h - 2 * item.frameWidth - (item.mat === null ? 0 : item.mat.top + item.mat.bottom);
+  return w > 0 && h > 0 ? { w, h } : null;
+}
+
+describe('detachesProduct', () => {
+  const f = productFrameItem(doc, abel8x10, 'landscape', at(32, 48));
+
+  it('a move is not a change of size, nor is swapping width and height', () => {
+    expect(detachesProduct(f, { rect: { ...f.rect, x: sx(0) } })).toBe(false);
+    expect(detachesProduct(f, { rect: { ...f.rect, w: f.rect.h, h: f.rect.w } })).toBe(false);
+    expect(detachesProduct(f, {})).toBe(false);
+  });
+
+  it('a different size, moulding, colour or mat is', () => {
+    expect(detachesProduct(f, { rect: { ...f.rect, w: sx(160) } })).toBe(true);
+    expect(detachesProduct(f, { frameWidth: sx(f.frameWidth + 8) })).toBe(true);
+    expect(detachesProduct(f, { frameColor: 'white' })).toBe(true);
+    expect(detachesProduct(f, { mat: null })).toBe(f.mat !== null);
+  });
+
+  it('the same value again is not a change, and a mat is compared by what is in it', () => {
+    expect(detachesProduct(f, { frameWidth: f.frameWidth })).toBe(false);
+    expect(detachesProduct(f, { frameColor: f.frameColor })).toBe(false);
+    if (f.mat !== null) {
+      expect(detachesProduct(f, { mat: { ...f.mat } })).toBe(false);
+      expect(detachesProduct(f, { mat: { ...f.mat, color: f.mat.color === 'black' ? 'white' : 'black' } })).toBe(true);
+      expect(detachesProduct(f, { mat: { ...f.mat, top: sx(f.mat.top + 8) } })).toBe(true);
+    }
+  });
+});
+
+describe('frameFamily', () => {
+  const generic = (frameColor: string): FrameItem => createFrame(rect(0, 0, inches(8), inches(10)), { frameColor });
+
+  it('a product frame is its finish family', () => {
+    expect(frameFamily(productFrameItem(doc, abel8x10, 'portrait', at(0, 0)))).toBe(finishFamily('Black'));
+    const brass = catalog.entries.find((e) => e.family === 'brass-gold');
+    if (brass === undefined) throw new Error('no brass frame');
+    expect(frameFamily(productFrameItem(doc, brass, 'portrait', at(0, 0)))).toBe('brass-gold');
+  });
+
+  it('a product with no finish listed reads its name, as the catalogue does: a frame always has its entry\'s family', () => {
+    const blank = catalog.entries.filter((e) => e.row.finish.trim() === '');
+    expect(blank.length).toBeGreaterThan(10);
+    const brass = blank.find((e) => e.row.product.startsWith('Antique Brass'));
+    expect(brass).toBeDefined();
+    for (const e of catalog.entries) expect(frameFamily(productFrameItem(doc, e, 'portrait', at(0, 0)))).toBe(e.family);
+  });
+
+  it('a generic frame is the family of its palette colour; a custom colour has none', () => {
+    expect(frameFamily(generic('black'))).toBe('black');
+    expect(frameFamily(generic('white'))).toBe('white');
+    expect(frameFamily(generic('natural-oak'))).toBe('natural-wood');
+    expect(frameFamily(generic('walnut'))).toBe('dark-wood');
+    expect(frameFamily(generic('gold'))).toBe('brass-gold');
+    expect(frameFamily(generic('silver'))).toBe('silver-chrome');
+    expect(frameFamily(generic('#123456'))).toBeNull();
+  });
+});
+
+describe('wallFinishes', () => {
+  it('lists the products and the families on the wall, over every frame', () => {
+    const a = productFrameItem(doc, abel8x10, 'portrait', at(0, 0));
+    const walnut = createFrame(rect(0, 0, inches(8), inches(10)), { id: newItemId(() => 'w'), frameColor: 'walnut' });
+    const custom = createFrame(rect(0, 0, inches(8), inches(10)), { id: newItemId(() => 'c'), frameColor: '#123456' });
+    const wall: WallDoc = { ...doc, items: { [a.id]: a, [walnut.id]: walnut, [custom.id]: custom }, itemOrder: [a.id, walnut.id, custom.id] };
+    const { productKeys, families } = wallFinishes(wall);
+    expect([...productKeys]).toEqual([abel8x10.productKey]);
+    expect([...families].sort()).toEqual(['black', 'dark-wood']);
+    expect(wallFinishes(doc)).toEqual({ productKeys: new Set(), families: new Set() });
+  });
+});

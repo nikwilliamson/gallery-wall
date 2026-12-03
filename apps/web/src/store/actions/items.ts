@@ -11,6 +11,7 @@ import { isEffectivelyLocked, selectionLeaves, withEffectiveLocks } from '../../
 import { defaultItemRect, itemName } from '../../doc/items';
 import { createPiece, libraryPiece, pieceSize } from '../../doc/library';
 import { addingProblem, clampPosition, MAX_DIAGONAL_INCHES, rectWithinLimits } from '../../doc/limits';
+import { detachesProduct } from '../../doc/product';
 import { settleShelves, withItemRect } from '../../doc/shelves';
 import { clampTvUtility, diagonalFromOuter } from '../../doc/tv';
 import type {
@@ -234,10 +235,13 @@ export function updateItem(store: DocStore, id: ItemId, change: ItemChange): voi
   // A shape only goes onto a piece that has that shape (a mirror's are not an object's).
   if (rest.shape !== undefined && !shapeFits(current, rest.shape)) delete rest.shape;
   if (nextRect === undefined && Object.keys(rest).length === 0) return;
+  // A hand edit that makes a product frame something else (its size, moulding, colour or mat) ends its link to the product, in the same step.
+  const detach = current.type === 'frame' && current.productRef !== undefined && detachesProduct(current, applied);
   store.getState().commit(`${describeChange(applied, current)} ${itemName(current)}`, (draft) => {
     const item = draft.items[id];
     if (item === undefined) return;
     Object.assign(item, rest);
+    if (detach && item.type === 'frame') delete item.productRef;
     if (nextRect !== undefined) editItems(draft, (now) => withItemRect(now, id, nextRect));
   });
 }
@@ -265,7 +269,11 @@ export function bulkEdit(store: DocStore, ids: readonly string[], change: BulkCh
   store.getState().commit(result.label, (draft) => {
     for (const { id, patch } of result.updates) {
       const item = draft.items[id];
-      if (item !== undefined) Object.assign(item, patch);
+      if (item === undefined) continue;
+      // The same rule as a hand edit: a frame whose moulding, colour or mat changes is no longer its product.
+      const before = doc.items[id];
+      if (item.type === 'frame' && before?.type === 'frame' && before.productRef !== undefined && detachesProduct(before, patch)) delete item.productRef;
+      Object.assign(item, patch);
     }
   });
   return result;

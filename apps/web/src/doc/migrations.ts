@@ -6,7 +6,7 @@
  * and add a fixture test (docs/PLAN.md section 3).
  */
 
-export const CURRENT_SCHEMA_VERSION = 3;
+export const CURRENT_SCHEMA_VERSION = 4;
 
 /** A raw, not yet validated document object. */
 export type RawDoc = Record<string, unknown>;
@@ -31,11 +31,16 @@ export interface MigrationStep {
  * 2 → 3 adds layout areas: `areas` and `areaOrder` on the doc, both empty, and
  * `constraints.ceilingMargin` (how far auto-arrange keeps clear of the ceiling), set to the
  * wall's own `edgeMargin` so a saved wall is arranged exactly as it was before.
+ *
+ * 3 → 4 adds `productRef` on a frame, optional: no data changes. It names the retailer
+ * product the frame came from. A version 3 wall has none, and is valid as version 4 as it
+ * stands, so the step only moves the number.
  * Any later addition to the doc, optional or not, takes a version of its own.
  */
 export const MIGRATIONS: readonly MigrationStep[] = [
   { from: 1, migrate: (raw) => raw },
   { from: 2, migrate: addAreas },
+  { from: 3, migrate: (raw) => raw },
 ];
 
 /** A constraints value that is not an object is left for the schema to refuse. */

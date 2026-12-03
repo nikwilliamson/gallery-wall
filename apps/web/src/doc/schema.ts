@@ -224,6 +224,25 @@ const matSchema = z.strictObject({
   bottom: bandSchema,
 });
 
+/** The product a frame came from (`ProductRef`). The link is shown and followed, so only https is let through. */
+const productRefSchema = z.strictObject({
+  id: z.string().min(1, { error: 'must not be empty' }).max(1000, { error: 'must be at most 1000 characters' }),
+  retailer: labelSchema,
+  product: labelSchema,
+  finish: labelSchema,
+  sizeLabel: labelSchema,
+  priceCents: z
+    .number({ error: 'expected a whole number of cents, or null' })
+    .int({ error: 'expected a whole number of cents' })
+    .min(0, { error: 'must not be negative' })
+    .max(10_000_000, { error: 'must be at most 10000000 cents' })
+    .nullable(),
+  url: z
+    .string({ error: 'expected a link' })
+    .max(2000, { error: 'must be at most 2000 characters' })
+    .regex(/^https:\/\//, { error: 'expected an https:// link' }),
+});
+
 const unitFraction = z.number().min(0).max(1);
 
 const ITEM_TYPES = ['frame', 'canvas', 'mirror', 'tv', 'shelf', 'object'] as const;
@@ -238,6 +257,8 @@ const itemSchema = z.discriminatedUnion(
       frameColor: colorSchema,
       mat: matSchema.nullable(),
       sizePreset: z.string().nullable(),
+      // Additive and optional: a frame is generic unless it names the product it came from.
+      productRef: productRefSchema.optional(),
     }),
     z.strictObject({
       ...itemBase,
@@ -349,7 +370,7 @@ const positionRefsSchema = z.record(
 // ── Document ──────────────────────────────────────────────────────
 
 const docShape = z.strictObject({
-  schemaVersion: z.literal(3),
+  schemaVersion: z.literal(4),
   id: docIdSchema,
   name: labelSchema,
   createdAt: timestampSchema,
