@@ -236,7 +236,7 @@ describe('the retailer list', () => {
   const rows = parseFrameCatalog(csv);
 
   it('parses every row', () => {
-    expect(rows.length).toBe(636);
+    expect(rows.length).toBe(664);
     for (const row of rows) {
       expect(row.retailer, `line ${row.line}`).not.toBe('');
       expect(row.product, `line ${row.line}`).not.toBe('');
@@ -258,6 +258,6 @@ describe('the retailer list', () => {
       expect(item.rect.h, `line ${row.line}`).toBeGreaterThan(0);
       expect(openingFor(item.rect, item.frameWidth, item.mat), `line ${row.line}`).not.toBeNull();
     }
-    expect(drawnCount).toBe(601);
+    expect(drawnCount).toBe(629);
   });
 });

@@ -631,9 +631,9 @@ test('a product frame shows its product and a link; Other frames this size swaps
   const current = choices.getByRole('button', { name: /^Abel Black Picture Frame CB2 · Black/ });
   await expect(current).toHaveAttribute('aria-current', 'true');
   await expect(current).toHaveAttribute('aria-disabled', 'true');
-  // Every frame of this outside size, once: 22 frames in 13 products, a row for each product.
-  await expect(choices.locator('[data-option]')).toHaveCount(22);
-  await expect(choices.locator(':scope > li')).toHaveCount(13);
+  // Every frame of this outside size, once: 24 frames in 14 products, a row for each product.
+  await expect(choices.locator('[data-option]')).toHaveCount(24);
+  await expect(choices.locator(':scope > li')).toHaveCount(14);
   await expect(moulding(page, 0)).toHaveAttribute('fill', '#1f1f1f');
 
   await choices.getByRole('button', { name: /^Abel Brass Picture Frame CB2 · Brass/ }).click();
@@ -668,7 +668,7 @@ test('a product no longer in the list shows its saved details, and still offers 
   await expect(product.getByRole('link', { name: /View at CB2/ })).toBeVisible();
   await product.getByRole('button', { name: /^Other frames this size/ }).click();
   const choices = product.getByRole('list', { name: 'Other frames this size' });
-  await expect(choices.locator('[data-option]')).toHaveCount(22);
+  await expect(choices.locator('[data-option]')).toHaveCount(24);
   await expect(choices.locator('[aria-current]')).toHaveCount(0);
   expect(errors).toEqual([]);
 });

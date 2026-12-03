@@ -33,9 +33,9 @@ const catalog = buildCatalog(rows);
 
 describe('the catalogue', () => {
   it('gives every drawable row an entry with a unique id', () => {
-    expect(catalog.entries.length).toBe(745);
+    expect(catalog.entries.length).toBe(773);
     expect(catalog.undrawn.length).toBe(35);
-    expect(catalog.byId.size).toBe(745);
+    expect(catalog.byId.size).toBe(773);
     expect(catalog.products.length).toBe(206);
   });
 
@@ -56,9 +56,9 @@ describe('the catalogue', () => {
     expect(() => buildCatalog([row, { ...row, line: 99 }])).toThrow(`(lines ${row.line} and 99)`);
   });
 
-  it("today's file: 224 outer sizes either way up, 639 priced, 214 on sale", () => {
+  it("today's file: 224 outer sizes either way up, 667 priced, 214 on sale", () => {
     expect(new Set(catalog.entries.map((e) => sizeKey(e.item.rect.w, e.item.rect.h))).size).toBe(224);
-    expect(catalog.entries.filter((e) => e.priceCents !== null).length).toBe(639);
+    expect(catalog.entries.filter((e) => e.priceCents !== null).length).toBe(667);
     expect(applyFilter(catalog, { ...EMPTY_FILTER, onSale: true }).length).toBe(214);
   });
 
@@ -166,7 +166,7 @@ describe('finish families', () => {
   it("spreads today's file over the families", () => {
     const counts: Record<string, number> = {};
     for (const e of catalog.entries) counts[e.family] = (counts[e.family] ?? 0) + 1;
-    expect(counts).toEqual({ black: 183, white: 82, 'natural-wood': 84, 'dark-wood': 104, 'brass-gold': 137, 'silver-chrome': 48, colour: 26, other: 81 });
+    expect(counts).toEqual({ black: 186, white: 92, 'natural-wood': 99, 'dark-wood': 104, 'brass-gold': 137, 'silver-chrome': 48, colour: 26, other: 81 });
   });
 });
 
@@ -416,7 +416,7 @@ describe('loading', () => {
   it('loads once', async () => {
     const a = await loadCatalog();
     expect(await loadCatalog()).toBe(a);
-    expect(a.entries.length).toBe(745);
+    expect(a.entries.length).toBe(773);
   });
 
   it('shares one attempt and tries again after a failure', async () => {
