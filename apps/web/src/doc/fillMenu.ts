@@ -38,13 +38,24 @@ export function choosable(sameSize: readonly CatalogEntry[]): CatalogEntry[] {
 }
 
 /**
+ * The entries whose price stands for a size: the priced ones with their own listing when
+ * any, else every priced one. A shared listing's price is another finish's and may be wrong
+ * for this one, so it never undercuts an own listing. Empty when none is priced.
+ */
+export function priceSetters(sameSize: readonly CatalogEntry[]): CatalogEntry[] {
+  const priced = sameSize.filter((e) => e.priceCents !== null);
+  const own = priced.filter((e) => !e.sharedListing);
+  return own.length > 0 ? own : priced;
+}
+
+/**
  * The menu of sizes for a fill in `family` (every family when `'mixed'`): one size per outer
  * size (`sizeKey`, short side first) the family's entries come in. `offers` is how many
- * entries the match may choose from for it (`choosable`: the priced ones when any is, so
- * the engine's "many products offer this" means many the match can actually take);
- * `priceCents` the cheapest priced, or null when none is priced, and then the size is left
- * out when a budget is set (the engine cannot cost it). A square size may not turn. By area,
- * then id. Independent of the order of `entries`.
+ * product lines (`lineKey`) the match may choose from for it (among `choosable`: the priced
+ * ones when any is), so one product in five finishes counts once; `priceCents` the cheapest
+ * of `priceSetters` (an own listing before a cheaper shared one), or null when none is
+ * priced, and then the size is left out when a budget is set (the engine cannot cost it). A
+ * square size may not turn. By area, then id. Independent of the order of `entries`.
  */
 export function buildFillMenu(entries: readonly CatalogEntry[], family: FinishFamily | 'mixed', budgetSet: boolean): MenuSize[] {
   const bySize = new Map<string, CatalogEntry[]>();
@@ -55,47 +66,50 @@ export function buildFillMenu(entries: readonly CatalogEntry[], family: FinishFa
   }
   const menu: MenuSize[] = [];
   for (const [id, sameSize] of bySize) {
-    const offered = choosable(sameSize);
-    const prices = offered.flatMap((e) => (e.priceCents === null ? [] : [e.priceCents]));
+    const prices = priceSetters(sameSize).map((e) => e.priceCents as number);
     const priceCents = prices.length > 0 ? Math.min(...prices) : null;
     if (budgetSet && priceCents === null) continue;
     const { w: a, h: b } = (sameSize[0] as CatalogEntry).item.rect;
     const [w, h] = a <= b ? [a, b] : [b, a];
-    menu.push({ id, w, h, offers: offered.length, priceCents, turnable: w !== h });
+    const offers = new Set(choosable(sameSize).map((e) => e.lineKey)).size;
+    menu.push({ id, w, h, offers, priceCents, turnable: w !== h });
   }
   return menu.sort((p, q) => p.w * p.h - q.w * q.h || (p.id < q.id ? -1 : p.id > q.id ? 1 : 0));
 }
 
-/** How many distinct sizes each family's entries come in. */
-function sizesPerFamily(entries: readonly CatalogEntry[]): Map<FinishFamily, number> {
-  const sizes = new Map<FinishFamily, Set<string>>();
-  for (const e of entries) sizes.set(e.family, (sizes.get(e.family) ?? new Set()).add(keyOf(e)));
-  return new Map([...sizes].map(([family, set]) => [family, set.size]));
-}
+/** Families a fill picks by itself only when no other qualifies: a catch-all (gray, acrylic, marble…) and assorted colours are not one look. */
+const LAST_RESORT: ReadonlySet<FinishFamily> = new Set(['colour', 'other']);
 
 /**
  * The finish family a fill adds frames in, so the additions read as a set. `'mixed'` when
- * the person allows mixed finishes. Else the family most frames on the wall are in
- * (`frameFamily`; generic frames count by their palette colour), among the families the
- * entries offer, ties by `FINISH_FAMILIES` order. With none on the wall, one of the families
- * offering at least `FILL_FAMILY_MIN_SIZES` sizes, picked by the wall's id (`hashString`) in
- * `FINISH_FAMILIES` order, so a wall keeps its family from one fill to the next; with none
- * that large, the family with most sizes (ties by `FINISH_FAMILIES` order, and the first
- * family when there are no entries at all, whose menu is then empty).
+ * the person allows mixed finishes. A family's size count is its menu's length
+ * (`buildFillMenu` with `budgetSet`, so under a budget only priced sizes count).
+ *  - The family most frames on the wall are in (`frameFamily`; generic frames count by
+ *    their palette colour), ties by `FINISH_FAMILIES` order, among those with any size, or
+ *    under a budget at least `FILL_FAMILY_MIN_SIZES`.
+ *  - Else (nothing on the wall, or its families too thin under the budget) one of the
+ *    families with at least `FILL_FAMILY_MIN_SIZES` sizes, picked by the wall's id
+ *    (`hashString`) in `FINISH_FAMILIES` order, so a wall keeps its family from one fill to
+ *    the next; colour and other only when no other family qualifies.
+ *  - Else the family with most sizes (ties by `FINISH_FAMILIES` order; the first family
+ *    when there are none, whose menu is then empty).
  */
-export function chooseFillFamily(doc: WallDoc, entries: readonly CatalogEntry[], mixed: boolean): FinishFamily | 'mixed' {
+export function chooseFillFamily(doc: WallDoc, entries: readonly CatalogEntry[], mixed: boolean, budgetSet: boolean): FinishFamily | 'mixed' {
   if (mixed) return 'mixed';
-  const sizes = sizesPerFamily(entries);
+  const sizes = new Map(FINISH_FAMILIES.map((f) => [f, buildFillMenu(entries, f, budgetSet).length]));
+  const count = (f: FinishFamily): number => sizes.get(f) ?? 0;
+  const enough = (f: FinishFamily): boolean => count(f) >= FILL_FAMILY_MIN_SIZES;
   const onWall = new Map<FinishFamily, number>();
   for (const item of Object.values(doc.items)) {
     if (item.type !== 'frame') continue;
     const family = frameFamily(item);
-    if (family !== null && sizes.has(family)) onWall.set(family, (onWall.get(family) ?? 0) + 1);
+    if (family !== null && (budgetSet ? enough(family) : count(family) > 0)) onWall.set(family, (onWall.get(family) ?? 0) + 1);
   }
-  const most = (count: (f: FinishFamily) => number): FinishFamily =>
-    FINISH_FAMILIES.reduce((best, f) => (count(f) > count(best) ? f : best), FINISH_FAMILIES[0] as FinishFamily);
+  const most = (score: (f: FinishFamily) => number): FinishFamily =>
+    FINISH_FAMILIES.reduce((best, f) => (score(f) > score(best) ? f : best), FINISH_FAMILIES[0] as FinishFamily);
   if (onWall.size > 0) return most((f) => onWall.get(f) ?? 0);
-  const eligible = FINISH_FAMILIES.filter((f) => (sizes.get(f) ?? 0) >= FILL_FAMILY_MIN_SIZES);
+  const preferred = FINISH_FAMILIES.filter((f) => enough(f) && !LAST_RESORT.has(f));
+  const eligible = preferred.length > 0 ? preferred : FINISH_FAMILIES.filter(enough);
   if (eligible.length > 0) return eligible[hashString(doc.id) % eligible.length] as FinishFamily;
-  return most((f) => sizes.get(f) ?? 0);
+  return most(count);
 }

@@ -5,7 +5,7 @@ import type { FillAddition } from '@salon/layout';
 import { describe, expect, it } from 'vitest';
 import { buildCatalog, FINISH_FAMILIES, sizeKey, type CatalogEntry } from './catalog';
 import { buildFillMenu } from './fillMenu';
-import { matchProducts, type ProductMatch } from './fillMatch';
+import { distinctLines, matchProducts, type ProductMatch } from './fillMatch';
 import { parseFrameCatalog, type CatalogFrame } from './frameCatalog';
 
 const csv = readFileSync(fileURLToPath(new URL('../../../../items/frameInventory.csv', import.meta.url)), 'utf8');
@@ -37,6 +37,27 @@ describe('matchProducts', () => {
     expect(matchProducts([addA, addB], es, 'black', 0, 11000)).toEqual([{ additionId: addA.id, entry: l1A }, { additionId: addB.id, entry: l1B }]);
   });
 
+  it('under a budget the preferred line cannot meet, starts from one line for the sizes it offers rather than the cheapest of each', () => {
+    // L1 offers all three at $100; L2 offers A and B at $40; L3 and L4 offer A and B alone at $30.
+    const four = buildCatalog([
+      listed(2, 'L1', 'Black', 9, 11, 100),
+      listed(3, 'L1', 'Black', 11, 14, 100),
+      listed(4, 'L1', 'Black', 12, 16, 100),
+      listed(5, 'L2', 'Black', 9, 11, 40),
+      listed(6, 'L2', 'Black', 11, 14, 40),
+      listed(7, 'L3', 'Black', 9, 11, 30),
+      listed(8, 'L4', 'Black', 11, 14, 30),
+    ]).entries;
+    const addC = added('add-wall-3', 192, 256);
+    const got = matchProducts([addA, addB, addC], four, 'black', 0, 20000) as ProductMatch[];
+    expect(got.map((m) => m.entry.row.product)).toEqual(['L2', 'L2', 'L1']);
+    expect(distinctLines(got)).toBe(2);
+  });
+
+  it('says what the cheapest matches cost when even they are over the budget', () => {
+    expect(matchProducts([addA, addB], es, 'black', 0, 8999)).toEqual({ overBudget: 9000 });
+  });
+
   it('never invents a product: a size no entry of the family offers, or offers only unpriced under a budget, is missing', () => {
     expect(matchProducts([addA, addOdd], es, 'black', 0, null)).toEqual({ missing: addOdd.id });
     expect(matchProducts([addA], es, 'white', 0, null)).toEqual({ missing: addA.id });
@@ -55,6 +76,9 @@ describe('matchProducts', () => {
         expect(got[0]?.entry).toBe(own);
       }
     }
+    // An own listing at $50 beats a shared one at $30 for the cheapest pick too: the $30 is another finish's price.
+    const dearer = buildCatalog([listed(2, 'P', 'Black, White', 9, 11, 30), listed(3, 'Q', 'White', 9, 11, 50)]).entries;
+    expect((matchProducts([addA], dearer, 'white', 0, 5000) as ProductMatch[])[0]?.entry.row.product).toBe('Q');
     const onlyShared = shared.filter((e) => e.row.product === 'P' && e.family === 'white');
     expect((matchProducts([addA], onlyShared, 'white', 0, null) as ProductMatch[])[0]?.entry.sharedListing).toBe(true);
   });
@@ -63,10 +87,10 @@ describe('matchProducts', () => {
     for (const family of [...FINISH_FAMILIES, 'mixed'] as const) {
       const menu = buildFillMenu(catalog.entries, family, true);
       const additions = menu.map((s, k) => (k % 2 === 1 && s.turnable ? added(`add-wall-${k}`, s.h, s.w) : added(`add-wall-${k}`, s.w, s.h)));
-      const budget = menu.reduce((sum, s) => sum + (s.priceCents ?? 0), 0) + 5000;
-      for (const cap of [null, budget]) {
+      const cheapest = menu.reduce((sum, s) => sum + (s.priceCents ?? 0), 0);
+      for (const cap of [null, cheapest, cheapest + 5000]) {
         const matches = matchProducts(additions, catalog.entries, family, 7, cap);
-        if (!Array.isArray(matches)) throw new Error(`missing ${matches.missing}`);
+        if (!Array.isArray(matches)) throw new Error(`no match: ${JSON.stringify(matches)}`);
         expect(matches.map((m) => m.additionId)).toEqual(additions.map((a) => a.id));
         matches.forEach((m, k) => {
           const a = additions[k] as FillAddition;
@@ -77,6 +101,24 @@ describe('matchProducts', () => {
         if (cap !== null) expect(matches.reduce((sum, m) => sum + (m.entry.priceCents ?? 0), 0)).toBeLessThanOrEqual(cap);
         expect(matchProducts(additions, [...catalog.entries].reverse(), family, 7, cap)).toEqual(matches);
       }
+    }
+  });
+
+  it('from the real catalogue: twelve black frames in four sizes come from few product lines', () => {
+    // The four black sizes the most lines offer.
+    const four = [...buildFillMenu(catalog.entries, 'black', false)].sort((a, b) => b.offers - a.offers || (a.id < b.id ? -1 : 1)).slice(0, 4);
+    const twelve = Array.from({ length: 12 }, (_, k) => {
+      const s = four[k % 4] as (typeof four)[number];
+      return added(`add-wall-${k}`, s.w, s.h);
+    });
+    // No black line offers all four, so two lines is the fewest there can be.
+    const black = catalog.entries.filter((e) => e.family === 'black');
+    const linesOffering = (id: string): Set<string> => new Set(black.filter((e) => sizeKey(e.item.rect.w, e.item.rect.h) === id).map((e) => e.lineKey));
+    const offerAll = [...linesOffering((four[0] as (typeof four)[number]).id)].filter((line) => four.every((s) => linesOffering(s.id).has(line)));
+    expect(offerAll).toEqual([]);
+    for (let seed = 0; seed < 4; seed++) {
+      const matches = matchProducts(twelve, catalog.entries, 'black', seed, null) as ProductMatch[];
+      expect(distinctLines(matches)).toBe(2);
     }
   });
 });
