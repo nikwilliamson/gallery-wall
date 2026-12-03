@@ -9,7 +9,6 @@ import { buildPool, centredFirst, cleanFirst, clearOfPiece, distinct, firstFit, 
 import { scoreLayout } from '../src/salon/score';
 import { CENTRE_WARN, GREEDY_HANDICAP, LOW_REACH, POOL_SIZE, SAME_LOOK } from '../src/salon/tuning';
 import { boundsOf } from '../src/salon/box';
-import { compositionCentreY } from '../src/salon/centre';
 import { makeVariants } from '../src/salon/variants';
 import { EXAMPLE_MIXES, exampleItems, exampleRuns } from './exampleRoom';
 import { envOf, GAP, item, planOf } from './salon.helpers';
@@ -118,8 +117,8 @@ describe('buildPool', () => {
     const ranks = pool.layouts.map((l) => l.rank);
     expect(ranks).toEqual([...ranks].sort((a, b) => b - a));
     // Task 11: a layout keeps its rank (score x handicap) unless a pool rule moved it behind another, which lowers it.
-    // Those not moved stay in rank order; each moved one is one a rule may move: `cleanFirst` (on the line, a frame under
-    // the low line) or `centredFirst` (banded, more than CENTRE_WARN further off the axis than the first greedy layout).
+    // Those not moved stay in rank order; each moved one is one a rule may move: `cleanFirst` (a frame under the low
+    // line, on the line or not) or `centredFirst` (banded, more than CENTRE_WARN further off the axis than the first greedy layout).
     const own = (l: Ranked): number => l.score.total * (l.banded ? 1 : GREEDY_HANDICAP);
     const unmoved = pool.layouts.filter((l) => l.rank === own(l)).map((l) => l.rank);
     expect(unmoved).toEqual([...unmoved].sort((a, b) => b - a));
@@ -130,10 +129,9 @@ describe('buildPool', () => {
     const greedy = pool.layouts.find((l) => !l.banded);
     for (const l of pool.layouts.filter((m) => m.rank !== own(m))) {
       expect(l.rank).toBeLessThan(own(l));
-      const onLine = Math.abs(compositionCentreY(l.frames) - env.anchorY) <= CENTRE_WARN;
       const low = l.frames.some((f) => f.y + f.h / 2 < env.anchorY - LOW_REACH);
       const offAxis = plan.mode === 'region' && l.banded && greedy !== undefined && axisOff(l) > axisOff(greedy) + CENTRE_WARN;
-      expect((onLine && low) || offAxis, `moved layout ${l.key}`).toBe(true);
+      expect(low || offAxis, `moved layout ${l.key}`).toBe(true);
     }
     // On the narrow wall a greedy layout ranks first since Task 6 (salon.walls GREEDY_FIRST, GREEDY_LEADS before Task 8).
     expect(pool.layouts[0]!.banded).toBe(fixture !== salonNarrow);

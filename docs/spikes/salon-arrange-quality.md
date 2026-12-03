@@ -66,7 +66,7 @@ The final review's fix (a layout more than 3" further off the axis than the most
 
 ## Depth-weighted low term (evaluated, not adopted)
 
-The score's `low` counts frames centred under the low line (40") and does not say how far under. Placement already charges per sixteenth of depth (`COST_LOW`); only the pool's ranking counts. I tried, in a scratch copy, a count weighted by depth: each low frame counts 1 + depth / 18" (variant B) and 1 + depth / 9" (variant C), measured with the harness at 12, 18 and 24 frames.
+The score's `low` counts frames centred under the low line (40") and does not say how far under. Placement already charges per sixteenth of depth (`COST_LOW`); only the pool's ranking counts. I tried, in a scratch copy, a count weighted by depth: each low frame counts 1 + depth / 18" (variant B) and 1 + depth / 9" (variant C), measured with the harness at 12, 18 and 24 frames. These numbers were measured before the thin-pool extension was removed (the "now" column is the tree with it; the final tree reads 0.66 / 1.80 / 4.88).
 
 | | now | B (1 + depth/18") | C (1 + depth/9") |
 |---|---|---|---|

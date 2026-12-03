@@ -171,7 +171,7 @@ export function AutoArrangeSection({ collapsible }: { collapsible: boolean }) {
   // stored mode still says whether Shuffle has something to follow on from. Over layout
   // areas each area steps through its own pool, so there is no one count to give.
   const shown = shownFor(wallLayout, revision, { kind: scope.kind, key: layoutScopeKey(doc, scope) });
-  const combinable = useMemo(() => areasCanCombine(doc), [doc]);
+  const combinable = useMemo(() => areasCanCombine(doc, gap), [doc, gap]);
   const hints = shuffleHints(scopeKind, doc.zone, shown, 'Arrange with Salon or Symmetric first, then shuffle for another layout.', areasRun, combinable);
   const { lastMode, shuffleMode } = hints;
   const shuffleBlocked = nothing ?? hints.shuffleBlocked;

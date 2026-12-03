@@ -56,8 +56,8 @@
  * 0.14/0.04/0.36, cut off 0.11/0.53/1.33, structure 0.75/0.38/0.43, lowest 17/13/9".)
  *
  * Task 13 re-measured the tree: the table below agrees with it (accidental at 18 frames is 0.098, shown as 0.10), and every
- * assertion in "prints the baseline" is now within 0.01 of the measured value, except two with no headroom (accidental at
- * 24 frames at most 0.05, measured 0.0476; below 40" at 18 frames at most 1.85, measured 1.84). The plan's final targets,
+ * assertion in "prints the baseline" is now within 0.01 of the measured value (the final review removed the thin-pool
+ * extension and re-pinned: accidental at 24 frames 0.0556, below 40" at 18 frames 1.7972). The plan's final targets,
  * met or not, are in docs/spikes/salon-arrange-quality.md. The final review's clean-up (tie-breaks, one helper for "under
  * the piece", the pool memo, the focal-piece weight removed) changed no layout: every pool and every number is the same.
  *
@@ -556,10 +556,9 @@ describe.each([12, 18, 24] as const)('example room, %i frames', (n) => {
       // rounded down, under the brief's 0.5: a banded layout slid more than 3" further off the axis than the best greedy
       // one no longer leads (`centredFirst`), and on random mix 1 that puts a less structured greedy layout at seed 0.
       expect(s.structureSeed0).toBeGreaterThanOrEqual(0.46); // Task 13: measured 0.4639
-      // Task 11: a thin pool packs as many variants again. The brief's target is at least 8 distinct layouts in every area
-      // pool at 12 frames, and lined and organic layouts in each. Between the doors the smallest pool is 10. Right of the
-      // door it is 3 (random mix 2: three 8x10s and two 24x30s, which no greedy variant fits beside the TV, first or
-      // extended; the banded shapes give three): asserted at that. Task 13: not met beside the TV, and in that pool (mix 2)
+      // The brief's target is at least 8 distinct layouts in every area pool at 12 frames, and lined and organic layouts
+      // in each. Between the doors the smallest pool is 10. Right of the door it is 3 (random mix 2: three 8x10s and two
+      // 24x30s, which no greedy variant fits beside the TV; the banded shapes give three): asserted at that. Task 13: not met beside the TV, and in that pool (mix 2)
       // every layout is banded, so lined and organic layouts are not both there; at wall level (the product of the two
       // areas' pools) the smallest is 16 x 3 = 48 layouts, over the fallback's 8. Between the doors 10 is measured.
       expect(s.distinct['between-doors']).toBeGreaterThanOrEqual(10);

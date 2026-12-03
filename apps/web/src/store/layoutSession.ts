@@ -219,13 +219,14 @@ export function areaSeedsFor(
   shuffle: boolean,
   pools: Readonly<Record<string, number>>,
   shown?: ReadonlyArray<AreaShown & { readonly id: AreaId }>,
+  runGap: Sx = doc.constraints.minGap,
 ): Record<string, number> {
   const usable = usableAreas(doc);
   // Shuffle steps to the next combination of the areas' layouts when the result on show says every usable
   // area's pool and place (and each is following the mode Shuffle runs), and no two areas come close enough for one's
   // pieces to be obstacles in the other (`areasCanCombine`: then an area's pool depends on its neighbour's layout, and
   // "Layout k of N" would not be true); otherwise each area steps by one.
-  if (shuffle && shown !== undefined && areasCanCombine(doc)) {
+  if (shuffle && shown !== undefined && areasCanCombine(doc, runGap)) {
     const entries = usable.map(({ area }) => shown.find((entry) => entry.id === area.id));
     const known = entries.every((entry) => entry !== undefined);
     const following = usable.every(({ area }) => (area.layoutMode ?? doc.zone.lastMode) === (area.layoutMode ?? mode));
@@ -395,7 +396,7 @@ export function createLayoutSession(deps: LayoutSessionDeps): LayoutSession {
       // A whole-wall run over layout areas: each area's own seed, and the pool its last result had.
       const pools: Record<string, number> = {};
       if (same !== null && last.status === 'done') for (const entry of last.summary.areas ?? []) if (entry.variants !== undefined) pools[entry.id] = entry.variants.count;
-      const areaSeeds = scope.kind === 'wall' ? areaSeedsFor(before.doc, mode, options.shuffle === true, pools, same !== null && last.status === 'done' ? last.summary.areas : undefined) : undefined;
+      const areaSeeds = scope.kind === 'wall' ? areaSeedsFor(before.doc, mode, options.shuffle === true, pools, same !== null && last.status === 'done' ? last.summary.areas : undefined, options.gap ?? before.doc.constraints.minGap) : undefined;
       const fail = (failMode: LayoutMode, message: string): void => {
         ui.getState().setLayout({ status: 'error', mode: failMode, message, revision: doc.getState().revision, ...tag });
       };

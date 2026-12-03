@@ -2,7 +2,6 @@ export {
   distributeAreas,
   areaOptions,
   areasIndependent,
-  reachesInto,
   type AreaSummary,
   type AreasFailure,
   type AreasResult,

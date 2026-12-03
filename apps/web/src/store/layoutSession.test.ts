@@ -20,6 +20,7 @@ import { handleRequest } from '../worker/handleRequest';
 import { isAreasDone, isSuperseded, type LayoutJob, type LayoutOutcome } from '../worker/protocol';
 import { createDocStore, type DocStore } from './docStore';
 import {
+  areaSeedsFor,
   blockersOf,
   createLayoutSession,
   gapUsed,
@@ -1327,6 +1328,24 @@ describe('layout session: the whole wall over layout areas', () => {
       expect(areasOf(store.getState().doc).map((area) => area.layoutSeed), `step ${s}`).toEqual(before.map((seed, i) => (seed + 1) % pools[i]!));
       expect(selectCollisions(store.getState().doc)).toEqual([]);
     }
+  });
+
+  it("the run's own gap decides whether areas can combine: a gap wider than the space between them steps each area by one", async () => {
+    const base = room();
+    const [first, second] = base.areaOrder as [AreaId, AreaId];
+    const a = base.areas[first] as WallDoc['areas'][AreaId];
+    const b = base.areas[second] as WallDoc['areas'][AreaId];
+    const wide = sx(b.rect.x - (a.rect.x + a.rect.w) + inches(1));
+    expect(areasCanCombine(base)).toBe(true);
+    expect(areasCanCombine(base, wide)).toBe(false);
+    const { store, ui, session } = setup(base, realEngine);
+    expect(await session.run(WALL, 'salon')).toBe('committed');
+    const doc = store.getState().doc;
+    const shown = summaryOf(ui).areas?.map((entry) => ({ ...entry }));
+    expect(shown).toBeDefined();
+    const pools = Object.fromEntries((shown ?? []).map((entry) => [entry.id, entry.variants?.count ?? 1]));
+    expect(areaSeedsFor(doc, 'salon', true, pools, shown, wide)).toEqual(areaSeedsFor(doc, 'salon', true, pools));
+    expect(shuffleHints('wall', doc.zone, shownFor(ui.getState().layout, store.getState().revision, summaryOf(ui).scope), 'never', true, areasCanCombine(doc, wide)).layoutHint).toBe(SHUFFLE_STEPS_AREAS);
   });
 
   it('another mode starts every area from its first layout again', async () => {
