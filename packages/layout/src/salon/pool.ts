@@ -142,8 +142,9 @@ export function rankAll(env: Env, plan: Plan, items: readonly LayoutItem[]): Poo
  * with this same packing, so a fit here is a fit there. A re-pack would only
  * spend the failure report's budgets on a layout it throws away. The promise
  * relies on `CALL_EVALUATIONS` being at least three times the largest fit
- * budget: in the real call `pack` may re-pack a variant, spending about as
- * much again before the next variant's first packing runs.
+ * budget: in the real call `pack` may re-pack a variant (up to `REPACKS`
+ * times, each about as costly as its first packing) before the next
+ * variant's first packing runs.
  */
 export function firstFit(env: Env, plan: Plan, items: readonly LayoutItem[], budget: { left: number }): boolean {
   const placedAll = (packed: Packed): boolean => packed.unplaced.length === 0;

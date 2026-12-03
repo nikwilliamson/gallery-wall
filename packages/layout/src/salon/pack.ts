@@ -10,10 +10,13 @@
  * cluster that wraps a small fixture (a switch) often cannot move at all. When
  * the visual centre (centre.ts) ends more than `REPACK_OFF` off its target, the
  * variant is packed once more with its target boxes and its focal point (the
- * variant's `lift`) shifted by what is left over. The second packing is kept only when it scores
- * strictly higher and its `fill` (compactness) is no more than
- * `REPACK_FILL_SLACK` lower; otherwise the first. Never more than one re-pack; the second packing
- * spends what the first left of the budget, and the evaluations of both count.
+ * variant's `lift`) shifted by what is left over. A re-pack is kept only when it scores strictly
+ * higher than the best packing so far and its `fill` (compactness) is no more than
+ * `REPACK_FILL_SLACK` lower. Under gravity a re-pack grows upward from its lowered start too and
+ * often only half-corrects, so a kept re-pack still more than `REPACK_OFF` off is re-packed once more,
+ * shifted by its own leftover: at most `REPACKS` (2) re-packs. A re-pack that is not kept ends the
+ * re-packing, so a variant spends a third packing only where the first re-pack helped.
+ * Each packing spends what the ones before left of the budget, and the evaluations of all count.
  */
 import type { LayoutItem } from '../types';
 import { framesOf, type PlacedItem } from './blocks';
@@ -24,7 +27,7 @@ import { justify, pocketFill, recenter } from './cleanup';
 import { placeAll } from './place';
 import type { Env, Plan } from './plan';
 import { scoreLayout } from './score';
-import { REPACK_FILL_SLACK, REPACK_OFF } from './tuning';
+import { REPACK_FILL_SLACK, REPACK_OFF, REPACKS } from './tuning';
 import type { Variant } from './variants';
 
 export interface Packed {
@@ -41,18 +44,31 @@ const offTarget = (env: Env, plan: Plan, frames: readonly PlacedItem[]): number 
 export function pack(env: Env, plan: Plan, variant: Variant, budget: number): Packed {
   const first = packOnce(env, plan, variant, budget);
   if (plan.mode !== 'region' || variant.bottomLeft || first.frames.length === 0) return first;
-  const off = offTarget(env, plan, first.frames);
-  if (Math.abs(off) <= REPACK_OFF) return first;
-  const dy = roundQ(off, env.q);
-  const shifted: Variant = { ...variant, targets: variant.targets.map((t) => ({ ...t, y: t.y - dy })), lift: variant.lift - dy };
-  const second = packOnce(env, plan, shifted, budget - first.evaluations);
-  const evaluations = first.evaluations + second.evaluations;
-  if (second.frames.length === 0) return { ...first, evaluations };
-  const was = scoreLayout(first.frames, env, plan);
-  const now = scoreLayout(second.frames, env, plan);
-  // Better by the pool's score, and barely less compact: a re-pack that loosens the cluster round the fixture is not kept.
-  const better = now.total > was.total && now.fill >= was.fill - REPACK_FILL_SLACK;
-  return { ...(better ? second : first), evaluations };
+  let evaluations = first.evaluations;
+  let best = first;
+  let bestScore = scoreLayout(first.frames, env, plan);
+  let last = first;
+  let tried = variant;
+  for (let k = 0; k < REPACKS; k++) {
+    const off = offTarget(env, plan, last.frames);
+    // Another re-pack only after one that was kept: one that scored no better says the shift is not what the
+    // cluster needs, and a further one would only spend a packing.
+    if (Math.abs(off) <= REPACK_OFF || last !== best) break;
+    // Each re-pack is shifted by what the packing before it was left off the line.
+    const dy = roundQ(off, env.q);
+    tried = { ...tried, targets: tried.targets.map((t) => ({ ...t, y: t.y - dy })), lift: tried.lift - dy };
+    const again = packOnce(env, plan, tried, budget - evaluations);
+    evaluations += again.evaluations;
+    if (again.frames.length === 0) break;
+    const now = scoreLayout(again.frames, env, plan);
+    // Better by the pool's score, and barely less compact: a re-pack that loosens the cluster round the fixture is not kept.
+    if (now.total > bestScore.total && now.fill >= bestScore.fill - REPACK_FILL_SLACK) {
+      best = again;
+      bestScore = now;
+    }
+    last = again;
+  }
+  return { ...best, evaluations };
 }
 
 /** The greedy pass and the clean-up passes, once. */

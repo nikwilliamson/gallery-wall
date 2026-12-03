@@ -148,10 +148,7 @@ describe.each(walls)('%s: contract, seeds 0-15', (_name, fixture) => {
 /**
  * Walls whose best-ranked layout is not banded. On the switch wall the banded clusters are slid straight up or down off
  * the switch and so sit off the line, and since Task 3 a greedy cluster round the switch, on the line, ranks first. It
- * must still not be banded, like LOOSE_SEEDS: the list may only shrink. Task 8 (sideways slides) restores it. Since Task 5
- * (gravity) the greedy cluster that ranks first there is a looser one (fill 0.77, under the wall's 0.8 floor in S1b-8),
- * a near-tie re-ranked above one at 0.83; on these walls S1b-8 must miss its floor the same way until Task 8 brings the
- * banded layout back.
+ * must still not be banded, like LOOSE_SEEDS: the list may only shrink. Task 8 (sideways slides) restores it.
  */
 const GREEDY_FIRST: readonly string[] = ['Salon: switch mid-wall'];
 
@@ -170,9 +167,7 @@ describe('S1b-8: the best-ranked layout is compact, per wall', () => {
     [salonSofa, 0.86],
   ];
   it.each(floors.map(([f, floor]) => [f.name, f, floor] as const))('%s', (_name, fixture, floor) => {
-    const fill = score(fixture, 0).fill;
-    // A GREEDY_FIRST wall must still miss its floor: the exception may only shrink.
-    expect(fill >= floor, `fill ${fill}`).toBe(!GREEDY_FIRST.includes(fixture.name));
+    expect(score(fixture, 0).fill).toBeGreaterThanOrEqual(floor);
   });
 });
 

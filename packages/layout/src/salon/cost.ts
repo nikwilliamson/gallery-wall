@@ -89,8 +89,9 @@ export function outside(board: Board, x: number, y: number, w: number, h: number
 
 /**
  * How far out the piece is, as a horizontal and a vertical part, in sixteenths, measured from the focal piece
- * (focal.ts): in a region plan from the focal point (`board.focalX`, `board.startY`), stretched to the target's
- * proportions; otherwise from the keep-out of `plan.center`. Below the focal piece the vertical part counts
+ * (focal.ts): in a region plan from the focal frame's centre once it is placed (`placed[0]`), so that where a
+ * fixture displaced it the base is still the frame, and from the start point before that; stretched to the
+ * target's proportions. Otherwise from the keep-out of `plan.center`. Below the focal piece the vertical part counts
  * `GRAVITY_BELOW` times: in a region plan the piece's whole vertical extent from the focal point (the distance of its
  * centre plus half its height) when its centre is below the focal point, so a neighbour level with the focal frame, or
  * above it, pays nothing extra and only one hanging lower does. (Charging the lower half of a level neighbour made a
@@ -107,8 +108,11 @@ export function reachParts(board: Board, x: number, y: number, w: number, h: num
   }
   const t = board.variant.targets[0]!;
   const scale = (t.w + t.h) / 4;
-  const ex = ((Math.abs(x + w / 2 - board.focalX) + w / 2) / (t.w / 2)) * scale;
-  const dy = y + h / 2 - board.startY;
+  const base = board.placed[0];
+  const fx = base === undefined ? board.startX : base.x + base.w / 2;
+  const fy = base === undefined ? board.startY : base.y + base.h / 2;
+  const ex = ((Math.abs(x + w / 2 - fx) + w / 2) / (t.w / 2)) * scale;
+  const dy = y + h / 2 - fy;
   const ey = (((dy < 0 ? -dy : dy) + h / 2) / (t.h / 2)) * scale * (dy < 0 ? GRAVITY_BELOW : 1);
   return { ex, ey };
 }

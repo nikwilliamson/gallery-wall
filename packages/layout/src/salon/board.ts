@@ -27,7 +27,7 @@
  * for alignment only.
  */
 import type { Piece } from './blocks';
-import { grow, inside, right, top, type Box } from './box';
+import { grow, inside, right, roundQ, top, type Box } from './box';
 import { focalPoint, sharedLines } from './focal';
 import type { Env, Plan } from './plan';
 import type { Variant } from './variants';
@@ -64,17 +64,11 @@ export interface Board {
   x1: number;
   y1: number;
   /**
-   * The focal point (focal.ts): where the first piece's center goes in a region plan, and what distance out
-   * (cost.ts `reach`) is measured from there.
+   * Where the first piece's center goes in a region plan (`startPoint`), and what distance out (cost.ts
+   * `reach`) is measured from until that piece, the focal frame, is placed; from then on, from its centre.
    */
   readonly startX: number;
   readonly startY: number;
-  /**
-   * The focal point's x before the narrow-wall edge rule moves the first piece (`startPoint`): what the
-   * horizontal part of distance out is measured from, so a narrow wall still fills two columns about the
-   * axis instead of stacking one column over the piece at the edge. Equal to `startX` otherwise.
-   */
-  readonly focalX: number;
   /**
    * Whether `alignedFocal` is counted: in a region plan, against the first piece placed (`placed[0]`), the
    * focal frame. Around or beside a staying piece the piece's edges already count in `aligned`, so it earns
@@ -113,7 +107,7 @@ export function createBoard(env: Env, plan: Plan, variant: Variant, evaluations:
     if (swallowed) friends.push({ box: virtual, need: env.gap, friendly: true });
     else plain.push({ box: f.box, need: f.clearance, friendly: false });
   }
-  const start = startPoint(variant, env.gap, plan);
+  const start = startPoint(variant, env.gap, plan, env);
   const centerArea = plan.center === null ? 0 : plan.center.box.w * plan.center.box.h;
   return {
     env,
@@ -121,7 +115,6 @@ export function createBoard(env: Env, plan: Plan, variant: Variant, evaluations:
     variant,
     startX: start.x,
     startY: start.y,
-    focalX: focalPoint(plan, variant).x,
     focalFirst: plan.center === null,
     maxArea: variant.order.reduce((m, p) => Math.max(m, p.w * p.h), 1),
     area: centerArea,
@@ -143,23 +136,57 @@ export function createBoard(env: Env, plan: Plan, variant: Variant, evaluations:
 }
 
 /**
- * Where the first piece's center goes in a region plan: the focal point, the plan's axis at its anchor
- * height (the centerline), clamped into the target (focal.ts). One exception: when centering the first
- * piece would leave a strip on each side too narrow for half of the other pieces, while one strip of twice
- * the width would hold them, it starts from the target's left or right edge instead: on a narrow wall this
- * is the difference between one centered column and two columns.
+ * Where the first piece's center goes in a region plan, at the focal point's height (focal.ts).
+ *
+ * The preferred x:
+ *  - Edge: when centering the first piece in the plan's region would leave a strip on each side too narrow
+ *    for half of the other frames, while one strip of twice the width would hold them, it starts from the
+ *    target's left or right edge (`variant.edge`): on a narrow wall this is the difference between one
+ *    centered column and two columns. The rule is judged on the region, the wall the cluster lives on, not
+ *    on the target box, which is often narrow on a roomy wall; and on frames, not pieces, since a block of
+ *    small frames is wider than any of its frames.
+ *  - Otherwise a swing variant's focal point, off the axis (`variant.swing`).
+ *  - Otherwise the plan's axis, clamped into the target.
+ *
+ * With `env` given, the preferred x is kept if the first piece centred there at the anchor height (without a
+ * re-pack's lift) is inside the zone and clear of every fixture's keep-out; if not, the axis, then the swing
+ * mirrored to the other side; if none of them is clear, the preferred x, and the packer puts the piece at the
+ * nearest valid spot: beside the fixture or over it, whichever is nearer (sliding it sideways at the same height
+ * instead pushed the focal frame off the axis on the switch wall, where it belongs just above the switch). The target's edge is not a fallback: on a roomy wall with a switch beside the axis (the
+ * example room between the doors) it sent the focal frame to the far side of the wall, where the cluster wrapped
+ * the switch from below; nudged off the switch by the packer instead, it stays the base on the line.
  */
-export function startPoint(variant: Variant, gap: number, plan: Plan): { x: number; y: number } {
+export function startPoint(variant: Variant, gap: number, plan: Plan, env: Env | null = null): { x: number; y: number } {
   const t = variant.targets[0]!;
-  const first = variant.order[0]!;
   const focal = focalPoint(plan, variant);
-  const others = variant.order.slice(1);
-  const fitBeside = (room: number): number => others.filter((p) => p.w + gap <= room).length;
+  const first = variant.order[0];
+  if (first === undefined) return focal;
+  const axis = focalPoint(plan, { ...variant, swing: 0 }).x;
+  const edge = variant.edge < 0 ? t.x + first.w / 2 : right(t) - first.w / 2;
+  // Frames, not pieces: a block of small frames is wider than any of its frames, and would make a roomy wall look narrow.
+  const others = variant.order.slice(1).flatMap((p) => p.members.map((m) => m.item));
+  const fitBeside = (room: number): number => others.filter((it) => it.w + gap <= room).length;
   const half = others.length / 2;
-  if (others.length > 0 && fitBeside((t.w - first.w) / 2) < half && fitBeside(t.w - first.w) >= half) {
-    return { x: variant.edge < 0 ? t.x + first.w / 2 : right(t) - first.w / 2, y: focal.y };
+  const room = plan.region.w - first.w;
+  const narrow = others.length > 0 && fitBeside(room / 2) < half && fitBeside(room) >= half;
+  const mirrored = focalPoint(plan, { ...variant, swing: variant.swing === 1 ? -1 : variant.swing === -1 ? 1 : 0 }).x;
+  const order = [narrow ? edge : focal.x, axis, mirrored];
+  if (env !== null) {
+    for (const x of order) if (clearAt(env, x, focal.y, first.w, first.h)) return { x, y: focal.y };
   }
-  return focal;
+  return { x: order[0]!, y: focal.y };
+}
+
+/** Whether a `w` x `h` piece centred at (cx, cy), on the grid as the packer would put it, is inside the zone and clear of every keep-out. */
+function clearAt(env: Env, cx: number, cy: number, w: number, h: number): boolean {
+  const { zone, q } = env;
+  const x = roundQ(cx - w / 2, q);
+  const y = roundQ(cy - h / 2, q);
+  if (x < zone.x || y < zone.y || x + w > right(zone) || y + h > top(zone)) return false;
+  return env.fixtures.every((f) => {
+    const p = f.box;
+    return Math.max(x - right(p), p.x - x - w) >= f.clearance || Math.max(y - top(p), p.y - y - h) >= f.clearance;
+  });
 }
 
 /** Adds a piece and grows the bounding box and the mass. The caller has probed the position. */

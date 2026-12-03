@@ -1,9 +1,15 @@
 import { rect } from '@salon/geometry';
 import { describe, expect, it } from 'vitest';
-import { pieceOf } from '../src/salon/blocks';
+import { salonNarrow } from '../src';
+import { join, pieceOf } from '../src/salon/blocks';
+import { canonicalOrder } from '../src/salon/layout';
+import { bestPosition } from '../src/salon/place';
+import { FOCAL_SWING } from '../src/salon/tuning';
+import { makeVariants } from '../src/salon/variants';
+import { EXAMPLE_MIXES, exampleItems, exampleRuns } from './exampleRoom';
 import { BOTTOM, createBoard, hold, LEFT, place, probe, RIGHT, startPoint, TOP } from '../src/salon/board';
 import { choosePlan, type Plan } from '../src/salon/plan';
-import { boardWith, envOf, GAP, IN, item, obstacle, piece, SQUARE, variantOf } from './salon.helpers';
+import { boardWith, envOf, GAP, IN, item, obstacle, piece, planOf, SQUARE, variantOf } from './salon.helpers';
 
 const box = (x: number, y: number, w: number, h: number) => ({ x, y, w, h });
 
@@ -84,16 +90,62 @@ describe('startPoint', () => {
     expect(startPoint(variantOf(pieces, box(300, 0, 1000, 600), { swing: -1 }), GAP, plan)).toEqual({ x: 300, y: 350 });
   });
 
-  it('is at an edge when centering would leave strips too narrow for the other pieces', () => {
-    // 300 wide: centered, 70 remains each side (no room for a 100 piece plus the gap); at an edge, 140.
+  it('is at an edge when centering in the region would leave strips too narrow for the other frames', () => {
+    // A region 300 wide: centered, 70 remains each side (no room for a 100 piece plus the gap); at an edge, 140.
     const narrow = box(0, 0, 300, 900);
-    const on = { ...plan, axisX: 150, anchorY: 450 };
+    const on: Plan = { ...plan, region: narrow, axisX: 150, anchorY: 450 };
     expect(startPoint(variantOf(pieces, narrow, { edge: -1 }), GAP, on)).toEqual({ x: 80, y: 450 });
     expect(startPoint(variantOf(pieces, narrow, { edge: 1 }), GAP, on)).toEqual({ x: 220, y: 450 });
     // Too narrow even from the edge: stay on the axis.
-    expect(startPoint(variantOf(pieces, box(0, 0, 250, 900)), GAP, { ...on, axisX: 125 }).x).toBe(125);
+    const narrower = box(0, 0, 250, 900);
+    expect(startPoint(variantOf(pieces, narrower), GAP, { ...on, region: narrower, axisX: 125 }).x).toBe(125);
     // A single piece is always on the axis.
     expect(startPoint(variantOf(pieces.slice(0, 1), narrow), GAP, on).x).toBe(150);
+    // The same narrow target on a roomy wall (the region 1600 wide): the rule is about the wall, so the axis.
+    expect(startPoint(variantOf(pieces, narrow, { edge: -1 }), GAP, { ...on, region: SQUARE })).toEqual({ x: 150, y: 450 });
+    // Frames, not blocks: two 100-wide frames in a row block (232 wide) still fit a 140 strip one by one.
+    const block = join(pieceOf(item('d', 100, 100)), pieceOf(item('e', 100, 100)), 'row', GAP, 2);
+    expect(startPoint(variantOf([pieces[0]!, block], box(0, 0, 500, 900), { edge: -1 }), GAP, { ...on, region: box(0, 0, 500, 900), axisX: 250 }).x).toBe(250);
+    // No pieces: the focal point.
+    expect(startPoint(variantOf([], narrow), GAP, on)).toEqual({ x: 150, y: 450 });
+  });
+
+  it('the narrow-wall fixture still starts at the target\'s edge', () => {
+    const { env, plan: narrowPlan } = planOf(salonNarrow);
+    const variants = makeVariants(env, narrowPlan, canonicalOrder(salonNarrow.items), 4);
+    // Region 30" wide (x 3" to 33"), first frame 16" wide: the strips beside a centred one hold too few of the others.
+    expect(variants.map((v) => startPoint(v, env.gap, narrowPlan, env).x)).toEqual([176, 176, 400, 400]);
+  });
+
+  describe('clear of small fixtures (example room, between the doors, 12 frames)', () => {
+    const run = exampleRuns(exampleItems(EXAMPLE_MIXES[12][0]!)).find((r) => r.id === 'between-doors')!;
+    const { env, plan: doors } = run;
+    const variants = makeVariants(env, doors, canonicalOrder(run.items), 48);
+    const sw = env.fixtures.find((f) => f.id === 'switch')!;
+    const keepOutX = sw.box.x - sw.clearance; // 112.5"
+
+    it('variant 31 no longer starts over the switch: on the axis, and the packer sets the 18x24 just left of the switch', () => {
+      const v = variants[31]!;
+      expect(v.swing).toBe(0);
+      // Before: the edge rule fired on the 41" target and started it at 119.0", inside the switch's keep-out (112.5-121.25").
+      const s = startPoint(v, env.gap, doors, env);
+      expect(s).toEqual({ x: doors.axisX, y: 928 }); // 107.1": blocked by the keep-out, and nothing nearer is clear
+      const board = createBoard(env, doors, v, 1e9);
+      expect(board.startX).toBe(s.x);
+      // The nearest valid spot: its right edge on the keep-out, 3.6" left of the axis, still on the line.
+      expect(bestPosition(board, v.order[0]!)).toEqual({ x: keepOutX - 288, y: 928 - 192 });
+    });
+
+    it('a swing variant swings when the edge rule does not fire, and swings the other way off the switch', () => {
+      const left = variants[5]!;
+      expect(left.swing).toBe(-1);
+      expect(startPoint(left, env.gap, doors, env).x).toBe(doors.axisX - FOCAL_SWING * left.targets[0]!.w);
+      const right = variants[35]!;
+      expect(right.swing).toBe(1);
+      // Swung right it would sit on the switch: mirrored to the left.
+      expect(startPoint(right, env.gap, doors).x).toBe(doors.axisX + FOCAL_SWING * right.targets[0]!.w);
+      expect(startPoint(right, env.gap, doors, env).x).toBe(doors.axisX - FOCAL_SWING * right.targets[0]!.w);
+    });
   });
 });
 

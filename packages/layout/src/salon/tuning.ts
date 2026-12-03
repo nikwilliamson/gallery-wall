@@ -59,6 +59,13 @@ export const CENTRE_WARN = 48;
 export const REPACK_OFF = 16;
 
 /**
+ * At most this many re-packs per variant, each shifted by what the packing before it was left off the line. Under
+ * gravity one re-pack only half-corrects a cluster that a small fixture holds high (it grows upward from its
+ * lowered start too), so a second one follows from where the first ended. More re-packs cost a packing each.
+ */
+export const REPACKS = 2;
+
+/**
  * The re-pack is kept when it scores strictly higher and its `fill` is no more than this below the first
  * packing's. Under gravity (focal.ts) a cluster grows upward from a focal frame on the centerline, so its
  * visual centre ends high, and where a small fixture stops `recenter` sliding it down, the re-pack (focal
@@ -230,6 +237,9 @@ export const BESIDE_LEVELS: ReadonlyArray<-1 | 0 | 1> = [-1, 0, 1];
  * Below the focal piece the vertical part of distance out (`reachParts`) is multiplied by this, so a cluster
  * builds up and out from its base and only reluctantly down. Higher builds upward, but tall clusters get
  * top-heavy (and the largest frame sits low in its cluster, which `anchor` marks down); 1 is no gravity.
+ * In a region plan the step is at the focal frame's centre: a piece centred there or higher pays the plain
+ * rate, one centred lower pays this on its whole extent, so a neighbour bottom-aligned with a taller base
+ * pays the downward rate on all of it, and one top-aligned or centred on it does not.
  */
 export const GRAVITY_BELOW = 1.5;
 

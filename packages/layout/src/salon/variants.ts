@@ -79,11 +79,18 @@ export function variantCount(n: number): number {
 
 const areaOf = (p: { readonly w: number; readonly h: number }): number => p.w * p.h;
 
-/** Largest area first after scaling each area by 1 ± `jitter`; ties keep input order. */
+/**
+ * Largest area first after scaling each area by 1 ± `jitter`; ties keep input order. With `largestFirst` the
+ * largest single frame goes first, whatever the jitter: it is the focal frame (focal.ts), and a block of small
+ * frames, however large its box, is never the base. (Only when every piece is a block does the largest block go
+ * first.)
+ */
 export function jitteredOrder(rng: Rng, pieces: readonly Piece[], jitter: number, largestFirst: boolean): Piece[] {
   const keyed = pieces.map((piece, i) => ({ piece, i, key: areaOf(piece) * (1 + jitter * (rng.next() * 2 - 1)) }));
+  const singles = keyed.some((k) => k.piece.members.length === 1);
   const largest = keyed.reduce<(typeof keyed)[number] | null>(
-    (best, k) => (best === null || areaOf(k.piece) > areaOf(best.piece) ? k : best),
+    (best, k) =>
+      (singles && k.piece.members.length !== 1) || (best !== null && areaOf(k.piece) <= areaOf(best.piece)) ? best : k,
     null,
   );
   keyed.sort((a, b) => {
@@ -134,7 +141,7 @@ export function makeVariants(env: Env, plan: Plan, items: readonly LayoutItem[],
       bottomLeft: false,
       edge,
       lift: 0,
-      swing: i % FOCAL_SWING_EVERY === FOCAL_SWING_EVERY - 1 ? edge : 0,
+      swing: plan.mode === 'region' && i % FOCAL_SWING_EVERY === FOCAL_SWING_EVERY - 1 ? edge : 0,
     });
   }
   return out;

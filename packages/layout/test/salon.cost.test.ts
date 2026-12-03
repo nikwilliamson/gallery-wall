@@ -98,6 +98,17 @@ describe('reachParts: gravity, more reluctant downward', () => {
     expect(reach(board, 350, 200, 100, 100)).toBe(norm(50, 300, 2));
   });
 
+  it('region plan: once the focal frame is placed, measured from its centre, not the focal point', () => {
+    // Focal point (400, 400), but the focal frame was put at (500, 500), 100 x 100: centre (550, 550).
+    const plan: Plan = { mode: 'region', region: SQUARE, axisX: 400, anchorY: 400, center: null };
+    const board = boardWith(envOf(), [[500, 500, 100, 100]], { target: { x: 0, y: 0, w: 800, h: 800 }, plan });
+    expect([board.startX, board.startY]).toEqual([400, 400]);
+    // Centred 150 above it and 150 left of it: (150 + 50) / 400 x 400 on each axis.
+    expect(reachParts(board, 350, 650, 100, 100)).toEqual({ ex: 200, ey: 200 });
+    // Centred 150 below it: 1.5 x 200. Measured from the focal point it would be above the line and cost 100.
+    expect(reachParts(board, 350, 350, 100, 100)).toEqual({ ex: 200, ey: 300 });
+  });
+
   it('centerpiece: 64 below the TV\'s bottom costs GRAVITY_BELOW times 64 above its top', () => {
     const tv = obstacle('tv', rect(40 * IN, 40 * IN, 20 * IN, 20 * IN), 32);
     const env = envOf([tv], SQUARE, { anchorY: 50 * IN });

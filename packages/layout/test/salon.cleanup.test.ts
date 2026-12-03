@@ -62,14 +62,14 @@ describe('pocketFill', () => {
   it('charges a seat under the low line: POCKET_LOW sixteenths of centre under it cost a covered side', () => {
     // The pocket seat centres the small piece at 682. With the low line far under it (anchor 800, line 512) it moves in;
     // with the line at its current centre (914, anchor 1202) the pocket is 232 under it, over 3.6 sides at 64 each: it
-    // does not drop into it, and only moves along its own height, nearer the middle of the target.
+    // does not drop to the pocket's floor, and stops 100 higher, held by the left arm alone (132 under the line).
     const target = { x: 400, y: 400, w: 664, h: 432 };
     const free = boardWith(envOf([], SQUARE, { anchorY: 800 }), [...U, [1096, 864, 100, 100]], { target });
     pocketFill(free);
-    expect(free.placed[3]!.y).toBe(632);
+    expect(xy(free.placed[3]!)).toEqual([632, 632]);
     const high = boardWith(envOf([], SQUARE, { anchorY: 1202 }), [...U, [1096, 864, 100, 100]], { target });
     pocketFill(high);
-    expect(xy(high.placed[3]!)).toEqual([732, 864]);
+    expect(xy(high.placed[3]!)).toEqual([632, 732]);
     expect(POCKET_LOW).toBe(64);
   });
 
