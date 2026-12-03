@@ -1,7 +1,7 @@
 import { rect } from '@salon/geometry';
 import { describe, expect, it } from 'vitest';
 import { salonRoomTvEight } from '../src';
-import { arrangeAround, arrangeCluster, isValid, layBand, middleOut, seat, seatBeside, toFrames, type Spot } from '../src/salon/arrange';
+import { arrangeAround, arrangeCluster, bandOrder, isValid, layBand, middleOut, seat, seatBeside, toFrames, type Spot } from '../src/salon/arrange';
 import { shelve, type Size } from '../src/salon/bands';
 import type { PlacedItem } from '../src/salon/blocks';
 import { boundsOf, top } from '../src/salon/box';
@@ -80,6 +80,42 @@ describe('arrangeCluster', () => {
     // A band left of the anchor is flat on its right.
     const left = arrangeCluster([shelve(sizes, [1, 3], GAP, 2), shelve(sizes, [0], GAP, 2)], sizes, GAP, 2, 0, false, true);
     expect(at(left, 1).x).toBe(60);
+  });
+});
+
+describe('bandOrder', () => {
+  // The clear wall's four-column layout (S1b-4, Task 5's ANCHOR_OFF_SEEDS): a 16x20 under a 14x11; three 8x10s; two
+  // 11x14s and a 7x5; two 5x7s, a 12x12 and a 10x8.
+  const IN16 = 16;
+  const s = (w: number, h: number): Size => size(w * IN16, h * IN16);
+  const sizes = [s(16, 20), s(14, 11), s(8, 10), s(8, 10), s(8, 10), s(11, 14), s(11, 14), s(7, 5), s(5, 7), s(5, 7), s(12, 12), s(10, 8)];
+  const anchorBand = shelve(sizes, [0, 1], GAP, 2); // 256 wide
+  const tens = shelve(sizes, [2, 3, 4], GAP, 2); // 128 wide, 544 long
+  const elevens = shelve(sizes, [5, 6, 7], GAP, 2); // 176 wide, 592 long
+  const mixed = shelve(sizes, [8, 9, 10, 11], GAP, 2); // 192 wide, 496 long
+  const bands = [tens, anchorBand, elevens, mixed];
+
+  it('puts the anchor band as near the middle as the widths allow, the widest other band alone opposite two', () => {
+    expect([tens.h, elevens.h, mixed.h]).toEqual([544, 592, 496]);
+    // middleOut set [8x10s, anchor, 11x14s, mixed]: 160 against 432 either side. Balanced: 224 against 368.
+    expect(bandOrder(bands, GAP, 0, true)).toEqual([mixed, anchorBand, elevens, tens]);
+    expect(bandOrder(bands, GAP, 0, false)).toEqual([tens, elevens, anchorBand, mixed]);
+    const out = arrangeCluster(bands, sizes, GAP, 2, 0, true, false);
+    // 192 + 32: the 16x20 starts at 224 of 848; its centre 72 (4.5") off the middle, where it was 136 (8.5").
+    expect(at(out, 0).x).toBe(224);
+    expect(Math.max(...out.map((p) => p.x + sizes[p.id]!.w))).toBe(848);
+  });
+
+  it('with like widths keeps middleOut\'s order, and breaks a tie in length by the smallest frame index', () => {
+    const like = [s(10, 10), s(10, 12), s(10, 8), s(10, 6), s(10, 4)];
+    const one = (id: number) => shelve(like, [id], GAP, 2);
+    const [a, b, c, d, e] = [one(0), one(1), one(2), one(3), one(4)];
+    // Anchor a; by length b, c, d, e: middleOut gives e, c, a, b, d.
+    expect(bandOrder([b, c, a, d, e], GAP, 0, true)).toEqual([e, c, a, b, d]);
+    const twin = shelve(like, [3], GAP, 2);
+    const twin2 = shelve([...like, s(10, 6)], [5], GAP, 2);
+    // Two bands of one length: the one holding frame 3 counts as the longer.
+    expect(bandOrder([twin2, a, twin], GAP, 0, true)).toEqual([twin2, a, twin]);
   });
 });
 
@@ -171,7 +207,8 @@ describe('seat', () => {
   it('keeps it inside the region, and gives up when it is too big or there is nothing to seat', () => {
     const corner = rect(0, 0, 500, 300);
     expect(boundsOf(seat(frames, envOf(), plan(corner))!)).toEqual({ x: 68, y: 100, w: 432, h: 200 });
-    expect(seat(frames, envOf(), plan(rect(0, 0, 400, 300)))).toBeNull();
+    // Task 8: up to BAND_OVERFLOW (64) wider than the region is seated (the 400-wide region took 432 here before); 72 is too much.
+    expect(seat(frames, envOf(), plan(rect(0, 0, 360, 300)))).toBeNull();
     expect(seat(frames, envOf(), plan(rect(0, 0, 500, 100)))).toBeNull();
     expect(seat([], envOf(), plan())).toBeNull();
   });
@@ -187,9 +224,42 @@ describe('seat', () => {
     for (const [seated, env] of [[up, low], [down, high]] as const) expect(isValid(seated, env)).toBe(true);
   });
 
-  it('gives up when neither way is clear, and never slides sideways', () => {
+  it('slides sideways when up and down are blocked; gives up when no direction is clear', () => {
+    // Task 8: the brief's case. A 2000 square zone, a region 224 tall round the anchor height 512, a switch on the axis.
+    const big = rect(0, 0, 2000, 2000);
+    const env = envOf([obstacle('switch', rect(480, 476, 44, 72), 48)], big, { anchorY: 32 * IN });
+    const pair: PlacedItem[] = [
+      { item: item('a', 192, 192), x: 0, y: 0, w: 192, h: 192 },
+      { item: item('b', 192, 192), x: 224, y: 0, w: 192, h: 192 },
+    ];
+    const regionPlan = (region: Plan['region'], axisX: number): Plan => ({ mode: 'region', region, axisX, anchorY: 512, center: null });
+    // Up (180) and down (180) leave the region grown by BAND_OVERFLOW; left (276) is shorter than right (280).
+    expect(boundsOf(seat(pair, env, regionPlan(rect(0, 400, 1000, 224), 500))!)).toEqual({ x: 16, y: 416, w: 416, h: 192 });
+    // A region 412 wide holds the 416-wide cluster: it may overflow by up to BAND_OVERFLOW, inside the zone.
+    const narrow = seat(pair, envOf([], big, { anchorY: 32 * IN }), regionPlan(rect(800, 400, 412, 224), 1006));
+    expect(narrow).not.toBeNull();
+    expect(boundsOf(narrow!)).toEqual({ x: 798, y: 416, w: 416, h: 192 });
+    // More than BAND_OVERFLOW wider than the region (66), or wider than the zone at the region: no seat.
+    expect(seat(pair, envOf([], big, { anchorY: 32 * IN }), regionPlan(rect(800, 400, 350, 224), 975))).toBeNull();
+    expect(seat(pair, envOf([], rect(800, 0, 414, 2000), { anchorY: 32 * IN }), regionPlan(rect(800, 400, 410, 224), 1005))).toBeNull();
+    // Keep-out 760..840 x 740..840 on a cluster at 584..1016 x 700..900: up (140) and down (160) leave the grown region.
     const boxedIn = envOf([obstacle('switch', rect(780, 760, 40, 60), 20)]);
-    expect(seat(frames, boxedIn, plan(rect(0, 640, 1600, 320)))).toBeNull();
+    // Left (256, to x 328) and right (256, to 840..1272) leave it too: nothing.
+    expect(seat(frames, boxedIn, plan(rect(400, 640, 800, 320)))).toBeNull();
+    // With room on the left, the cluster slides left; never further out than BAND_OVERFLOW.
+    expect(boundsOf(seat(frames, boxedIn, plan(rect(100, 640, 1000, 320)))!)!.x).toBe(328);
+  });
+
+  it('a slide that would hang frames under the low line costs: the longer slide up wins over a short one down', () => {
+    // The wall's centerline at 800 puts the low line at 800 - 288 = 512; the plan seats the cluster at 500..700 (centres 600).
+    const env = envOf([obstacle('switch', rect(780, 500, 40, 100), 20)], SQUARE, { anchorY: 800 });
+    const p: Plan = { mode: 'region', region: rect(0, 300, 1600, 1000), axisX: 800, anchorY: 600, center: null };
+    // Keep-out 480..620: up is 120, down 220, sideways 256. The shortest, up.
+    expect(boundsOf(seat(frames, env, p)!)!.y).toBe(620);
+    // Keep-out 520..720: down (180) is shorter than up (220) and sideways (256), but would centre both frames at 420, 92
+    // under the low line; up wins.
+    const low = envOf([obstacle('switch', rect(780, 540, 40, 160), 20)], SQUARE, { anchorY: 800 });
+    expect(boundsOf(seat(frames, low, { ...p, region: rect(0, 200, 1600, 1100) })!)!.y).toBe(720);
   });
 });
 

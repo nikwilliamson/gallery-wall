@@ -29,7 +29,8 @@ import type { LayoutItem } from '../types';
 import { arrangeAround, arrangeCluster, isValid, seat, seatBeside, toFrames } from './arrange';
 import { partition, shelve, type Band, type BinRole, type Problem, type Size } from './bands';
 import type { PlacedItem } from './blocks';
-import { grow, right, top } from './box';
+import { ceilQ, grow, right, top } from './box';
+import { centreTarget, compositionCentreY } from './centre';
 import { isShortCenter, rowAbove, type Env, type Fixture, type Plan } from './plan';
 import { scoreLayout, together } from './score';
 import {
@@ -43,7 +44,9 @@ import {
   BESIDE_COLUMNS,
   BESIDE_LEVELS,
   BESIDE_REACH,
+  CENTRE_WARN,
   HELD_SLACK,
+  LOW_REACH,
   ROW_ALIGNS,
   TWIN_SHARE,
   ORDER_JITTER, SIDE_COLUMNS, VARIANT_SEED } from './tuning';
@@ -205,6 +208,22 @@ export function bestLevel(frames: readonly PlacedItem[], env: Env, plan: Plan): 
   return best;
 }
 
+/**
+ * A region plan's cluster seated (`seat`) with its visual centre on the line; failing that, lifted just far enough that
+ * no frame's centre is under the low line, if that is no more than `CENTRE_WARN`. A cluster that only fits beside a
+ * switch is narrow and tall: centred on the line its bottom row would hang at knee height, which a sideways slide may
+ * not do (`slideClear`), and lifted an inch or two it hangs clear.
+ */
+export function bestSeat(frames: readonly PlacedItem[], env: Env, plan: Plan): PlacedItem[] | null {
+  const centred = seat(frames, env, plan);
+  if (centred !== null) return centred;
+  // How far the lowest frame's centre sits under the low line with the visual centre on the line.
+  let lowest = Infinity;
+  for (const f of frames) lowest = Math.min(lowest, f.y + f.h / 2);
+  const need = env.anchorY - LOW_REACH - (centreTarget(env, plan) - compositionCentreY(frames, null) + lowest);
+  return need > 0 && need <= CENTRE_WARN ? seat(frames, env, plan, ceilQ(need, env.q)) : null;
+}
+
 export function bandedLayouts(env: Env, plan: Plan, items: readonly LayoutItem[], budget: { left: number }): PlacedItem[][] {
   const n = items.length;
   if (n < 2 || n > BANDED_UNTIL) return [];
@@ -273,7 +292,7 @@ export function bandedLayouts(env: Env, plan: Plan, items: readonly LayoutItem[]
         const build = (bands: Band[]): void => {
           for (const inward of [true, false]) {
             const frames = toFrames(arrangeCluster(bands, space, gap, q, anchor, o % 2 === 1, inward), items, flip);
-            if (besideOf === null) keep(seat(frames, env, plan));
+            if (besideOf === null) keep(bestSeat(frames, env, plan));
             else keep(bestLevel(frames, env, plan));
           }
         };

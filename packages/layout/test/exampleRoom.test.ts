@@ -377,7 +377,7 @@ describe.each([12, 18, 24] as const)('example room, %i frames', (n) => {
     }
   });
 
-  it.skipIf(n === 12)('scores the lines of every layout as it scores the layout mirrored left to right', () => {
+  it('scores the lines of every layout as it scores the layout mirrored left to right', () => {
     // An accident is only along the bottom: nothing in `lines` may tell left from right.
     for (const runs of runsPerMix) {
       for (const run of runs) {
@@ -435,10 +435,23 @@ describe.each([12, 18, 24] as const)('example room, %i frames', (n) => {
     // between-the-doors pool is over capacity there (its layouts fill the area from its top down to 14-20"), so whether
     // the third look of a pool of three ends 2.97" or 3.41" low decides the share. Task 6 measured 0.67; Task 9 (plan by
     // fit) owns getting it back.
+    // Task 8 (banded clusters slide sideways past the switch, or lift up to 3" clear of the low line) re-measured them:
+    // within 3" 0.76 and 0.85, within 1" 0.59 and 0.59 at 12 and 18, asserted rounded down. The brief's 0.8 within 1"
+    // is not reached: between the doors a banded cluster on the line fits only left of the switch, and at 18 frames none
+    // fits at all (9 frames need about 62" of height in the 38.75" left of the switch); Task 9 (fit) and Task 13 own it.
     if (n === 24) expect(s.within3['between-doors']).toBeGreaterThanOrEqual(0.65);
     else {
-      expect(s.within3['between-doors']).toBeGreaterThanOrEqual({ 12: 0.7, 18: 0.8 }[n]);
-      expect(s.within1['between-doors']).toBeGreaterThanOrEqual(0.45);
+      expect(s.within3['between-doors']).toBeGreaterThanOrEqual({ 12: 0.75, 18: 0.85 }[n]);
+      expect(s.within1['between-doors']).toBeGreaterThanOrEqual(0.55);
+    }
+    // Task 8: banded layouts in both areas' pools at 12 frames, and structure at seed 0. The brief's targets are a banded
+    // share of 0.25 in each area and structure 0.5. Measured 0.18 between the doors (0.06 before), 0.59 right of the
+    // door, structure 0.53 (0.46 before); asserted rounded down. Between the doors the 7-frame mixes have at most one
+    // banded layout that clears the switch without hanging a frame at knee height; Task 11 (pool diversity) owns the rest.
+    if (n === 12) {
+      expect(s.bandedShare['between-doors']).toBeGreaterThanOrEqual(0.15);
+      expect(s.bandedShare['right-of-door']).toBeGreaterThanOrEqual(0.55);
+      expect(s.structureSeed0).toBeGreaterThanOrEqual(0.5);
     }
     // Task 7: right of the door (beside the TV) a block is also tried with the frames' visual centre on the centreline,
     // and the row above the TV centred as well as bottom-aligned; the score chooses. The brief's target is within 3" in

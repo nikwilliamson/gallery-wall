@@ -12,16 +12,20 @@
  *    against a centerpiece.
  *  - `arrangeCluster` (no centerpiece) sets the bands side by side at exactly
  *    the gap, centered on one line, the band with the largest frame in the
- *    middle and the others alternately either side, longest nearest. The result
- *    is in band space with its bounding box at the origin.
+ *    middle and the others split between its sides so the two are as near equal
+ *    in width as they can be, longest nearest (`bandOrder`). The result is in
+ *    band space with its bounding box at the origin.
  *  - `arrangeAround` (centerpiece) stands the left and right bands against the
  *    obstacle's keep-out, longest nearest, centered on the obstacle's height
  *    (a TV) or the anchor height (a door), and lays the row above along the
  *    top of whatever it spans: its frames' bottoms on that line, or centred on
  *    one line with the tallest standing on it (`rowAlign`).
  *  - `seat` moves a finished cluster onto the plan's axis, its visual centre
- *    (centre.ts) at the anchor height, inside the region. If a small obstacle (a switch) is in the way it slides
- *    the whole cluster up or down, whichever is shorter, until it is clear. A
+ *    (centre.ts) at the anchor height, inside the region (a cluster up to
+ *    `BAND_OVERFLOW` too big may overflow it, inside the zone). If a small
+ *    obstacle (a switch) is in the way it slides the whole cluster up or down,
+ *    the cheaper way (a slide that hangs frames under the low line costs), and
+ *    when neither is clear, sideways, until it is clear (`slideClear`). A
  *    keep-clear void blocks like any obstacle here (frames never go in it, and a
  *    cluster that lands on one slides off it the same way, or is dropped); a
  *    large void never reaches this point inside the region, since the plan keeps
@@ -39,6 +43,7 @@ import type { PlacedItem } from './blocks';
 import { boundsOf, ceilQ, clamp, floorQ, grow, inside, right, roundQ, separation, top, type Box } from './box';
 import { centreTarget, compositionCentreY, focalObject } from './centre';
 import type { Env, Fixture, Plan } from './plan';
+import { BAND_OVERFLOW, BAND_SLIDE_LOW, LOW_REACH } from './tuning';
 
 /** A frame, by index, at a position. */
 export interface Spot {
@@ -93,6 +98,55 @@ export function layBand(
   }
 }
 
+/** The smallest frame index in a band: the id tie-break between bands of one length. */
+const firstId = (b: Band): number => {
+  let id = Infinity;
+  for (const s of b.shelves) for (const i of s.ids) id = Math.min(id, i);
+  return id;
+};
+
+/**
+ * The bands in the order `arrangeCluster` sets them side by side: the band holding frame `anchor` (or, without one, the
+ * longest) in the middle, the others split between its two sides so the two sides are as near equal in width as they
+ * can be, and on each side longest nearest. Two splits equally near: the one `middleOut` makes (longest after the
+ * middle, then alternately), else the first in order of the others by length then smallest frame index. The longest
+ * of the others goes on the right; `anchorRight` false mirrors the whole order.
+ *
+ * With an odd count of like bands this is `middleOut`'s order. With an even count no band is in the middle, and
+ * `middleOut` set the anchor band second of four whatever the widths (on the clear wall a 16x20's band half a column
+ * off, 0.35 of the half-width): the balanced split puts it as near the middle as the widths allow.
+ */
+export function bandOrder(bands: readonly Band[], gap: number, anchor: number, anchorRight: boolean): Band[] {
+  const holdsAnchor = (b: Band): number => (b.shelves.some((s) => s.ids.includes(anchor)) ? 1 : 0);
+  const sorted = [...bands].sort((a, b) => holdsAnchor(b) - holdsAnchor(a) || b.h - a.h || firstId(a) - firstId(b));
+  const middle = sorted[0];
+  if (middle === undefined) return [];
+  const others = sorted.slice(1);
+  const k = others.length;
+  // Bit i set: others[i] goes left. middleOut's split: the longest right, then alternately left and right.
+  let plain = 0;
+  for (let i = 1; i < k; i += 2) plain |= 1 << i;
+  const imbalance = (mask: number): number => {
+    let d = 0;
+    others.forEach((b, i) => (d += ((mask >> i) & 1 ? 1 : -1) * (b.w + gap)));
+    return Math.abs(d);
+  };
+  let best = plain;
+  let least = imbalance(plain);
+  // Only splits with the longest of the others on the right: each other split is one of these mirrored.
+  for (let mask = 0; mask < 1 << k; mask += 2) {
+    const d = imbalance(mask);
+    if (d < least) {
+      best = mask;
+      least = d;
+    }
+  }
+  const left = others.filter((_, i) => (best >> i) & 1);
+  const rightSide = others.filter((_, i) => !((best >> i) & 1));
+  const ordered = [...left.reverse(), middle, ...rightSide];
+  return anchorRight ? ordered : ordered.reverse();
+}
+
 /** Bands side by side with no centerpiece, in band space, bounding box at the origin. */
 export function arrangeCluster(
   bands: readonly Band[],
@@ -104,10 +158,7 @@ export function arrangeCluster(
   inward: boolean,
 ): Spot[] {
   const holdsAnchor = (b: Band): number => (b.shelves.some((s) => s.ids.includes(anchor)) ? 1 : 0);
-  const ordered = middleOut(
-    [...bands].sort((a, b) => holdsAnchor(b) - holdsAnchor(a) || b.h - a.h),
-    anchorRight,
-  );
+  const ordered = bandOrder(bands, gap, anchor, anchorRight);
   let long = 0;
   for (const b of ordered) long = Math.max(long, b.h);
   const out: Spot[] = [];
@@ -215,54 +266,90 @@ export function isValid(frames: readonly Box[], env: Env): boolean {
   return true;
 }
 
+/** The overlap of two boxes (empty boxes come out with a negative size). */
+function intersect(a: Box, b: Box): Box {
+  const x = Math.max(a.x, b.x);
+  const y = Math.max(a.y, b.y);
+  return { x, y, w: Math.min(right(a), right(b)) - x, h: Math.min(top(a), top(b)) - y };
+}
+
 /**
- * The shorter slide, up or down, that takes `home` clear of every obstacle it is on and keeps it
- * inside `within`, or null. Never sideways: that would take it off its axis, or away from its piece.
+ * The slide that takes `home` clear of every obstacle it is on and keeps it inside `within`, or null. The moves are
+ * up and down and, with `allowSideways`, left and right, each just far enough to clear every keep-out a frame is on;
+ * each must pass `isValid`. Up or down, the cheaper wins: its length, plus `BAND_SLIDE_LOW` per sixteenth that each
+ * frame's centre ends under the low line, so a short slide down that hangs frames at knee height loses to a longer one
+ * up (up first on a tie). Only when neither is clear does the cluster slide sideways, the shorter way (left on a tie),
+ * and never to hang a frame's centre under the low line: off the axis and at knee height would be two faults. (The
+ * brief tries all four by length; up and down first keeps a cluster on its axis whenever it can be, as S1b-3 asks on
+ * the door-at-left wall, where a cluster slid 7.75" sideways off the vent would otherwise rank third.) Beside a piece
+ * the cluster never slides sideways: that would take it away from the piece.
  */
-function slideClear(home: readonly PlacedItem[], env: Env, within: Box): PlacedItem[] | null {
+function slideClear(home: readonly PlacedItem[], env: Env, within: Box, allowSideways: boolean): PlacedItem[] | null {
   const { q } = env;
+  const lowLine = env.anchorY - LOW_REACH;
   let best: PlacedItem[] | null = null;
   let least = Infinity;
-  const tryMove = (dy: number): void => {
-    const d = Math.abs(dy);
-    if (d >= least) return;
-    const next = home.map((f) => ({ ...f, y: f.y + dy }));
-    if (!isValid(next, env) || !inside(boundsOf(next)!, within)) return;
+  const tryMove = (dx: number, dy: number): void => {
+    let cost = Math.abs(dx) + Math.abs(dy);
+    let lowAny = false;
+    for (const f of home) {
+      const under = lowLine - (f.y + dy + f.h / 2);
+      if (under > 0) lowAny = true;
+      cost += BAND_SLIDE_LOW * Math.max(0, under);
+    }
+    if (cost >= least || (dx !== 0 && lowAny)) return;
+    const next = home.map((f) => ({ ...f, x: f.x + dx, y: f.y + dy }));
+    if (!inside(boundsOf(next)!, within) || !isValid(next, env)) return;
     best = next;
-    least = d;
+    least = cost;
   };
   let up = 0;
   let down = 0;
+  let toRight = 0;
+  let toLeft = 0;
   for (const o of env.fixtures) {
     const k = grow(o.box, o.clearance);
     for (const f of home) {
       if (separation(f, o.box) >= o.clearance) continue;
       up = Math.max(up, top(k) - f.y);
       down = Math.max(down, top(f) - k.y);
+      toRight = Math.max(toRight, right(k) - f.x);
+      toLeft = Math.max(toLeft, right(f) - k.x);
     }
   }
-  tryMove(ceilQ(up, q));
-  tryMove(-ceilQ(down, q));
+  tryMove(0, ceilQ(up, q));
+  tryMove(0, -ceilQ(down, q));
+  if (allowSideways && best === null) {
+    tryMove(-ceilQ(toLeft, q), 0);
+    tryMove(ceilQ(toRight, q), 0);
+  }
   return best;
 }
 
 /**
- * Moves a cluster (frames relative to their bounding box's low corner) onto the plan's axis, its
- * visual centre at the anchor height, inside the region, clear of every obstacle. Returns null when it cannot be done.
+ * Moves a cluster (frames relative to their bounding box's low corner) onto the plan's axis, its visual centre at the
+ * anchor height, inside the region, clear of every obstacle. A cluster up to `BAND_OVERFLOW` wider or taller than the
+ * region is still seated, inside the region grown by that much and the zone; one that fits stays inside the region
+ * unless a slide off a small obstacle takes it out by up to as much. `lift` raises the target by that much (banded.ts
+ * `bestSeat`). Returns null when it cannot be done.
  */
-export function seat(frames: readonly PlacedItem[], env: Env, plan: Plan): PlacedItem[] | null {
+export function seat(frames: readonly PlacedItem[], env: Env, plan: Plan, lift = 0): PlacedItem[] | null {
   const bb = boundsOf(frames);
   if (bb === null) return null;
   const { q } = env;
   const r = plan.region;
-  if (bb.w > r.w || bb.h > r.h) return null;
-  const x0 = clamp(roundQ(plan.axisX - bb.w / 2, q), ceilQ(r.x, q), floorQ(right(r) - bb.w, q)) - bb.x;
+  const room = intersect(grow(r, BAND_OVERFLOW), env.zone);
+  if (bb.w > r.w + BAND_OVERFLOW || bb.h > r.h + BAND_OVERFLOW || bb.w > room.w || bb.h > room.h) return null;
+  // Each way, the region when the cluster fits it, else the room round it.
+  const xs = bb.w <= r.w ? r : room;
+  const ys = bb.h <= r.h ? r : room;
+  const x0 = clamp(roundQ(plan.axisX - bb.w / 2, q), ceilQ(xs.x, q), floorQ(right(xs) - bb.w, q)) - bb.x;
   // How far the visual centre sits above the bounding box's bottom: that height goes on the target.
   const rise = compositionCentreY(frames, focalObject(env, plan, frames)) - bb.y;
-  const y0 = clamp(roundQ(centreTarget(env, plan) - rise, q), ceilQ(r.y, q), floorQ(top(r) - bb.h, q)) - bb.y;
+  const y0 = clamp(roundQ(centreTarget(env, plan) + lift - rise, q), ceilQ(ys.y, q), floorQ(top(ys) - bb.h, q)) - bb.y;
   const home = frames.map((f) => ({ ...f, x: f.x + x0, y: f.y + y0 }));
   if (isValid(home, env)) return home;
-  return slideClear(home, env, r);
+  return slideClear(home, env, room, true);
 }
 
 /**
@@ -293,5 +380,5 @@ export function seatBeside(frames: readonly PlacedItem[], env: Env, plan: Plan, 
   const y = clamp(roundQ(want, q), ceilQ(zone.y, q), floorQ(top(zone) - bb.h, q));
   const home = frames.map((f) => ({ ...f, x: f.x - bb.x + x, y: f.y - bb.y + y }));
   if (isValid(home, env)) return home;
-  return slideClear(home, env, zone);
+  return slideClear(home, env, zone, false);
 }

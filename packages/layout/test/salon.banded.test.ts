@@ -21,7 +21,7 @@ import { boundsOf, grow, inside, overlapArea, right, top } from '../src/salon/bo
 import { compositionCentreY } from '../src/salon/centre';
 import { choosePlan } from '../src/salon/plan';
 import { cutApart } from '../src/salon/shape';
-import { BAND_EVALUATIONS, BAND_ORDERS_MAX, BAND_ORDERS_MIN, BANDED_UNTIL } from '../src/salon/tuning';
+import { BAND_EVALUATIONS, BAND_ORDERS_MAX, BAND_ORDERS_MIN, BANDED_UNTIL, LOW_REACH } from '../src/salon/tuning';
 import { envOf, GAP, IN, item, piece, planOf, salonOpts, voidArea } from './salon.helpers';
 
 const run = (fixture: { items: LayoutItem[] }, budget = BAND_EVALUATIONS): ReturnType<typeof bandedLayouts> => {
@@ -86,17 +86,24 @@ describe('bandedLayouts', () => {
     }
   });
 
-  it('switch wall: a cluster that lands on the switch is slid clear of it, up or down, never sideways', () => {
+  it('switch wall: a cluster that lands on the switch is slid clear of it, up or down, or sideways when neither is clear', () => {
+    // Task 8: sideways only when neither vertical slide is clear, and never to leave a frame centred under the low line.
     const { env, plan } = planOf(salonSwitch);
     const keepOut = grow(env.fixtures[0]!.box, env.fixtures[0]!.clearance);
-    const layouts = run(salonSwitch);
-    let slid = 0;
-    for (const frames of layouts) {
+    const lowLine = env.anchorY - LOW_REACH;
+    let up = 0;
+    let sideways = 0;
+    for (const frames of run(salonSwitch)) {
       const bb = boundsOf(frames)!;
-      expect(Math.abs(bb.x + bb.w / 2 - plan.axisX)).toBeLessThanOrEqual(2);
-      if (bb.y >= top(keepOut)) slid++;
+      if (bb.y >= top(keepOut)) up++;
+      if (Math.abs(bb.x + bb.w / 2 - plan.axisX) <= 2) continue;
+      // Off the axis: on the line's side of the switch (not slid up over it), with no frame at knee height.
+      sideways++;
+      expect(bb.y).toBeLessThan(top(keepOut));
+      for (const f of frames) expect(f.y + f.h / 2).toBeGreaterThanOrEqual(lowLine);
     }
-    expect(slid).toBeGreaterThan(0);
+    expect(up).toBeGreaterThan(0);
+    expect(sideways).toBeGreaterThan(0);
   });
 
   it('TV wall: columns either side at the keep-out, a row above, nothing below', () => {

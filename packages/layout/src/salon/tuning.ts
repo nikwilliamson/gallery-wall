@@ -214,6 +214,20 @@ export const BANDED_UNTIL = 120;
 /** Columns tried on the left and right of a centerpiece, as [left, right]. */
 export const SIDE_COLUMNS: ReadonlyArray<readonly [number, number]> = [[1, 1], [2, 2], [1, 2], [2, 1], [3, 3]];
 
+/**
+ * How far (4") a banded cluster may leave its region: `seat` takes a cluster up to this much wider or taller than the
+ * region, and a slide off a small obstacle may end this far outside it, always inside the zone. More rescues more
+ * banded layouts (a region narrowed by a fixture, a cluster slid past a switch), but lets them leave their region.
+ */
+export const BAND_OVERFLOW = 64;
+
+/**
+ * A banded cluster's slide off a small obstacle (`slideClear`) costs its length plus this much per sixteenth that each
+ * frame's centre ends under the low line: a frame left 1" under it costs as much as 2" more slide. At 0 a short slide
+ * down that drops the bottom row to knee height beat a longer one up. Higher prefers slides up and sideways harder.
+ */
+export const BAND_SLIDE_LOW = 2;
+
 /** Trial moves all banded variants of one call may make between them. Bounds their cost for any input. */
 export const BAND_EVALUATIONS = 60_000;
 
