@@ -10,6 +10,7 @@ import { contentSize, sizePresetFor, type Orientation } from '../../doc/framing'
 import { isEffectivelyLocked, selectionLeaves, withEffectiveLocks } from '../../doc/groups';
 import { defaultItemRect, itemName } from '../../doc/items';
 import { createPiece, libraryPiece, pieceSize, type LibraryPiece } from '../../doc/library';
+import { scannedPieces, type ScannedFrame } from '../../doc/scanImport';
 import { addingProblem, clampPosition, MAX_DIAGONAL_INCHES, rectWithinLimits } from '../../doc/limits';
 import { detachesProduct, turnedMat } from '../../doc/productEdit';
 import { settleShelves, withItemRect } from '../../doc/shelves';
@@ -86,6 +87,8 @@ export interface FrameChange extends SharedChange {
   mat?: MatSpec | null;
   /** Left out, it follows the size: set when a resize lands on a standard size, cleared when it leaves one. */
   sizePreset?: string | null;
+  /** Null takes the photo off the frame. */
+  photo?: string | null;
 }
 
 export interface CanvasChange extends SharedChange {
@@ -138,7 +141,7 @@ export type ItemChange = FrameChange & CanvasChange & Omit<MirrorChange, 'shape'
 const SHARED = ['label', 'rect', 'depth'] as const;
 
 const FIELDS = {
-  frame: [...SHARED, 'frameWidth', 'frameColor', 'mat', 'sizePreset'],
+  frame: [...SHARED, 'frameWidth', 'frameColor', 'mat', 'sizePreset', 'photo'],
   canvas: [...SHARED, 'floater'],
   mirror: [...SHARED, 'shape', 'frameWidth', 'frameColor'],
   tv: [...SHARED, 'diagonalInches', 'bezel', 'mount', 'utility'],
@@ -448,6 +451,20 @@ export function addLibraryPiece(store: DocStore, ui: UiStore, piece: LibraryPiec
     const at = defaultItemRect(doc, size.w, size.h);
     return createPiece(doc, found, orientation, { x: at.x, y: at.y });
   });
+}
+
+/**
+ * Adds the frames from a Frame Scanner file to the open wall, as pieces already owned, in
+ * free spots, and selects them: one undo step. Returns how many were added, or why none
+ * was (the wall would hold too many pieces).
+ */
+export function addScannedFrames(store: DocStore, ui: UiStore, frames: readonly ScannedFrame[]): { ok: true; added: number } | { ok: false; error: string } {
+  const { doc } = store.getState();
+  const full = addingProblem(doc, { items: frames.length });
+  if (full !== null) return { ok: false, error: full };
+  const ids = addItems(store, scannedPieces(doc, frames), frames.length === 1 ? 'Import scanned frame' : `Import ${frames.length} scanned frames`);
+  ui.getState().setSelection(ids);
+  return { ok: true, added: ids.length };
 }
 
 /**

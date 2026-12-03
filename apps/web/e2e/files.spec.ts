@@ -12,6 +12,9 @@ const wallName = (page: Page): Locator => page.getByRole('textbox', { name: 'Wal
 const saved = (page: Page): Locator => page.getByTestId('save-status');
 const problem = (page: Page): Locator => page.getByTestId('file-problem');
 
+/** A one-pixel PNG, standing in for an artwork photo. */
+const PIXEL = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+
 /** A brand-new blank wall, out of onboarding, with page errors collected. */
 async function openPlanner(page: Page): Promise<string[]> {
   const errors: string[] = [];
@@ -309,6 +312,49 @@ test('a file that is not a wall is refused with readable errors, and nothing cha
   expect(await pieceRects(page)).toEqual(rects);
   await expect(page.getByRole('button', { name: 'Undo' })).toBeEnabled();
   expect(await storedWalls(page)).toEqual(before);
+  expect(errors).toEqual([]);
+});
+
+test('a Frame Scanner file adds its frames to the open wall at their scanned sizes, as one undo step', async ({ page }) => {
+  const errors = await openPlanner(page);
+  await rename(page, 'Hall');
+  await addFrames(page, '8x10');
+  const scan = JSON.stringify({
+    format: 'salon-scan',
+    version: 1,
+    frames: [
+      { label: 'Black', kind: 'frame', outer: { w: 18.26, h: 14.37 }, opening: { w: 9.52, h: 7.49 }, depth: 0.8, photo: PIXEL, finish: 'silver' },
+      { label: 'Silver', kind: 'frame', outer: { w: 16.13, h: 20.09 }, opening: { w: 14.56, h: 18.56 } },
+    ],
+  });
+  await importJsonFile(page, 'Scanned frames.json', scan);
+  // The same wall, with two more pieces on it.
+  await expect(items(page)).toHaveCount(3);
+  await expect(wallName(page)).toHaveValue('Hall');
+  await expect(page.getByTestId('canvas-notice')).toContainText('2 scanned frames were added');
+  await canvasSettled(page);
+  const sizes = (await pieceRects(page)).map((r) => `${r.w} x ${r.h}`);
+  expect(sizes).toContain('18.25 x 14.375');
+  expect(sizes).toContain('16.125 x 20.0625');
+  expect((await storedWalls(page)).length).toBeLessThanOrEqual(1);
+  // The photo is drawn in its frame's opening, is saved with the wall, and is in the exported image and JSON.
+  await expect(page.locator('svg [data-part="photo"]')).toHaveCount(1);
+  await expect(page.locator('svg [data-part="photo"]')).toHaveAttribute('href', PIXEL);
+  const png = await fileDownload(page, 'Export image (PNG)');
+  expect(pngDimensions(png.bytes)).not.toBeNull();
+  const out = JSON.parse((await fileDownload(page, 'Export JSON')).bytes.toString('utf8')) as { items: Record<string, { label: string; photo?: string; frameColor: string }> };
+  const blackFrame = Object.values(out.items).find((i) => i.label === 'Black');
+  expect(blackFrame?.photo).toBe(PIXEL);
+  expect(blackFrame?.frameColor).toBe('#b7babf');
+
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(items(page)).toHaveCount(1);
+
+  // A scan file with a bad size is refused, and says which frame.
+  await importJsonFile(page, 'bad.json', JSON.stringify({ format: 'salon-scan', version: 1, frames: [{ outer: { w: 0, h: 8 } }] }));
+  await expect(problem(page)).toContainText('Those scanned frames could not be added');
+  await expect(problem(page)).toContainText('frames.0.outer.w');
+  await expect(items(page)).toHaveCount(1);
   expect(errors).toEqual([]);
 });
 

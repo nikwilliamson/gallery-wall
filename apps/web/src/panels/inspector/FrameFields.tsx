@@ -18,6 +18,7 @@ import { resizedAboutCenter } from '../../doc/items';
 import { soldSizeOption } from '../../doc/product';
 import type { FrameItem, MatSpec, Sx } from '../../doc/types';
 import { checkLeavesOpening } from '../../doc/validate';
+import { Button } from '@/components/ui/button';
 import { CheckField, Section } from './fields';
 import { FieldRow, PlacementFields, SELECT_CLASS, type ItemFieldsProps } from './itemFields';
 import { LengthField } from './LengthField';
@@ -150,6 +151,14 @@ export function FrameStyle({ item, unit, change }: ItemFieldsProps<FrameItem>) {
         />
         <PaletteField label="Frame colour" palette={FRAME_COLORS} value={item.frameColor} onCommit={(frameColor) => change({ frameColor })} />
       </Section>
+      {typeof item.photo === 'string' && (
+        <Section title="Photo">
+          <img src={item.photo} alt={`What is in ${item.label || 'this frame'}`} className="max-h-32 w-full rounded-sm border object-contain" />
+          <Button variant="outline" size="sm" onClick={() => change({ photo: null })}>
+            Remove photo
+          </Button>
+        </Section>
+      )}
       <Section title="Mat">
         <CheckField label="Use a mat" checked={mat !== null} onChange={toggleMat} />
         {mat !== null && (

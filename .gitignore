@@ -11,3 +11,6 @@ dist-*
 
 # Scratch for plan execution
 .superpowers/
+
+# Xcode per-user state
+xcuserdata/

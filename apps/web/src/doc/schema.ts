@@ -13,7 +13,7 @@
  */
 import { z } from 'zod';
 import { FRAME_COLORS, MAT_COLORS } from './framing';
-import { MAX_BAND, MAX_CONSTRAINT, MAX_DIAGONAL_INCHES, MAX_AREAS, MAX_FIXTURES, MAX_GROUPS, MAX_ITEMS, MAX_LABEL_LENGTH, MAX_LENGTH, MAX_POSITION } from './limits';
+import { MAX_BAND, MAX_CONSTRAINT, MAX_DIAGONAL_INCHES, MAX_AREAS, MAX_FIXTURES, MAX_GROUPS, MAX_ITEMS, MAX_LABEL_LENGTH, MAX_LENGTH, MAX_PHOTO_LENGTH, MAX_POSITION } from './limits';
 import type {
   AreaId,
   DocId,
@@ -245,6 +245,12 @@ const productRefSchema = z.strictObject({
   sharedListing: z.literal(true, { error: 'expected true, or leave it out' }).optional(),
 });
 
+/** A frame's photo: only a JPEG or PNG held in the document itself, never a link to anywhere. */
+export const photoSchema = z
+  .string()
+  .max(MAX_PHOTO_LENGTH, { error: 'the photo is too large' })
+  .regex(/^data:image\/(jpeg|png);base64,[A-Za-z0-9+/]+=*$/, { error: 'expected a JPEG or PNG photo' });
+
 const unitFraction = z.number().min(0).max(1);
 
 const ITEM_TYPES = ['frame', 'canvas', 'mirror', 'tv', 'shelf', 'object'] as const;
@@ -264,6 +270,7 @@ const itemSchema = z.discriminatedUnion(
       // Additive and optional (version 5): what a frame Fill the wall added is for, and the print it takes.
       holds: z.enum(['photo', 'art'], { error: 'expected photo or art' }).optional(),
       printSize: z.strictObject({ w: extentSchema, h: extentSchema }).optional(),
+      photo: photoSchema.nullable().optional(),
     }),
     z.strictObject({
       ...itemBase,

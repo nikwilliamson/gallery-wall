@@ -26,9 +26,11 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { wallBounds } from '@salon/geometry';
+import { isScanFile, mouldingGuessed, readScan } from '../doc/scanImport';
 import type { DocId } from '../doc/types';
 import { chordsFor } from '../interaction/keymap';
 import type { DocSummary } from '../persistence/repository';
+import { addScannedFrames } from '../store/actions/items';
 import { docStore, useDocStore } from '../store/useDocStore';
 import { uiStore } from '../store/useUiStore';
 import { downloadBlob, downloadText, svgToPng } from './download';
@@ -107,6 +109,32 @@ export function FileMenu() {
       text = await file.text();
     } catch (e) {
       setProblem({ title: 'That file could not be read', lead: nothingChanged, errors: [e instanceof Error ? e.message : String(e)] });
+      return;
+    }
+    // A file from the Frame Scanner phone app adds its frames to the open wall; anything else is a wall.
+    let raw: unknown = null;
+    try {
+      raw = JSON.parse(text);
+    } catch {
+      // Not JSON at all: the wall import below says so.
+    }
+    if (isScanFile(raw)) {
+      const title = 'Those scanned frames could not be added';
+      const scan = readScan(raw);
+      if (!scan.ok) {
+        setProblem({ title, lead: `“${file.name}” is not a scan Salon can read. ${nothingChanged}`, errors: scan.errors });
+        return;
+      }
+      const added = addScannedFrames(docStore, uiStore, scan.frames);
+      if (!added.ok) {
+        setProblem({ title, lead: nothingChanged, errors: [added.error] });
+        return;
+      }
+      const guessed = scan.frames.filter(mouldingGuessed).length;
+      uiStore.getState().setNotice(
+        `${added.added === 1 ? '1 scanned frame was' : `${added.added} scanned frames were`} added, marked as already yours.` +
+          (guessed > 0 ? ` Check the moulding width on ${guessed === 1 ? '1 of them' : `${guessed} of them`}: the scan cannot tell moulding from mat.` : ''),
+      );
       return;
     }
     report('That file could not be imported', `“${file.name}” is not a wall Salon can open. ${nothingChanged}`)(await walls().importJson(text));
@@ -204,7 +232,7 @@ export function FileMenu() {
       <input
         ref={filePicker}
         type="file"
-        accept=".json,application/json"
+        accept=".json,.salon,application/json"
         hidden
         tabIndex={-1}
         aria-hidden

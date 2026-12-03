@@ -31,6 +31,9 @@ export const MAX_AREAS = 20;
 /** A piece's or wall feature's label, a group's name, the wall's name: characters. */
 export const MAX_LABEL_LENGTH = 200;
 
+/** The longest photo a frame may carry, as the characters of its data URL: about 1.5 MB of picture. */
+export const MAX_PHOTO_LENGTH = 2_000_000;
+
 /** The counts `parseDoc` caps. A wall over any of them is saved but will not open again. */
 export interface CountedDoc {
   readonly items: Readonly<Record<string, unknown>>;
