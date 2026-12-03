@@ -9,7 +9,7 @@ import { EMPTY_FILTER, type CatalogFilter } from '../doc/catalog';
 import type { FillRunState } from '../doc/fillMessages';
 import type { Orientation } from '../doc/framing';
 import type { LayoutFitFailure, LayoutSummary } from '../doc/layoutMessages';
-import type { RowAlign } from '../doc/toLayoutRequest';
+import type { RowAlign, StraightLines } from '../doc/toLayoutRequest';
 import type { AreaId, FixtureId, GroupId, ItemId, LayoutMode, Sx } from '../doc/types';
 import type { AlignTarget, DistributeBy } from '../interaction/arrange';
 import { NO_SCALE_CUE, sameScaleCue, type ScaleCuePrefs } from './scaleCuePrefs';
@@ -91,6 +91,8 @@ export interface UiState {
   readonly layoutGridGaps: { readonly x: Sx; readonly y: Sx } | null;
   /** Row: which edges line up. A preference, so `reset` keeps it. */
   readonly layoutRowAlign: RowAlign;
+  /** Salon: how much rows and columns that line up count ("Straight lines"). A preference, so `reset` keeps it. */
+  readonly layoutStraightLines: StraightLines;
   /** Whether "Arrange automatically" is unfolded while a single piece is selected. A preference, so `reset` keeps it. */
   readonly layoutPanelOpen: boolean;
   /**
@@ -108,6 +110,7 @@ export interface UiState {
   setLayoutGap(gap: Sx | null): void;
   setLayoutGridGaps(gaps: { readonly x: Sx; readonly y: Sx } | null): void;
   setLayoutRowAlign(align: RowAlign): void;
+  setLayoutStraightLines(lines: StraightLines): void;
   setLayoutPanelOpen(open: boolean): void;
   setViewport(viewport: Viewport): void;
   /** Applies `change` to the current viewport. Does nothing before the first fit. */
@@ -156,6 +159,7 @@ export function createUiStore(): UiStore {
     layoutGap: null,
     layoutGridGaps: null,
     layoutRowAlign: 'center',
+    layoutStraightLines: 'some',
     layoutPanelOpen: false,
     scaleCue: NO_SCALE_CUE,
     shortcutsOpen: false,
@@ -180,6 +184,9 @@ export function createUiStore(): UiStore {
     },
     setLayoutRowAlign(align) {
       if (align !== get().layoutRowAlign) set({ layoutRowAlign: align });
+    },
+    setLayoutStraightLines(lines) {
+      if (lines !== get().layoutStraightLines) set({ layoutStraightLines: lines });
     },
     setLayoutPanelOpen(open) {
       if (open !== get().layoutPanelOpen) set({ layoutPanelOpen: open });

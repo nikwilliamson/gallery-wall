@@ -56,14 +56,35 @@ describe('scopeChoice', () => {
 });
 
 describe('panelOptions', () => {
-  const ui = { layoutGap: inches(3), layoutGridGaps: { x: inches(1), y: inches(4) }, layoutRowAlign: 'bottom' } as const;
+  const ui = { layoutGap: inches(3), layoutGridGaps: { x: inches(1), y: inches(4) }, layoutRowAlign: 'bottom', layoutStraightLines: 'fewer' } as const;
 
-  it('gives each mode the settings that are its own', () => {
-    expect(panelOptions(ui, 'grid')).toEqual({ gap: inches(3), gapX: inches(1), gapY: inches(4) });
-    expect(panelOptions(ui, 'row')).toEqual({ gap: inches(3), rowAlign: 'bottom' });
-    expect(panelOptions(ui, 'salon')).toEqual({ gap: inches(3) });
+  it('gives each mode the settings that are its own, and every mode "Straight lines" (an area may be Salon)', () => {
+    expect(panelOptions(ui, 'grid')).toEqual({ gap: inches(3), gapX: inches(1), gapY: inches(4), lineWeight: 0 });
+    expect(panelOptions(ui, 'row')).toEqual({ gap: inches(3), rowAlign: 'bottom', lineWeight: 0 });
+    expect(panelOptions(ui, 'salon')).toEqual({ gap: inches(3), lineWeight: 0 });
     // No gap set in the panel: the wall's minimum gap is used.
-    expect(panelOptions({ ...ui, layoutGap: null, layoutGridGaps: null }, 'grid')).toEqual({});
+    expect(panelOptions({ ...ui, layoutGap: null, layoutGridGaps: null }, 'grid')).toEqual({ lineWeight: 0 });
+  });
+
+  it('hands the "Straight lines" choice to the engine on a whole-wall run, a selection run and a Shuffle', async () => {
+    const jobs: LayoutJob[] = [];
+    const engine = (job: LayoutJob): Promise<LayoutOutcome> => {
+      jobs.push(job);
+      return Promise.resolve(handleRequest({ jobId: jobs.length, ...job }, distribute));
+    };
+    const store = createDocStore(addFrames(doorWall(), pile(4)));
+    const ui = createUiStore();
+    expect(ui.getState().layoutStraightLines).toBe('some');
+    const session = createLayoutSession({ doc: store, ui, runLayout: engine });
+    await runAutoLayout(session, ui, { kind: 'wall' }, 'salon');
+    ui.getState().setLayoutStraightLines('more');
+    await runAutoLayout(session, ui, { kind: 'wall' }, 'salon', { shuffle: true });
+    ui.getState().setLayoutStraightLines('fewer');
+    await runAutoLayout(session, ui, { kind: 'selection', ids: ['f1', 'f2'].map(itemId) }, 'salon');
+    // A preference: opening another wall keeps it.
+    ui.getState().reset();
+    expect(jobs.map((j) => j.opts.lineWeight)).toEqual([0.4, 1, 0]);
+    expect(ui.getState().layoutStraightLines).toBe('fewer');
   });
 });
 

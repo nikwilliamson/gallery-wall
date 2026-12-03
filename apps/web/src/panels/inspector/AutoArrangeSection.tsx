@@ -6,7 +6,7 @@ import { layoutSession } from '../../app/layoutSession';
 import { layoutAreas } from '../../doc/areas';
 import { shownFor, shuffleHints } from '../../doc/layoutMessages';
 import { areasCanCombine, usableAreas } from '../../doc/toAreasRequest';
-import type { LayoutScope, RowAlign } from '../../doc/toLayoutRequest';
+import type { LayoutScope, RowAlign, StraightLines } from '../../doc/toLayoutRequest';
 import { addingProblem } from '../../doc/limits';
 import { suggestAreas } from '../../doc/suggestAreas';
 import type { LayoutMode } from '../../doc/types';
@@ -120,6 +120,13 @@ const ROW_ALIGNS: ReadonlyArray<{ value: RowAlign; text: string }> = [
   { value: 'bottom', text: 'Bottom' },
 ];
 
+/** Salon: how much it favours rows and columns that line up. */
+const STRAIGHT_LINES: ReadonlyArray<{ value: StraightLines; text: string; title: string }> = [
+  { value: 'fewer', text: 'Fewer', title: 'Salon favours looser, more organic layouts' },
+  { value: 'some', text: 'Some', title: 'Salon weighs lined-up rows and columns lightly' },
+  { value: 'more', text: 'More', title: 'Salon favours rows and columns that line up' },
+];
+
 /**
  * "Arrange automatically" (LAYOUT-7..11): pick what to arrange and how, and one click on a
  * mode runs it. It heads the inspector whatever is selected, so it is there with nothing
@@ -134,6 +141,7 @@ export function AutoArrangeSection({ collapsible }: { collapsible: boolean }) {
   const layoutGap = useUiStore((s) => s.layoutGap);
   const gridGaps = useUiStore((s) => s.layoutGridGaps);
   const rowAlign = useUiStore((s) => s.layoutRowAlign);
+  const straightLines = useUiStore((s) => s.layoutStraightLines);
   const panelOpen = useUiStore((s) => s.layoutPanelOpen);
   // A scope picked by hand holds for the selection it was picked for.
   const selectionKey = selection.join(' ');
@@ -249,6 +257,13 @@ export function AutoArrangeSection({ collapsible }: { collapsible: boolean }) {
             </>
           )}
           <Choice label="Row lines up by" stacked value={rowAlign} options={ROW_ALIGNS} onChange={(align) => uiStore.getState().setLayoutRowAlign(align)} />
+          <Choice
+            label="Straight lines"
+            stacked
+            value={straightLines}
+            options={STRAIGHT_LINES}
+            onChange={(lines) => uiStore.getState().setLayoutStraightLines(lines)}
+          />
 
           <div role="group" aria-label="Layout" className="grid grid-cols-2 gap-1">
             {LAYOUT_MODES.map(({ mode, name, Icon, title }) => (

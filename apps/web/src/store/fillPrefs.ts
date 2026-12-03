@@ -13,7 +13,13 @@ export interface FillPrefs {
   readonly seed: number;
 }
 
-export const fillPrefsKey = (wallId: string): string => `salon:fill:${wallId}`;
+/**
+ * v2 since a whole-wall fill runs to the floor with no frame limit by default: answers kept
+ * under the first key hold the old defaults (above 24", up to 40), so they are not read.
+ */
+export const fillPrefsKey = (wallId: string): string => `salon:fill:v2:${wallId}`;
+/** The first key, no longer read; forgotten with the wall. */
+const legacyFillPrefsKey = (wallId: string): string => `salon:fill:${wallId}`;
 
 const STYLES: readonly FillStyle[] = ['mosaic', 'salon'];
 const PREFERENCES: readonly SizePreference[] = ['smaller', 'medium', 'larger'];
@@ -76,6 +82,7 @@ export function forgetFillPrefs(storage: PrefsStorage | null, wallId: string): v
   if (storage === null) return;
   try {
     storage.removeItem(fillPrefsKey(wallId));
+    storage.removeItem(legacyFillPrefsKey(wallId));
   } catch {
     // Blocked.
   }

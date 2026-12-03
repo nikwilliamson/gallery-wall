@@ -77,7 +77,7 @@ const POOL_MEMO_SIZE = 8;
  * Pools of recent calls, least recently used first. A pool depends on the request minus the seed (the seed only picks
  * from it), so a Shuffle, which repeats the request with the next seed, need not build it again. Keyed on the pieces in
  * canonical order (id, width, height: all Salon reads of them), the obstacles, the zone and the options other than the
- * seed. Only pools with a layout are kept: the failure path matches pieces by identity.
+ * seed (`lineWeight` among them: it changes the scores, so the pool). Only pools with a layout are kept: the failure path matches pieces by identity.
  */
 const poolMemo = new Map<string, Pool>();
 

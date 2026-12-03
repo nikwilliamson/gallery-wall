@@ -32,7 +32,15 @@ describe('fill prefs', () => {
     forgetFillPrefs(storage, 'w1');
     expect(storage.data.has(fillPrefsKey('w1'))).toBe(false);
     expect(readFillPrefs(storage, 'w2')).not.toBeNull();
-    expect(fillPrefsKey('w1')).toBe('salon:fill:w1');
+    expect(fillPrefsKey('w1')).toBe('salon:fill:v2:w1');
+  });
+
+  it('does not read answers kept under the first key (their defaults were a floor line and 40 frames), and forgets them with the wall', () => {
+    const storage = memory();
+    storage.data.set('salon:fill:w', JSON.stringify({ ...prefs, answers: { ...prefs.answers, aboveFloor: true, maxFrames: 40 } }));
+    expect(readFillPrefs(storage, 'w')).toBeNull();
+    forgetFillPrefs(storage, 'w');
+    expect(storage.data.size).toBe(0);
   });
 
   it('reads anything corrupt or of another shape as never answered', () => {

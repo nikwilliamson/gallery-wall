@@ -69,6 +69,11 @@ export interface Env {
   /** Quantum: every placement is a multiple of this. */
   readonly q: number;
   readonly anchorY: number;
+  /**
+   * How much straight lines count, as a multiple of the score's `LINE_TERMS` weights (`LayoutOptions.lineWeight`,
+   * through `lineWeightOf`). An Env built without it scores as 1.
+   */
+  readonly lineWeight?: number;
 }
 
 export interface Plan {
@@ -90,10 +95,15 @@ export interface Plan {
 
 const DEFAULT_QUANTUM = 2;
 
+/** `LayoutOptions.lineWeight` as Salon uses it: clamped to 0..2, and 1 when absent or not a finite number. */
+export function lineWeightOf(w: number | undefined): number {
+  return w === undefined || !Number.isFinite(w) ? 1 : clamp(w, 0, 2);
+}
+
 export function makeEnv(
   obstacles: readonly Obstacle[],
   zone: Box,
-  opts: Pick<LayoutOptions, 'gap' | 'quantum' | 'anchorY'>,
+  opts: Pick<LayoutOptions, 'gap' | 'quantum' | 'anchorY' | 'lineWeight'>,
 ): Env {
   return {
     zone,
@@ -108,6 +118,7 @@ export function makeEnv(
     gap: Math.max(0, opts.gap),
     q: Math.max(1, opts.quantum ?? DEFAULT_QUANTUM),
     anchorY: clamp(opts.anchorY ?? zone.y + zone.h / 2, zone.y, top(zone)),
+    lineWeight: lineWeightOf(opts.lineWeight),
   };
 }
 

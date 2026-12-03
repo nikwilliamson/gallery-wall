@@ -4,11 +4,12 @@
 import { sx, type Sx } from '@salon/geometry';
 
 /**
- * The floor line the app passes as `floorY` (24" above the floor): no added frame hangs lower, so a fill stops where
- * furniture, skirting and feet begin. Lower fills further down the wall. The engine applies no default itself.
+ * The floor line the app passes as `floorY` (24" above the floor) when the person picks "Above 24"": no added frame
+ * hangs lower, so a fill stops where furniture, skirting and feet begin. Lower fills further down the wall. By default
+ * the app sends none, and the engine applies no default itself.
  */
 export const FILL_FLOOR_DEFAULT: Sx = sx(384);
-/** The item cap the app passes as `maxAdditions` (it sends min(this, pieces left)): higher fills big walls with more, smaller frames and costs more. */
+/** The frame cap the fill harness runs at, and one of the setup step's limits (by default the app sends only the pieces left): higher fills big walls with more, smaller frames and costs more. */
 export const FILL_ADDITIONS_DEFAULT = 40;
 /** Share of a space's capacity a fill aims to cover: higher packs tighter, lower leaves more wall showing. */
 export const TARGET_COVERAGE = { mosaic: 0.8, salon: 0.55 } as const;
@@ -47,14 +48,14 @@ export const FILL_GENERATOR_SEED = 0xf111;
 export const SAME_FILL_TOLERANCE = 16;
 /** Mosaic candidates generated per request: more finds better fills, slower. */
 export const MOSAIC_CANDIDATES = 96;
-/** Most clear panels a mosaic tiles: more covers awkward walls, slower and busier. */
-export const MOSAIC_MAX_PANELS = 6;
+/** Most clear panels a mosaic tiles: more covers awkward walls (strips beside and above doors), slower and busier. */
+export const MOSAIC_MAX_PANELS = 12;
 /** Every how many columns a large cell may span two: lower breaks the grid more often. */
 export const MOSAIC_SPAN_EVERY = 3;
 /** Narrowest slot in a mosaic band as a share of its height, and shortest band as a share of the tallest: higher drops thin fillers, narrows more outlines. */
 export const MOSAIC_SLOT_ASPECT = 0.35;
-/** Shortest side of a mosaic panel other than the largest (14"): a thinner one holds one stranded column, so it stays empty. */
-export const MOSAIC_PANEL_MIN_SIDE = 224;
+/** Shortest side of a mosaic panel other than the largest (8"): a strip this thin beside or above a door still takes a column or row of frames. Lower fills thinner strips, with more single columns. */
+export const MOSAIC_PANEL_MIN_SIDE = 128;
 /** Shortest the menu slots beside owned frames may be, as a share of their band (they hang from its top line): lower closes more bands beside owned frames, with more bare wall under the slots. */
 export const MOSAIC_SIDE_SHORTEST = 0.6;
 /** Narrowest the row of menu slots under a shorter owned frame may be, as a share of the frame's width: lower fills more such holes, with narrower rows. */

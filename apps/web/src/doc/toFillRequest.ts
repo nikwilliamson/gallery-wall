@@ -14,22 +14,22 @@
  *  - Obstacles are held `gap` away (a TV `gapFromTv(gap)`), and the keep-outs and keep-clear
  *    areas are carried as every arrange run carries them (`wallObstacles`).
  *
- * The spaces: a whole-wall fill fills each usable layout area (`usableAreas`, in `areaOrder`:
- * no layout area that overlaps another, each cut down to the arrange area, so each has a
- * positive size); with none, the arrange area as one space, `'wall'`. An area fill fills that
+ * The spaces: a whole-wall fill fills the whole wall as one space, `'wall'`: the layout area
+ * (`selectLayoutArea`, the wall inside its edge margin and trim), so it also uses the band under
+ * the ceiling that arranging keeps clear. Layout areas do not divide it. An area fill fills that
  * layout area cut down to the arrange area. The request is always well formed for
  * `checkFillRequest`: space ids are unique, every space and must-use frame has a positive
  * size, and the menu leaves out unpriced sizes under a budget (`buildFillMenu`).
  */
-import { FILL_ADDITIONS_DEFAULT, FILL_FLOOR_DEFAULT, type FillFrame, type FillRequest, type FillStyle, type Obstacle, type SizePreference } from '@salon/layout';
-import { areaOf, areaOfItem, itemsInArea, layoutAreas } from './areas';
+import { FILL_FLOOR_DEFAULT, type FillFrame, type FillRequest, type FillStyle, type Obstacle, type SizePreference } from '@salon/layout';
+import { areaOf, itemsInArea } from './areas';
 import { applyFilter, type Catalog, type CatalogEntry, type CatalogFilter, type FinishFamily } from './catalog';
 import { buildFillMenu, chooseFillFamily, FILL_FAMILY_MIN_SIZES, hangsOnWall } from './fillMenu';
 import { isEffectivelyLocked, parentGroupId } from './groups';
 import { itemList } from './items';
 import { MAX_ITEMS } from './limits';
-import { selectArrangeArea } from './selectors';
-import { aboveCeilingMargin, intersection, usableAreas } from './toAreasRequest';
+import { selectArrangeArea, selectLayoutArea } from './selectors';
+import { aboveCeilingMargin, intersection } from './toAreasRequest';
 import { LAYOUT_QUANTUM, stayingPiece, wallObstacles } from './toLayoutRequest';
 import { gapFromTv } from './tv';
 import type { AreaId, ItemId, Rect, Sx, WallDoc } from './types';
@@ -46,7 +46,7 @@ export interface FillAnswers {
   /** A hard cap on what the additions cost, in whole cents, or null for none. */
   readonly budgetCents: number | null;
   readonly mixedFinishes: boolean;
-  /** Yes: no added frame hangs lower than `FILL_FLOOR_DEFAULT` above the floor. No: the fill runs down to the arrange area's foot. */
+  /** Yes: no added frame hangs lower than `FILL_FLOOR_DEFAULT` above the floor. No: the fill runs down to the foot of the layout area, just above the baseboard. */
   readonly aboveFloor: boolean;
   /** The most frames the fill adds, or null for no limit but the wall's own (`MAX_ITEMS`). */
   readonly maxFrames: number | null;
@@ -58,8 +58,8 @@ export const DEFAULT_FILL_ANSWERS: FillAnswers = {
   style: 'mosaic',
   budgetCents: null,
   mixedFinishes: false,
-  aboveFloor: true,
-  maxFrames: FILL_ADDITIONS_DEFAULT,
+  aboveFloor: false,
+  maxFrames: null,
 };
 
 /** What a fill does to the pieces on the wall now, each list back to front (`itemOrder`). */
@@ -70,12 +70,6 @@ export interface FillPlan {
   readonly mustUse: readonly ItemId[];
   /** Everything else: it stays where it is, as an obstacle. */
   readonly staying: readonly ItemId[];
-  /**
-   * Of `removals`, the frames a whole-wall fill over layout areas takes off although they hang
-   * outside every area it fills, so the setup step can say so. Empty for an area fill, and
-   * when the fill covers the whole arrange area.
-   */
-  readonly outsideAreas: readonly ItemId[];
 }
 
 /**
@@ -95,7 +89,7 @@ export const fillRemoves = (doc: WallDoc, id: ItemId): boolean => fillMayTouch(d
 
 export function fillPlan(doc: WallDoc, scope: FillScope, keepLayout: boolean): FillPlan {
   const all = itemList(doc).map((item) => item.id);
-  if (keepLayout) return { removals: [], mustUse: [], staying: all, outsideAreas: [] };
+  if (keepLayout) return { removals: [], mustUse: [], staying: all };
   const inScope = new Set<ItemId>(scope.kind === 'wall' ? all : itemsInArea(doc, scope.id));
   const removals: ItemId[] = [];
   const mustUse: ItemId[] = [];
@@ -105,10 +99,7 @@ export function fillPlan(doc: WallDoc, scope: FillScope, keepLayout: boolean): F
     else if (inScope.has(id) && fillRemoves(doc, id)) removals.push(id);
     else staying.push(id);
   }
-  // The areas a whole-wall fill fills; none when it fills the arrange area.
-  const filled = new Set<string>(scope.kind === 'wall' ? usableAreas(doc).map(({ area }) => area.id) : []);
-  const outsideAreas = filled.size === 0 ? [] : removals.filter((id) => !filled.has(areaOfItem(doc, id) ?? ''));
-  return { removals, mustUse, staying, outsideAreas };
+  return { removals, mustUse, staying };
 }
 
 export interface BuiltFillRequest {
@@ -121,8 +112,6 @@ export interface BuiltFillRequest {
   readonly family: FinishFamily | 'mixed';
   /** The entries the additions may be matched to: the filter's, in `family` (all of them when mixed). */
   readonly entries: readonly CatalogEntry[];
-  /** A whole-wall fill on a wall with layout areas, none of them usable (overlapping, or above the ceiling margin): it fills the whole arrange area instead. */
-  readonly usedWholeWall: boolean;
 }
 
 export type FillRequestProblem = {
@@ -136,20 +125,19 @@ export type FillRequestProblem = {
 };
 
 /** The spaces to fill and the gap to fill them at, or why there are none. */
-function spacesOf(doc: WallDoc, scope: FillScope, gap: Sx): { spaces: { id: string; rect: Rect }[]; gap: Sx; usedWholeWall: boolean } | FillRequestProblem {
-  const arrange = selectArrangeArea(doc);
+function spacesOf(doc: WallDoc, scope: FillScope, gap: Sx): { spaces: { id: string; rect: Rect }[]; gap: Sx } | FillRequestProblem {
   if (scope.kind === 'area') {
     const area = areaOf(doc, scope.id);
     if (area === undefined || area.kind !== 'layout') return { ok: false, reason: 'not-a-layout-area' };
     if (aboveCeilingMargin(doc, area.rect)) return { ok: false, reason: 'area-above-ceiling' };
+    const arrange = selectArrangeArea(doc);
     const rect = arrange === null ? null : intersection(area.rect, arrange);
     if (rect === null) return { ok: false, reason: 'no-layout-area' };
-    return { spaces: [{ id: area.id, rect }], gap: area.gap ?? gap, usedWholeWall: false };
+    return { spaces: [{ id: area.id, rect }], gap: area.gap ?? gap };
   }
-  if (arrange === null) return { ok: false, reason: 'no-layout-area' };
-  const usable = usableAreas(doc);
-  const spaces = usable.length === 0 ? [{ id: 'wall', rect: arrange }] : usable.map(({ area, rect }) => ({ id: area.id as string, rect }));
-  return { spaces, gap, usedWholeWall: usable.length === 0 && layoutAreas(doc).length > 0 };
+  const whole = selectLayoutArea(doc);
+  if (whole === null) return { ok: false, reason: 'no-layout-area' };
+  return { spaces: [{ id: 'wall', rect: whole }], gap };
 }
 
 /**
@@ -209,6 +197,6 @@ export function buildFillRequest(
       ...(answers.aboveFloor ? { floorY: FILL_FLOOR_DEFAULT } : {}),
     },
   };
-  return { ok: true, request, scope, removals: plan.removals, family, entries, usedWholeWall: where.usedWholeWall };
+  return { ok: true, request, scope, removals: plan.removals, family, entries };
 }
 

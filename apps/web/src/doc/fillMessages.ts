@@ -103,7 +103,7 @@ export function describeFillFailure(
       return `No frame in your pool fits here: the largest clear space is ${formatDocSize(a.w, a.h, ctx.unit)}, and the smallest frame is ${formatDocSize(b.w, b.h, ctx.unit)}. Widen the filter in the Library, or make the area bigger.`;
     }
     case 'no-room-for-frame':
-      return `${ctx.frameName ?? 'A frame'} is one of your frames, and no layout area has room for it. Move it into an area, make an area bigger, or untick "I already have this".`;
+      return `${ctx.frameName ?? 'A frame'} is one of your frames, and there is no room for it here. Make room for it, or untick "I already have this".`;
     case 'over-budget':
       return `Nothing fits a ${formatPrice(ctx.budgetCents ?? 0)} budget: the cheapest frame in your pool is ${formatPrice(failure.cheapestCents ?? 0)}. Raise the budget, or widen the filter in the Library.`;
     case 'no-items-left':

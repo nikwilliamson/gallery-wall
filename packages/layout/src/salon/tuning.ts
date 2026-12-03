@@ -524,7 +524,8 @@ export const GAPS_NEAR = 3;
  * A greedy layout's score counts at this share when the pool is ranked. Judged by eye, greedy
  * layouts are hangable less often than banded ones with the same score: the score does not see
  * all of what makes them worse. 1 ranks the two kinds on the score alone; lower leaves the greedy
- * layouts as the later shuffles and as the fallback when no banded layout fits.
+ * layouts as the later shuffles and as the fallback when no banded layout fits. With a `lineWeight`
+ * under 1 (the app's "Straight lines") it moves over to the banded layouts in step (pool.ts `rankFactors`).
  */
 export const GREEDY_HANDICAP = 0.94;
 

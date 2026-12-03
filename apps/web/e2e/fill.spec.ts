@@ -14,9 +14,8 @@ const setup = (page: Page): Locator => page.getByTestId('fill-setup');
 const summary = (page: Page): Locator => inspector(page).getByTestId('fill-summary');
 const undo = (page: Page): Locator => page.getByRole('banner').getByRole('button', { name: 'Undo' });
 
-/** The example room is 280" × 99"; the fill stops 24" above the floor by default. */
+/** The example room is 280" × 99"; by default the fill runs down to the floor, with no frame limit. */
 const WALL = { w: 280, h: 99 };
-const FLOOR_LINE = 24;
 const EPS = 0.01;
 
 const overlap = (a: PieceRect, b: PieceRect): boolean => a.x < b.x + b.w - EPS && b.x < a.x + a.w - EPS && a.y < b.y + b.h - EPS && b.y < a.y + a.h - EPS;
@@ -44,7 +43,7 @@ test('Fill the wall on the example room: the setup step, frames that hang on the
   await expect(setup(page)).toBeVisible();
   await expect(setup(page).getByRole('heading', { name: 'Fill the wall' })).toBeVisible();
   // The answers it starts with.
-  for (const name of ['Yes', 'Mostly larger', 'Above 24"', '40']) await expect(setup(page).getByRole('radio', { name, exact: true })).toHaveAttribute('aria-checked', 'true');
+  for (const name of ['Yes', 'Mostly larger', 'Floor to ceiling', 'No limit']) await expect(setup(page).getByRole('radio', { name, exact: true })).toHaveAttribute('aria-checked', 'true');
   await expect(setup(page).getByRole('radio', { name: 'Mostly smaller' })).toHaveCount(0);
   // "No" says what it would take off: only the TV is on the wall, and it is not a frame.
   await setup(page).getByRole('radio', { name: 'No', exact: true }).click();
@@ -57,12 +56,11 @@ test('Fill the wall on the example room: the setup step, frames that hang on the
   await fillAtDefaults(page);
   const frames = await added(page, before);
   expect(frames.length).toBeGreaterThan(5);
-  expect(frames.length).toBeLessThanOrEqual(40);
   await expect(summary(page)).toContainText(new RegExp(`^Added ${frames.length} frames, (about )?\\$[\\d,]+(\\.\\d\\d)?\\.`));
   for (const f of frames) {
     expect(f.x, f.id).toBeGreaterThanOrEqual(-EPS);
     expect(f.x + f.w, f.id).toBeLessThanOrEqual(WALL.w + EPS);
-    expect(f.y, f.id).toBeGreaterThanOrEqual(FLOOR_LINE - EPS);
+    expect(f.y, f.id).toBeGreaterThanOrEqual(-EPS);
     expect(f.y + f.h, f.id).toBeLessThanOrEqual(WALL.h + EPS);
     for (const other of [...before, ...frames]) if (other.id !== f.id) expect(overlap(f, other), `${f.id} over ${other.id}`).toBe(false);
   }
@@ -97,7 +95,8 @@ test('Shuffle shows another fill in place of the one on show, and one undo still
   await expect(summary(page)).toContainText(/Fill 2 of \d+\./, { timeout: 20_000 });
   const second = await added(page, before);
   // Another fill, in place of the first: not added on top of it.
-  expect(second.length).toBeLessThanOrEqual(40);
+  expect(second.length).toBeGreaterThan(5);
+  for (const f of second) for (const other of second) if (other.id !== f.id) expect(overlap(f, other), `${f.id} over ${other.id}`).toBe(false);
   expect(second.map(({ x, y, w, h }) => [x, y, w, h])).not.toEqual(first.map(({ x, y, w, h }) => [x, y, w, h]));
 
   await undo(page).click();

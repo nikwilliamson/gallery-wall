@@ -208,6 +208,22 @@ describe('layoutSalon', () => {
     const plain = distribute(items, obstacles, zone, salonOpts(1));
     expect(distribute(items, obstacles, zone, salonOpts(1, { gapX: sx(99), gapY: sx(7), rowAlign: 'top' }))).toEqual(plain);
   });
+
+  it('lineWeight: left out is 1; at 0 lined-up rows count for nothing and other layouts lead', { timeout: 120_000 }, () => {
+    const items = exampleItems(EXAMPLE_MIXES[12][0]!);
+    const call = (seed: number, lineWeight?: number) =>
+      distributeAreas(items, EXAMPLE_OBSTACLES, EXAMPLE_SPECS.map((s) => ({ ...s, seed })), {
+        ...EXAMPLE_OPTS,
+        seed,
+        ...(lineWeight === undefined ? {} : { lineWeight }),
+      });
+    const seeds = [0, 1, 2];
+    const plain = seeds.map((seed) => call(seed));
+    expect(seeds.map((seed) => call(seed, 1))).toEqual(plain);
+    // Out of range is clamped: 2 at most, 0 at least.
+    expect(call(0, -3)).toEqual(call(0, 0));
+    expect(seeds.map((seed) => call(seed, 0))).not.toEqual(plain);
+  });
 });
 
 describe('awkward inputs never throw and never break the contract', () => {
