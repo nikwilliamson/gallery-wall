@@ -20,7 +20,10 @@
  *    `HELD_SLACK` gaps further, where two full sides score 1; the mean.
  *  - straggler: the same measure for the worst frame, full marks from
  *    `STRAGGLER_SIDES` of one side.
- *  - height: the bounding box's center against the plan's anchor height.
+ *  - height: in a region plan, the frames' visual centre against the centerline
+ *    (centre.ts), nothing at `CENTRE_REACH` off. Around or beside a focal piece,
+ *    still the bounding box's center against the plan's anchor height, nothing at
+ *    `FOCAL_HEIGHT_REACH` of the zone's height off (Task 7 revisits it).
  *  - anchor: a largest frame near the middle of the cluster. Around a
  *    centerpiece the obstacle is the middle, so this is always 1.
  *  - center: the bounding box centered on the plan's axis.
@@ -40,10 +43,13 @@
  * Floats are fine here: the score only orders layouts that are already valid.
  */
 import { boundsOf, clamp, grow, overlapArea, right, separation, top, type Box } from './box';
+import { centreTarget, compositionCentreY, focalObject } from './centre';
 import type { Env, Fixture, Plan } from './plan';
 import { evenness, mirror as mirrorOf, structure as structureOf, tidiness } from './shape';
 import {
-  HEIGHT_REACH,
+  CENTERPIECE_WEIGHTS,
+  CENTRE_REACH,
+  FOCAL_HEIGHT_REACH,
   HELD_SLACK,
   STRAGGLER_SIDES,
   ASPECT_FORCED,
@@ -68,19 +74,23 @@ const unit = (v: number): number => clamp(v, 0, 1);
 /** `a / b`, with a zero-size denominator treated as one sixteenth. */
 const over = (a: number, b: number): number => a / Math.max(1, b);
 
-/** The weighted mean of the parts: over `SCORE_WEIGHTS`, or beside a piece over `BESIDE_WEIGHTS`. */
-function weighted(parts: Omit<Score, 'total'>, beside = false): Score {
+/**
+ * The weighted mean of the parts: over `SCORE_WEIGHTS` in a region plan, `CENTERPIECE_WEIGHTS` around a
+ * centerpiece, or beside a piece over `BESIDE_WEIGHTS`.
+ */
+function weighted(parts: Omit<Score, 'total'>, mode: Plan['mode'] = 'region'): Score {
   let sum = 0;
   let weights = 0;
-  if (beside) {
+  if (mode === 'beside') {
     for (const k of BESIDE_TERMS) {
       sum += BESIDE_WEIGHTS[k] * parts[k];
       weights += BESIDE_WEIGHTS[k];
     }
   } else {
+    const table = mode === 'centerpiece' ? CENTERPIECE_WEIGHTS : SCORE_WEIGHTS;
     for (const k of SCORE_TERMS) {
-      sum += SCORE_WEIGHTS[k] * parts[k];
-      weights += SCORE_WEIGHTS[k];
+      sum += table[k] * parts[k];
+      weights += table[k];
     }
   }
   return { ...parts, total: sum / weights };
@@ -274,7 +284,11 @@ export function scoreLayout(frames: readonly Box[], env: Env, plan: Plan): Score
   const edge = (unit(over(onL, bb.h)) + unit(over(onR, bb.h)) + unit(over(onB, bb.w)) + unit(over(onT, bb.w))) / 4;
   const gaps = exact + loose === 0 ? 1 : exact / (exact + loose);
   let balance = unit(1 - over(Math.abs(over(mx, area) - plan.axisX), bb.w / 4));
-  const height = unit(1 - over(Math.abs(bb.y + bb.h / 2 - plan.anchorY), env.zone.h * HEIGHT_REACH));
+  // In a region plan the frames' visual centre goes on the line; with a focal piece the piece is the base (Task 7 revisits).
+  const height =
+    plan.mode === 'region'
+      ? unit(1 - Math.abs(compositionCentreY(frames, focalObject(env, plan, frames)) - centreTarget(env, plan)) / CENTRE_REACH)
+      : unit(1 - over(Math.abs(bb.y + bb.h / 2 - plan.anchorY), env.zone.h * FOCAL_HEIGHT_REACH));
 
   const centerpiece = plan.mode === 'centerpiece';
   let center = centerpiece
@@ -343,6 +357,6 @@ export function scoreLayout(frames: readonly Box[], env: Env, plan: Plan): Score
 
   return weighted(
     { fill, clear, tidy, outline, structure, mirror, edge, attached, straggler, height, anchor, center, aspect, balance, alignment, gaps, relation: related, together: whole },
-    piece !== null,
+    plan.mode,
   );
 }

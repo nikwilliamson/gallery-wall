@@ -30,6 +30,52 @@ export const REGION_TOO_SMALL = 0.25;
  */
 export const FURNITURE_SPAN = 0.4;
 
+// --- Centre (centre.ts) -------------------------------------------------------
+
+/**
+ * `height` in a region plan: frames whose visual centre is this far off the centerline (6") score nothing
+ * for it. Lower is stricter about the line, but costs compactness and shape: the score then trades more of
+ * them for a few inches of height.
+ */
+export const CENTRE_REACH = 96;
+
+/**
+ * `height` in a plan with a focal piece (centerpiece, beside): the bounding box's centre (the piece's and the
+ * frames' together beside a piece) this share of the zone's height off the plan's anchor height scores
+ * nothing. The piece is the base there, and a frames-only pull drops frames under a TV. Task 7 replaces this
+ * with a beside level that puts the frames' centre on the line.
+ */
+export const FOCAL_HEIGHT_REACH = 1 / 6;
+
+/** A finished region-plan Salon layout whose visual centre is further than this (3") off the centerline carries `off-centerline`. */
+export const CENTRE_WARN = 48;
+
+/**
+ * A region-plan variant whose visual centre ends further than this (1") off its target after the clean-up
+ * passes is packed once more with its target boxes shifted by what is left over, and the better-scored of
+ * the two is kept. Lower re-packs more variants (more time); higher leaves more clusters off the line where
+ * a small fixture stops `recenter`.
+ */
+export const REPACK_OFF = 16;
+
+/**
+ * The re-pack is kept when it scores strictly higher and its `fill` is no more than this below the first
+ * packing's. Centring against compactness: higher keeps more re-packs (more clusters on the line) at the
+ * cost of looser ones round the fixture; 0 keeps none that are any looser. 0: tried at 0.01, 0.02, 0.03 and
+ * 0.05 on the example room, none lifted "between the doors" within 3" to 0.85 at both 12 and 18 frames
+ * (0.75-0.84 at 12, 0.83-0.84 at 18), so compactness wins.
+ */
+export const REPACK_FILL_SLACK = 0;
+
+/**
+ * The focal staying object (a staying gallery piece, or a TV-like short centerpiece; never a door) counts
+ * toward the visual centre at this multiple of its own area. 0 by owner-level ruling: "58 on centre" is
+ * measured on the frames alone. Raising it lets frames stay beside a low TV, because the TV's own low
+ * centre then counts as part of the group's, but a 28"-tall TV centred at 43" counted at 1 puts the line
+ * out of reach unless frames are jammed under the ceiling.
+ */
+export const FOCAL_PIECE_WEIGHT = 0;
+
 // --- Small frames -----------------------------------------------------------
 
 /**
@@ -248,8 +294,11 @@ export const SCORE_WEIGHTS = {
   attached: 2,
   /** The worst-held frame: 1 when every frame has one full side covered. */
   straggler: 3,
-  /** Bounding-box center height against the plan's anchor height. */
-  height: 6,
+  /**
+   * Region plans: the frames' visual centre (area-weighted) against the centerline, reaching nothing at
+   * `CENTRE_REACH`. Around a centerpiece the old box-centre term at `CENTERPIECE_WEIGHTS.height` instead.
+   */
+  height: 8,
   /** Largest frame near the middle of the cluster. */
   anchor: 4,
   /** Bounding box centered on the plan's axis. */
@@ -265,6 +314,13 @@ export const SCORE_WEIGHTS = {
 } as const;
 
 /**
+ * The weights around a centerpiece: `SCORE_WEIGHTS` with `height` at the weight it had before the visual-centre
+ * term, since there `height` is still the box's centre against the plan's anchor (`FOCAL_HEIGHT_REACH`).
+ * Task 7 revisits it.
+ */
+export const CENTERPIECE_WEIGHTS = { ...SCORE_WEIGHTS, height: 6 } as const;
+
+/**
  * The weights beside a staying piece (plan mode 'beside'). The shape terms are measured on the
  * piece and the frames together, so the same weights ask for one composition with a clean outline.
  * Two terms only this mode has: `relation`, the frames beside the piece stand against it at its
@@ -273,8 +329,9 @@ export const SCORE_WEIGHTS = {
 export const BESIDE_WEIGHTS = {
   ...SCORE_WEIGHTS,
   /**
-   * The piece's and the frames' center against the anchor height: half the weight it has elsewhere. The piece
-   * already sets the composition's height; at full weight a low TV drew every frame above it, towers included.
+   * The piece's and the frames' center against the anchor height (`FOCAL_HEIGHT_REACH`): half the weight it has
+   * around a centerpiece. The piece already sets the composition's height; at full weight a low TV drew every
+   * frame above it, towers included.
    */
   height: 3,
   /** The frames beside the piece stand against it at its clearance and share its top, bottom or middle line. */
@@ -307,9 +364,6 @@ export const STRUCTURE_SHORT = 0.25;
 
 /** `attached` and `straggler`: a neighbour up to this many gaps further off than the gap still holds a frame (a short frame in a centered row). */
 export const HELD_SLACK = 1;
-
-/** `height`: a cluster centered this share of the zone's height off the anchor height scores nothing. */
-export const HEIGHT_REACH = 1 / 6;
 
 /** `straggler`: the worst-held frame scores full marks once this much of one side is covered. Lower forgives a small frame beside a smaller one. */
 export const STRAGGLER_SIDES = 0.6;

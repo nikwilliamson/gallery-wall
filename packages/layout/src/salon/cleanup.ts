@@ -22,12 +22,15 @@
  *    someone at exactly the gap afterwards.
  *
  * 3. Recenter (region plans). The whole cluster is slid so its bounding box is
- *    centered on the plan's axis at the anchor height. If the full move would
+ *    centered on the plan's axis and its visual centre (the frames' area-weighted
+ *    centre, centre.ts) is at the anchor height. If the full move would
  *    hit an obstacle or leave the region, shorter moves and single-axis moves
  *    are tried in turn.
  */
 import { hold, probe, type Board, type Placed } from './board';
+import { framesOf } from './blocks';
 import { candidates } from './candidates';
+import { centreTarget, compositionCentreY, focalObject } from './centre';
 import { outside, reach } from './cost';
 import { boundsOf, clamp, inside, right, top, truncQ, type Box } from './box';
 import type { Env, Plan } from './plan';
@@ -143,23 +146,29 @@ export function justify(board: Board): void {
   }
 }
 
-/** Slides the whole cluster toward the plan's anchor, as far as stays valid. */
+/**
+ * Slides the whole cluster toward the plan's anchor, as far as stays valid: across, its bounding box onto
+ * the axis; up or down, its visual centre (centre.ts, measured on the frames the pieces hold) onto
+ * `centreTarget`.
+ */
 export function recenter(env: Env, plan: Plan, boxes: Placed[]): void {
   if (boxes.length === 0) return;
   const bb = boundsOf(boxes)!;
   const { zone, q } = env;
   const limit = inside(bb, plan.region) ? plan.region : zone;
+  const frames = boxes.flatMap((b) => framesOf(b.piece, b.x, b.y));
+  const cy = compositionCentreY(frames, focalObject(env, plan, frames));
   const fullX = clamp(plan.axisX - (bb.x + bb.w / 2), limit.x - bb.x, right(limit) - right(bb));
-  const fullY = clamp(plan.anchorY - (bb.y + bb.h / 2), limit.y - bb.y, top(limit) - top(bb));
-  const tries: Array<readonly [number, number]> = [];
-  for (const f of [1, 0.75, 0.5, 0.25]) tries.push([fullX * f, fullY * f]);
-  for (const f of [1, 0.5]) tries.push([fullX * f, 0], [0, fullY * f]);
+  const fullY = clamp(centreTarget(env, plan) - cy, limit.y - bb.y, top(limit) - top(bb));
   const clear = (b: Box): boolean =>
     inside(b, zone) &&
     env.fixtures.every((f) => {
       const p = f.box;
       return Math.max(b.x - right(p), p.x - right(b)) >= f.clearance || Math.max(b.y - top(p), p.y - top(b)) >= f.clearance;
     });
+  const tries: Array<readonly [number, number]> = [];
+  for (const f of [1, 0.75, 0.5, 0.25]) tries.push([fullX * f, fullY * f]);
+  for (const f of [1, 0.5]) tries.push([fullX * f, 0], [0, fullY * f]);
   for (const [fx, fy] of tries) {
     const dx = truncQ(fx, q);
     const dy = truncQ(fy, q);

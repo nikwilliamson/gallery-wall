@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { Placed } from '../src/salon/board';
 import { justify, pocketFill, recenter } from '../src/salon/cleanup';
 import { boundsOf, separation } from '../src/salon/box';
+import { compositionCentreY } from '../src/salon/centre';
 import { boardWith, envOf, GAP, obstacle, SQUARE } from './salon.helpers';
 
 const xy = (b: { x: number; y: number }): [number, number] => [b.x, b.y];
@@ -169,6 +170,23 @@ describe('recenter', () => {
       [634, 750],
       [866, 750],
     ]);
+  });
+
+  it('recenter puts the visual centre on the anchor height', () => {
+    // A 20" frame over four 5" frames: the box is centred at 60", the visual centre at 64.5". The anchor is 58".
+    const at58 = envOf([], SQUARE, { anchorY: 928 });
+    const board = boardWith(at58, [
+      [640, 960, 320, 320],
+      [600, 640, 80, 80],
+      [712, 640, 80, 80],
+      [824, 640, 80, 80],
+      [936, 640, 80, 80],
+    ]);
+    const boxes = board.placed;
+    expect(compositionCentreY(boxes, null)).toBe(1032);
+    recenter(at58, { ...plan, anchorY: 928 }, boxes);
+    expect(Math.abs(compositionCentreY(boxes, null) - 928)).toBeLessThanOrEqual(2);
+    expectValid(boxes);
   });
 
   it('leaves a centered cluster alone', () => {

@@ -14,7 +14,9 @@
  *    the axis, so that row fills from the middle and has no hole in it;
  *  + 2 per sixteenth outside the target box (the nearest one, if two);
  *  + 1 per sixteenth the cluster's center of mass would sit off the axis
- *    (and, in a region plan, off the target's mid-height);
+ *    (and, in a region plan, off the plan's anchor height: the centerline, not
+ *    the target's mid-height, which is the line only when the target is
+ *    centred on it);
  *  - 0.5 per sixteenth of the piece's edge on a target edge;
  *  - 96 per edge on the bounding box of the pieces placed so far. This one is
  *    what gives the cluster a straight outline.
@@ -89,7 +91,6 @@ export function positionCost(board: Board, x: number, y: number, w: number, h: n
   const { zone } = board.env;
   const { plan, variant, placed } = board;
   if (variant.bottomLeft) return (y - zone.y) * 4 * zone.w + (x - zone.x);
-  const t = variant.targets[0]!;
   // The first piece of a region plan goes as near the start point as it can.
   if (placed.length === 0 && plan.center === null) {
     const dx = x + w / 2 - board.startX;
@@ -99,7 +100,7 @@ export function positionCost(board: Board, x: number, y: number, w: number, h: n
   const a = w * h;
   const mass = Math.max(1, board.area + a);
   const offX = (board.mx + a * (x + w / 2)) / mass - plan.axisX;
-  const offY = plan.center !== null ? 0 : (board.my + a * (y + h / 2)) / mass - (t.y + t.h / 2);
+  const offY = plan.center !== null ? 0 : (board.my + a * (y + h / 2)) / mass - plan.anchorY;
   const pull = Math.max(SMALL_FRAME_PULL, Math.sqrt(a / board.maxArea));
   let cost =
     pull * reach(board, x, y, w, h) +

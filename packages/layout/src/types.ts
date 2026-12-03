@@ -56,8 +56,9 @@ export interface LayoutWarning {
   readonly code: 'symmetric-fallback' | 'cells-skipped' | 'off-centerline';
   readonly detail: string;
   /**
-   * 'off-centerline' from Row and Grid: how far the arrangement's vertical center is from the
-   * requested centerline. Positive is above it, negative below.
+   * 'off-centerline' from Row, Grid and Salon: how far the arrangement's vertical center is from the
+   * requested centerline (Salon: its visual centre, the frames' area-weighted centre). Positive is
+   * above it, negative below.
    */
   readonly distance?: Sx;
 }

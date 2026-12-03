@@ -145,6 +145,17 @@ describe('layoutSalon', () => {
     expect(run(5)).toEqual(run(5));
   });
 
+  it('warns off-centerline when the frames cannot be centred', () => {
+    // Four 30" frames under a 68" ceiling: centred at 58" they would reach 89", so the group tops out at the ceiling.
+    const zone = rect(0, 0, 100 * IN, 68 * IN);
+    const items = ['a', 'b', 'c', 'd'].map((id) => item(id, 30 * IN, 30 * IN));
+    const r = distribute(items, [], zone, salonOpts(0, { anchorY: sx(58 * IN) }));
+    if (!r.ok) throw new Error('expected a success');
+    expect(r.warnings).toContainEqual(expect.objectContaining({ code: 'off-centerline' }));
+    expect(r.warnings[0]!.distance!).toBeLessThanOrEqual(-336);
+    expect(validatePlacements(items, r.placements, [], zone, GAP)).toEqual([]);
+  });
+
   it('places a single item on the anchor', () => {
     const one = [item('only', 16 * IN, 20 * IN)];
     const result = distribute(one, [], salonClear.zone, salonOpts(9));

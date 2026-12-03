@@ -18,8 +18,8 @@
  *    obstacle's keep-out, longest nearest, centered on the obstacle's height
  *    (a TV) or the anchor height (a door), and lays the row above along the
  *    top of whatever it spans.
- *  - `seat` moves a finished cluster onto the plan's axis and anchor height,
- *    inside the region. If a small obstacle (a switch) is in the way it slides
+ *  - `seat` moves a finished cluster onto the plan's axis, its visual centre
+ *    (centre.ts) at the anchor height, inside the region. If a small obstacle (a switch) is in the way it slides
  *    the whole cluster up or down, whichever is shorter, until it is clear. A
  *    keep-clear void blocks like any obstacle here (frames never go in it, and a
  *    cluster that lands on one slides off it the same way, or is dropped); a
@@ -35,6 +35,7 @@ import type { LayoutItem } from '../types';
 import type { Band, Shelf, Size } from './bands';
 import type { PlacedItem } from './blocks';
 import { boundsOf, ceilQ, clamp, floorQ, grow, inside, right, roundQ, separation, top, type Box } from './box';
+import { centreTarget, compositionCentreY, focalObject } from './centre';
 import type { Env, Fixture, Plan } from './plan';
 
 /** A frame, by index, at a position. */
@@ -241,8 +242,8 @@ function slideClear(home: readonly PlacedItem[], env: Env, within: Box): PlacedI
 }
 
 /**
- * Moves a cluster (frames relative to their bounding box's low corner) onto the plan's axis at
- * the anchor height, inside the region, clear of every obstacle. Returns null when it cannot be done.
+ * Moves a cluster (frames relative to their bounding box's low corner) onto the plan's axis, its
+ * visual centre at the anchor height, inside the region, clear of every obstacle. Returns null when it cannot be done.
  */
 export function seat(frames: readonly PlacedItem[], env: Env, plan: Plan): PlacedItem[] | null {
   const bb = boundsOf(frames);
@@ -251,7 +252,9 @@ export function seat(frames: readonly PlacedItem[], env: Env, plan: Plan): Place
   const r = plan.region;
   if (bb.w > r.w || bb.h > r.h) return null;
   const x0 = clamp(roundQ(plan.axisX - bb.w / 2, q), ceilQ(r.x, q), floorQ(right(r) - bb.w, q)) - bb.x;
-  const y0 = clamp(roundQ(plan.anchorY - bb.h / 2, q), ceilQ(r.y, q), floorQ(top(r) - bb.h, q)) - bb.y;
+  // How far the visual centre sits above the bounding box's bottom: that height goes on the target.
+  const rise = compositionCentreY(frames, focalObject(env, plan, frames)) - bb.y;
+  const y0 = clamp(roundQ(centreTarget(env, plan) - rise, q), ceilQ(r.y, q), floorQ(top(r) - bb.h, q)) - bb.y;
   const home = frames.map((f) => ({ ...f, x: f.x + x0, y: f.y + y0 }));
   if (isValid(home, env)) return home;
   return slideClear(home, env, r);

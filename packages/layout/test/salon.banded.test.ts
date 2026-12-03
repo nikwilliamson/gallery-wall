@@ -18,6 +18,7 @@ import {
 import { isValid } from '../src/salon/arrange';
 import { bandedLayouts, bandOrders, bandShapes } from '../src/salon/banded';
 import { boundsOf, grow, inside, overlapArea, right, top } from '../src/salon/box';
+import { compositionCentreY } from '../src/salon/centre';
 import { choosePlan } from '../src/salon/plan';
 import { cutApart } from '../src/salon/shape';
 import { BAND_EVALUATIONS, BAND_ORDERS_MAX, BAND_ORDERS_MIN, BANDED_UNTIL } from '../src/salon/tuning';
@@ -77,9 +78,9 @@ describe('bandedLayouts', () => {
       const bb = boundsOf(frames)!;
       expect(inside(bb, plan.region)).toBe(true);
       expect(Math.abs(bb.x + bb.w / 2 - plan.axisX)).toBeLessThanOrEqual(2);
-      // At the anchor height, unless it is too tall for that and sits on the region's edge.
+      // Its visual centre (Task 3) at the anchor height, unless it is too tall for that and sits on the region's edge.
       const onEdge = bb.y - plan.region.y <= 2 || top(plan.region) - top(bb) <= 2;
-      expect(onEdge || Math.abs(bb.y + bb.h / 2 - plan.anchorY) <= 2).toBe(true);
+      expect(onEdge || Math.abs(compositionCentreY(frames, null) - plan.anchorY) <= 2).toBe(true);
       // Straight cuts one way or the other separate the bands.
       expect(Math.max(cutApart(frames, true).length, cutApart(frames, false).length)).toBeGreaterThan(1);
     }

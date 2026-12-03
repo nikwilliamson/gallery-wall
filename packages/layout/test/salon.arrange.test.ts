@@ -4,6 +4,7 @@ import { arrangeAround, arrangeCluster, isValid, layBand, middleOut, seat, seatB
 import { shelve, type Size } from '../src/salon/bands';
 import type { PlacedItem } from '../src/salon/blocks';
 import { boundsOf, top } from '../src/salon/box';
+import { compositionCentreY } from '../src/salon/centre';
 import { choosePlan, type Plan } from '../src/salon/plan';
 import { envOf, GAP, IN, item, obstacle, piece, SQUARE } from './salon.helpers';
 
@@ -159,6 +160,11 @@ describe('seat', () => {
     const seated = seat(frames, envOf(), plan())!;
     const bb = boundsOf(seated)!;
     expect(bb).toEqual({ x: 800 - 216, y: 700, w: 432, h: 200 });
+    // Frames of two sizes on one bottom line: the visual centre (90 up from the bottom), not the box's (100), goes on the anchor.
+    const env = envOf();
+    const uneven: PlacedItem[] = [frames[0]!, { item: item('c', 100, 100), x: 232, y: 0, w: 100, h: 100 }];
+    const lifted = seat(uneven, env, plan())!;
+    expect(Math.abs(compositionCentreY(lifted, null) - plan().anchorY)).toBeLessThanOrEqual(env.q);
   });
 
   it('keeps it inside the region, and gives up when it is too big or there is nothing to seat', () => {

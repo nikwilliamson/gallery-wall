@@ -31,6 +31,9 @@
  *  6. If no variant places every frame, fall back to the whole zone as the
  *     target and then to plain bottom-left packing. If that fails too, return
  *     a failure with a reason and suggestions (fit.ts).
+ *  7. In a region plan, a layout whose visual centre (centre.ts) is more than
+ *     `CENTRE_WARN` off the centerline carries an `off-centerline` warning with
+ *     the distance. Around or beside a focal piece there is none (Task 7).
  *
  * A success always satisfies `validatePlacements`: every position any step
  * accepts has passed the same separation tests the validator uses.
@@ -42,10 +45,13 @@
  * `pairKey`, `gapX`, `gapY` and `rowAlign` are not used by Salon.
  */
 import { sx } from '@salon/geometry';
-import type { LayoutFn, LayoutItem, Placement } from '../types';
+import { inchesText } from '../regions';
+import type { LayoutFn, LayoutItem, LayoutWarning, Placement } from '../types';
+import { compositionCentreY, focalObject } from './centre';
 import { explainFailure } from './fit';
 import { choosePlan, makeEnv } from './plan';
 import { buildPool } from './pool';
+import { CENTRE_WARN } from './tuning';
 
 /** Maps any seed onto 0..count-1. Whole seeds count up through the pool; anything else is treated as 0. */
 export function variantIndex(seed: number, count: number): number {
@@ -74,10 +80,28 @@ export const layoutSalon: LayoutFn = (items, obstacles, zone, opts) => {
   }
 
   const index = variantIndex(opts.seed, count);
-  const at = new Map(pool.layouts[index]!.frames.map((f) => [f.item, f]));
+  const { frames } = pool.layouts[index]!;
+  const at = new Map(frames.map((f) => [f.item, f]));
   const placements: Placement[] = items.map((item) => {
     const f = at.get(item)!;
     return { id: item.id, x: sx(f.x), y: sx(f.y) };
   });
-  return { ok: true, placements, warnings: [], variants: { index, count } };
+  // Region plans only: with a focal piece the piece is the base, and Task 7 revisits the warning there.
+  const off = plan.mode === 'region' ? offCenterline(compositionCentreY(frames, focalObject(env, plan, ordered)) - env.anchorY) : null;
+  return { ok: true, placements, warnings: off === null ? [] : [off], variants: { index, count } };
 };
+
+/**
+ * The warning for a layout whose visual centre is `offset` off the centerline (positive above), or null
+ * within `CENTRE_WARN`. Measured against the centerline the caller asked for, not the region-clamped
+ * target, so a cluster that had to go above a window says so.
+ */
+export function offCenterline(offset: number): LayoutWarning | null {
+  if (Math.abs(offset) <= CENTRE_WARN) return null;
+  const distance = Math.trunc(offset);
+  return {
+    code: 'off-centerline',
+    detail: `The arrangement's centre is ${inchesText(distance)} ${distance > 0 ? 'above' : 'below'} the centerline: it could not be centered on it here.`,
+    distance: sx(distance),
+  };
+}

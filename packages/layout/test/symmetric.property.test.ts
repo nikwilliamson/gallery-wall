@@ -94,7 +94,11 @@ describe('symmetric: an exact mirror, a Salon fallback or a failure', () => {
 
         if (result.warnings.length > 0) {
           seen.fallbacks++;
-          expect(result.warnings).toEqual([{ code: 'symmetric-fallback', detail: expect.stringMatching(/\.$/) }]);
+          // Salon's own warnings come first: an `off-centerline` when the fallback layout is not centred on the line.
+          const salonWarnings = result.warnings.slice(0, -1);
+          expect(salonWarnings.every((w) => w.code === 'off-centerline')).toBe(true);
+          expect(salonWarnings.length).toBeLessThanOrEqual(1);
+          expect(result.warnings.at(-1)).toEqual({ code: 'symmetric-fallback', detail: expect.stringMatching(/\.$/) });
           return;
         }
         if (items.length === 0) return;

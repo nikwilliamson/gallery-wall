@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { Box } from '../src/salon/box';
 import { choosePlan, type Plan } from '../src/salon/plan';
 import { relation, SCORE_TERMS, scoreLayout, together } from '../src/salon/score';
-import { BESIDE_WEIGHTS, HEIGHT_REACH, RELATION_REACH, SCORE_WEIGHTS, STRAGGLER_SIDES } from '../src/salon/tuning';
+import { BESIDE_WEIGHTS, CENTRE_REACH, RELATION_REACH, SCORE_WEIGHTS, STRAGGLER_SIDES } from '../src/salon/tuning';
 import { envOf, IN, item, obstacle, piece, SQUARE, voidArea } from './salon.helpers';
 
 const box = (x: number, y: number, w: number, h: number): Box => ({ x, y, w, h });
@@ -64,11 +64,22 @@ describe('scoreLayout', () => {
 
   it('marks down a cluster off the anchor height or off the axis', () => {
     const shift = (dx: number, dy: number): Box[] => grid.map((b) => box(b.x + dx, b.y + dy, b.w, b.h));
-    expect(scoreLayout(shift(0, 200), env, plan).height).toBeCloseTo(1 - 200 / (1600 * HEIGHT_REACH), 10);
+    expect(scoreLayout(shift(0, 24), env, plan).height).toBeCloseTo(1 - 24 / CENTRE_REACH, 10);
     expect(scoreLayout(shift(0, -400), env, plan).height).toBe(0);
     expect(scoreLayout(shift(200, 0), env, plan).center).toBeCloseTo(0.5, 10);
     expect(scoreLayout(shift(200, 0), env, plan).balance).toBe(0);
     expect(scoreLayout(shift(200, 0), env, plan).height).toBe(1);
+  });
+
+  it('height is the visual centre against the centerline, 6" reach', () => {
+    const at58 = envOf([], SQUARE, { anchorY: 928 });
+    const on58: Plan = { ...plan, anchorY: 928 };
+    // A large frame centred on the line and a small one well below it: the box's centre is 6 1/2" low, the visual centre is not.
+    const heavy = scoreLayout([box(560, 688, 480, 480), box(784, 480, 32, 32)], at58, on58);
+    expect(heavy.height).toBeGreaterThan(0.97);
+    // Two frames side by side centred at 61": 3" off, half of the 6" reach.
+    const s = scoreLayout([box(624, 896, 160, 160), box(816, 896, 160, 160)], at58, on58);
+    expect(s.height).toBeCloseTo(0.5, 9);
   });
 
   it('wants the largest frame in the middle', () => {
