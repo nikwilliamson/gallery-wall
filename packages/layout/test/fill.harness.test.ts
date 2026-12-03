@@ -126,6 +126,30 @@ describe.each(FILL_WALLS)('fill harness: $name', (wall) => {
   });
 });
 
+describe('fill density', () => {
+  // The gaps the app's densities send: Packed 2", Balanced 4", Airy 6".
+  const GAPS = [32, 64, 96] as const;
+  const LOOKS: readonly FillLook[] = ['grid', 'mixed', 'organic'];
+
+  it.each(LOOKS)('%s on the example room: valid at each gap, and a wider gap shows more wall without leaving it bare', (look) => {
+    const lines: string[] = [];
+    const cover = GAPS.map((gap) => {
+      const base = looking(fillRequestFor(FILL_WALLS[0]!, 'mosaic', 'larger', FILL_MENU_BLACK), look);
+      const run = runFill({ ...base, options: { ...base.options, gap: sx(gap) } });
+      if (!run.result.ok) throw new Error(run.result.reason);
+      expect(run.violations).toEqual([]);
+      const m = measureFillResult(run.req, run.result);
+      lines.push(`${look} gap ${gap / 16}": ${m.additions} frames, cover ${m.coverage.toFixed(2)}, ${run.ms.toFixed(0)} ms`);
+      return m.coverage;
+    });
+    console.log(`\n${lines.join('\n')}`);
+    expect(cover[1]!).toBeLessThan(cover[0]!);
+    expect(cover[2]!).toBeLessThan(cover[1]!);
+    // The strips beside and above the doors still take frames at 6" (0.42 to 0.44 when they did not).
+    expect(cover[2]!).toBeGreaterThanOrEqual(0.5);
+  });
+});
+
 describe('fill look', () => {
   const room = fillRequestFor(FILL_WALLS[0]!, 'mosaic', 'medium', FILL_MENU_BLACK);
 

@@ -42,6 +42,7 @@ import {
   MOSAIC_CANDIDATES,
   MOSAIC_MAX_PANELS,
   MOSAIC_PANEL_MIN_SIDE,
+  MOSAIC_PANEL_SLACK,
   MOSAIC_SIDE_SHORTEST,
   MOSAIC_SLOT_ASPECT,
   MOSAIC_SPAN_EVERY,
@@ -283,13 +284,15 @@ export function setup(space: FillSpace, frames: readonly FillFrame[], req: FillR
   const { orient, widths, heights, bandHeights } = hangings(sizes, smaller);
   const smallest = Math.min(...sizes.map((m) => m.w));
 
-  // The largest panel needs room for the smallest size and a gap either side. Every other panel needs
-  // MOSAIC_PANEL_MIN_SIDE as well: a thinner one beside the main group holds one stranded column.
-  const lead = choosePanels(space.rect, obstacles, smallest + 2 * gap, gap)[0] ?? choosePanels(space.rect, obstacles, smallest, gap)[0];
+  // The largest panel needs room for the smallest size and some slack either side (the gap, up to MOSAIC_PANEL_SLACK:
+  // a wide gap must not rule out the strip beside a door). Every other panel needs MOSAIC_PANEL_MIN_SIDE as well: a
+  // thinner one beside the main group holds one stranded column.
+  const least = smallest + 2 * Math.min(gap, MOSAIC_PANEL_SLACK);
+  const lead = choosePanels(space.rect, obstacles, least, gap)[0] ?? choosePanels(space.rect, obstacles, smallest, gap)[0];
   const around = (first: Rect | undefined): Box[] => {
     if (first === undefined) return [];
     const blocked = [...obstacles, { id: 'panel-0', rect: first, clearance: sx(gap) }];
-    const others = choosePanels(space.rect, blocked, Math.max(MOSAIC_PANEL_MIN_SIDE, smallest + 2 * gap), gap);
+    const others = choosePanels(space.rect, blocked, Math.max(MOSAIC_PANEL_MIN_SIDE, least), gap);
     return [first, ...others.slice(0, MOSAIC_MAX_PANELS - 1)]
       .map((p, i) => ({ p, i }))
       .sort((a, b) => area(b.p) - area(a.p) || a.i - b.i)

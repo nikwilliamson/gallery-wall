@@ -78,11 +78,11 @@ const LOOKS: ReadonlyArray<{ value: FillLook; text: string; about: string }> = [
   { value: 'mixed', text: 'Mixed', about: 'Rows of different heights. Sizes change along each row, so columns do not line up.' },
   { value: 'organic', text: 'Organic', about: 'A salon hang. No rows across the wall: a few large frames with smaller ones gathered around them.' },
 ];
-/** How far apart the frames hang, most open first. There is no number of frames to give: the fill adds as many as fit. */
+/** The least the frames hang apart, most open first (the help line adds the distance). There is no number of frames to give: the fill adds as many as fit. */
 const DENSITIES: ReadonlyArray<{ value: FillDensity; text: string; about: string }> = [
-  { value: 'airy', text: 'Airy', about: 'More wall shows between the frames.' },
-  { value: 'balanced', text: 'Balanced', about: 'An even amount of wall between the frames.' },
-  { value: 'packed', text: 'Packed', about: "As close as this wall's gap allows." },
+  { value: 'airy', text: 'Airy', about: 'Calm, with wall showing round every frame.' },
+  { value: 'balanced', text: 'Balanced', about: 'Room to breathe between the frames.' },
+  { value: 'packed', text: 'Packed', about: 'A tight hang that covers the most wall.' },
 ];
 const CONTENTS: ReadonlyArray<{ value: FillContents; text: string; about: string }> = [
   { value: 'photos', text: 'All photos', about: 'Every frame is for a photograph: a mat, and a standard print shape at any size.' },
@@ -550,7 +550,7 @@ function FillSetupBody({ scope }: { scope: FillScope }) {
             <Question id={`${ids}-density`} title="Density">
               <OneOf label="Density" value={answers.density} options={DENSITIES} onChange={(density) => set({ density })} />
               <Help data-testid="fill-density-about" aria-live="polite">
-                {`${DENSITIES.find((d) => d.value === answers.density)?.about} Frames hang ${formatDocLength(fillGap(wallGap, answers.density), unit)} apart, and the fill adds as many as fit.`}
+                {`${DENSITIES.find((d) => d.value === answers.density)?.about} Frames hang at least ${formatDocLength(fillGap(wallGap, answers.density), unit)} apart, and the fill adds as many as fit.`}
               </Help>
             </Question>
 

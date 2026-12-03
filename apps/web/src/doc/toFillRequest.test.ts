@@ -61,13 +61,13 @@ describe('buildFillRequest', () => {
     expect(held.ok && [held.request.options.maxAdditions, held.request.options.floorY]).toEqual([495, FILL_FLOOR_DEFAULT]);
   });
 
-  it('density opens the gap up from the wall\'s: packed at it, balanced a quarter more, airy half as much again, never under 1"', () => {
+  it('density sets the least gap, whatever the wall\'s: packed 2", balanced 4", airy 6"; a wider wall gap wins', () => {
     const at = (density: FillAnswers['density'], wallGap = gap): number | false => {
       const built = buildFillRequest(wall(), { kind: 'wall' }, { ...DEFAULT_FILL_ANSWERS, density }, catalog, EMPTY_FILTER, 0, wallGap);
       return built.ok && built.request.options.gap;
     };
-    expect([at('packed'), at('balanced'), at('airy')]).toEqual([32, 40, 48]);
-    expect(at('packed', sx(8))).toBe(16);
+    expect([at('packed'), at('balanced'), at('airy')]).toEqual([32, 64, 96]);
+    expect([at('packed', sx(8)), at('balanced', sx(80)), at('airy', sx(80)), at('airy', sx(112))]).toEqual([32, 80, 96, 112]);
     expect(DEFAULT_FILL_ANSWERS.density).toBe('balanced');
   });
 
