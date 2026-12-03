@@ -12,8 +12,10 @@ import { DEFAULT_FILL_ANSWERS, type FillAnswers, type FillScope } from '../doc/t
 import type { ItemId, WallDoc } from '../doc/types';
 import type { FillJob, FillOutcome } from '../worker/protocol';
 import type * as FillActions from './actions/fill';
+import { JobTracker } from '../worker/jobTracker';
 import { createDocStore } from './docStore';
 import { createFillSession } from './fillSession';
+import { createLayoutSession } from './layoutSession';
 import { readFillPrefs, writeFillPrefs } from './fillPrefs';
 import type { PrefsStorage } from './scaleCuePrefs';
 import { createUiStore } from './uiStore';
@@ -203,12 +205,9 @@ describe('the fill session', () => {
           release = () => resolve({ jobId: 1, ok: true, fill: fill(job.fill), ms: 0 });
         }),
     });
-    late.ui.getState().setLayout({ status: 'running', mode: 'salon', since: 0 });
     const pending = late.session.run(WALL);
     await vi.waitFor(() => expect(late.sent).toHaveLength(1));
     expect(late.ui.getState().fill.status).toBe('running');
-    // The arrange in flight was superseded by the fill: it says so no longer.
-    expect(late.ui.getState().layout.status).toBe('idle');
     late.doc.getState().commit('Rename', (draft) => {
       draft.name = 'Renamed';
     });
@@ -222,6 +221,18 @@ describe('the fill session', () => {
     expect(await replaced.session.run(WALL)).toBe('superseded');
     expect(replaced.ui.getState().fill.status).toBe('idle');
     expect(replaced.doc.getState().undoStack).toEqual([]);
+
+    // One worker slot: a fill takes it from an arrange in flight, and the arrange goes idle.
+    const tracker = new JobTracker(() => undefined);
+    const shared = setup({ doc: withItems(smallWall(), [frameAt('A', 80, 40)]), runFill: (job) => tracker.runLatest(job) });
+    const arrange = createLayoutSession({ doc: shared.doc, ui: shared.ui, runLayout: (job) => tracker.runLatest(job) });
+    const arranging = arrange.run({ kind: 'wall' }, 'salon');
+    expect(shared.ui.getState().layout.status).toBe('running');
+    const filling = shared.session.run(WALL);
+    expect(await arranging).toBe('superseded');
+    expect(shared.ui.getState().layout.status).toBe('idle');
+    tracker.failAll('the test is over');
+    expect(await filling).toBe('failed');
   });
 
   it('an invalid result changes nothing and is reported', async () => {

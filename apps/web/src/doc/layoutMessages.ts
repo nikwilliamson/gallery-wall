@@ -19,6 +19,11 @@ export const LAYOUT_MODE_NAMES: Record<LayoutMode, string> = {
 /** Salon keeps a ranked pool of this many layouts at most; Shuffle walks down it (docs/spikes/S1b-salon.md). */
 export const SALON_POOL_SIZE = 16;
 
+/** A layout area wholly in the band under the ceiling that arranging (and filling) keeps clear. */
+export const AREA_ABOVE_CEILING_MARGIN = 'This area is above the ceiling margin. Move it down or make the ceiling margin smaller.';
+/** The margins and trim leave nowhere to arrange (or fill). */
+export const NO_LAYOUT_AREA = 'The edge margin and trim leave no room on this wall. Make the edge margin smaller in the wall settings.';
+
 /** The gaps and alignment one run was made with. */
 export interface LayoutGaps {
   readonly gap: Sx;

@@ -1,8 +1,8 @@
 import { inches, sx } from '@salon/geometry';
 import type { FillFailure } from '@salon/layout';
 import { describe, expect, it } from 'vitest';
-import { AREA_ABOVE_CEILING_MARGIN, NO_LAYOUT_AREA } from '../store/layoutSession';
 import { describeFillFailure, describeFillProblem, describeFillSummary, type FillSummary } from './fillMessages';
+import { AREA_ABOVE_CEILING_MARGIN, NO_LAYOUT_AREA } from './layoutMessages';
 
 const summary = (over: Partial<FillSummary> = {}): FillSummary => ({
   added: 14,

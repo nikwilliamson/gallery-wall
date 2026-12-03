@@ -3,9 +3,9 @@
  * way a fill can fail, so the person knows what to change. Pure; no React.
  */
 import type { FillFailure } from '@salon/layout';
-import { AREA_ABOVE_CEILING_MARGIN, NO_LAYOUT_AREA } from '../store/layoutSession';
 import { formatPrice } from './catalog';
 import { formatDocSize } from './display';
+import { AREA_ABOVE_CEILING_MARGIN, NO_LAYOUT_AREA } from './layoutMessages';
 import { MAX_ITEMS } from './limits';
 import type { FillRequestProblem, FillScope } from './toFillRequest';
 import type { UnitSystem } from './types';

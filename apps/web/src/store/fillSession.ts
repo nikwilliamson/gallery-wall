@@ -57,7 +57,7 @@ import { applyFill, fillApplication, fillCommitLabel, fillGrowthProblem } from '
 import type { DocStore } from './docStore';
 import { readFillPrefs, writeFillPrefs } from './fillPrefs';
 import type { PrefsStorage } from './scaleCuePrefs';
-import { LAYOUT_IDLE, type UiStore } from './uiStore';
+import type { UiStore } from './uiStore';
 
 /** How one call to `run` ended. The same story is in the UI store's `fill`, for the panel. */
 export type FillRunOutcome = 'committed' | 'failed' | 'invalid' | 'stale' | 'superseded' | 'unanswered';
@@ -158,9 +158,6 @@ export function createFillSession(deps: FillSessionDeps): FillSession {
         return 'failed';
       }
 
-      // One worker, one latest-wins slot: this job supersedes an arrange in flight, whose
-      // session then says nothing more, so its "running" is cleared here.
-      if (ui.getState().layout.status === 'running') ui.getState().setLayout(LAYOUT_IDLE);
       const outcome = await deps.runFill({ fill: built.request });
 
       // A newer fill owns the state now; an arrange that took the worker leaves it idle.

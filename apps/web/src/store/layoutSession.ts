@@ -62,7 +62,7 @@ import { separation, sx, type Rect } from '@salon/geometry';
 import { validatePlacements, type AreasFailure, type AreasResult, type LayoutFailure, type LayoutResult, type Violation } from '@salon/layout';
 import { areaOf } from '../doc/areas';
 import { groupOf } from '../doc/groups';
-import { describeEngineError, layoutCommitLabel, type LayoutFitFailure, type LayoutGaps } from '../doc/layoutMessages';
+import { AREA_ABOVE_CEILING_MARGIN, describeEngineError, layoutCommitLabel, NO_LAYOUT_AREA, type LayoutFitFailure, type LayoutGaps } from '../doc/layoutMessages';
 import { itemName } from '../doc/items';
 import { areaCombo, comboCount, comboIndex, comboSeeds, type AreaShown } from '../doc/shuffleCombos';
 import { selectLayoutArea } from '../doc/selectors';
@@ -119,8 +119,8 @@ export const NOTHING_SELECTED_TO_ARRANGE = 'None of the selected pieces can move
 export const NOTHING_TO_ARRANGE_TV = 'There are no pieces to move: arranging leaves TVs and locked pieces where they are.';
 export const NOTHING_SELECTED_TO_ARRANGE_TV = 'None of the selected pieces can move: they are locked, or TVs, which arranging leaves where they are.';
 export const NOTHING_IN_AREA_TO_ARRANGE_TV = 'There are no pieces in this area to move: arranging leaves TVs and locked pieces where they are.';
-export const AREA_ABOVE_CEILING_MARGIN = 'This area is above the ceiling margin. Move it down or make the ceiling margin smaller.';
-export const NO_LAYOUT_AREA = 'The edge margin and trim leave no room on this wall. Make the edge margin smaller in the wall settings.';
+/** Kept here for the existing importers; they live in `doc/layoutMessages.ts`, which Fill the wall shares. */
+export { AREA_ABOVE_CEILING_MARGIN, NO_LAYOUT_AREA };
 export const GROUP_LOCKED = 'This group is locked, so its pieces stay where they are. Unlock it to arrange them.';
 export const NOTHING_IN_GROUP_TO_ARRANGE = 'None of this group’s pieces can move: they are locked.';
 export const SHELF_LOCKED = 'This shelf is locked, so its pieces stay where they are. Unlock it to arrange them.';
@@ -445,7 +445,12 @@ export function createLayoutSession(deps: LayoutSessionDeps): LayoutSession {
       const outcome = await runLayout(job);
 
       // A newer run owns the panel now; this one says nothing.
-      if (isSuperseded(outcome) || mine !== current) return 'superseded';
+      if (mine !== current) return 'superseded';
+      // A job this session did not start (a fill) took the worker: nothing else will clear "running".
+      if (isSuperseded(outcome)) {
+        ui.getState().setLayout({ status: 'idle' });
+        return 'superseded';
+      }
       // The doc changed while the engine was working: the answer is for a wall that is gone.
       // Or a drag is in flight: the pieces are not moved out from under it (run it again).
       if (doc.getState().revision !== before.revision || deps.gestureInFlight?.() === true) {

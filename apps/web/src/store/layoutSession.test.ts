@@ -304,11 +304,11 @@ describe('layout session with a fake engine', () => {
     expect(labels(store)).toEqual(['Arrange 4 pieces: Row']);
   });
 
-  it('treats the client’s own superseded outcome the same way', async () => {
+  it('a job the client superseded for one this session did not start (a fill) moves nothing and goes idle', async () => {
     const { store, ui, session } = setup(addFrames(doorWall(), pile(2)), () => Promise.resolve({ jobId: 1, superseded: true }));
     expect(await session.run(WALL, 'grid')).toBe('superseded');
     expect(labels(store)).toEqual([]);
-    expect(ui.getState().layout.status).toBe('running');
+    expect(ui.getState().layout.status).toBe('idle');
   });
 
   it('refuses a result that breaks the contract, and reports it loudly', async () => {
