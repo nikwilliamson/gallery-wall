@@ -12,6 +12,9 @@
  *    or the target. A piece already covered on two sides and inside the rest
  *    of the cluster is left alone. A move must be clearly better (0.3 of a
  *    side), which also keeps the pass from shuffling pieces back and forth.
+ *    A seat whose frames are centred under the low line pays for it too
+ *    (`POCKET_LOW`), frame by frame, so a pocket at knee height is no free
+ *    home for a small frame.
  *
  * 2. Justify. A rim piece that stops a little short of the cluster's outer
  *    edge (within 3") moves out to it, so the outline is a straight line. This
@@ -23,7 +26,10 @@
  *
  * 3. Recenter (region plans). The whole cluster is slid so its bounding box is
  *    centered on the plan's axis and its visual centre (the frames' area-weighted
- *    centre, centre.ts) is at the anchor height. If the full move would
+ *    centre, centre.ts) is at the anchor height. A slide down that would put
+ *    frames under the low line pays `COST_LOW` per sixteenth per frame against
+ *    `COST_BALANCE` per sixteenth left off the line, so it stops where the
+ *    first frame would cross (`slideDown`). If the full move would
  *    hit an obstacle or leave the region, shorter moves and single-axis moves
  *    are tried in turn.
  */
@@ -31,13 +37,17 @@ import { hold, probe, type Board, type Placed } from './board';
 import { framesOf } from './blocks';
 import { candidates } from './candidates';
 import { centreTarget, compositionCentreY, focalObject } from './centre';
-import { outside, reach } from './cost';
+import { lowCost, outside, pieceLowCost, reach } from './cost';
 import { boundsOf, clamp, inside, right, top, truncQ, type Box } from './box';
 import type { Env, Plan } from './plan';
 import {
+  COST_BALANCE,
+  COST_LOW,
   JUSTIFY_HOLD,
   JUSTIFY_REACH,
+  LOW_REACH,
   POCKET_GAIN,
+  POCKET_LOW,
   POCKET_OUTSIDE,
   POCKET_PASSES,
   POCKET_POKE,
@@ -73,7 +83,8 @@ export function pocketFill(board: Board): void {
         hold(board, b.w, b.h) -
         poke(rest, x, y, b.w, b.h) / POCKET_POKE -
         outside(board, x, y, b.w, b.h) / POCKET_OUTSIDE -
-        reach(board, x, y, b.w, b.h) / (POCKET_REACH * scale);
+        reach(board, x, y, b.w, b.h) / (POCKET_REACH * scale) -
+        pieceLowCost(board.env, y, b.h, b.piece.members) / (COST_LOW * POCKET_LOW);
       let best = seat(b.x, b.y) + POCKET_GAIN;
       let nx = b.x;
       let ny = b.y;
@@ -137,6 +148,9 @@ export function justify(board: Board): void {
       if (d === 0 || d > JUSTIFY_REACH) continue;
       const cur = placed[i]!;
       const next: Placed = { ...cur, x: cur.x + dx, y: cur.y + dy };
+      // Never down into knee height, nor further into it: the outline is not worth a low frame.
+      const lower = pieceLowCost(board.env, next.y, next.h, next.piece.members) > pieceLowCost(board.env, cur.y, cur.h, cur.piece.members);
+      if (dy < 0 && lower) continue;
       if (!probe(board, next.x, next.y, next.w, next.h, i) || hold(board, next.w, next.h) < JUSTIFY_HOLD) continue;
       const neighbours = touching(board, i);
       placed[i] = next;
@@ -147,9 +161,42 @@ export function justify(board: Board): void {
 }
 
 /**
+ * How far down (a negative `dy`, at most `want` down) to slide `frames` whose visual centre is that far above
+ * its target. Sliding pays `COST_BALANCE` per sixteenth the centre is left off the target and `COST_LOW` per
+ * sixteenth per frame for what the slide adds under the low line (`lowCost`; frames already under it pay only
+ * for going further). Up slides add nothing under the line, so `want` up comes back as it is. The cost is
+ * piecewise linear and convex in the slide, so its least is at `want`, at 0, or where a frame's centre meets
+ * the low line; ties go to the shorter slide.
+ */
+export function slideDown(env: Env, frames: readonly Box[], want: number): number {
+  if (want >= 0) return want;
+  const added = (dy: number): number => {
+    let sum = 0;
+    for (const f of frames) sum += lowCost(env, f.y + dy, f.h) - lowCost(env, f.y, f.h);
+    return sum;
+  };
+  const cost = (dy: number): number => COST_BALANCE * (dy - want) + added(dy);
+  let best = 0;
+  let least = cost(0);
+  const stops = [want];
+  for (const f of frames) {
+    const meet = env.anchorY - LOW_REACH - (f.y + f.h / 2);
+    if (meet < 0 && meet > want) stops.push(meet);
+  }
+  for (const dy of stops) {
+    const c = cost(dy);
+    if (c < least || (c === least && dy > best)) {
+      least = c;
+      best = dy;
+    }
+  }
+  return best;
+}
+
+/**
  * Slides the whole cluster toward the plan's anchor, as far as stays valid: across, its bounding box onto
  * the axis; up or down, its visual centre (centre.ts, measured on the frames the pieces hold) onto
- * `centreTarget`.
+ * `centreTarget`, but down only as far as `slideDown` allows.
  */
 export function recenter(env: Env, plan: Plan, boxes: Placed[]): void {
   if (boxes.length === 0) return;
@@ -159,7 +206,7 @@ export function recenter(env: Env, plan: Plan, boxes: Placed[]): void {
   const frames = boxes.flatMap((b) => framesOf(b.piece, b.x, b.y));
   const cy = compositionCentreY(frames, focalObject(env, plan, frames));
   const fullX = clamp(plan.axisX - (bb.x + bb.w / 2), limit.x - bb.x, right(limit) - right(bb));
-  const fullY = clamp(centreTarget(env, plan) - cy, limit.y - bb.y, top(limit) - top(bb));
+  const fullY = slideDown(env, frames, clamp(centreTarget(env, plan) - cy, limit.y - bb.y, top(limit) - top(bb)));
   const clear = (b: Box): boolean =>
     inside(b, zone) &&
     env.fixtures.every((f) => {

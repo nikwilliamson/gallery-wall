@@ -52,7 +52,7 @@ export function planOf(fixture: LayoutFixture): { env: Env; plan: Plan } {
 
 /** A variant with one target box and nothing fancy. */
 export function variantOf(pieces: readonly Piece[], target: Box, extra: Partial<Variant> = {}): Variant {
-  return { order: pieces, targets: [target], norm: 2, bottomLeft: false, edge: -1, low: false, ...extra };
+  return { order: pieces, targets: [target], norm: 2, bottomLeft: false, edge: -1, lift: 0, swing: 0, ...extra };
 }
 
 /** A board on `env` (region plan unless `plan` is given) with pieces already placed at the given spots. */

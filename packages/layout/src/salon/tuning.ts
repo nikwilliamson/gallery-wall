@@ -60,12 +60,13 @@ export const REPACK_OFF = 16;
 
 /**
  * The re-pack is kept when it scores strictly higher and its `fill` is no more than this below the first
- * packing's. Centring against compactness: higher keeps more re-packs (more clusters on the line) at the
- * cost of looser ones round the fixture; 0 keeps none that are any looser. 0: tried at 0.01, 0.02, 0.03 and
- * 0.05 on the example room, none lifted "between the doors" within 3" to 0.85 at both 12 and 18 frames
- * (0.75-0.84 at 12, 0.83-0.84 at 18), so compactness wins.
+ * packing's. Under gravity (focal.ts) a cluster grows upward from a focal frame on the centerline, so its
+ * visual centre ends high, and where a small fixture stops `recenter` sliding it down, the re-pack (focal
+ * point and targets lowered) is what carries it back to the line. The slack trades a little compactness for
+ * that: at 0 the re-packs round a switch were refused on fill and "between the doors" within 3" fell from
+ * 0.88 to 0.74 at 18 frames on the example room; at 0.05 it is 0.82. Higher keeps looser re-packs.
  */
-export const REPACK_FILL_SLACK = 0;
+export const REPACK_FILL_SLACK = 0.05;
 
 /**
  * The focal staying object (a staying gallery piece, or a TV-like short centerpiece; never a door) counts
@@ -138,8 +139,6 @@ export const TARGET_FILLS: readonly number[] = [0.92, 0.84, 1.0];
 /** Distance norms tried: 2 grows a round cluster, 8 a boxy one. Each must be a power of two. */
 export const DISTANCE_NORMS: readonly number[] = [4, 2, 8];
 
-/** One variant in this many starts its first frame on the target's bottom edge instead of its middle (heavy-low layouts). */
-export const LOW_START_EVERY = 5;
 
 // --- Bands ------------------------------------------------------------------
 
@@ -225,6 +224,32 @@ export const BESIDE_REACH: readonly [number, number] = [0.5, 2];
  */
 export const BESIDE_LEVELS: ReadonlyArray<-1 | 0 | 1> = [-1, 0, 1];
 
+// --- Focal piece and gravity (focal.ts) ----------------------------------------
+
+/**
+ * Below the focal piece the vertical part of distance out (`reachParts`) is multiplied by this, so a cluster
+ * builds up and out from its base and only reluctantly down. Higher builds upward, but tall clusters get
+ * top-heavy (and the largest frame sits low in its cluster, which `anchor` marks down); 1 is no gravity.
+ */
+export const GRAVITY_BELOW = 1.5;
+
+/**
+ * Cost removed per edge or centre line a frame shares with the focal piece it touches (on top of
+ * `COST_ALIGNED` for the edges): the frames round the base relate to it, centred on it or sharing an edge.
+ * Higher gathers the first ring tighter round the base, at the price of the outline further out.
+ */
+export const COST_FOCAL_ALIGNED = 48;
+
+/**
+ * One region variant in `FOCAL_SWING_EVERY` starts its focal frame off the plan's axis, by `FOCAL_SWING` of the
+ * target's width, to the side its `edge` names (alternating). Gravity draws every cluster to its focal frame, so with
+ * the frame always on the axis the variants converged (example room, between the doors, 18 frames: 9 distinct layouts
+ * fell to 5); the swung ones grow a different skeleton, and recenter and the score bring the good ones back to the
+ * axis. More often or further gives more variety, at the price of more clusters left off the axis by a fixture.
+ */
+export const FOCAL_SWING_EVERY = 6;
+export const FOCAL_SWING = 0.2;
+
 // --- Greedy cost (lower is better) -------------------------------------------
 
 /** Cost per sixteenth a frame sticks out of the target box. Higher keeps the outline; too high leaves frames unplaced inside. */
@@ -273,6 +298,14 @@ export const POCKET_OUTSIDE = 160;
 
 /** Pocket fill: how weakly distance from the target's center counts against a seat (larger is weaker). */
 export const POCKET_REACH = 20;
+
+/**
+ * Pocket fill: sixteenths of a frame's centre under the low line that cost one covered side (summed over a
+ * block's frames). Lower keeps small frames out of knee-height pockets more firmly, at the price of leaving
+ * more of them less well held; at `POCKET_OUTSIDE` dropping under the line costs what sticking out of the
+ * target does, as it does in the greedy pass.
+ */
+export const POCKET_LOW = 64;
 
 /** Pocket fill runs at most this many passes over the pieces. */
 export const POCKET_PASSES = 2;
@@ -333,9 +366,9 @@ export const SCORE_WEIGHTS = {
   gaps: 2,
   /**
    * Few frames centred below the low line (`LOW_REACH` under the centerline): 1 less the share of them low
-   * over `LOW_SHARE_ZERO`. Counted on the frames alone in every plan kind (around and beside a staying piece
-   * too, where the weight is the same). Higher ranks knee-height layouts further down the pool, at the cost of
-   * the shape terms.
+   * over `LOW_SHARE_ZERO`. Counted on the frames alone in every plan kind: the same weight around a
+   * centerpiece, half of it beside a staying piece (`BESIDE_WEIGHTS.low`). Higher ranks knee-height layouts
+   * further down the pool, at the cost of the shape terms.
    */
   low: 4,
 } as const;

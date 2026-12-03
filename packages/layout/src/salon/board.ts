@@ -17,6 +17,10 @@
  * attached to the cluster. The record lives on the board and is overwritten by
  * the next probe: the hot loop makes no garbage.
  *
+ * In a region plan it also counts the lines the piece shares with the focal frame
+ * (focal.ts) when it touches it: `board.alignedFocal`, which cost.ts rewards on top
+ * of `aligned`.
+ *
  * Besides placed pieces, a piece can line up with "friends": the centerpiece
  * (which also holds a piece, at its clearance) and small obstacles whose
  * keep-out lies inside the target, which are treated as one more small frame
@@ -24,6 +28,7 @@
  */
 import type { Piece } from './blocks';
 import { grow, inside, right, top, type Box } from './box';
+import { focalPoint, sharedLines } from './focal';
 import type { Env, Plan } from './plan';
 import type { Variant } from './variants';
 
@@ -58,9 +63,24 @@ export interface Board {
   y0: number;
   x1: number;
   y1: number;
-  /** Where the first piece's center goes in a region plan. */
+  /**
+   * The focal point (focal.ts): where the first piece's center goes in a region plan, and what distance out
+   * (cost.ts `reach`) is measured from there.
+   */
   readonly startX: number;
   readonly startY: number;
+  /**
+   * The focal point's x before the narrow-wall edge rule moves the first piece (`startPoint`): what the
+   * horizontal part of distance out is measured from, so a narrow wall still fills two columns about the
+   * axis instead of stacking one column over the piece at the edge. Equal to `startX` otherwise.
+   */
+  readonly focalX: number;
+  /**
+   * Whether `alignedFocal` is counted: in a region plan, against the first piece placed (`placed[0]`), the
+   * focal frame. Around or beside a staying piece the piece's edges already count in `aligned`, so it earns
+   * no focal bonus on top (focal.ts).
+   */
+  readonly focalFirst: boolean;
   /** Area of the largest piece, at least 1. */
   readonly maxArea: number;
   /** Running mass of the cluster and its moments, for the balance term. A centerpiece counts as mass on the axis. */
@@ -70,6 +90,8 @@ export interface Board {
   /** Written by `probe`: touching length per side (LEFT, RIGHT, BOTTOM, TOP) and aligned edge count. */
   readonly touch: [number, number, number, number];
   aligned: number;
+  /** Written by `probe`: edges and centre lines shared with the focal piece, when the piece touches it. */
+  alignedFocal: number;
   /** Candidate positions this variant may still weigh. */
   evaluations: number;
 }
@@ -91,7 +113,7 @@ export function createBoard(env: Env, plan: Plan, variant: Variant, evaluations:
     if (swallowed) friends.push({ box: virtual, need: env.gap, friendly: true });
     else plain.push({ box: f.box, need: f.clearance, friendly: false });
   }
-  const start = startPoint(variant, env.gap);
+  const start = startPoint(variant, env.gap, plan);
   const centerArea = plan.center === null ? 0 : plan.center.box.w * plan.center.box.h;
   return {
     env,
@@ -99,6 +121,8 @@ export function createBoard(env: Env, plan: Plan, variant: Variant, evaluations:
     variant,
     startX: start.x,
     startY: start.y,
+    focalX: focalPoint(plan, variant).x,
+    focalFirst: plan.center === null,
     maxArea: variant.order.reduce((m, p) => Math.max(m, p.w * p.h), 1),
     area: centerArea,
     mx: centerArea * plan.axisX,
@@ -113,31 +137,29 @@ export function createBoard(env: Env, plan: Plan, variant: Variant, evaluations:
     y1: -Infinity,
     touch: [0, 0, 0, 0],
     aligned: 0,
+    alignedFocal: 0,
     evaluations,
   };
 }
 
 /**
- * Where the first piece's center goes in a region plan: the target's center.
- * Two exceptions. A "low" variant starts on the target's bottom edge. And when
- * centering the first piece would leave a strip on each side too narrow for
- * half of the other pieces, while one strip of twice the width would hold
- * them, it starts from the target's left or right edge instead: on a narrow
- * wall this is the difference between one centered column and two columns.
+ * Where the first piece's center goes in a region plan: the focal point, the plan's axis at its anchor
+ * height (the centerline), clamped into the target (focal.ts). One exception: when centering the first
+ * piece would leave a strip on each side too narrow for half of the other pieces, while one strip of twice
+ * the width would hold them, it starts from the target's left or right edge instead: on a narrow wall this
+ * is the difference between one centered column and two columns.
  */
-export function startPoint(variant: Variant, gap: number): { x: number; y: number } {
+export function startPoint(variant: Variant, gap: number, plan: Plan): { x: number; y: number } {
   const t = variant.targets[0]!;
   const first = variant.order[0]!;
-  let x = t.x + t.w / 2;
-  let y = t.y + t.h / 2;
-  if (variant.low && t.h > first.h) y = t.y + first.h / 2;
+  const focal = focalPoint(plan, variant);
   const others = variant.order.slice(1);
   const fitBeside = (room: number): number => others.filter((p) => p.w + gap <= room).length;
   const half = others.length / 2;
   if (others.length > 0 && fitBeside((t.w - first.w) / 2) < half && fitBeside(t.w - first.w) >= half) {
-    x = variant.edge < 0 ? t.x + first.w / 2 : right(t) - first.w / 2;
+    return { x: variant.edge < 0 ? t.x + first.w / 2 : right(t) - first.w / 2, y: focal.y };
   }
-  return { x, y };
+  return focal;
 }
 
 /** Adds a piece and grows the bounding box and the mass. The caller has probed the position. */
@@ -178,6 +200,7 @@ export function probe(board: Board, x: number, y: number, w: number, h: number, 
   let bottom = 0;
   let topSide = 0;
   let aligned = 0;
+  let focal = 0;
 
   // The centerpiece holds a piece at its clearance, and its edges are within a quantum of "aligned".
   const c = board.centerRef;
@@ -202,6 +225,7 @@ export function probe(board: Board, x: number, y: number, w: number, h: number, 
 
   const { placed } = board;
   const near = gap + q;
+  const focalFirst = board.focalFirst && skip !== 0;
   for (let i = 0; i < placed.length; i++) {
     if (i === skip) continue;
     const p = placed[i]!;
@@ -217,12 +241,14 @@ export function probe(board: Board, x: number, y: number, w: number, h: number, 
       else left += length;
       if (y === p.y) aligned++;
       if (y1 === py1) aligned++;
+      if (i === 0 && focalFirst) focal = sharedLines(p, x, y, w, h, true);
     } else if (gx < 0 && gy < near) {
       const length = Math.min(x1, px1) - Math.max(x, p.x);
       if (p.y > y) topSide += length;
       else bottom += length;
       if (x === p.x) aligned++;
       if (x1 === px1) aligned++;
+      if (i === 0 && focalFirst) focal = sharedLines(p, x, y, w, h, false);
     }
   }
   board.touch[LEFT] = left;
@@ -230,6 +256,7 @@ export function probe(board: Board, x: number, y: number, w: number, h: number, 
   board.touch[BOTTOM] = bottom;
   board.touch[TOP] = topSide;
   board.aligned = aligned;
+  board.alignedFocal = focal;
   return true;
 }
 

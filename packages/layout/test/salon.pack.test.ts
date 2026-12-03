@@ -5,7 +5,7 @@ import { centreTarget, compositionCentreY } from '../src/salon/centre';
 import { canonicalOrder } from '../src/salon/layout';
 import { pack, packOnce } from '../src/salon/pack';
 import { scoreLayout } from '../src/salon/score';
-import { REPACK_OFF } from '../src/salon/tuning';
+import { REPACK_FILL_SLACK, REPACK_OFF } from '../src/salon/tuning';
 import { makeVariants, variantCount } from '../src/salon/variants';
 import { EXAMPLE_MIXES, exampleItems, exampleRuns } from './exampleRoom';
 
@@ -21,7 +21,7 @@ describe('pack: one re-pack for a region cluster left off the line', () => {
 
   it('a cluster resting on the switch\'s keep-out ends within 1" of the line after the re-pack', () => {
     expect(plan.mode).toBe('region');
-    const variant = variants[0]!;
+    const variant = variants[4]!;
     const first = packOnce(env, plan, variant, 1e9);
     // Packed once, a frame stands on the switch's keep-out and the visual centre is over 4" high: recenter cannot slide it down.
     expect(first.frames.some((f) => f.y === top(grow(sw.box, sw.clearance)) && separation(f, sw.box) === sw.clearance)).toBe(true);
@@ -36,7 +36,7 @@ describe('pack: one re-pack for a region cluster left off the line', () => {
   });
 
   it('a variant already within 1" is not re-packed', () => {
-    const variant = variants[9]!;
+    const variant = variants[1]!;
     const once = packOnce(env, plan, variant, 1e9);
     expect(Math.abs(off(once.frames))).toBeLessThanOrEqual(REPACK_OFF);
     expect(pack(env, plan, variant, 1e9)).toEqual(once);
@@ -52,16 +52,19 @@ describe('pack: one re-pack for a region cluster left off the line', () => {
     expect(packed.evaluations).toBeGreaterThan(once.evaluations);
   });
 
-  it('keeps the first packing when the re-pack scores higher but is less compact (lower fill)', () => {
-    // Variant 15 ends 5.65" high; its re-pack is nearer the line and scores higher, but its fill is lower, so it is not kept.
-    const variant = variants[15]!;
+  it('keeps the first packing when the re-pack scores higher but is less compact (fill lower by more than the slack)', () => {
+    // Variant 3 ends 4.52" high; its re-pack (targets and focal point lowered) is nearer the line and scores higher, but
+    // its fill is 0.08 lower, more than REPACK_FILL_SLACK, so it is not kept.
+    const variant = variants[3]!;
     const once = packOnce(env, plan, variant, 1e9);
-    expect(off(once.frames)).toBeGreaterThan(5 * IN);
+    expect(off(once.frames)).toBeGreaterThan(4 * IN);
     const dy = roundQ(off(once.frames), env.q);
-    const again = packOnce(env, plan, { ...variant, targets: variant.targets.map((t) => ({ ...t, y: t.y - dy })) }, 1e9);
+    const lowered = { ...variant, targets: variant.targets.map((t) => ({ ...t, y: t.y - dy })), lift: variant.lift - dy };
+    const again = packOnce(env, plan, lowered, 1e9);
     const [was, now] = [scoreLayout(once.frames, env, plan), scoreLayout(again.frames, env, plan)];
+    expect(Math.abs(off(again.frames))).toBeLessThan(Math.abs(off(once.frames)));
     expect(now.total).toBeGreaterThan(was.total);
-    expect(now.fill).toBeLessThan(was.fill);
+    expect(now.fill).toBeLessThan(was.fill - REPACK_FILL_SLACK);
     expect(pack(env, plan, variant, 1e9).frames).toEqual(once.frames);
   });
 

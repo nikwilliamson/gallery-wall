@@ -36,7 +36,7 @@ export function bestPosition(board: Board, piece: Piece): { x: number; y: number
       const y = list[i + 1]!;
       // Validity first: most candidates fail it, and it is cheaper than the cost.
       if (!probe(board, x, y, w, h, -1)) continue;
-      const cost = positionCost(board, x, y, w, h) - contactBonus(board);
+      const cost = positionCost(board, x, y, w, h, piece.members) - contactBonus(board);
       if (cost < best || (cost === best && (x < bx || (x === bx && y < by)))) {
         best = cost;
         bx = x;

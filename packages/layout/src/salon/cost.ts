@@ -7,16 +7,22 @@
  * pack lowest-first, leftmost next, and pay none of the terms below):
  *
  *  + distance out (`reach`), scaled down for small pieces so they go where
- *    they fit instead of crowding the middle. In a region plan it is the
- *    piece's far extent from the target's center, in a norm stretched to the
- *    target's proportions (a far corner counts the same as a far side). Around
- *    a centerpiece it is how far the piece sticks out past the obstacle's
- *    sides or its top and bottom; a piece above or below is also pulled toward
- *    the axis, so that row fills from the middle and has no hole in it;
+ *    they fit instead of crowding the middle. Gravity (focal.ts): it is
+ *    measured from the focal piece, and below it the vertical part counts
+ *    `GRAVITY_BELOW` (1.5) times, so a cluster builds up and out from its
+ *    base and only reluctantly down. In a region plan it is the piece's far
+ *    extent from the focal point (the centerline on the plan's axis), in a
+ *    norm stretched to the target's proportions (a far corner counts the same
+ *    as a far side). Around a centerpiece it is how far the piece sticks out
+ *    past the obstacle's sides or its top and bottom; a piece above or below
+ *    is also pulled toward the axis, so that row fills from the middle and
+ *    has no hole in it;
  *  + 2 per sixteenth outside the target box (the nearest one, if two);
- *  + 2 per sixteenth the piece's centre is below the low line, 18" under the
+ *  + 2 per sixteenth a frame's centre is below the low line, 18" under the
  *    wall's centerline (`lowCost`), in every plan kind and for the first
- *    piece of a region plan too: a soft floor, never a hard one;
+ *    piece of a region plan too: a soft floor, never a hard one. A block of
+ *    small frames is charged frame by frame (`pieceLowCost`), so the lower
+ *    frame of a stack is not low for free because the block's middle is not;
  *  + 1 per sixteenth the cluster's center of mass would sit off the axis
  *    (and, in a region plan, off the plan's anchor height: the centerline, not
  *    the target's mid-height, which is the line only when the target is
@@ -29,12 +35,15 @@
  *
  *  - 0.25 per sixteenth of edge facing a neighbour at exactly the gap;
  *  - 24 per edge that continues a touching neighbour's edge line;
+ *  - 48 more per edge or centre line shared with the focal frame it touches
+ *    (region plans);
  *  - 32 per side that has a neighbour.
  *
  * Floating point is used freely: costs only order candidates, positions stay
  * whole. Only +, -, *, / and sqrt are used, which IEEE 754 defines exactly,
  * so every engine picks the same candidate.
  */
+import type { Member } from './blocks';
 import type { Board } from './board';
 import { right, top } from './box';
 import type { Env } from './plan';
@@ -43,11 +52,13 @@ import {
   COST_BALANCE,
   COST_BOX_FLUSH,
   COST_CONTACT,
+  COST_FOCAL_ALIGNED,
   COST_LOW,
   COST_OUTSIDE,
   COST_ROW_PULL,
   COST_SIDE,
   COST_TARGET_FLUSH,
+  GRAVITY_BELOW,
   LOW_REACH,
   SMALL_FRAME_PULL,
 } from './tuning';
@@ -76,21 +87,35 @@ export function outside(board: Board, x: number, y: number, w: number, h: number
   return least;
 }
 
-/** How far out the piece is, in sixteenths. */
-export function reach(board: Board, x: number, y: number, w: number, h: number): number {
+/**
+ * How far out the piece is, as a horizontal and a vertical part, in sixteenths, measured from the focal piece
+ * (focal.ts): in a region plan from the focal point (`board.focalX`, `board.startY`), stretched to the target's
+ * proportions; otherwise from the keep-out of `plan.center`. Below the focal piece the vertical part counts
+ * `GRAVITY_BELOW` times: in a region plan the piece's whole vertical extent from the focal point (the distance of its
+ * centre plus half its height) when its centre is below the focal point, so a neighbour level with the focal frame, or
+ * above it, pays nothing extra and only one hanging lower does. (Charging the lower half of a level neighbour made a
+ * stack above the focal frame cheaper than a neighbour beside it: towers.) Around a centerpiece, how far it sticks out
+ * below the obstacle's bottom.
+ */
+export function reachParts(board: Board, x: number, y: number, w: number, h: number): { ex: number; ey: number } {
   const c = board.plan.center;
-  const t = board.variant.targets[0]!;
-  let ex: number;
-  let ey: number;
   if (c !== null) {
-    ex = Math.max(0, c.box.x - c.clearance - x, x + w - (right(c.box) + c.clearance));
-    ey = Math.max(0, c.box.y - y, y + h - top(c.box));
+    const ex = Math.max(0, c.box.x - c.clearance - x, x + w - (right(c.box) + c.clearance));
+    let ey = Math.max(0, GRAVITY_BELOW * (c.box.y - y), y + h - top(c.box));
     if (ey > 0) ey += COST_ROW_PULL * Math.abs(x + w / 2 - board.plan.axisX);
-  } else {
-    const scale = (t.w + t.h) / 4;
-    ex = ((Math.abs(x + w / 2 - (t.x + t.w / 2)) + w / 2) / (t.w / 2)) * scale;
-    ey = ((Math.abs(y + h / 2 - (t.y + t.h / 2)) + h / 2) / (t.h / 2)) * scale;
+    return { ex, ey };
   }
+  const t = board.variant.targets[0]!;
+  const scale = (t.w + t.h) / 4;
+  const ex = ((Math.abs(x + w / 2 - board.focalX) + w / 2) / (t.w / 2)) * scale;
+  const dy = y + h / 2 - board.startY;
+  const ey = (((dy < 0 ? -dy : dy) + h / 2) / (t.h / 2)) * scale * (dy < 0 ? GRAVITY_BELOW : 1);
+  return { ex, ey };
+}
+
+/** How far out the piece is, in sixteenths: `reachParts` in the variant's norm. */
+export function reach(board: Board, x: number, y: number, w: number, h: number): number {
+  const { ex, ey } = reachParts(board, x, y, w, h);
   return norm(ex, ey, board.variant.norm);
 }
 
@@ -102,12 +127,31 @@ export function lowCost(env: Env, y: number, h: number): number {
   return COST_LOW * Math.max(0, env.anchorY - LOW_REACH - (y + h / 2));
 }
 
-export function positionCost(board: Board, x: number, y: number, w: number, h: number): number {
+/**
+ * `lowCost` of a piece at height `y`, frame by frame: a block of small frames (`members`) pays for each of its
+ * frames whose centre is under the low line, not for the block's middle. A single frame pays `lowCost`.
+ */
+export function pieceLowCost(env: Env, y: number, h: number, members: readonly Member[] | null): number {
+  if (members === null || members.length < 2) return lowCost(env, y, h);
+  let sum = 0;
+  for (const m of members) sum += lowCost(env, y + m.dy, m.item.h);
+  return sum;
+}
+
+/** The cost of a `w` x `h` piece at (x, y); `members` are its frames when it is a block (blocks.ts), for `pieceLowCost`. */
+export function positionCost(
+  board: Board,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  members: readonly Member[] | null = null,
+): number {
   const { env } = board;
   const { zone } = env;
   const { plan, variant, placed } = board;
   if (variant.bottomLeft) return (y - zone.y) * 4 * zone.w + (x - zone.x);
-  const low = lowCost(env, y, h);
+  const low = pieceLowCost(env, y, h, members);
   // The first piece of a region plan goes as near the start point as it can, above the low line.
   if (placed.length === 0 && plan.center === null) {
     const dx = x + w / 2 - board.startX;
@@ -148,5 +192,10 @@ export function contactBonus(board: Board): number {
   const t = board.touch;
   let sides = 0;
   for (const length of t) if (length > 0) sides++;
-  return COST_CONTACT * (t[0] + t[1] + t[2] + t[3]) + COST_ALIGNED * board.aligned + COST_SIDE * sides;
+  return (
+    COST_CONTACT * (t[0] + t[1] + t[2] + t[3]) +
+    COST_ALIGNED * board.aligned +
+    COST_FOCAL_ALIGNED * board.alignedFocal +
+    COST_SIDE * sides
+  );
 }

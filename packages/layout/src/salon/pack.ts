@@ -9,8 +9,8 @@
  * Re-pack (region plans). `recenter` slides a finished cluster rigidly, so a
  * cluster that wraps a small fixture (a switch) often cannot move at all. When
  * the visual centre (centre.ts) ends more than `REPACK_OFF` off its target, the
- * variant is packed once more with its target boxes (and so its start point)
- * shifted by what is left over. The second packing is kept only when it scores
+ * variant is packed once more with its target boxes and its focal point (the
+ * variant's `lift`) shifted by what is left over. The second packing is kept only when it scores
  * strictly higher and its `fill` (compactness) is no more than
  * `REPACK_FILL_SLACK` lower; otherwise the first. Never more than one re-pack; the second packing
  * spends what the first left of the budget, and the evaluations of both count.
@@ -44,7 +44,7 @@ export function pack(env: Env, plan: Plan, variant: Variant, budget: number): Pa
   const off = offTarget(env, plan, first.frames);
   if (Math.abs(off) <= REPACK_OFF) return first;
   const dy = roundQ(off, env.q);
-  const shifted: Variant = { ...variant, targets: variant.targets.map((t) => ({ ...t, y: t.y - dy })) };
+  const shifted: Variant = { ...variant, targets: variant.targets.map((t) => ({ ...t, y: t.y - dy })), lift: variant.lift - dy };
   const second = packOnce(env, plan, shifted, budget - first.evaluations);
   const evaluations = first.evaluations + second.evaluations;
   if (second.frames.length === 0) return { ...first, evaluations };

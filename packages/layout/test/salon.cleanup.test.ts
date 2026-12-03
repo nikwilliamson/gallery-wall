@@ -1,9 +1,10 @@
 import { rect } from '@salon/geometry';
 import { describe, expect, it } from 'vitest';
 import type { Placed } from '../src/salon/board';
-import { justify, pocketFill, recenter } from '../src/salon/cleanup';
+import { justify, pocketFill, recenter, slideDown } from '../src/salon/cleanup';
 import { boundsOf, separation } from '../src/salon/box';
 import { compositionCentreY } from '../src/salon/centre';
+import { POCKET_LOW } from '../src/salon/tuning';
 import { boardWith, envOf, GAP, obstacle, SQUARE } from './salon.helpers';
 
 const xy = (b: { x: number; y: number }): [number, number] => [b.x, b.y];
@@ -56,6 +57,20 @@ describe('pocketFill', () => {
     const big = board.placed[3]!;
     expect(xy(big)).not.toEqual([664, 532]);
     expectValid(board.placed);
+  });
+
+  it('charges a seat under the low line: POCKET_LOW sixteenths of centre under it cost a covered side', () => {
+    // The pocket seat centres the small piece at 682. With the low line far under it (anchor 800, line 512) it moves in;
+    // with the line at its current centre (914, anchor 1202) the pocket is 232 under it, over 3.6 sides at 64 each: it
+    // does not drop into it, and only moves along its own height, nearer the middle of the target.
+    const target = { x: 400, y: 400, w: 664, h: 432 };
+    const free = boardWith(envOf([], SQUARE, { anchorY: 800 }), [...U, [1096, 864, 100, 100]], { target });
+    pocketFill(free);
+    expect(free.placed[3]!.y).toBe(632);
+    const high = boardWith(envOf([], SQUARE, { anchorY: 1202 }), [...U, [1096, 864, 100, 100]], { target });
+    pocketFill(high);
+    expect(xy(high.placed[3]!)).toEqual([732, 864]);
+    expect(POCKET_LOW).toBe(64);
   });
 
   it('does nothing with fewer than two pieces, or with no budget', () => {
@@ -134,7 +149,9 @@ describe('justify', () => {
   });
 
   it('justifies downward and to the left as well, in whole quanta', () => {
-    const board = boardWith(envOf([], SQUARE, { quantum: 4 }), [
+    // Anchor 600: the low line (312) is well under the pieces. (Task 5: at the default anchor, 800, the move would put the
+    // middle piece's centre under the low line, 512, and is not made; see the next test.)
+    const board = boardWith(envOf([], SQUARE, { quantum: 4, anchorY: 600 }), [
       [400, 400, 100, 221],
       [532, 421, 100, 200], // bottom 21 above the cluster's
       [664, 400, 100, 221],
@@ -142,6 +159,26 @@ describe('justify', () => {
     justify(board);
     expect(xy(board.placed[1]!)).toEqual([532, 401]);
     expectValid(board.placed);
+  });
+
+  it('does not justify a piece down under the low line, nor further under it', () => {
+    const scene: ReadonlyArray<readonly [number, number, number, number]> = [
+      [400, 400, 100, 221],
+      [532, 421, 100, 200], // centre 521; justified down 20 its centre would be 501
+      [664, 400, 100, 221],
+    ];
+    // Low line at 510 (anchor 798): the move would put its centre 9 under it. Not made.
+    const crossing = boardWith(envOf([], SQUARE, { quantum: 4, anchorY: 798 }), scene);
+    justify(crossing);
+    expect(xy(crossing.placed[1]!)).toEqual([532, 421]);
+    // Low line at 501 (anchor 789): its centre would sit exactly on it, which is not low. Made.
+    const onLine = boardWith(envOf([], SQUARE, { quantum: 4, anchorY: 789 }), scene);
+    justify(onLine);
+    expect(xy(onLine.placed[1]!)).toEqual([532, 401]);
+    // Low line at 600 (anchor 888): already under it, the move would take it further. Not made.
+    const under = boardWith(envOf([], SQUARE, { quantum: 4, anchorY: 888 }), scene);
+    justify(under);
+    expect(xy(under.placed[1]!)).toEqual([532, 421]);
   });
 
   it('is a no-op on an empty board', () => {
@@ -173,20 +210,44 @@ describe('recenter', () => {
   });
 
   it('recenter puts the visual centre on the anchor height', () => {
-    // A 20" frame over four 5" frames: the box is centred at 60", the visual centre at 64.5". The anchor is 58".
+    // A 20" frame over four 5" frames: the box is centred at 63.75", the visual centre at 66". The anchor is 58".
+    // (Task 5: the small frames were at 40", where centring would have put them under the low line; see slideDown.)
     const at58 = envOf([], SQUARE, { anchorY: 928 });
     const board = boardWith(at58, [
+      [640, 960, 320, 320],
+      [600, 760, 80, 80],
+      [712, 760, 80, 80],
+      [824, 760, 80, 80],
+      [936, 760, 80, 80],
+    ]);
+    const boxes = board.placed;
+    expect(compositionCentreY(boxes, null)).toBe(1056);
+    recenter(at58, { ...plan, anchorY: 928 }, boxes);
+    expect(Math.abs(compositionCentreY(boxes, null) - 928)).toBeLessThanOrEqual(2);
+    expectValid(boxes);
+  });
+
+  it('slides down only until a frame would cross the low line', () => {
+    // The scene above with the small frames at 40" (centres 680), the line at 58" (928) and the low line at 640: the
+    // visual centre (1032) wants 104 down, but after 40 the small frames' centres would be under the low line, where
+    // each further sixteenth costs COST_LOW (2) per frame against COST_BALANCE (1) of centring.
+    const at58 = envOf([], SQUARE, { anchorY: 928 });
+    const boxes = boardWith(at58, [
       [640, 960, 320, 320],
       [600, 640, 80, 80],
       [712, 640, 80, 80],
       [824, 640, 80, 80],
       [936, 640, 80, 80],
-    ]);
-    const boxes = board.placed;
-    expect(compositionCentreY(boxes, null)).toBe(1032);
+    ]).placed;
+    expect(slideDown(at58, boxes, -104)).toBe(-40);
     recenter(at58, { ...plan, anchorY: 928 }, boxes);
-    expect(Math.abs(compositionCentreY(boxes, null) - 928)).toBeLessThanOrEqual(2);
-    expectValid(boxes);
+    expect(boxes.map((b) => b.y)).toEqual([920, 600, 600, 600, 600]);
+    expect(compositionCentreY(boxes, null) - 928).toBe(64);
+    // Up slides are never charged; a frame already under the line stops any slide down.
+    expect(slideDown(at58, boxes, 50)).toBe(50);
+    expect(slideDown(at58, [{ x: 0, y: 500, w: 80, h: 80 }], -30)).toBe(0);
+    // Nothing near the line: the whole slide.
+    expect(slideDown(at58, [{ x: 0, y: 900, w: 80, h: 80 }], -30)).toBe(-30);
   });
 
   it('leaves a centered cluster alone', () => {
