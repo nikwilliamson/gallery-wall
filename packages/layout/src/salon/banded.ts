@@ -161,14 +161,19 @@ function besideJobs(
             const frames = toFrames(arrangeAround(env, piece, p.y + p.h / 2, parts, sizes, flipped, side, near, rowAlign), items, false);
             // A row pushed up by columns that ran long floats over a hole above the piece: the shape failed, so it is not kept.
             // Up to two gaps over the keep-out the hole is no more than a wider clearance. A centred row is judged by where
-            // its frames would stand bottom-aligned: each lifted by half of what it is shorter than the row's tallest.
+            // its frames would stand bottom-aligned: each lifted by half of what it is shorter than the row's tallest. (Judging
+            // it on its lowest frame alone was tried in Task 7's fix round: it let through rows the measure above refuses (one
+            // held a stack of two 8x10s), and on the example room at 18 frames they ranked first with frames against the
+            // area's top and two at knee height, while the 12-frame row it was meant for still floats 4.1": it stands on
+            // the 24x36's column, not the keep-out.)
             const row = frames.filter((f) => f.x < right(p) && f.x + f.w > p.x);
             let tallest = 0;
             for (const f of row) tallest = Math.max(tallest, f.h);
             const lift = (h: number): number => (rowAlign === 0 ? (tallest - h) / 2 : 0);
             if (!row.every((f) => f.y - lift(f.h) <= top(keepOut) + 2 * env.gap)) continue;
-            // Columns that ran short of the row leave a hole between them and it: two groups, not the one rectangle this
-            // shape is for (the score's `together` would mark it down, but a centred one still ranked into the top five).
+            // A shape whose frames fall into two groups (columns short of the row, or anything else that splits it) is not
+            // the one rectangle this shape is for: the score's `together` would mark it down, but a centred one still
+            // ranked into the top five.
             if (together(frames, env.gap + HELD_SLACK * env.gap + env.q) < 1) continue;
             keep(frames);
           }

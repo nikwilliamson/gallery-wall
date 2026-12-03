@@ -270,6 +270,21 @@ describe('scoreLayout beside a staying piece (docs/spikes/salon-locked.md)', () 
     expect(scoreLayout(up(300), besideEnv, besidePlan).height).toBe(0);
   });
 
+  it('height: a frame under the piece is left out of the centre and scored as off by the full reach', () => {
+    // The block raised 60 is 60 off the line. A fifth frame of the same size under the piece (within its width, below its
+    // top) would pull the five's centre down to 800 + 60 - (800 + 60 - 467) / 5 = 781.4, nearer the line; instead it is
+    // left out and its fifth of the area scores nothing.
+    const raised = block.map((b) => box(b.x, b.y + 60, b.w, b.h));
+    const withUnder = [...raised, box(200, 400, 134, 134)];
+    const alone = scoreLayout(raised, besideEnv, besidePlan).height;
+    expect(alone).toBeCloseTo(1 - 60 / (1600 * BESIDE_HEIGHT_REACH), 10);
+    expect(scoreLayout(withUnder, besideEnv, besidePlan).height).toBeCloseTo((4 / 5) * alone, 10);
+    // A frame beside the piece, below its top but outside its width, still counts.
+    expect(scoreLayout([...block, box(k, 400, 134, 134)], besideEnv, besidePlan).height).toBeLessThan(1);
+    // All frames under the piece: nothing.
+    expect(scoreLayout([box(150, 300, 134, 134), box(320, 300, 134, 134)], besideEnv, besidePlan).height).toBe(0);
+  });
+
   it('judges the piece and the frames as one shape: the piece is filled wall, and its keep-out covers the rim', () => {
     const s = scoreLayout(block, besideEnv, besidePlan);
     // Without the piece in the box the same block is a perfect little grid; with it, the outline is the piece's and the block's.

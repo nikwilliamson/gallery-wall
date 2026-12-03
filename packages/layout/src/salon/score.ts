@@ -22,7 +22,9 @@
  *    `STRAGGLER_SIDES` of one side.
  *  - height: in a region plan, the frames' visual centre against the centerline
  *    (centre.ts), nothing at `CENTRE_REACH` off. Beside a staying piece the same
- *    centre, nothing at `BESIDE_HEIGHT_REACH` of the zone's height off. Around a
+ *    centre, nothing at `BESIDE_HEIGHT_REACH` of the zone's height off, with
+ *    frames under the piece left out of it and scored as off by the full reach
+ *    (`besideHeight`). Around a
  *    centerpiece, still the bounding box's center against the plan's anchor
  *    height, nothing at `FOCAL_HEIGHT_REACH` of the zone's height off.
  *  - anchor: a largest frame near the middle of the cluster. Around a
@@ -146,6 +148,23 @@ export function relation(frames: readonly Box[], piece: Fixture, side: -1 | 1, g
   const off = side > 0 ? bb.x - right(k) : k.x - right(bb);
   const line = Math.min(Math.abs(bb.y - p.y), Math.abs(top(bb) - top(p)), Math.abs(2 * bb.y + bb.h - 2 * p.y - p.h) / 2);
   return unit(1 - off / reach) * unit(1 - line / reach);
+}
+
+/**
+ * `height` beside a staying piece: the visual centre of the frames that are not under the piece against the
+ * centerline, nothing at `BESIDE_HEIGHT_REACH` of the zone's height off, times their share of the frame area. A frame
+ * under the piece (within its width, below its top) is scored as off by the full reach: frames hung under a TV would
+ * otherwise pull a group that is too high back onto the line and be paid for it.
+ */
+function besideHeight(frames: readonly Box[], p: Box, focal: Fixture | null, env: Env, plan: Plan): number {
+  const shown = frames.filter((f) => !(f.x < right(p) && right(f) > p.x && f.y < top(p)));
+  if (shown.length === 0) return 0;
+  let all = 0;
+  let part = 0;
+  for (const f of frames) all += f.w * f.h;
+  for (const f of shown) part += f.w * f.h;
+  const off = Math.abs(compositionCentreY(shown, focal) - centreTarget(env, plan));
+  return over(part, all) * unit(1 - over(off, env.zone.h * BESIDE_HEIGHT_REACH));
 }
 
 const PERFECT: Score = weighted({
@@ -285,12 +304,11 @@ export function scoreLayout(frames: readonly Box[], env: Env, plan: Plan): Score
   let balance = unit(1 - over(Math.abs(over(mx, area) - plan.axisX), bb.w / 4));
   // The frames' visual centre goes on the line in a region plan, and beside a piece (where one of the levels a block is
   // seated at puts it there); around a centerpiece the piece is the base and the box's centre is measured.
-  const centreOff = Math.abs(compositionCentreY(frames, focal) - centreTarget(env, plan));
   const height =
     plan.mode === 'region'
-      ? unit(1 - centreOff / CENTRE_REACH)
-      : plan.mode === 'beside'
-        ? unit(1 - over(centreOff, env.zone.h * BESIDE_HEIGHT_REACH))
+      ? unit(1 - Math.abs(compositionCentreY(frames, focal) - centreTarget(env, plan)) / CENTRE_REACH)
+      : piece !== null
+        ? besideHeight(frames, piece.box, focal, env, plan)
         : unit(1 - over(Math.abs(bb.y + bb.h / 2 - plan.anchorY), env.zone.h * FOCAL_HEIGHT_REACH));
 
   const centerpiece = plan.mode === 'centerpiece';

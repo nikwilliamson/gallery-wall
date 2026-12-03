@@ -441,9 +441,10 @@ describe.each([12, 18, 24] as const)('example room, %i frames', (n) => {
       expect(s.within1['between-doors']).toBeGreaterThanOrEqual(0.45);
     }
     // Task 7: right of the door (beside the TV) a block is also tried with the frames' visual centre on the centreline,
-    // and the row above the TV centred as well as bottom-aligned; the score chooses. The target is within 3" in 60% of
-    // the area's layouts at 12 and 18 frames, measured on the frames alone.
-    if (n !== 24) expect(s.within3['right-of-door']).toBeGreaterThanOrEqual(0.6);
+    // and the row above the TV centred as well as bottom-aligned; the score chooses. The brief's target is within 3" in
+    // 60% of the area's layouts at 12 and 18 frames, measured on the frames alone; these are the floors measured after
+    // Task 7's fix round, rounded down to 0.05 (0.66 and 0.72).
+    if (n !== 24) expect(s.within3['right-of-door']).toBeGreaterThanOrEqual({ 12: 0.65, 18: 0.7 }[n]);
   });
 
   it('right of the door (a plan beside the TV): warns off-centerline only when no layout in the pool is centred', { timeout: 300_000 }, () => {

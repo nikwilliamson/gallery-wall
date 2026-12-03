@@ -403,8 +403,8 @@ export const SCORE_WEIGHTS = {
   gaps: 2,
   /**
    * Few frames centred below the low line (`LOW_REACH` under the centerline): 1 less the share of them low
-   * over `LOW_SHARE_ZERO`. Counted on the frames alone in every plan kind: the same weight around a
-   * centerpiece, half of it beside a staying piece (`BESIDE_WEIGHTS.low`). Higher ranks knee-height layouts
+   * over `LOW_SHARE_ZERO`. Counted on the frames alone in every plan kind, at the same weight around a
+   * centerpiece and beside a staying piece (`BESIDE_WEIGHTS.low`). Higher ranks knee-height layouts
    * further down the pool, at the cost of the shape terms.
    */
   low: 4,

@@ -15,6 +15,8 @@ import {
   salonNarrow,
   salonPieceCentered,
   salonPieceWalls,
+  salonRoomTvEight,
+  salonRoomTvFourteen,
   salonSofa,
   salonSwitch,
   salonTv,
@@ -445,4 +447,53 @@ describe.each([salonLockedFrame, ...salonPieceWalls].map((f) => [f.name, f] as c
       }
     });
   }
+});
+
+/**
+ * TV walls whose pool has no layout keeping every frame out from under the TV, so their top five may hang one there.
+ * Strict: a wall whose pool has such a layout must leave the list. Task 9 (plan by fit) owns refusing or thinning
+ * a wall where the frames do not fit above and beside the TV.
+ */
+const UNDER_TV: readonly string[] = [];
+
+/**
+ * Top-five seeds on a beside wall whose frames fall into two groups. TV-14 seed 4 is a greedy layout, unchanged since
+ * before Task 7 (together 0.60): a 16x20 and eight 8x10s over the TV, and the second 16x20 with four 8x10s beside
+ * the TV, more than two gaps below them. Strict: an entry whose layout holds together must leave. Task 10 (one group) owns it.
+ */
+const SPLIT_SEEDS: Readonly<Record<string, readonly number[]>> = { 'Salon: default room, TV and 14 frames beside it': [4] };
+
+describe('Task 7 hardening: nothing under the TV, and the top five hold together beside a piece', () => {
+  /** Frames lying under the piece: within its width and below its top. */
+  const under = (frames: readonly Box[], p: Box): Box[] => frames.filter((f) => f.x < right(p) && right(f) > p.x && f.y < top(p));
+
+  it.each([salonRoomTvEight, salonRoomTvFourteen, salonTv].map((f) => [f.name, f] as const))(
+    '%s: no top-five layout has a frame under the TV unless the pool has no layout without one',
+    (name, fixture) => {
+      const tv = fixture.obstacles.find((o) => o.id === 'tv')!.rect;
+      const { env, plan } = planOf(fixture);
+      const pool = buildPool(env, plan, canonicalOrder(fixture.items)).layouts;
+      const someClear = pool.some((l) => under(l.frames, tv).length === 0);
+      expect(someClear, 'a wall whose pool has a layout clear of the TV must leave UNDER_TV').toBe(!UNDER_TV.includes(name));
+      if (!someClear) return;
+      for (const seed of TOP_SEEDS) expect(under(layout(fixture, seed).frames, tv), `seed ${seed}`).toEqual([]);
+    },
+  );
+
+  // Beside a piece only: around a centerpiece (the locked 24x36 centred) the blocks either side are meant to be joined
+  // through the piece, and `together` is not scored there.
+  const besideWalls = salonPieceWalls.filter((f) => planOf(f).plan.mode === 'beside');
+
+  it('the beside walls are the TV-8, TV-14 and locked-24x36-at-the-end walls', () => {
+    expect(besideWalls.map((f) => f.name)).toEqual([
+      'Salon: default room, TV and 8 frames beside it',
+      'Salon: default room, TV and 14 frames beside it',
+      'Salon: locked 24x36 near the left end, 9 frames',
+    ]);
+  });
+
+  it.each(besideWalls.map((f) => [f.name, f] as const))('%s: every top-five layout is one group (the condition for BESIDE_WEIGHTS.low at 4)', (name, fixture) => {
+    const split = SPLIT_SEEDS[name] ?? [];
+    for (const seed of TOP_SEEDS) expect(together(layout(fixture, seed).frames, 2 * GAP + 2) === 1, `seed ${seed}`).toBe(!split.includes(seed));
+  });
 });
