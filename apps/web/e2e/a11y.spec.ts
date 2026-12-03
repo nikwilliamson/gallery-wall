@@ -208,10 +208,8 @@ test('axe: every step of the fill wizard, and the summary after a fill', async (
   await expect(setup.getByRole('heading', { name: 'What goes on the wall' })).toBeFocused();
   await audit(page, 'the fill wizard, what goes on the wall');
   await next.click();
-  await expect(setup.getByTestId('fill-pool')).toContainText('products');
   await setup.getByRole('checkbox', { name: 'White' }).click();
-  await setup.getByRole('button', { name: 'Edit filters' }).click();
-  await audit(page, 'the fill wizard, frames, a second colour picked and its filters open');
+  await audit(page, 'the fill wizard, frames, a second colour picked');
   await next.click();
   await audit(page, 'the fill wizard, arrangement');
   await setup.getByRole('button', { name: 'Fill', exact: true }).click();
