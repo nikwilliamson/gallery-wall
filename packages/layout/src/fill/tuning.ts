@@ -74,3 +74,44 @@ export const SALON_MAX_FRAMES = 48;
 export const SALON_ROUNDS = 4;
 /** Rounds of closing pockets after arranging: more rounds pack tighter, slower. */
 export const SALON_CLOSE_ROUNDS = 2;
+/** What a point of `gridness` costs a candidate under each looser look: higher leads the pool with less regular hangs, at some cost in coverage. */
+export const LOOK_GRID_WEIGHT = { mixed: 6, organic: 10 } as const;
+/** Candidates generated per request under the looser looks: more finds better fills, slower. */
+export const LOOSE_CANDIDATES = 32;
+/** Step between the widths and heights a section, tier or block may take (1"): lower closes more walls exactly, slower. */
+export const LOOSE_STEP = 16;
+/** Widest a section of an organic panel may be (88"): higher lets tier lines run further before they break. */
+export const LOOSE_SECTION_MAX = 1408;
+/** Tallest tier of an organic section (64") and widest block of a tier (48"): higher allows larger groups, slower. */
+export const LOOSE_TIER_MAX = 1024;
+export const LOOSE_BLOCK_MAX = 768;
+/** Narrowest a block may be as a share of its tier's height: higher drops tall thin columns of small frames. */
+export const LOOSE_BLOCK_ASPECT = 0.45;
+/** What organic aims a section's width, a tier's height and a block's width at, per size preference: larger gives bigger groups and frames. */
+export const LOOSE_TARGETS = {
+  smaller: { section: 640, tier: 352, block: 240 },
+  medium: { section: 800, tier: 480, block: 336 },
+  larger: { section: 960, tier: 640, block: 448 },
+} as const;
+/** How much a pick the same as the last one counts, and one the same as the one before that (or as one in the row below): lower repeats less, closes fewer lengths the preferred way. */
+export const LOOSE_REPEAT = 0.08;
+export const LOOSE_REPEAT_NEAR = 0.4;
+/** Share of slots that take a stack when a single frame would also close them, per look: higher breaks row lines more often. */
+export const LOOSE_STACK_SHARE = { mixed: 0.3, organic: 0.45 } as const;
+/** Share of organic blocks one frame can fill that take that frame, and how much such a block's width is favoured: higher gives more large anchors. */
+export const LOOSE_ANCHOR_SHARE = 0.6;
+export const LOOSE_ANCHOR_PULL = 2;
+/** Most a gap may stretch to close a cut under each looser look: higher lets larger frames close more lengths, with gaps less even. */
+export const LOOSE_STRETCH = { mixed: 6, organic: 10 } as const;
+/** How much narrower than its column a frame in a column one frame wide may be (3/4", centred): higher gives such columns more sizes, with edges less even. */
+export const LOOSE_RAGGED = 12;
+/** A panel side or a block width under this (18") is thin: two frames across it would both be small, so one is preferred. Higher gives more single rows and columns, with more wall left beside them. */
+export const LOOSE_THIN = 288;
+/** Share of thin blocks wide enough for two frames that are tiled as a column of single frames all the same: higher gives fewer pairs of small frames. */
+export const LOOSE_COLUMN_SHARE = 0.6;
+/** Long side under which a size is left out of the looser looks, per size preference (8" and 10"): higher gives fewer, larger frames and leaves more corners bare. */
+export const LOOSE_SMALLEST = { smaller: 0, medium: 120, larger: 136 } as const;
+/** Lengths this close (1/2") read as the same when the looser looks avoid repeats: higher treats more sizes as one. */
+export const LOOSE_ALIKE = 8;
+/** Share of a panel's area its frames must cover without the smallest sizes; under it the panel is tiled again with them: higher brings small frames back more often. */
+export const LOOSE_BARE = 0.35;

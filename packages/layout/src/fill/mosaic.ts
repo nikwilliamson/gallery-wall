@@ -36,7 +36,7 @@ import type { Obstacle, Placement } from '../types';
 import { closable, closeStack, layoutStack, sideOptions } from './bands';
 import { choosePanels } from './panels';
 import type { FillCandidate } from './pool';
-import { fillScore, measureFill, type FillBox } from './score';
+import { fillScore, lookScore, measureFill, type FillBox } from './score';
 import {
   FILL_GENERATOR_SEED,
   MOSAIC_CANDIDATES,
@@ -68,13 +68,13 @@ interface Group {
   readonly frames: readonly FillFrame[];
 }
 
-interface Band {
+export interface Band {
   readonly y: number;
   readonly h: number;
   readonly forced: readonly FillFrame[];
 }
 
-interface Cell {
+export interface Cell {
   x: number;
   y: number;
   readonly w: number;
@@ -87,14 +87,14 @@ interface Cell {
 }
 
 /** One band's cells in one panel. */
-interface Row {
+export interface Row {
   readonly panel: number;
   readonly band: Band;
   cells: Cell[];
 }
 
 /** What every candidate of one space shares. */
-interface Setup {
+export interface Setup {
   readonly req: FillRequest;
   readonly space: FillSpace;
   readonly frames: readonly FillFrame[];
@@ -117,14 +117,14 @@ interface Setup {
   readonly pieces: readonly Box[];
   readonly capacity: number;
   readonly menu: ReadonlyMap<string, MenuSize>;
-  readonly memo: Map<string, Uint8Array | readonly number[] | boolean>;
+  readonly memo: Map<string, Uint8Array | Uint16Array | readonly number[] | boolean>;
 }
 
 const sum = (vs: readonly number[]): number => vs.reduce((s, v) => s + v, 0);
 const area = (b: { readonly w: number; readonly h: number }): number => b.w * b.h;
 
 /** Lengths stacked from 0 on the grid, each start at least `gap` after the previous end. */
-function chain(lengths: readonly number[], gap: number, q: number): { readonly at: number[]; readonly total: number } {
+export function chain(lengths: readonly number[], gap: number, q: number): { readonly at: number[]; readonly total: number } {
   const at: number[] = [];
   for (let k = 0; k < lengths.length; k++) at.push(k === 0 ? 0 : ceilQ(at[k - 1]! + lengths[k - 1]! + gap, q));
   return { at, total: lengths.length === 0 ? 0 : at[at.length - 1]! + lengths[lengths.length - 1]! };
@@ -140,7 +140,7 @@ function bandOf(longSide: number): 'small' | 'medium' | 'large' {
 }
 
 /** The option with the highest weight × (0.5 + rng), the first of equals. */
-function pickBy(options: readonly number[], weight: (v: number) => number, rng: Rng): number {
+export function pickBy(options: readonly number[], weight: (v: number) => number, rng: Rng): number {
   let best = options[0]!;
   let bestW = -1;
   for (const v of options) {
@@ -171,7 +171,7 @@ function both(a: Uint8Array, b: Uint8Array): Uint8Array {
   return out;
 }
 
-function memo<T extends Uint8Array | readonly number[] | boolean>(s: Setup, key: string, make: () => T): T {
+export function memo<T extends Uint8Array | Uint16Array | readonly number[] | boolean>(s: Setup, key: string, make: () => T): T {
   const hit = s.memo.get(key);
   if (hit !== undefined) return hit as T;
   const v = make();
@@ -183,14 +183,14 @@ function memo<T extends Uint8Array | readonly number[] | boolean>(s: Setup, key:
  * Widths of the slots that close a band `h` tall: one cell that tall, or a stack of one width. None
  * narrower than MOSAIC_SLOT_ASPECT of the band, so a row never ends in a thin column of tiny frames.
  */
-const slotWidths = (s: Setup, h: number): readonly number[] =>
+export const slotWidths = (s: Setup, h: number): readonly number[] =>
   memo(s, `w${h}`, () => s.widths.filter((w) => w >= MOSAIC_SLOT_ASPECT * h && closable(stackOptions(s, w, h), s.gap, h, STRETCH_MAX)[h] === 1));
 
 /**
  * The heights of the cells a slot `sw` wide and `sh` tall may hold: a single cell `sh` tall, or stacked cells none
  * narrower or flatter than MOSAIC_SLOT_ASPECT (a thin cell in a stack reads as a sliver).
  */
-const stackOptions = (s: Setup, sw: number, sh: number): readonly number[] =>
+export const stackOptions = (s: Setup, sw: number, sh: number): readonly number[] =>
   memo(s, `o${sw}:${sh}`, () =>
     sideOptions(s.sizes, sw).filter((v) => v === sh || Math.min(v, sw) >= MOSAIC_SLOT_ASPECT * Math.max(v, sw)),
   );
@@ -218,10 +218,10 @@ function forcedClosable(s: Setup, frames: readonly FillFrame[], h: number, maxW:
   return out;
 }
 
-const preference = (s: Setup, longSide: number): number => PREFERENCE_WEIGHTS[s.req.options.sizePreference][bandOf(longSide)];
+export const preference = (s: Setup, longSide: number): number => PREFERENCE_WEIGHTS[s.req.options.sizePreference][bandOf(longSide)];
 
 /** The panel's span on the grid. */
-function spanOf(q: number, p: Box): { readonly xlo: number; readonly maxW: number; readonly ylo: number; readonly yhi: number } {
+export function spanOf(q: number, p: Box): { readonly xlo: number; readonly maxW: number; readonly ylo: number; readonly yhi: number } {
   const xlo = ceilQ(p.x, q);
   const ylo = ceilQ(p.y, q);
   return { xlo, maxW: floorQ(right(p), q) - xlo, ylo, yhi: floorQ(top(p), q) };
@@ -255,16 +255,8 @@ function assignFrames(panels: readonly Box[], frames: readonly FillFrame[], gap:
   return groups;
 }
 
-function setup(space: FillSpace, frames: readonly FillFrame[], req: FillRequest, obstacles: readonly Obstacle[]): Setup | { readonly unplaced: string } {
-  const gap = req.options.gap;
-  const q = req.options.quantum ?? 2;
-  // Outside 'smaller', no frame with a long side under 6": rows of them read as a ruler.
-  const smaller = req.options.sizePreference === 'smaller';
-  const roomy = req.menu.filter((m) => Math.max(m.w, m.h) >= MOSAIC_TINY_BELOW);
-  // (Unless no such size fits the space at all: then the small ones are all it can take.)
-  const room = roomOf(space.rect, keepOuts(obstacles));
-  const fitsRoom = (m: MenuSize): boolean => holds(room, m) || (m.turnable && holds(room, { w: m.h, h: m.w }));
-  const sizes = smaller || !roomy.some(fitsRoom) ? req.menu : roomy;
+/** How `sizes` may hang: every way up, the widths and heights that gives, and the heights a menu band may be. */
+function hangings(sizes: readonly MenuSize[], smaller: boolean): Pick<Setup, 'sizes' | 'orient' | 'widths' | 'heights' | 'bandHeights'> {
   const orient = new Map<string, MenuSize>();
   for (const m of sizes) {
     if (!orient.has(`${m.w}x${m.h}`)) orient.set(`${m.w}x${m.h}`, m);
@@ -274,7 +266,27 @@ function setup(space: FillSpace, frames: readonly FillFrame[], req: FillRequest,
   const widths = [...new Set(ways.map(([w]) => w))].sort((a, b) => a - b);
   const heights = [...new Set(ways.map(([, h]) => h))].sort((a, b) => a - b);
   const bandable = heights.filter((h) => ways.some(([w, v]) => v === h && Math.max(w, v) >= MOSAIC_TINY_BELOW));
-  const bandHeights = smaller && bandable.length > 0 ? bandable : heights;
+  return { sizes, orient, widths, heights, bandHeights: smaller && bandable.length > 0 ? bandable : heights };
+}
+
+/** `s` drawing only on the sizes `keep` allows, with a memo of its own (same panels); `s` itself when that drops none of its sizes, or all. */
+export function narrowed(s: Setup, keep: (m: MenuSize) => boolean): Setup {
+  const sizes = s.sizes.filter(keep);
+  if (sizes.length === 0 || sizes.length === s.sizes.length) return s;
+  return { ...s, ...hangings(sizes, s.req.options.sizePreference === 'smaller'), memo: new Map() };
+}
+
+export function setup(space: FillSpace, frames: readonly FillFrame[], req: FillRequest, obstacles: readonly Obstacle[]): Setup | { readonly unplaced: string } {
+  const gap = req.options.gap;
+  const q = req.options.quantum ?? 2;
+  // Outside 'smaller', no frame with a long side under 6": rows of them read as a ruler.
+  const smaller = req.options.sizePreference === 'smaller';
+  const roomy = req.menu.filter((m) => Math.max(m.w, m.h) >= MOSAIC_TINY_BELOW);
+  // (Unless no such size fits the space at all: then the small ones are all it can take.)
+  const room = roomOf(space.rect, keepOuts(obstacles));
+  const fitsRoom = (m: MenuSize): boolean => holds(room, m) || (m.turnable && holds(room, { w: m.h, h: m.w }));
+  const sizes = smaller || !roomy.some(fitsRoom) ? req.menu : roomy;
+  const { orient, widths, heights, bandHeights } = hangings(sizes, smaller);
   const smallest = Math.min(...sizes.map((m) => m.w));
 
   // The largest panel needs room for the smallest size and a gap either side. Every other panel needs
@@ -475,7 +487,7 @@ function extend(s: Setup, main: readonly Band[], rng: Rng): Band[] {
 }
 
 /** Where an outline `w` wide starts in its panel: against a kept piece the panel meets, else centred. */
-function startFor(s: Setup, p: Box, w: number): number {
+export function startFor(s: Setup, p: Box, w: number): number {
   const { xlo, maxW } = spanOf(s.q, p);
   const slack = maxW - w;
   const beside = (k: Box): boolean => k.y < top(p) && top(k) > p.y;
@@ -804,7 +816,7 @@ function finish(s: Setup, untrimmed: readonly Row[], caps: Caps): FillCandidate 
     costCents,
     unpriced: adds.filter((c) => c.size!.priceCents === null).length,
     terms,
-    score: fillScore(terms, 'mosaic'),
+    score: fillScore(terms, 'mosaic') + lookScore(s.req.options.look, terms, frames, s.gap),
     limitedBy,
     bands: [...s.frames.map((f) => bandOf.get(owned.get(f.id)!)!), ...adds.map((c) => bandOf.get(c)!)],
   };

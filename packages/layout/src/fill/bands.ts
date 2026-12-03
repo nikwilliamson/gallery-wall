@@ -50,6 +50,9 @@ export function reachable(lengths: readonly number[], gap: number, limit: number
   return Uint8Array.from(cellTable(cellsOf(lengths), gap, limit), (n) => (n > 0 ? 1 : 0));
 }
 
+/** `closeStack`'s table for `lengths`, good for every target up to `limit`: pass it when the same lengths close many targets. */
+export const stackTable = (lengths: readonly number[], gap: number, limit: number): Uint16Array => cellTable(cellsOf(lengths), gap, limit);
+
 /** Whether a stack measuring L with at most `n` cells closes to `target`. */
 const closes = (L: number, n: number, target: number, stretchMax: number): boolean =>
   n > 0 && (L === target || (n >= 2 && target - L <= stretchMax * (n - 1)));
@@ -65,7 +68,8 @@ export interface Stack {
  * target − length <= stretchMax × (cells − 1); a single cell only when it measures `target` exactly.
  * The longest such length is chosen (least stretch). The cells are picked from the start: at each
  * step `pick` is given the cells (ascending) that still leave a stack able to close, and returns one
- * of them. Null when nothing closes.
+ * of them. Null when nothing closes. `table`: `stackTable` of the same lengths and gap, reaching `target` or further.
+ * `skip`: pass over that many of the longest closing lengths (more stretch, other cells).
  */
 export function closeStack(
   lengths: readonly number[],
@@ -73,12 +77,17 @@ export function closeStack(
   target: number,
   stretchMax: number,
   pick: (options: readonly number[]) => number,
+  table?: Uint16Array,
+  skip = 0,
 ): Stack | null {
   const cells = cellsOf(lengths);
-  const t = cellTable(cells, gap, target);
+  const t = table ?? cellTable(cells, gap, target);
   let L = target;
-  while (L > 0 && !closes(L, t[L]!, target, stretchMax)) L--;
-  if (L <= 0) return null;
+  for (let left = skip; ; left--, L--) {
+    while (L > 0 && !closes(L, t[L]!, target, stretchMax)) L--;
+    if (L <= 0) return null;
+    if (left === 0) break;
+  }
   // The fewest cells that still close: the stretch per gap is at most stretchMax.
   let need = L === target ? 1 : Math.ceil((target - L) / stretchMax) + 1;
   const out: number[] = [];

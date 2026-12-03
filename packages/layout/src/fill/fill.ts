@@ -23,6 +23,7 @@ import { separation, top } from '../salon/box';
 import { variantIndex } from '../salon/layout';
 import type { Obstacle, Placement } from '../types';
 import { validatePlacements } from '../validate';
+import { looseLayouts } from './loose';
 import { mosaicLayouts, mosaicPool, type CapNote, type Caps, type MosaicLayouts } from './mosaic';
 import { rankPool, type FillCandidate } from './pool';
 import { assignSpaces, checkFillRequest } from './request';
@@ -105,6 +106,7 @@ export function fill(req: FillRequest): FillResult {
   if (req.options.style === 'salon') throw new Error('Dense salon is not built yet');
 
   const { gap, budgetCents, maxAdditions, floorY } = req.options;
+  const look = req.options.look ?? 'grid';
   const runs: SpaceRun[] = [];
   const cut: FillSpace[] = [];
   for (const [i, whole] of req.spaces.entries()) {
@@ -126,7 +128,7 @@ export function fill(req: FillRequest): FillResult {
       runs.push({ space, frames, pinned, capacity, layouts: null });
       continue;
     }
-    const made = mosaicLayouts(space, frames, req, obstacles);
+    const made = look === 'grid' ? mosaicLayouts(space, frames, req, obstacles) : looseLayouts(space, frames, req, obstacles, look);
     if ('unplaced' in made) return { ok: false, reason: 'no-room-for-frame', spaceId: space.id, frameId: made.unplaced };
     if (made.rows.length === 0 && frames.length > 0) return { ok: false, reason: 'no-room-for-frame', spaceId: space.id, frameId: frames[0]!.id };
     runs.push({ space, frames, pinned, capacity, layouts: made.rows.length > 0 ? made : null });
