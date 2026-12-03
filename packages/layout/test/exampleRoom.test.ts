@@ -2,7 +2,11 @@
  * The example-room harness (docs/superpowers/plans/2026-12-02-salon-arrange-quality.md, Task 1): the
  * default room, its two layout areas and the locked TV, Salon, four mixes per frame count (the fixed one and
  * three random ones), every layout of each area's pool measured (metrics.ts). Later tasks tighten the bounds
- * below as the engine improves; these are the numbers on the engine after Task 8 (a banded cluster on a switch slides
+ * below as the engine improves; these are the numbers on the engine after Task 9 (Salon values a region by whether the
+ * frames fit it, which changes no plan here; beside or around a staying piece a layout with a frame under the piece is
+ * offered only when the pool has no other, which shrinks the 18-frame mix 1 pool right of the door from 7 to 3). After
+ * Task 8 the table read as below except, at 18 frames, below 40" 2.08, none below 40" 0.14, TV within 1" 0.38. Task 8:
+ * (a banded cluster on a switch slides
  * up or down, or sideways when neither is clear, and may overflow its region by 4"; one that only clears the switch
  * sideways lifts up to 3" clear of the low line; the largest frame's band goes as near the middle as the widths allow;
  * beside a staying piece a capped shape, columns no taller than the keep-out under one or two rows, and columns that may
@@ -44,14 +48,14 @@
  * Part 1 "Centre" of the plan (it counts the TV); the with-TV numbers are printed as well, and no assertion uses them:
  *
  *   frames                                   12       18       24
- *   mean frames centred below 40"           0.62     2.08     5.16
- *   layouts with none below 40"             0.71     0.14     0.01
+ *   mean frames centred below 40"           0.62     1.80     5.16
+ *   layouts with none below 40"             0.71     0.19     0.01
  *   layouts with an accidental bottom run   0.06     0.10     0.04    (0.104 at 18)
  *   mean frames cut off from their cluster  0.02     0.39     0.63    (max 1 / 3 / 5)
  *   lowest bottom, fixed mix                17"      13"      11"
- *   structure at seed 0                     0.53     0.35     0.28
+ *   structure at seed 0                     0.46     0.35     0.28
  *   banded share of the pool   doors / TV   0.18/0.63  0/0.24   0/0.33
- *   centre of frames within 1" doors / TV   0.59/0.66   0.59/0.38 0.61/0.10
+ *   centre of frames within 1" doors / TV   0.59/0.66   0.59/0.24 0.61/0.10
  *   centre of frames within 3" doors / TV   0.76/0.70   0.85/0.71 0.67/0.50
  *   (with the TV counted, reported only)
  *   centre within 1"           doors / TV   0.59/0.03   0.59/0.04 0.61/0
@@ -65,7 +69,11 @@
  *   18 frames  doors 2,177-2,711   TV 2,608-3,244
  *   24 frames  doors 2,487-3,405   TV 3,004-3,852   (the fixed 24-frame mix needs more than the clear wall in both areas)
  *
- * One 24-frame random mix (index 3) cannot be arranged by the app at all today (the TV area is blocked), so it is
+ * 24 frames exceed the room's eye-level wall: the fixed mix needs 7,257 sq in against 6,776 of clear wall at or above
+ * 34", so its 24-frame targets are not reachable here by any split or plan (accepted in Task 9; do not chase them).
+ *
+ * One 24-frame random mix (index 3) cannot be arranged by the app at all today (the TV area is blocked; it needs 106% of
+ * the room's eye-level wall, 7,179 of 6,776 sq in), so it is
  * left out of the 24-frame numbers; `UNARRANGEABLE` below may shrink, never grow. No bound was exceeded, so none was
  * raised. A test asserts that mix still fails, so a mix that starts to arrange must be taken off the list on purpose.
  */
@@ -343,7 +351,8 @@ describe('example room: metric definitions', () => {
 /**
  * Mixes the app itself cannot arrange today (all-or-nothing: the person gets a failure message), by
  * frame count and index in `EXAMPLE_MIXES`. They are left out of the numbers. A task may shrink this list
- * (arranging more mixes); it must never grow.
+ * (arranging more mixes); it must never grow. 24 frames, mix 3 (three 24x30s, six 16x20s, six 11x14s and smaller): its
+ * frames need 7,179 sq in, 106% of the room's 6,776 sq in of eye-level wall, and the TV area's share has no layout.
  */
 const UNARRANGEABLE: Record<12 | 18 | 24, readonly number[]> = { 12: [], 18: [], 24: [3] };
 
@@ -419,14 +428,16 @@ describe.each([12, 18, 24] as const)('example room, %i frames', (n) => {
     // Task 5: the focal frame and gravity. The brief's target is a mean of at most 1.5 frames centred below 40" at 18
     // frames; this is the bound measured after Task 5 (2.29, rounded up to 2.5; it was 3.40). Task 7 measured 2.09 (1.99
     // after Task 6): at 18 frames right of the door the pools are greedy layouts and blocks too tall to centre beside the
-    // TV, which the beside levels do not lift; Task 9 (fit) owns the rest.
-    if (n === 18) expect(s.meanCentreBelow40).toBeLessThanOrEqual(2.5);
+    // TV, which the beside levels do not lift; Task 9 (fit) owns the rest. Task 9 measured 1.80 (layouts with frames
+    // under the TV are dropped from a pool that has others: mix 1 right of the door), asserted at 1.85.
+    if (n === 18) expect(s.meanCentreBelow40).toBeLessThanOrEqual(1.85);
     // Task 9: plan by fit. The brief's targets are no frame's bottom under 20" in any layout of the fixed 18-frame mix, and
     // a mean of at most 4 frames centred below 40" at 24 frames. Task 9 committed only Salon's region choice by fit, which
     // changes no plan on the example room; sharing pieces between areas by eye-level wall moved both numbers the wrong way
     // (lowest 10", 8.17 below 40" at 24: the fixed 24-frame mix needs 7,257 sq in against 6,776 of eye-level wall, so
     // whichever area gets more overflows, and between the doors it fails and repair moves three frames beside the TV).
-    // These are the values measured (13" and 5.16, rounded); Task 13 pins the targets, and the split is left open.
+    // These are the values measured (13" and 5.16, rounded). The 24-frame target is accepted as unreachable in this room
+    // (see the header); the split by eye-level wall stays out.
     if (n === 18) expect(s.lowestBottomFixed).toBeGreaterThanOrEqual(13 * IN);
     if (n === 24) expect(s.meanCentreBelow40).toBeLessThanOrEqual(5.2);
     // Task 4, then Task 5, then Task 7: the brief's target is no frame centred below 40" in 90% of wall layouts at 12
