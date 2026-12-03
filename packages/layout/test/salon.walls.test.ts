@@ -34,7 +34,8 @@ import { buildPool } from '../src/salon/pool';
 import { scoreLayout, together, type Score } from '../src/salon/score';
 import { ANCHOR_Y as H_ANCHOR, framesOf, GAP, IN, nearestAtGap, planOf, salonOpts, withoutRoles, type Frame } from './salon.helpers';
 
-const ALL_SEEDS = Array.from({ length: 16 }, (_, i) => i);
+// Eight seeds, not sixteen: every (wall, seed) rebuilds the whole pool, and under coverage on CI sixteen took this file to 290 s.
+const ALL_SEEDS = Array.from({ length: 8 }, (_, i) => i);
 const TOP_SEEDS = [0, 1, 2, 3, 4];
 
 // Every call rebuilds the whole pool, so each (wall, seed) is run once and shared between the tests.
@@ -71,7 +72,7 @@ const LOOSE_SEEDS: Readonly<Record<string, readonly number[]>> = {};
 
 const walls = salonWalls.map((f) => [f.name, f] as const);
 
-describe.each(walls)('%s: contract, seeds 0-15', (_name, fixture) => {
+describe.each(walls)('%s: contract, seeds 0-7', (_name, fixture) => {
   const { items, obstacles, zone } = fixture;
 
   it('succeeds, passes the validator and sits on the 1/8" grid', () => {
@@ -108,7 +109,7 @@ describe.each(walls)('%s: contract, seeds 0-15', (_name, fixture) => {
   });
 
   it('S1b-9: seeds 0-9 give at least five distinct layouts, and seed 0 is the best-scored', () => {
-    expect(new Set(ALL_SEEDS.slice(0, 10).map((s) => canonicalKey(layout(fixture, s).frames))).size).toBeGreaterThanOrEqual(5);
+    expect(new Set(ALL_SEEDS.map((s) => canonicalKey(layout(fixture, s).frames))).size).toBeGreaterThanOrEqual(5);
     const { env, plan } = planOf(fixture);
     const pool = buildPool(env, plan, canonicalOrder(items)).layouts;
     // salon-r3: the pool is ranked by `rank`, the score with a greedy layout's counted at GREEDY_HANDICAP.

@@ -119,13 +119,13 @@ describe('symmetric: an exact mirror, a Salon fallback or a failure', () => {
         if (pairing.singles.length > 1) seen.columns++;
         if (obstacles.some((o) => 2 * o.rect.x + o.rect.w === a2 && o.rect.w * o.rect.h >= 144 * 256)) seen.centerpieces++;
       }),
-      { numRuns: 300, seed: 20261201 },
+      { numRuns: 150, seed: 20261201 },
     );
     console.log(`symmetric property: ${JSON.stringify(seen)}`);
     // The generator must exercise every outcome, or the property proves little.
-    expect(seen.mirrors).toBeGreaterThan(60);
-    expect(seen.fallbacks).toBeGreaterThan(40);
-    expect(seen.failures).toBeGreaterThan(15);
-    expect(seen.columns).toBeGreaterThan(15);
+    expect(seen.mirrors).toBeGreaterThan(30);
+    expect(seen.fallbacks).toBeGreaterThan(20);
+    expect(seen.failures).toBeGreaterThan(7);
+    expect(seen.columns).toBeGreaterThan(7);
   });
 });

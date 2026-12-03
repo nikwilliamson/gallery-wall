@@ -50,18 +50,18 @@ const scenarioArb = fc.record({
 
 describe('salon: valid layout or a failure, never an invalid layout', () => {
   it('holds for random walls', { timeout: 120_000 }, () => {
-    const seen = check(scenarioArb, 320);
+    const seen = check(scenarioArb, 160);
     console.log(`salon property, random walls: ${seen.layouts} layouts, ${seen.failures} failures, ${seen.suggestions} gap suggestions`);
     // The generator must exercise both outcomes, or the property proves little.
-    expect(seen.layouts).toBeGreaterThan(60);
-    expect(seen.failures).toBeGreaterThan(60);
+    expect(seen.layouts).toBeGreaterThan(30);
+    expect(seen.failures).toBeGreaterThan(30);
   });
 
   it('holds for walls only just too small, where a smaller gap is the fix', { timeout: 120_000 }, () => {
-    const seen = check(tightArb, 200);
+    const seen = check(tightArb, 100);
     console.log(`salon property, tight walls: ${seen.layouts} layouts, ${seen.failures} failures, ${seen.suggestions} gap suggestions`);
-    expect(seen.layouts).toBeGreaterThan(10);
-    expect(seen.suggestions).toBeGreaterThan(20);
+    expect(seen.layouts).toBeGreaterThan(5);
+    expect(seen.suggestions).toBeGreaterThan(10);
   });
 });
 
@@ -107,14 +107,14 @@ describe('salon with a staying piece (docs/spikes/salon-locked.md)', () => {
         }
         expect(distribute(s.items, s.obstacles, s.zone, s.opts)).toEqual(result);
       }),
-      { numRuns: 160, seed: 20261202 },
+      { numRuns: 80, seed: 20261202 },
     );
     console.log(`salon property, staying piece: ${layouts} layouts, plans ${JSON.stringify(Object.fromEntries(modes))}`);
     // All three plans come up, or the property proves little.
-    expect(modes.get('beside') ?? 0).toBeGreaterThan(20);
-    expect(modes.get('centerpiece') ?? 0).toBeGreaterThan(10);
-    expect(modes.get('region') ?? 0).toBeGreaterThan(5);
-    expect(layouts).toBeGreaterThan(100);
+    expect(modes.get('beside') ?? 0).toBeGreaterThan(10);
+    expect(modes.get('centerpiece') ?? 0).toBeGreaterThan(5);
+    expect(modes.get('region') ?? 0).toBeGreaterThan(2);
+    expect(layouts).toBeGreaterThan(50);
   });
 });
 

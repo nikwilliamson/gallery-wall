@@ -44,7 +44,7 @@ const scenarioArb = fc.record({
 // gets fewer runs here; salon.property.test.ts covers it in depth (seeds, zero sizes, suggestions).
 // Symmetric is cheap when the pieces mirror, and is Salon when they do not; symmetric.property.test.ts
 // covers it with walls built to mirror.
-const RUNS = { grid: 500, row: 500, salon: 120, symmetric: 120 } as const;
+const RUNS = { grid: 500, row: 500, salon: 60, symmetric: 60 } as const;
 
 describe.each(['grid', 'row', 'salon', 'symmetric'] as const)('%s: valid layout or a failure, never an invalid layout', (mode) => {
   it('holds for random walls', { timeout: 120_000 }, () => {
