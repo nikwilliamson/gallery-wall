@@ -20,7 +20,7 @@ import {
   STRETCH_MAX,
   TARGET_COVERAGE,
 } from './tuning';
-import type { FillLook, FillStyle, MenuSize, SizePreference } from './types';
+import type { FillLook, FillStyle, MenuSize, SizeBand, SizePreference } from './types';
 import type { Rect } from '@salon/geometry';
 
 export interface FillBox extends Box {
@@ -137,10 +137,39 @@ function gapEvenness(frames: readonly FillBox[], ctx: FillContext): number {
   return pairs === 0 ? 1 : even / pairs;
 }
 
-function band(longSide: number): 'small' | 'medium' | 'large' {
+/** The band of an outer long side by the thresholds: what a size that carries no band of its own falls in. */
+export function bandOfLongSide(longSide: number): SizeBand {
   if (longSide < SIZE_BAND_SMALL_BELOW) return 'small';
   if (longSide > SIZE_BAND_LARGE_ABOVE) return 'large';
   return 'medium';
+}
+
+const BANDS_BY_LONG_SIDE = new WeakMap<readonly MenuSize[], ReadonlyMap<number, SizeBand>>();
+
+/**
+ * The band each long side of `menu` counts in, for the builders that weigh a length rather than a size: the band most
+ * of the sizes with that long side carry (`MenuSize.band`), a tie going to the thresholds' band. Long sides whose sizes
+ * carry none are left out, and the map is empty when no size carries one, so the thresholds decide as before.
+ */
+export function menuBands(menu: readonly MenuSize[]): ReadonlyMap<number, SizeBand> {
+  const known = BANDS_BY_LONG_SIDE.get(menu);
+  if (known !== undefined) return known;
+  const votes = new Map<number, Map<SizeBand, number>>();
+  for (const m of menu) {
+    if (m.band === undefined) continue;
+    const long = Math.max(m.w, m.h);
+    const tally = votes.get(long) ?? new Map<SizeBand, number>();
+    tally.set(m.band, (tally.get(m.band) ?? 0) + 1);
+    votes.set(long, tally);
+  }
+  const out = new Map<number, SizeBand>();
+  for (const [long, tally] of votes) {
+    const most = Math.max(...tally.values());
+    const leaders = [...tally].filter(([, n]) => n === most).map(([b]) => b);
+    out.set(long, leaders.length === 1 ? leaders[0]! : bandOfLongSide(long));
+  }
+  BANDS_BY_LONG_SIDE.set(menu, out);
+  return out;
 }
 
 export function measureFill(frames: readonly FillBox[], ctx: FillContext): FillTerms {
@@ -154,7 +183,8 @@ export function measureFill(frames: readonly FillBox[], ctx: FillContext): FillT
   const added = frames.filter((f) => f.added);
   const addedArea = sum(added.map(area));
   const weights = PREFERENCE_WEIGHTS[ctx.preference];
-  const preference = addedArea > 0 ? sum(added.map((f) => area(f) * weights[band(Math.max(f.w, f.h))])) / addedArea : 1;
+  const bandOf = (f: FillBox): SizeBand => (f.sizeId === null ? undefined : ctx.menu.get(f.sizeId)?.band) ?? bandOfLongSide(Math.max(f.w, f.h));
+  const preference = addedArea > 0 ? sum(added.map((f) => area(f) * weights[bandOf(f)])) / addedArea : 1;
 
   const { budgetCents, costCents } = ctx;
   const cost = budgetCents === null ? 1 : budgetCents > 0 ? clamp01(1 - costCents / budgetCents) : costCents > 0 ? 0 : 1;

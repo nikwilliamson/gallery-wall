@@ -12,8 +12,8 @@ import {
   type CatalogEntry,
 } from './catalog';
 import { createEmptyDoc, createFrame } from './defaults';
-import { buildFillMenu, chooseFillFamily, FILL_FAMILY_MIN_SIZES, hashString } from './fillMenu';
-import { parseFrameCatalog, type CatalogFrame } from './frameCatalog';
+import { buildFillMenu, chooseFillFamily, classBand, FILL_FAMILY_MIN_SIZES, hashString } from './fillMenu';
+import { parseFrameCatalog, type CatalogFrame, type SizeClass } from './frameCatalog';
 import { productFrameItem } from './product';
 import { newDocId } from './ids';
 import type { FrameItem, WallDoc } from './types';
@@ -22,14 +22,14 @@ const csv = readFileSync(fileURLToPath(new URL('../../../../items/frameInventory
 const catalog = buildCatalog(parseFrameCatalog(csv));
 
 /** A listed row whose outside is `w` x `h` inches. */
-function listed(line: number, product: string, finish: string, w: number, h: number, price: number | null): CatalogFrame {
+function listed(line: number, product: string, finish: string, w: number, h: number, price: number | null, sizeClass: SizeClass | null = null): CatalogFrame {
   return {
     line,
     retailer: 'Shop',
     product,
     finish,
     sizeLabel: `${w}x${h}`,
-    sizeClass: null,
+    sizeClass,
     art: null,
     matText: '',
     matOpening: null,
@@ -83,6 +83,15 @@ describe('buildFillMenu', () => {
     expect([SIZE_BAND_SMALL_BELOW, SIZE_BAND_LARGE_ABOVE]).toEqual([CATALOG_SMALL_BELOW, CATALOG_LARGE_ABOVE]);
   });
 
+  it("gives a size the band its products' size class puts it in, the majority of lines winning; none when unclassed or tied", () => {
+    // 10 x 12 outside is small by its long side; two lines of three call it medium (md), one small (sm).
+    const rows = [listed(2, 'A', 'Black', 10, 12, 40, 'md'), listed(3, 'B', 'Black', 10, 12, 40, 'md'), listed(4, 'C', 'Black', 10, 12, 40, 'sm')];
+    expect(buildFillMenu(buildCatalog(rows).entries, 'black', false)[0]?.band).toBe('medium');
+    expect(buildFillMenu(buildCatalog(rows.slice(1)).entries, 'black', false)[0]).not.toHaveProperty('band');
+    expect(buildFillMenu(buildCatalog([listed(2, 'A', 'Black', 10, 12, 40)]).entries, 'black', false)[0]).not.toHaveProperty('band');
+    expect(buildFillMenu(buildCatalog([listed(2, 'A', 'Black', 10, 12, 40, 'xs')]).entries, 'black', false)[0]?.band).toBe('small');
+  });
+
   it('from the real catalogue: every size once, short side first, counted and priced by the rules, the same whatever the order of the entries', () => {
     for (const family of [...FINISH_FAMILIES, 'mixed'] as const) {
       const pool = family === 'mixed' ? catalog.entries : catalog.entries.filter((e) => e.family === family);
@@ -93,6 +102,7 @@ describe('buildFillMenu', () => {
         const priced = of.filter((e) => e.priceCents !== null);
         const own = priced.filter((e) => !e.sharedListing);
         const setters = own.length > 0 ? own : priced;
+        const band = classBand(of);
         expect(s).toEqual({
           id: `${s.w}x${s.h}`,
           w: s.w,
@@ -100,6 +110,7 @@ describe('buildFillMenu', () => {
           offers: new Set((priced.length > 0 ? priced : of).map((e) => e.lineKey)).size,
           priceCents: setters.length > 0 ? Math.min(...setters.map((e) => e.priceCents as number)) : null,
           turnable: s.w !== s.h,
+          ...(band === undefined ? {} : { band }),
         });
         expect(s.w).toBeLessThanOrEqual(s.h);
       }

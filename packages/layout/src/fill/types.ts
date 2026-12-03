@@ -8,6 +8,8 @@ import type { Obstacle, Placement } from '../types';
 
 export type FillStyle = 'mosaic' | 'salon';
 export type SizePreference = 'smaller' | 'medium' | 'larger';
+/** The bands a size preference weighs: by default a size's outer long side decides (SIZE_BAND_SMALL_BELOW, SIZE_BAND_LARGE_ABOVE). */
+export type SizeBand = 'small' | 'medium' | 'large';
 /**
  * How regular a fill looks. 'grid': rows that share lines across the wall, sizes repeating along them. 'mixed': rows
  * still run straight, but their heights differ and no column lines up from one row to the next. 'organic': no rows
@@ -25,6 +27,8 @@ export interface MenuSize {
   /** The cheapest product's price, or null when none is priced. */
   readonly priceCents: number | null;
   readonly turnable: boolean;
+  /** The band the size preference counts it in, when the caller knows better than its long side; absent, the long side decides. */
+  readonly band?: SizeBand;
 }
 
 export interface FillSpace {

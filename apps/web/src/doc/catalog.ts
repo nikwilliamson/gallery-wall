@@ -402,6 +402,9 @@ export function sizeBand(w: Sx, h: Sx): SizeBand {
   return long < SIZE_BAND_SMALL_BELOW ? 'small' : long > SIZE_BAND_LARGE_ABOVE ? 'large' : 'medium';
 }
 
+/** The band a size class puts a frame in: extra small and small are small. */
+export const SIZE_CLASS_BAND: Readonly<Record<SizeClass, SizeBand>> = { xs: 'small', sm: 'small', md: 'medium', lg: 'large' };
+
 // ── Filter ────────────────────────────────────────────────────────
 
 export type ShapeFilter = 'any' | 'square' | 'rectangular';

@@ -6,8 +6,8 @@
  * back into products. Pure TS: it reads only the entries it is given. Lengths are
  * sixteenths of an inch; prices are whole cents.
  */
-import type { MenuSize } from '@salon/layout';
-import { FINISH_FAMILIES, sizeKey, type CatalogEntry, type FinishFamily } from './catalog';
+import type { MenuSize, SizeBand } from '@salon/layout';
+import { FINISH_FAMILIES, SIZE_CLASS_BAND, sizeKey, type CatalogEntry, type FinishFamily } from './catalog';
 import { frameFamily } from './product';
 import type { WallDoc } from './types';
 
@@ -60,13 +60,43 @@ export function priceSetters(sameSize: readonly CatalogEntry[]): CatalogEntry[] 
 }
 
 /**
+ * The band the list's size classes put one outer size in (`SIZE_CLASS_BAND`: extra small and
+ * small are small): the band most of its product lines (`lineKey`) are classed in, each line
+ * counted once, in the band most of its entries are in. Undefined when none is classed, or
+ * when two bands tie, and then the engine goes by the long side.
+ */
+export function classBand(sameSize: readonly CatalogEntry[]): SizeBand | undefined {
+  const byLine = new Map<string, Map<SizeBand, number>>();
+  for (const e of sameSize) {
+    if (e.sizeClass === null) continue;
+    const band = SIZE_CLASS_BAND[e.sizeClass];
+    const tally = byLine.get(e.lineKey) ?? new Map<SizeBand, number>();
+    tally.set(band, (tally.get(band) ?? 0) + 1);
+    byLine.set(e.lineKey, tally);
+  }
+  const votes = new Map<SizeBand, number>();
+  for (const tally of byLine.values()) {
+    const band = leader(tally);
+    if (band !== undefined) votes.set(band, (votes.get(band) ?? 0) + 1);
+  }
+  return leader(votes);
+}
+
+/** The key with the most, or undefined when there is none or two share the most. */
+function leader<K>(tally: ReadonlyMap<K, number>): K | undefined {
+  const most = Math.max(...tally.values());
+  const leaders = [...tally].filter(([, n]) => n === most);
+  return leaders.length === 1 ? leaders[0]?.[0] : undefined;
+}
+
+/**
  * The menu of sizes for a fill in `family` (every family when `'mixed'`): one size per outer
  * size (`sizeKey`, short side first) the family's entries come in. `offers` is how many
  * product lines (`lineKey`) the match may choose from for it (among `choosable`: the priced
  * ones when any is), so one product in five finishes counts once; `priceCents` the cheapest
  * of `priceSetters` (an own listing before a cheaper shared one), or null when none is
  * priced, and then the size is left out when a budget is set (the engine cannot cost it). A
- * square size may not turn. By area, then id. Independent of the order of `entries`.
+ * square size may not turn. `band` is the list's size classes' (`classBand`), when they agree. By area, then id. Independent of the order of `entries`.
  */
 export function buildFillMenu(entries: readonly CatalogEntry[], family: FinishFamily | 'mixed', budgetSet: boolean): MenuSize[] {
   const bySize = new Map<string, CatalogEntry[]>();
@@ -83,7 +113,8 @@ export function buildFillMenu(entries: readonly CatalogEntry[], family: FinishFa
     const { w: a, h: b } = (sameSize[0] as CatalogEntry).item.rect;
     const [w, h] = a <= b ? [a, b] : [b, a];
     const offers = new Set(choosable(sameSize).map((e) => e.lineKey)).size;
-    menu.push({ id, w, h, offers, priceCents, turnable: w !== h });
+    const band = classBand(sameSize);
+    menu.push({ id, w, h, offers, priceCents, turnable: w !== h, ...(band === undefined ? {} : { band }) });
   }
   return menu.sort((p, q) => p.w * p.h - q.w * q.h || (p.id < q.id ? -1 : p.id > q.id ? 1 : 0));
 }

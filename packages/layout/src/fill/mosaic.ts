@@ -36,7 +36,7 @@ import type { Obstacle, Placement } from '../types';
 import { closable, closeStack, layoutStack, sideOptions } from './bands';
 import { choosePanels } from './panels';
 import type { FillCandidate } from './pool';
-import { fillScore, lookScore, measureFill, type FillBox } from './score';
+import { bandOfLongSide, fillScore, lookScore, measureFill, menuBands, type FillBox } from './score';
 import {
   FILL_GENERATOR_SEED,
   MOSAIC_CANDIDATES,
@@ -49,8 +49,6 @@ import {
   MOSAIC_TINY_BELOW,
   MOSAIC_UNDER_NARROWEST,
   PREFERENCE_WEIGHTS,
-  SIZE_BAND_LARGE_ABOVE,
-  SIZE_BAND_SMALL_BELOW,
   STRETCH_MAX,
 } from './tuning';
 import type { FillFrame, FillRequest, FillSpace, MenuSize } from './types';
@@ -133,12 +131,6 @@ export function chain(lengths: readonly number[], gap: number, q: number): { rea
 /** The most `lengths` can measure stacked on the grid, whatever their order. */
 const worst = (lengths: readonly number[], gap: number, q: number): number => sum(lengths) + Math.max(0, lengths.length - 1) * (gap + q - 1);
 
-function bandOf(longSide: number): 'small' | 'medium' | 'large' {
-  if (longSide < SIZE_BAND_SMALL_BELOW) return 'small';
-  if (longSide > SIZE_BAND_LARGE_ABOVE) return 'large';
-  return 'medium';
-}
-
 /** The option with the highest weight × (0.5 + rng), the first of equals. */
 export function pickBy(options: readonly number[], weight: (v: number) => number, rng: Rng): number {
   let best = options[0]!;
@@ -218,7 +210,9 @@ function forcedClosable(s: Setup, frames: readonly FillFrame[], h: number, maxW:
   return out;
 }
 
-export const preference = (s: Setup, longSide: number): number => PREFERENCE_WEIGHTS[s.req.options.sizePreference][bandOf(longSide)];
+/** How much the size preference likes a length: by the band the menu's sizes of that long side carry (`menuBands`), else by the thresholds. */
+export const preference = (s: Setup, longSide: number): number =>
+  PREFERENCE_WEIGHTS[s.req.options.sizePreference][menuBands(s.req.menu).get(longSide) ?? bandOfLongSide(longSide)];
 
 /** The panel's span on the grid. */
 export function spanOf(q: number, p: Box): { readonly xlo: number; readonly maxW: number; readonly ylo: number; readonly yhi: number } {
