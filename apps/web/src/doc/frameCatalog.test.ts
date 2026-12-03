@@ -123,6 +123,7 @@ describe('parseFrameCatalog', () => {
       product: 'Abel Black Picture Frame',
       finish: 'Black',
       sizeLabel: '5x7',
+      sizeClass: null,
       art: { w: 5, h: 7 },
       matText: '',
       matOpening: null,
@@ -133,6 +134,16 @@ describe('parseFrameCatalog', () => {
       url: 'https://example.com/a',
       notes: 'A note',
     });
+  });
+
+  it('reads the size class by its header wherever it stands, blank for an unknown value or with no such column', () => {
+    const header = HEADER.replace('Size (in),', 'Size (in),Size class,');
+    const rows = parseFrameCatalog(
+      [header, 'X,A,Black,5x7,xs,5,7,,,6,8,,$1,,u,', 'X,B,Black,24x36, LG ,24,36,,,26,38,,$2,,u,', 'X,C,Black,8x10,medium,8,10,,,9,11,,$3,,u,', 'X,D,Black,8x10,,8,10,,,9,11,,$4,,u,'].join('\r\n'),
+    );
+    expect(rows.map((r) => r.sizeClass)).toEqual(['xs', 'lg', null, null]);
+    expect(rows.map((r) => r.price)).toEqual([1, 2, 3, 4]);
+    expect(one('CB2,Abel,Black,5x7,5,7,,,6,8,,,,u,').sizeClass).toBeNull();
   });
 
   it('throws when a column is missing', () => {
@@ -236,7 +247,7 @@ describe('the retailer list', () => {
   const rows = parseFrameCatalog(csv);
 
   it('parses every row', () => {
-    expect(rows.length).toBe(636);
+    expect(rows.length).toBe(664);
     for (const row of rows) {
       expect(row.retailer, `line ${row.line}`).not.toBe('');
       expect(row.product, `line ${row.line}`).not.toBe('');
@@ -258,6 +269,6 @@ describe('the retailer list', () => {
       expect(item.rect.h, `line ${row.line}`).toBeGreaterThan(0);
       expect(openingFor(item.rect, item.frameWidth, item.mat), `line ${row.line}`).not.toBeNull();
     }
-    expect(drawnCount).toBe(601);
+    expect(drawnCount).toBe(629);
   });
 });

@@ -33,9 +33,9 @@ const catalog = buildCatalog(rows);
 
 describe('the catalogue', () => {
   it('gives every drawable row an entry with a unique id', () => {
-    expect(catalog.entries.length).toBe(745);
+    expect(catalog.entries.length).toBe(773);
     expect(catalog.undrawn.length).toBe(35);
-    expect(catalog.byId.size).toBe(745);
+    expect(catalog.byId.size).toBe(773);
     expect(catalog.products.length).toBe(206);
   });
 
@@ -56,9 +56,9 @@ describe('the catalogue', () => {
     expect(() => buildCatalog([row, { ...row, line: 99 }])).toThrow(`(lines ${row.line} and 99)`);
   });
 
-  it("today's file: 224 outer sizes either way up, 639 priced, 214 on sale", () => {
+  it("today's file: 224 outer sizes either way up, 667 priced, 214 on sale", () => {
     expect(new Set(catalog.entries.map((e) => sizeKey(e.item.rect.w, e.item.rect.h))).size).toBe(224);
-    expect(catalog.entries.filter((e) => e.priceCents !== null).length).toBe(639);
+    expect(catalog.entries.filter((e) => e.priceCents !== null).length).toBe(667);
     expect(applyFilter(catalog, { ...EMPTY_FILTER, onSale: true }).length).toBe(214);
   });
 
@@ -166,7 +166,7 @@ describe('finish families', () => {
   it("spreads today's file over the families", () => {
     const counts: Record<string, number> = {};
     for (const e of catalog.entries) counts[e.family] = (counts[e.family] ?? 0) + 1;
-    expect(counts).toEqual({ black: 183, white: 82, 'natural-wood': 84, 'dark-wood': 104, 'brass-gold': 137, 'silver-chrome': 48, colour: 26, other: 81 });
+    expect(counts).toEqual({ black: 186, white: 92, 'natural-wood': 99, 'dark-wood': 104, 'brass-gold': 137, 'silver-chrome': 48, colour: 26, other: 81 });
   });
 });
 
@@ -304,8 +304,13 @@ describe('the filter', () => {
     expect(squares.every((e) => e.item.rect.w === e.item.rect.h)).toBe(true);
     const rects = applyFilter(catalog, { ...EMPTY_FILTER, shape: 'rectangular' });
     expect(rects.length + squares.length).toBe(catalog.entries.length);
-    const large = applyFilter(catalog, { ...EMPTY_FILTER, sizeBands: ['large'] });
-    expect(large.every((e) => sizeBand(e.item.rect.w, e.item.rect.h) === 'large')).toBe(true);
+    // The size filter goes by the list's own class, and combines with the others as they do with each other.
+    const large = applyFilter(catalog, { ...EMPTY_FILTER, sizeClasses: ['lg'] });
+    expect(large.length).toBeGreaterThan(0);
+    expect(large.length).toBeLessThan(catalog.entries.length);
+    expect(large.every((e) => e.sizeClass === 'lg')).toBe(true);
+    const smallBlack = applyFilter(catalog, { ...EMPTY_FILTER, families: ['black'], sizeClasses: ['xs', 'sm'] });
+    expect(smallBlack).toEqual(black.filter((e) => e.sizeClass === 'xs' || e.sizeClass === 'sm'));
     expect(applyFilter(catalog, { ...EMPTY_FILTER, retailers: ['CB2'] }).every((e) => e.row.retailer === 'CB2')).toBe(true);
     const eight = applyFilter(catalog, { ...EMPTY_FILTER, artSize: '8x10' });
     expect(eight.length).toBeGreaterThan(0);
@@ -313,7 +318,7 @@ describe('the filter', () => {
   });
 
   it('groups matching entries into products and drops empty ones', () => {
-    const filter = { ...EMPTY_FILTER, families: ['black' as const], sizeBands: ['small' as const] };
+    const filter = { ...EMPTY_FILTER, families: ['black' as const], sizeClasses: ['sm' as const] };
     const products = filteredProducts(catalog, filter);
     const total = products.reduce((n, p) => n + p.entries.length, 0);
     expect(total).toBe(applyFilter(catalog, filter).length);
@@ -351,8 +356,8 @@ describe('the filter', () => {
         3,
       ),
     ).toBe('A, B and C, for 8 × 10 art, $20 to $80, on sale, square, matching "oak": 3 products');
-    expect(describeFilter({ ...EMPTY_FILTER, minPriceCents: 2000, families: ['natural-wood'], sizeBands: ['small', 'medium'] }, 2)).toBe(
-      'natural wood, small and medium, over $20: 2 products',
+    expect(describeFilter({ ...EMPTY_FILTER, minPriceCents: 2000, families: ['natural-wood'], sizeClasses: ['xs', 'md'] }, 2)).toBe(
+      'natural wood, extra small and medium, over $20: 2 products',
     );
   });
 });
@@ -416,7 +421,7 @@ describe('loading', () => {
   it('loads once', async () => {
     const a = await loadCatalog();
     expect(await loadCatalog()).toBe(a);
-    expect(a.entries.length).toBe(745);
+    expect(a.entries.length).toBe(773);
   });
 
   it('shares one attempt and tries again after a failure', async () => {

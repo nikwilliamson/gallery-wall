@@ -22,8 +22,9 @@
  * size, and the menu leaves out unpriced sizes under a budget (`buildFillMenu`).
  *
  * The person never gives a number of frames: the fill adds as many as fit (up to the wall's
- * own piece limit), and "Density" sets how far apart they hang (`fillGap`).
+ * own piece limit), and "Density" sets the least they hang apart (`fillGap`).
  */
+import { inches, sx } from '@salon/geometry';
 import { FILL_FLOOR_DEFAULT, type FillFrame, type FillLook, type FillRequest, type Obstacle, type SizePreference } from '@salon/layout';
 import { areaOf, itemsInArea } from './areas';
 import { applyFilter, type Catalog, type CatalogEntry, type CatalogFilter, type FinishFamily } from './catalog';
@@ -90,18 +91,14 @@ export const DEFAULT_FILL_ANSWERS: FillAnswers = {
 };
 
 /**
- * What each density makes of the wall's gap. The wall's gap is the closest two pieces may hang
- * without a "too close" warning, so Packed hangs at it and the others open it up; a fill is
- * never closer than 1". Airy stops at half as much again: on the example room a wider gap
- * (3 1/2" and up, from 2") leaves the strips above the doors bare, and a fill fills the wall.
+ * The least each density hangs frames apart: Airy 6", Balanced 4", Packed 2". These are floors of their own, not
+ * shares of the wall's gap; a wall (or area) whose own gap is wider than the floor hangs at its own.
  */
-export const FILL_DENSITY_GAP: Readonly<Record<FillDensity, number>> = { airy: 1.5, balanced: 1.25, packed: 1 };
-const FILL_GAP_LEAST = 16;
+export const FILL_DENSITY_GAP: Readonly<Record<FillDensity, Sx>> = { airy: inches(6), balanced: inches(4), packed: inches(2) };
 
-/** The gap a fill hangs at for a density, from the wall's gap, on the layout grid. */
+/** The gap a fill hangs at for a density: the density's floor, or the wall's own gap when that is wider (up to the layout grid). */
 export function fillGap(gap: Sx, density: FillDensity): Sx {
-  const scaled = Math.round((gap * FILL_DENSITY_GAP[density]) / LAYOUT_QUANTUM) * LAYOUT_QUANTUM;
-  return Math.max(scaled, FILL_GAP_LEAST) as Sx;
+  return sx(Math.max(FILL_DENSITY_GAP[density], Math.ceil(gap / LAYOUT_QUANTUM) * LAYOUT_QUANTUM));
 }
 
 /** What a fill does to the pieces on the wall now, each list back to front (`itemOrder`). */
@@ -185,7 +182,7 @@ function spacesOf(doc: WallDoc, scope: FillScope, gap: Sx): { spaces: { id: stri
 /**
  * The fill's request for `scope` under `answers`, drawing on the catalogue entries `filter`
  * leaves, or why no fill can run there. `gap` is the wall's gap between frames (an area fill
- * uses the area's own gap where it has one), which the density opens up (`fillGap`); `seed`
+ * uses the area's own gap where it has one), which the density's own least gap replaces unless it is narrower (`fillGap`); `seed`
  * picks among equally good fills.
  */
 export function buildFillRequest(

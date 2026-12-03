@@ -45,6 +45,7 @@ import {
   LOOSE_REPEAT_NEAR,
   LOOSE_SECTION_MAX,
   LOOSE_SMALLEST,
+  LOOSE_SMALLEST_GAPS,
   LOOSE_STACK_SHARE,
   LOOSE_STEP,
   LOOSE_STRETCH,
@@ -613,7 +614,7 @@ function tileOutline(r: Run, pi: number): Row[] {
 }
 
 /**
- * Panel `pi`'s rows. The run leaves out the menu's smallest sizes (LOOSE_SMALLEST), which otherwise fill every awkward
+ * Panel `pi`'s rows. The run leaves out the menu's smallest sizes (LOOSE_SMALLEST, LOOSE_SMALLEST_GAPS), which otherwise fill every awkward
  * corner; a panel that stays bare without them (a strip above a door only they fit) is tiled again with `all` of them.
  */
 function tilePanel(r: Run, pi: number, all: Setup): Row[] {
@@ -687,7 +688,8 @@ export function looseLayouts(space: FillSpace, frames: readonly FillFrame[], req
     panels: owned.length > 0 ? [...made.panels, boundsOfCells(owned)] : made.panels,
     capacity: roomOf(space.rect, keepOuts(obstacles)).capacity,
   };
-  const least = LOOSE_SMALLEST[req.options.sizePreference];
+  // A frame much smaller than the gap round it looks lost, so a wide gap leaves out more of the small sizes.
+  const least = Math.max(LOOSE_SMALLEST[req.options.sizePreference], LOOSE_SMALLEST_GAPS * gap);
   const s = narrowed(all, (m) => Math.max(m.w, m.h) >= least);
   const ownedRow: Row[] = owned.length > 0 ? [{ panel: tiled, band: { y: all.panels[tiled]!.y, h: all.panels[tiled]!.h, forced: frames }, cells: owned }] : [];
   const { maxW, ylo, yhi } = spanOf(s.q, space.rect);

@@ -6,7 +6,9 @@ import { buildFillMenu } from './fillMenu';
 
 /** The TypeScript for one menu, to paste into packages/layout/test/fillMenu.ts. */
 function asSource(name: string, menu: readonly MenuSize[]): string {
-  const rows = menu.map((m) => `  { id: '${m.id}', w: sx(${m.w}), h: sx(${m.h}), offers: ${m.offers}, priceCents: ${m.priceCents}, turnable: ${m.turnable} },`);
+  const rows = menu.map(
+    (m) => `  { id: '${m.id}', w: sx(${m.w}), h: sx(${m.h}), offers: ${m.offers}, priceCents: ${m.priceCents}, turnable: ${m.turnable}${m.band === undefined ? '' : `, band: '${m.band}'`} },`,
+  );
   return `export const ${name}: readonly MenuSize[] = [\n${rows.join('\n')}\n];`;
 }
 

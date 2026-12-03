@@ -56,6 +56,8 @@ export const MOSAIC_SPAN_EVERY = 3;
 export const MOSAIC_SLOT_ASPECT = 0.35;
 /** Shortest side of a mosaic panel other than the largest (8"): a strip this thin beside or above a door still takes a column or row of frames. Lower fills thinner strips, with more single columns. */
 export const MOSAIC_PANEL_MIN_SIDE = 128;
+/** Most slack either side of the smallest size a panel's shorter side must have (2"; the gap when that is less): higher makes wide-gap fills skip thinner strips. */
+export const MOSAIC_PANEL_SLACK = 32;
 /** Shortest the menu slots beside owned frames may be, as a share of their band (they hang from its top line): lower closes more bands beside owned frames, with more bare wall under the slots. */
 export const MOSAIC_SIDE_SHORTEST = 0.6;
 /** Narrowest the row of menu slots under a shorter owned frame may be, as a share of the frame's width: lower fills more such holes, with narrower rows. */
@@ -111,6 +113,8 @@ export const LOOSE_THIN = 288;
 export const LOOSE_COLUMN_SHARE = 0.6;
 /** Long side under which a size is left out of the looser looks, per size preference (8" and 10"): higher gives fewer, larger frames and leaves more corners bare. */
 export const LOOSE_SMALLEST = { smaller: 0, medium: 120, larger: 136 } as const;
+/** Long side, in gaps, under which a size is also left out of the looser looks (at a 6" gap, under 12"): higher keeps small frames out of wide-gap fills, and leaves more corners bare. */
+export const LOOSE_SMALLEST_GAPS = 2.5;
 /** Lengths this close (1/2") read as the same when the looser looks avoid repeats: higher treats more sizes as one. */
 export const LOOSE_ALIKE = 8;
 /** Share of a panel's area its frames must cover without the smallest sizes; under it the panel is tiled again with them: higher brings small frames back more often. */

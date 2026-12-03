@@ -1,6 +1,7 @@
 import { useEffect, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { Input } from '@/components/ui/input';
-import { FINISH_FAMILIES, FINISH_FAMILY_NAMES, type Catalog, type CatalogFilter, type ShapeFilter, type SizeBand } from '../../doc/catalog';
+import { FINISH_FAMILIES, FINISH_FAMILY_NAMES, SIZE_CLASS_NAMES, type Catalog, type CatalogFilter, type ShapeFilter } from '../../doc/catalog';
+import { SIZE_CLASSES, type SizeClass } from '../../doc/frameCatalog';
 import { priceLimitsCross } from '../../doc/productPicker';
 import { Segmented, SegmentedItem } from '../../ui/Segmented';
 import { CheckField } from '../inspector/fields';
@@ -8,11 +9,13 @@ import { SELECT_CLASS } from '../inspector/itemFields';
 import { FIELD_LABEL } from '../inspector/LengthField';
 import { useBrowse, useBrowseNow } from './browseState';
 
-const SIZE_BANDS: readonly { readonly band: SizeBand; readonly name: string; readonly title: string }[] = [
-  { band: 'small', name: 'Small', title: 'Under 14" on the long side' },
-  { band: 'medium', name: 'Medium', title: '14" to 24" on the long side' },
-  { band: 'large', name: 'Large', title: 'Over 24" on the long side' },
-];
+/** The list's size classes, by the art they take. */
+const SIZE_CLASS_HINTS: Readonly<Record<SizeClass, string>> = {
+  xs: 'For 4 × 6 and 5 × 7 art',
+  sm: 'For 8 × 10 art',
+  md: 'For 11 × 14 to 18 × 24 art',
+  lg: 'For 20 × 30 art and up',
+};
 
 const SHAPES: readonly { readonly shape: ShapeFilter; readonly name: string }[] = [
   { shape: 'any', name: 'Any shape' },
@@ -117,12 +120,13 @@ export function CatalogFilters({ catalog, idPrefix }: { catalog: Catalog; idPref
           type="multiple"
           aria-labelledby={id('size')}
           className="w-full"
-          value={[...filter.sizeBands]}
-          onValueChange={(value: string[]) => set({ sizeBands: SIZE_BANDS.map((s) => s.band).filter((band) => value.includes(band)) })}
+          value={[...filter.sizeClasses]}
+          onValueChange={(value: string[]) => set({ sizeClasses: SIZE_CLASSES.filter((c) => value.includes(c)) })}
         >
-          {SIZE_BANDS.map(({ band, name, title }) => (
-            <SegmentedItem key={band} value={band} title={title}>
-              {name}
+          {SIZE_CLASSES.map((c) => (
+            // Widths by their words, so "Extra small" is not squeezed to a quarter of the track.
+            <SegmentedItem key={c} value={c} title={SIZE_CLASS_HINTS[c]} className="px-2 group-[.w-full]/segmented:flex-auto">
+              {SIZE_CLASS_NAMES[c]}
             </SegmentedItem>
           ))}
         </Segmented>

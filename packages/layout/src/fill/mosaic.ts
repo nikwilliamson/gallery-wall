@@ -36,12 +36,13 @@ import type { Obstacle, Placement } from '../types';
 import { closable, closeStack, layoutStack, sideOptions } from './bands';
 import { choosePanels } from './panels';
 import type { FillCandidate } from './pool';
-import { fillScore, lookScore, measureFill, type FillBox } from './score';
+import { bandOfLongSide, fillScore, lookScore, measureFill, menuBands, type FillBox } from './score';
 import {
   FILL_GENERATOR_SEED,
   MOSAIC_CANDIDATES,
   MOSAIC_MAX_PANELS,
   MOSAIC_PANEL_MIN_SIDE,
+  MOSAIC_PANEL_SLACK,
   MOSAIC_SIDE_SHORTEST,
   MOSAIC_SLOT_ASPECT,
   MOSAIC_SPAN_EVERY,
@@ -49,8 +50,6 @@ import {
   MOSAIC_TINY_BELOW,
   MOSAIC_UNDER_NARROWEST,
   PREFERENCE_WEIGHTS,
-  SIZE_BAND_LARGE_ABOVE,
-  SIZE_BAND_SMALL_BELOW,
   STRETCH_MAX,
 } from './tuning';
 import type { FillFrame, FillRequest, FillSpace, MenuSize } from './types';
@@ -133,12 +132,6 @@ export function chain(lengths: readonly number[], gap: number, q: number): { rea
 /** The most `lengths` can measure stacked on the grid, whatever their order. */
 const worst = (lengths: readonly number[], gap: number, q: number): number => sum(lengths) + Math.max(0, lengths.length - 1) * (gap + q - 1);
 
-function bandOf(longSide: number): 'small' | 'medium' | 'large' {
-  if (longSide < SIZE_BAND_SMALL_BELOW) return 'small';
-  if (longSide > SIZE_BAND_LARGE_ABOVE) return 'large';
-  return 'medium';
-}
-
 /** The option with the highest weight × (0.5 + rng), the first of equals. */
 export function pickBy(options: readonly number[], weight: (v: number) => number, rng: Rng): number {
   let best = options[0]!;
@@ -218,7 +211,9 @@ function forcedClosable(s: Setup, frames: readonly FillFrame[], h: number, maxW:
   return out;
 }
 
-export const preference = (s: Setup, longSide: number): number => PREFERENCE_WEIGHTS[s.req.options.sizePreference][bandOf(longSide)];
+/** How much the size preference likes a length: by the band the menu's sizes of that long side carry (`menuBands`), else by the thresholds. */
+export const preference = (s: Setup, longSide: number): number =>
+  PREFERENCE_WEIGHTS[s.req.options.sizePreference][menuBands(s.req.menu).get(longSide) ?? bandOfLongSide(longSide)];
 
 /** The panel's span on the grid. */
 export function spanOf(q: number, p: Box): { readonly xlo: number; readonly maxW: number; readonly ylo: number; readonly yhi: number } {
@@ -289,13 +284,15 @@ export function setup(space: FillSpace, frames: readonly FillFrame[], req: FillR
   const { orient, widths, heights, bandHeights } = hangings(sizes, smaller);
   const smallest = Math.min(...sizes.map((m) => m.w));
 
-  // The largest panel needs room for the smallest size and a gap either side. Every other panel needs
-  // MOSAIC_PANEL_MIN_SIDE as well: a thinner one beside the main group holds one stranded column.
-  const lead = choosePanels(space.rect, obstacles, smallest + 2 * gap, gap)[0] ?? choosePanels(space.rect, obstacles, smallest, gap)[0];
+  // The largest panel needs room for the smallest size and some slack either side (the gap, up to MOSAIC_PANEL_SLACK:
+  // a wide gap must not rule out the strip beside a door). Every other panel needs MOSAIC_PANEL_MIN_SIDE as well: a
+  // thinner one beside the main group holds one stranded column.
+  const least = smallest + 2 * Math.min(gap, MOSAIC_PANEL_SLACK);
+  const lead = choosePanels(space.rect, obstacles, least, gap)[0] ?? choosePanels(space.rect, obstacles, smallest, gap)[0];
   const around = (first: Rect | undefined): Box[] => {
     if (first === undefined) return [];
     const blocked = [...obstacles, { id: 'panel-0', rect: first, clearance: sx(gap) }];
-    const others = choosePanels(space.rect, blocked, Math.max(MOSAIC_PANEL_MIN_SIDE, smallest + 2 * gap), gap);
+    const others = choosePanels(space.rect, blocked, Math.max(MOSAIC_PANEL_MIN_SIDE, least), gap);
     return [first, ...others.slice(0, MOSAIC_MAX_PANELS - 1)]
       .map((p, i) => ({ p, i }))
       .sort((a, b) => area(b.p) - area(a.p) || a.i - b.i)

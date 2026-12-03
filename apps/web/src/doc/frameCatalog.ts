@@ -80,6 +80,16 @@ export function parsePrice(text: string): number | null {
   return match?.[1] === undefined ? null : Number(match[1].replaceAll(',', ''));
 }
 
+/** The list's size classes, smallest first. */
+export const SIZE_CLASSES = ['xs', 'sm', 'md', 'lg'] as const;
+export type SizeClass = (typeof SIZE_CLASSES)[number];
+
+/** A `Size class` cell as a class: case and spaces ignored; anything else is null. */
+export function parseSizeClass(text: string): SizeClass | null {
+  const t = text.trim().toLowerCase();
+  return SIZE_CLASSES.find((c) => c === t) ?? null;
+}
+
 /** One row of the retailer list. */
 export interface CatalogFrame {
   /** Line in the CSV file, the header being line 1. */
@@ -89,6 +99,12 @@ export interface CatalogFrame {
   readonly finish: string;
   /** The size the retailer sells it as, as written: `8x10`, `19¾x27½`, `3 round`. */
   readonly sizeLabel: string;
+  /**
+   * The list's own size class for the art it takes (`Size class`): `xs` about 4x6 and 5x7,
+   * `sm` about 8x10, `md` 11x14 to about 20x28, `lg` 20x30 and up. Null when blank, when the
+   * value is none of those, or when the list has no such column.
+   */
+  readonly sizeClass: SizeClass | null;
   /** The art it holds with no mat. */
   readonly art: InchSize | null;
   /** What the retailer says about the included mat, usually the art size it shows. */
@@ -122,13 +138,18 @@ const COLUMNS = {
   notes: 'Notes',
 } as const;
 
+/** Columns a list may leave out: an older list has no `Size class`. */
+const OPTIONAL_COLUMNS = {
+  sizeClass: 'Size class',
+} as const;
+
 function pair(w: string, h: string): InchSize | null {
   const pw = parseInches(w);
   const ph = parseInches(h);
   return pw === null || ph === null ? null : { w: pw, h: ph };
 }
 
-/** The retailer list from its CSV text. Columns are found by name; a missing one throws. */
+/** The retailer list from its CSV text. Columns are found by name; a missing one throws, except an optional one (`OPTIONAL_COLUMNS`), which reads as blank. */
 export function parseFrameCatalog(csv: string): CatalogFrame[] {
   const [header, ...lines] = parseCsv(csv);
   if (header === undefined) throw new Error('The frame list is empty');
@@ -139,6 +160,7 @@ export function parseFrameCatalog(csv: string): CatalogFrame[] {
     if (index < 0) throw new Error(`The frame list has no "${COLUMNS[key]}" column`);
     at[key] = index;
   }
+  const classAt = names.indexOf(OPTIONAL_COLUMNS.sizeClass);
   return lines.map((fields, i): CatalogFrame => {
     const get = (key: keyof typeof COLUMNS) => (fields[at[key]] ?? '').trim();
     return {
@@ -147,6 +169,7 @@ export function parseFrameCatalog(csv: string): CatalogFrame[] {
       product: get('product'),
       finish: get('finish'),
       sizeLabel: get('size'),
+      sizeClass: classAt < 0 ? null : parseSizeClass(fields[classAt] ?? ''),
       art: pair(get('artW'), get('artH')),
       matText: get('matText'),
       matOpening: parseSizePair(get('matOpening')),
