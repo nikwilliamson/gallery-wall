@@ -16,7 +16,7 @@ import { createDocStore, type DocStore } from '../docStore';
 import { createUiStore } from '../uiStore';
 import { alignSelection } from './arrange';
 import { groupSelection } from './groups';
-import { addItem, addItems, addLibraryPiece, bulkEdit, moveItem, placeLibraryPiece, removeItem, setOwned, updateItem } from './items';
+import { addItem, addItems, addLibraryPiece, addScannedFrames, bulkEdit, moveItem, placeLibraryPiece, removeItem, setOwned, updateItem } from './items';
 import { duplicatePieces, rotatePieces, setItemsLocked } from './selection';
 
 const id = (raw: string): ItemId => newItemId(() => raw);
@@ -687,5 +687,35 @@ describe('a frame from a product', () => {
     if (!grouped.ok) throw new Error(grouped.message);
     bulkEdit(store, [grouped.groupId], { field: 'frameColor', value: 'walnut' });
     expect(product(store)).toBeUndefined();
+  });
+});
+
+describe('addScannedFrames', () => {
+  const scanned = [
+    { label: 'Black', outer: { w: 18.25, h: 14.375 }, opening: { w: 9.5, h: 7.5 } },
+    { outer: { w: 16.125, h: 20.125 } },
+  ];
+
+  it('adds every frame as an owned piece, selected, in one undo step', () => {
+    const store = withAll();
+    const ui = createUiStore();
+    expect(addScannedFrames(store, ui, scanned)).toEqual({ ok: true, added: 2 });
+    const added = ui.getState().selection.map((sel) => docOf(store).items[sel as ItemId]);
+    expect(added.map((item) => [item?.label, item?.owned, item?.rect.w])).toEqual([
+      ['Black', true, 292],
+      ['Frame 2', true, 258],
+    ]);
+    expect(labels(store).at(-1)).toBe('Import 2 scanned frames');
+    valid(store);
+    store.getState().undo();
+    expect(Object.keys(docOf(store).items)).toHaveLength(3);
+  });
+
+  it('adds none when the wall would hold too many pieces, and says so', () => {
+    const store = fresh();
+    const ui = createUiStore();
+    const many = Array.from({ length: 501 }, () => ({ outer: { w: 8, h: 10 } }));
+    expect(addScannedFrames(store, ui, many)).toMatchObject({ ok: false });
+    expect(Object.keys(docOf(store).items)).toHaveLength(0);
   });
 });

@@ -133,6 +133,12 @@ export interface FrameItem extends ItemBase {
    * it the print is read off the frame's own opening (`framePrint`, `doc/framing.ts`).
    */
   printSize?: { w: Sx; h: Sx };
+  /**
+   * A photo of what is in the frame, as a JPEG or PNG data URL, drawn in the opening.
+   * Optional and additive: walls saved before it existed load as they are. It lives in the
+   * document, so it is saved, exported, duplicated and undone with the frame.
+   */
+  photo?: string | null;
 }
 
 export interface CanvasItem extends ItemBase {
