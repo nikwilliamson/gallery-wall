@@ -406,7 +406,7 @@ test('product frames list with price, link and a total, and merge when identical
   await expect(generic.getByRole('link')).toHaveCount(0);
   // The total says it is approximate, and why.
   await expect(totals(page)).toHaveText('4 to buy · 0 already have');
-  await expect(dialog(page).getByTestId('shopping-price-total')).toHaveText(/^About \$\d/);
+  await expect(dialog(page).getByTestId('shopping-price-total')).toHaveText(/^About \$[\d.,]+ so far$/);
   await expect(dialog(page).getByTestId('shopping-price-note')).toHaveText('1 frame has no listed price; 1 is listed with other finishes and may cost more or less.');
 
   await audit(page, 'the shopping list with products');
@@ -418,13 +418,14 @@ test('product frames list with price, link and a total, and merge when identical
   expect(abelRow?.slice(0, 5)).toEqual(['2', 'Frame', '9" × 11"', 'Black, sold as 8 × 10', 'CB2']);
   expect(abelRow?.slice(column('Size label'), column('Link') + 1)).toEqual(['8 × 10', '63.00', '126.00', 'https://www.cb2.com/abel-black-picture-frame-8x10/s453702']);
   expect(body.find((row) => row[column('Product')] === 'Wood Gallery Frames')?.[column('Note')]).toContain('Choose dark walnut');
-  expect(body.at(-1)?.[3]).toMatch(/^About \$[\d.,]+\. 1 frame has no listed price; /);
+  expect(body.at(-1)?.[3]).toMatch(/^About \$[\d.,]+ so far\. 1 frame has no listed price; /);
+  expect(body.at(-1)?.[column('Line total')]).toMatch(/^\d+\.\d\d$/);
 
   await dialog(page).getByRole('button', { name: 'Copy as text' }).click();
   await expect(dialog(page).getByTestId('shopping-copied')).toHaveText('Copied');
   const text = await page.evaluate(() => navigator.clipboard.readText());
-  expect(text).toContain('2 × Frame, 9" × 11", CB2 Abel Black Picture Frame, Black, sold as 8 × 10, $63 each, $126\n');
-  expect(text).toMatch(/\nAbout \$[\d.,]+\n1 frame has no listed price; 1 is listed with other finishes and may cost more or less\.\n4 to buy · 0 already have\n$/);
+  expect(text).toContain('2 × Frame, 9" × 11", CB2 Abel Black Picture Frame, Black, sold as 8 × 10, $63 each, $126\n  https://www.cb2.com/abel-black-picture-frame-8x10/s453702\n');
+  expect(text).toMatch(/\nAbout \$[\d.,]+ so far\n1 frame has no listed price; 1 is listed with other finishes and may cost more or less\.\n4 to buy · 0 already have\n$/);
   expect(errors).toEqual([]);
 });
 

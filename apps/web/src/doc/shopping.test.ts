@@ -94,7 +94,8 @@ describe('shoppingList: what is on it', () => {
       byType: { frame: 0, canvas: 0, mirror: 0, tv: 0, shelf: 0, object: 0 },
       totalCents: 0,
       unpricedLines: 0,
-      unpricedPieces: 0,
+      pricedFrames: 0,
+      unpricedFrames: 0,
       sharedPieces: 0,
     });
   });
@@ -519,8 +520,8 @@ describe('shoppingList: product frames', () => {
     expect(list.lines.filter((l) => l.size === '9" × 11"').length).toBe(2);
     const five = list.lines.find((l) => l.product?.sizeLabel === '5 × 7')!;
     expect([five.lineTotalCents, five.product!.unitPriceCents]).toEqual([null, null]);
-    expect([list.totalCents, list.unpricedLines, list.unpricedPieces]).toEqual([12600, 2, 2]);
-    expect(shoppingPriceTotal(list)).toBe('About $126');
+    expect([list.totalCents, list.unpricedLines, list.pricedFrames, list.unpricedFrames]).toEqual([12600, 2, 2, 2]);
+    expect(shoppingPriceTotal(list)).toBe('At least $126');
     expect(shoppingPriceNote(list)).toBe('2 frames have no listed price.');
   });
 
@@ -529,9 +530,11 @@ describe('shoppingList: product frames', () => {
     expect(shoppingListText(list)).toBe(
       [
         '2 × Frame, 9" × 11", CB2 Abel Black Picture Frame, Black, sold as 8 × 10, $63 each, $126',
+        `  ${ABEL.url}`,
         '1 × Frame, 9" × 11", black, 1" moulding',
         '1 × Frame, 6" × 8", CB2 Abel Black Picture Frame, Black, sold as 5 × 7, no price',
-        'About $126',
+        `  ${ABEL_5X7.url}`,
+        'At least $126',
         '2 frames have no listed price.',
         '4 to buy · 0 already have',
         '',
@@ -542,19 +545,45 @@ describe('shoppingList: product frames', () => {
     expect(rows[1]).toEqual(['2', 'Frame', '9" × 11"', 'Black, sold as 8 × 10', 'CB2', 'Abel Black Picture Frame', 'Black', '8 × 10', '63.00', '126.00', ABEL.url, 'Frame 1, Frame 2', '']);
     expect(rows[2]).toEqual(csvRow('1', 'Frame', '9" × 11"', 'black, 1" moulding', 'Frame 3'));
     expect(rows[3]?.slice(4, 11)).toEqual(['CB2', 'Abel Black Picture Frame', 'Black', '5 × 7', '', '', ABEL_5X7.url]);
-    expect(rows.at(-1)?.slice(0, 4)).toEqual(['', '', '', 'About $126. 2 frames have no listed price.']);
+    // The wording and why in Details, the number in Line total.
+    expect(rows.at(-1)).toEqual(['', '', '', 'At least $126. 2 frames have no listed price.', '', '', '', '', '', '126.00', '', '', '']);
   });
 
-  it('a shared listing carries its note and makes the total approximate; an exact total says Total; no https, no link', () => {
+  it('the total says what it is: Total, About, At least, About … so far; only frames count as unpriced; singular forms', () => {
+    const shared: ProductRef = { ...ABEL, id: 'x', finish: 'dark-walnut', sharedListing: true };
+    const words = (...items: GalleryItem[]): Array<string | null> => {
+      const list = listOf(items);
+      return [shoppingPriceTotal(list), shoppingPriceNote(list)];
+    };
+    const tv = createTv(box(49, 28), { id: id('TV 1'), label: 'TV 1' });
+    // Every frame priced, none shared; a TV with no price changes nothing.
+    expect(words(productFrame('Frame 1', ABEL))).toEqual(['Total $63', null]);
+    expect(words(productFrame('Frame 1', ABEL), tv)).toEqual(['Total $63', null]);
+    // A shared listing and no unpriced frame.
+    expect(words(productFrame('Frame 1', shared))).toEqual(['About $63', '1 frame is listed with other finishes and may cost more or less.']);
+    expect(words(productFrame('Frame 1', shared), productFrame('Frame 2', shared))[1]).toBe('2 frames are listed with other finishes and may cost more or less.');
+    // An unpriced frame, generic or a product the list does not price, and nothing shared.
+    expect(words(productFrame('Frame 1', ABEL), frame11x14('Frame 2'))).toEqual(['At least $63', '1 frame has no listed price.']);
+    // Both.
+    expect(words(productFrame('Frame 1', shared), frame11x14('Frame 2'), frame11x14('Frame 3', { rect: box(5, 7) }), tv)).toEqual([
+      'About $63 so far',
+      '2 frames have no listed price; 1 is listed with other finishes and may cost more or less.',
+    ]);
+    // No frame priced: no total, whatever else is on the wall.
+    expect(words(frame11x14('Frame 1'), tv)).toEqual([null, null]);
+  });
+
+  it('a shared listing carries its note under its link; no https, no link; a metric wall says inches', () => {
     const shared: ProductRef = { ...ABEL, id: 'x', finish: 'dark-walnut', sharedListing: true, url: 'http://www.cb2.com/x' };
     const list = shoppingList(docWith([productFrame('Frame 1', shared), productFrame('Frame 2', shared)]));
     const line = list.lines[0]!;
     expect([line.product!.url, line.product!.finish, line.details]).toEqual([null, 'Dark walnut', 'Dark walnut, sold as 8 × 10']);
     expect(line.product!.note).toBe("Listed with other finishes. Choose dark walnut on the retailer's page; the price may differ.");
-    expect([shoppingPriceTotal(list), shoppingPriceNote(list)]).toEqual(['About $126', '2 frames are listed with other finishes and may cost more or less.']);
-    expect(shoppingLineText(line)).toBe(`2 × ${line.description}, $63 each, $126. ${line.product!.note}`);
-    const exact = shoppingList(docWith([productFrame('Frame 1', ABEL)]));
-    expect([shoppingPriceTotal(exact), shoppingPriceNote(exact)]).toEqual(['Total $63', null]);
+    expect(shoppingLineText(line)).toBe(`2 × ${line.description}, $63 each, $126\n  ${line.product!.note}`);
+    const withLink = shoppingList(docWith([productFrame('Frame 1', { ...shared, url: 'https://www.cb2.com/x' })])).lines[0]!;
+    expect(shoppingLineText(withLink)).toBe(`1 × ${withLink.description}, $63\n  https://www.cb2.com/x\n  ${withLink.product!.note}`);
+    const metric = shoppingList(docWith([productFrame('Frame 1', ABEL)], 'metric')).lines[0]!;
+    expect([metric.details, metric.product!.sizeLabel]).toEqual(['Black, sold as 8 × 10 in', '8 × 10 in']);
     // A product with no finish says only how it is sold.
     const bare = shoppingList(docWith([productFrame('Frame 1', { ...ABEL, finish: '' })])).lines[0]!;
     expect([bare.details, bare.description]).toEqual(['Sold as 8 × 10', 'Frame, 9" × 11", CB2 Abel Black Picture Frame, sold as 8 × 10']);

@@ -249,7 +249,7 @@ function ShoppingListBody() {
                       <div className="flex justify-end gap-1.5">
                         {product !== null && product.url !== null && (
                           <Button variant="outline" size="sm" asChild>
-                            <a href={product.url} target="_blank" rel="noreferrer" aria-label={`View ${product.product} at ${product.retailer}`}>
+                            <a href={product.url} target="_blank" rel="noopener noreferrer" aria-label={`View ${product.product} at ${product.retailer}`}>
                               View
                               <ExternalLink aria-hidden />
                             </a>
