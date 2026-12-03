@@ -1,6 +1,6 @@
 # Salon arrangement quality: what was measured, what was met, and how the engine works now
 
-Plan: `docs/superpowers/plans/2026-12-02-salon-arrange-quality.md` (findings, spec, thirteen tasks). Base: `35bcfb1`, whose engine the harness first ran at `dc0e386`. Final: the tree after Task 12 (`73708fd`), re-measured in Task 13, which changed no engine behaviour.
+Plan: `docs/superpowers/plans/2026-12-02-salon-arrange-quality.md` (findings, spec, thirteen tasks). Base: `35bcfb1`, whose engine the harness first ran at `dc0e386`. Final: the tree after Task 12 (`73708fd`), re-measured in Task 13, which changed no engine behaviour, then the final review's fix wave (a clean-up that changed no layout, then `cleanFirst` holding off-centre layouts to the same low rule and the thin-pool extension removed: the numbers below are after it; where it moved one, the Task 13 value is given beside it).
 
 The harness is `packages/layout/test/exampleRoom.test.ts` (with `exampleRoom.ts` and `metrics.ts`). It runs each of the example room's two areas ("Between the doors", "Right of the door" beside the locked TV) at 12, 18 and 24 frames, over the fixed mix and three random mixes (the 24-frame random mix 3 cannot be arranged by the app: it needs 7,179 sq in against 6,776 of eye-level wall, and is left out). Every layout of every pool is measured; wall-level numbers combine the areas. The centre is measured on the frames alone (a ruling in Task 1; the with-TV figures are printed too, and are far worse beside the TV: within 3" 0.06 / 0.11 / 0.05 at 12 / 18 / 24).
 
@@ -11,12 +11,12 @@ The harness is `packages/layout/test/exampleRoom.test.ts` (with `exampleRoom.ts`
 | # | Target | Before | Final | Met | Why, and the ruling that accepted it |
 |---|---|---|---|---|---|
 | 1 | No frame centred below 40" in at least 90% of wall layouts at 12 frames | 0.41 | 0.72 | **No** | The layouts left with a low frame are tall blocks beside the TV and some greedy layouts between the doors. Standing ruling: a target one task cannot reach is asserted at its measured floor; Task 8 and Task 9 were the owners and neither closed it. |
-| 2a | Mean frames centred below 40" at most 1.5 at 18 frames (asked: 1) | 4.08 | 1.84 | **No** | 18-frame beside-the-TV layouts are capped columns under two rows that levels and weights cannot lift (Task 7 ruling, carried to Task 8; Task 9 left it); Task 11's extension adds low layouts to the tails of three thin TV pools (1.80 to 1.84). |
+| 2a | Mean frames centred below 40" at most 1.5 at 18 frames (asked: 1) | 4.08 | 1.80 (Task 13: 1.84) | **No** | 18-frame beside-the-TV layouts are capped columns under two rows that levels and weights cannot lift (Task 7 ruling, carried to Task 8; Task 9 left it); Task 11's extension added low layouts to the tails of three thin TV pools (1.80 to 1.84), and the final review removed it. |
 | 2b | Mean at most 4 at 24 frames (asked: 2) | 7.19 | 4.88 | **No** | 24 frames exceed the room: the fixed mix needs 7,257 sq in against 6,776 of eye-level wall. Task 9 ruling: split by eye-level wall stays out, 24-frame numbers are asserted as measured, not targets. |
 | 3 | Lowest bottom at least 20" in every layout of the fixed 18-frame mix | 13" | 13" | **No** | Unchanged from the base. Between the doors at 18 and right of the door the pools hold layouts with a frame at 13" (renders: `final/m-doors-18.png`, `final/m-tv-18.png`). Same Task 7 / Task 9 rulings as 2a. (12 frames 17" and 24 frames 11" were 17" and 9" before.) |
 | 4a | Layouts with an accidental bottom run at most 10% at 12 frames | 0.144 | 0.056 | Yes | |
-| 4b | The same at 18 frames | 0.042 | 0.098 | Yes | Up from the base because the pools' contents changed (the base pools were all greedy and few had three frames on one line); 0.098 is within the target by a hair (the Task 8 figure, 0.104, was over it). |
-| 4c | The same at 24 frames | 0.362 | 0.048 | Yes | |
+| 4b | The same at 18 frames | 0.042 | 0.104 (Task 13: 0.098) | **No** | Up from the base because the pools' contents changed (the base pools were all greedy and few had three frames on one line). Task 13's 0.098 was within the target by a hair, thanks to the thin-pool extension's layouts (none had an accidental run); the final review removed the extension (its ruling: those layouts were mostly ones nobody would hang), and three pools right of the door each lose one, so the share is 0.104 again, the Task 8 figure. No first three layouts changed. |
+| 4c | The same at 24 frames | 0.362 | 0.056 (Task 13: 0.048) | **No** | As 4b: 24 mix 1 loses its extension layouts (two between the doors, one right of the door), none with an accidental run. |
 | 5a | Banded share of the pool at least 25% at 12 frames, between the doors | 0.04 | 0.18 | **No** | The 7-frame mixes between the doors have at most one banded layout that clears the switch without hanging a frame at knee height. Task 8 ruling ("centred beats lined": a banded layout slid more than 3" off the axis may not lead) and Task 11, which owned the rest. |
 | 5b | The same right of the door | 0.66 | 0.71 | Yes | |
 | 6 | Structure at seed 0 at least 0.5 at 12 frames | 0.75 | 0.46 | **No** | It went down, not up (0.38 to 0.35 at 18, 0.43 to 0.28 at 24 as well). Task 8 review ruling: a centred layout leads a lined one, which on random mix 1 puts a less structured greedy layout at seed 0. |
@@ -26,35 +26,35 @@ The harness is `packages/layout/test/exampleRoom.test.ts` (with `exampleRoom.ts`
 | 8b | The same at 18 frames | 0.28 | 0.59 | **No** | As 8a. |
 | 8c | Within 3" in at least 70% at 24 frames | 0.81 | 0.67 | **No** | It was met at the base and is now missed. Task 6 ruling (an explicit exception to "never below the previous assertion"): the between-the-doors pool is over capacity at 24 frames, and whether the third look of a pool of three ends 2.97" or 3.41" low decides the share. Task 9 owned getting it back and ruled the split out. |
 | 9a | Right of the door, within 3" in at least 60% at 12 frames | 0.48 | 0.68 | Yes | |
-| 9b | The same at 18 frames | 0.58 | 0.71 | Yes | (Within 1" fell from 0.24 to 0.16 at 18; it was 0.06 to 0.19 at 24.) |
+| 9b | The same at 18 frames | 0.58 | 0.69 (Task 13: 0.71) | Yes | (Within 1" fell from 0.24 to 0.16 at 18 by Task 13, and is 0.21 since the extension went; it was 0.06 to 0.17 at 24.) |
 | 9c | Every layout further off than 3" warns | | | **Not as written** | Task 7 ruling: beside the TV one level puts the frames' centre on the line, so a pool with a layout within 3" never warns, whichever layout the seed picks; only a pool with none warns, every seed. The test asserts that rule. |
 | 10a | At least 8 pairwise-distinct layouts per area pool at 12 frames | doors 7, TV 4 | doors 10, TV 3 | Doors yes, **TV no** | The smallest pool beside the TV is random mix 2 (three 8x10s and two 24x30s): no greedy variant fits beside the TV, first or extended, and the banded shapes give three. Task 1 ruling: the target may fall back to wall level. At wall level the smallest is 16 x 3 = 48 layouts, so the fallback holds; the per-area target does not. Task 11 ruling. |
 | 10b | Both families present in each pool | doors 0 banded in two mixes | every pool has both except TV mix 2 (3 of 3 banded) | **No** | Same pool as 10a. |
 | 10c | Count stable across a Shuffle walk; consecutive layouts differ | | | Yes | `exampleRoom.test.ts`, "walks one pool when the app re-orders the pieces between runs". |
 | 10d | Over areas the count equals the product of the area pools | | | Yes | Task 12: `apps/web/src/doc/shuffleCombos.test.ts` and `layoutSession.test.ts`; falls back to the per-area behaviour when pools are not independent. |
 
-Count, by row (22 rows): 9 met (4a, 4b, 4c, 5b, 7b, 9a, 9b, 10c, 10d), 12 not met (1, 2a, 2b, 3, 5a, 6, 7a, 8a, 8b, 8c, 10a, 10b), 1 met only in its revised form (9c). Row 10a is met between the doors and missed beside the TV, so it counts as not met.
+Count, by row (22 rows): 7 met (4a, 5b, 7b, 9a, 9b, 10c, 10d), 14 not met (1, 2a, 2b, 3, 4b, 4c, 5a, 6, 7a, 8a, 8b, 8c, 10a, 10b), 1 met only in its revised form (9c). Row 10a is met between the doors and missed beside the TV, so it counts as not met.
 
 ### Harness, before and after
 
 | | 12 before | 12 final | 18 before | 18 final | 24 before | 24 final |
 |---|---|---|---|---|---|---|
-| mean frames centred below 40" | 1.40 | 0.66 | 4.08 | 1.84 | 7.19 | 4.88 |
-| layouts with none below 40" | 0.41 | 0.72 | 0.03 | 0.20 | 0 | 0.01 |
-| accidental bottom runs | 0.144 | 0.056 | 0.042 | 0.098 | 0.362 | 0.048 |
-| mean cut off (max) | 0.11 (2) | 0.02 (1) | 0.53 (3) | 0.39 (3) | 1.33 (8) | 0.60 (5) |
+| mean frames centred below 40" | 1.40 | 0.66 | 4.08 | 1.80 | 7.19 | 4.88 |
+| layouts with none below 40" | 0.41 | 0.72 | 0.03 | 0.20 | 0 | 0.02 |
+| accidental bottom runs | 0.144 | 0.056 | 0.042 | 0.104 | 0.362 | 0.056 |
+| mean cut off (max) | 0.11 (2) | 0.02 (1) | 0.53 (3) | 0.39 (3) | 1.33 (8) | 0.63 (5) |
 | lowest bottom, fixed mix | 17" | 17" | 13" | 13" | 9" | 11" |
 | structure at seed 0 | 0.75 | 0.46 | 0.38 | 0.35 | 0.43 | 0.28 |
-| banded share doors / TV | 0.04 / 0.66 | 0.18 / 0.71 | 0 / 0.18 | 0 / 0.22 | 0 / 0.49 | 0 / 0.33 |
-| within 1" doors / TV | 0.25 / 0.28 | 0.59 / 0.65 | 0.28 / 0.24 | 0.59 / 0.16 | 0.53 / 0.06 | 0.61 / 0.19 |
-| within 3" doors / TV | 0.63 / 0.48 | 0.76 / 0.68 | 0.67 / 0.58 | 0.85 / 0.71 | 0.81 / 0.32 | 0.67 / 0.52 |
-| distinct, smallest pool doors / TV | 7 / 4 | 10 / 3 | 6 / 3 | 6 / 4 | 5 / 1 | 3 / 1 |
+| banded share doors / TV | 0.04 / 0.66 | 0.18 / 0.71 | 0 / 0.18 | 0 / 0.25 | 0 / 0.49 | 0 / 0.33 |
+| within 1" doors / TV | 0.25 / 0.28 | 0.59 / 0.65 | 0.28 / 0.24 | 0.59 / 0.21 | 0.53 / 0.06 | 0.61 / 0.17 |
+| within 3" doors / TV | 0.63 / 0.48 | 0.76 / 0.68 | 0.67 / 0.58 | 0.85 / 0.69 | 0.81 / 0.32 | 0.67 / 0.50 |
+| distinct, smallest pool doors / TV | 7 / 4 | 10 / 3 | 6 / 3 | 6 / 3 | 5 / 1 | 3 / 1 |
 
-Where it got worse, for the record: structure at seed 0 at every count; the 24-frame doors within 3" and distinct counts; right-of-door within 1" at 18; accidental runs at 18 (by definition of the count, see 4b).
+Where it got worse, for the record: structure at seed 0 at every count; the 24-frame doors within 3" and distinct counts; right-of-door within 1" at 18; accidental runs at 18 (by definition of the count, see 4b) and, since the extension went, at 24; cut off at 24 (0.60 to 0.63, the same cause).
 
 ### Developer-machine timing (Review focus 4)
 
-`distributeAreas` on the example room, fixed mix, median of five after a warm-up, this machine: 12 frames 56 ms before, 122 ms now; 18 frames 128 ms before, 256 ms now; 24 frames 148 ms before, 185 ms now. These are whole-room calls (two areas). The CI timing tests (`salon.timing`, `areas.timing`, `symmetric.timing`, bounds about 50 times looser) are unaffected, so nothing fails, but the work per call has roughly doubled at 12 and 18 frames (re-packs, the banded family, the thin-pool extension). No budget was moved. A person will not feel 250 ms; a repeated Shuffle on a large wall might.
+`distributeAreas` on the example room, fixed mix, median of five after a warm-up, this machine: 12 frames 56 ms before, 122 ms now; 18 frames 128 ms before, 256 ms now; 24 frames 148 ms before, 185 ms now. These are whole-room calls (two areas). The CI timing tests (`salon.timing`, `areas.timing`, `symmetric.timing`, bounds about 50 times looser) are unaffected, so nothing fails, but the work per call has roughly doubled at 12 and 18 frames (re-packs, the banded family, and until the final review the thin-pool extension). No budget was moved. A person will not feel 250 ms; a repeated Shuffle on a large wall might.
 
 Where the time goes (the final review's profile): the re-packs between the doors add about 50 ms at 18 frames and earn it (31 of the 38 pool layouts there come from a kept re-pack); the banded family beside the TV adds about 18 ms. Since the final review a Shuffle no longer rebuilds the pool (the memo in `layoutSalon`): the whole room's Shuffle takes about 0.1 ms at 12 and 18 frames, against 120 and 253 ms for a first arrange (median of seven, this machine).
 
@@ -99,11 +99,11 @@ Every other number was identical. The 15"-25" tail under the 24x36 right of the 
    2. Drop exact repeats (same canonical key).
    3. Score and sort by rank (score, times `GREEDY_HANDICAP` 0.94 for greedy), ties by key.
    4. `centredFirst` (region plans): a banded layout more than `CENTRE_WARN` further off the axis than the best greedy layout may not outrank it.
-   5. Thin pools (fewer than `POOL_MIN_DISTINCT` 8 looks, at most `EXTEND_UNTIL` 18 frames): pack more variants of the same sequence; their layouts rank behind the first batch.
+   5. (Task 11's thin-pool extension, which packed more variants for a pool of fewer than 8 looks, was removed after the final review: it added one or two layouts to four pools, mostly ones nobody would hang, and cost time.)
    6. `clearOfPiece` (beside or around a staying piece): drop layouts with a frame under the piece when another exists.
    7. `heldTogether` (beside or around a staying piece): drop layouts with a frame or small group standing apart (more than `HELD_SLACK` gaps from the rest) when at least `POOL_KEEP` (3) distinct held-together layouts remain; with fewer, keep the others behind them.
    8. Walk down the list and keep a layout only if it is not a look-alike of one kept (`similarity` under `SAME_LOOK` 0.7, judged with an anchor-aligned tolerance of `SAME_LOOK_GAPS` gaps), up to `POOL_SIZE` 16.
-   9. `cleanFirst`: after the first layout, a centred layout with a frame at knee height moves behind the last centred one without (first layout and the extension exempt). Orders only; nothing is dropped.
+   9. `cleanFirst`: after the first layout, a layout with a frame at knee height, centred or not, moves behind the last centred one without that no rule moved ("centred" against the plan's anchor, clamped into its region, as the score measures it; the first layout is exempt). Orders only; nothing is dropped.
    The seed picks `pool[seed mod size]`: seed 0 is the best layout and each next seed the next best that looks different. Budgets of candidate evaluations (`CALL_EVALUATIONS`, `BAND_EVALUATIONS`) bound the cost on any input. A pool depends on the request minus the seed, so `layoutSalon` remembers the last 8 pools (least recently used out; keyed on the pieces' ids and sizes in canonical order, the obstacles, the zone and the options other than the seed; failures are not kept): a Shuffle is a lookup. `clearSalonPoolCache` forgets them (the timing tests call it in every timed run).
 8. **Shuffle over areas** (app: `apps/web/src/doc/shuffleCombos.ts`). One wall index maps onto per-area indices so every combination is reachable and "Layout k of N" counts them; it falls back to the per-area behaviour when pools are not independent.
 

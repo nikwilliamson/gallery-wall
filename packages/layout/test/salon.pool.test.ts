@@ -7,11 +7,10 @@ import { canonicalOrder } from '../src/salon/layout';
 import { pack, packOnce } from '../src/salon/pack';
 import { buildPool, centredFirst, cleanFirst, clearOfPiece, distinct, firstFit, heldTogether, type Ranked } from '../src/salon/pool';
 import { scoreLayout } from '../src/salon/score';
-import { BAND_EVALUATIONS, CENTRE_WARN, GREEDY_HANDICAP, LOW_REACH, POOL_SIZE, SAME_LOOK } from '../src/salon/tuning';
+import { CENTRE_WARN, GREEDY_HANDICAP, LOW_REACH, POOL_SIZE, SAME_LOOK } from '../src/salon/tuning';
 import { boundsOf } from '../src/salon/box';
 import { compositionCentreY } from '../src/salon/centre';
-import { bandedLayouts } from '../src/salon/banded';
-import { makeVariants, variantCount } from '../src/salon/variants';
+import { makeVariants } from '../src/salon/variants';
 import { EXAMPLE_MIXES, exampleItems, exampleRuns } from './exampleRoom';
 import { envOf, GAP, item, planOf } from './salon.helpers';
 
@@ -85,21 +84,25 @@ describe('heldTogether (beside or around a staying object)', () => {
 });
 
 describe('cleanFirst (low frames)', () => {
-  it('after the first layout, a centred one with a frame at knee height moves behind the last centred one without that no rule moved', () => {
+  it('after the first layout, one with a frame at knee height moves behind the last centred one without that no rule moved', () => {
     const env = envOf([], undefined, { anchorY: 912 }); // the low line at 912 - 288 = 624
+    const plan = { mode: 'region' as const, region: rect(0, 0, 1600, 1600), axisX: 800, anchorY: 912, center: null };
     const at = (key: string, centres: readonly number[], rank: number): Ranked =>
       ({ frames: centres.map((cy, i) => ({ item: item(`${key}${i}`, 160, 160), x: 200 * i, y: cy - 80, w: 160, h: 160 })), score: { total: rank } as Ranked['score'], key, banded: true, rank }) as Ranked;
     // Centred on 912 either way; a pair 400 above and below hangs one frame at 512, under the low line.
     const low0 = at('low0', [1312, 512], 0.9);
     const low1 = at('low1', [1312, 512], 0.8);
-    const high = at('high', [1312, 1312], 0.75); // off the line: neither clean nor moved
+    const offLow = at('offLow', [1400, 600], 0.78); // off the line (centre 1000) with a frame at 600: moved all the same
+    const high = at('high', [1312, 1312], 0.75); // off the line, nothing low: neither clean nor moved
     const clean1 = at('clean1', [912], 0.7);
     const clean2 = at('clean2', [952, 872], 0.6);
-    // Clean too, but not anchors: one a pool rule already moved, and an extension layout.
+    // Clean too, but not an anchor: a pool rule already moved it.
     const moved = { ...at('moved', [912, 912], 0.55), moved: true };
-    const tail = { ...at('tail', [912], 0.5), extension: true };
-    const out = cleanFirst([low0, low1, high, clean1, clean2, moved, tail], env);
-    expect(out.map((l) => l.key)).toEqual(['low0', 'high', 'clean1', 'clean2', 'low1', 'moved', 'tail']);
+    const out = cleanFirst([low0, low1, offLow, high, clean1, clean2, moved], env, plan);
+    expect(out.map((l) => l.key)).toEqual(['low0', 'high', 'clean1', 'clean2', 'low1', 'offLow', 'moved']);
+    // "Centred" is against the plan's anchor (clamped into its region), as the score measures it: with the plan's anchor
+    // at 992 the layouts centred on 912 are 80 off it, not centred, so no clean anchor is left and nothing moves.
+    expect(cleanFirst([low0, low1, clean1, clean2], env, { ...plan, anchorY: 992 }).map((l) => l.key)).toEqual(['low0', 'low1', 'clean1', 'clean2']);
     expect(out.map((l) => l.rank)).toEqual([...out.map((l) => l.rank)].sort((a, b) => b - a));
   });
 });
@@ -155,23 +158,6 @@ describe('buildPool', () => {
     const pool = buildPool(env, choosePlan(env, items), items);
     expect(pool.layouts).toHaveLength(1);
     expect(pool.layouts[0]!.frames.map((f) => f.x).sort((p, q) => p - q)).toEqual([0, 132, 264]);
-  });
-
-  it('extends a thin pool with the next variants, ranked behind every layout of the first ones', () => {
-    // Example room, 18-frame random mix 3, right of the door: three looks from the banded shapes and the first variants.
-    const run = exampleRuns(exampleItems(EXAMPLE_MIXES[18][3]!)).find((r) => r.id === 'right-of-door')!;
-    const items = canonicalOrder(run.items);
-    const made = [
-      ...bandedLayouts(run.env, run.plan, items, { left: BAND_EVALUATIONS }),
-      ...makeVariants(run.env, run.plan, items, variantCount(items.length)).map((v) => pack(run.env, run.plan, v, 1e9).frames),
-    ];
-    const firstKeys = new Set(made.map((frames) => canonicalKey(frames)));
-    const pool = run.pool.layouts;
-    const added = pool.findIndex((l) => !firstKeys.has(l.key));
-    expect(added).toBeGreaterThan(0);
-    expect(pool.slice(added).every((l) => !firstKeys.has(l.key))).toBe(true);
-    const ranks = pool.map((l) => l.rank);
-    expect(ranks).toEqual([...ranks].sort((a, b) => b - a));
   });
 
   it('reports the fewest frames any variant left out when nothing fits', () => {
