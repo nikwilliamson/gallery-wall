@@ -4,7 +4,7 @@
  * chip that adds that product by a click, a drag or the keyboard.
  */
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { clearSavedWalls, openPlanner } from './helpers';
+import { clearSavedWalls, closeEditWall, openEditWall, openPlanner } from './helpers';
 
 test.beforeEach(async ({ page }) => {
   await clearSavedWalls(page);
@@ -14,7 +14,7 @@ const WALL = { w: 144, h: 96 };
 const ABEL_8X10 = 'cb2|abel black picture frame|black|8x10';
 
 const library = (page: Page): Locator => page.getByRole('region', { name: 'Library' });
-const scroller = (page: Page): Locator => library(page).locator('[data-library-group="Gallery pieces"]');
+const scroller = (page: Page): Locator => library(page).locator('[data-part="real-frames"]');
 const inspector = (page: Page): Locator => page.getByRole('complementary', { name: 'Inspector' });
 const items = (page: Page): Locator => page.locator('svg [data-kind="item"]');
 const wallRect = (page: Page): Locator => page.locator('svg [data-layer="wall"] [data-part="surface"]');
@@ -67,9 +67,14 @@ const focused = (page: Page): Promise<{ id: string | null; tile: number; chip: n
 
 test('Real frames opens first and lists products; the search narrows them', async ({ page }) => {
   const errors = await openRealFrames(page);
-  await expect(library(page).getByRole('tablist', { name: 'Frames' })).toBeVisible();
+  await expect(library(page).getByRole('tablist', { name: 'Library' })).toBeVisible();
   await expect(library(page).getByRole('tab', { name: 'Real frames' })).toHaveAttribute('aria-selected', 'true');
-  await expect(library(page).getByRole('tab', { name: 'Any size' })).toHaveAttribute('aria-selected', 'false');
+  await expect(library(page).getByRole('tab', { name: 'Other pieces' })).toHaveAttribute('aria-selected', 'false');
+  // Nothing but the frames in this tab: no gallery pieces group, no canvases, no hint.
+  await expect(library(page).getByRole('button', { name: 'Gallery pieces' })).toHaveCount(0);
+  await expect(library(page).getByText('Click to add, or drag onto the wall.')).toBeHidden();
+  // The orientation toggle is in the bar.
+  await expect(library(page).getByRole('radio', { name: 'Landscape' })).toBeVisible();
   await expect(count(page)).toHaveText(/^\d+ products$/);
 
   await search(page).fill('abel');
@@ -94,9 +99,18 @@ test('Real frames opens first and lists products; the search narrows them', asyn
   await expect(search(page)).toHaveValue('');
   await expect(count(page)).toHaveText(/^\d+ products$/);
 
-  // The generic sizes are a tab away.
-  await library(page).getByRole('tab', { name: 'Any size' }).click();
+  // A search that finds nothing points to the other pieces, a click away.
+  await search(page).fill('round mirror');
+  await expect(library(page).getByText('No frames match. Clear a filter or change the search.')).toBeVisible();
+  await expect(library(page).getByText('Looking for a mirror, canvas or a custom size? See Other pieces.')).toBeVisible();
+  await library(page).getByRole('button', { name: 'Other pieces', exact: true }).last().click();
+  await expect(library(page).getByRole('tab', { name: 'Other pieces' })).toHaveAttribute('aria-selected', 'true');
+  // There: the gallery pieces group as before, the standard sizes headed "Frames, any size", the orientation toggle.
+  await expect(library(page).getByRole('button', { name: 'Gallery pieces' })).toHaveAttribute('aria-expanded', 'true');
+  await expect(library(page).getByRole('heading', { name: 'Frames, any size' })).toBeVisible();
   await expect(library(page).getByRole('list', { name: 'Frame sizes' })).toBeVisible();
+  await expect(library(page).getByRole('list', { name: 'Mirrors' })).toBeVisible();
+  await expect(library(page).getByRole('radio', { name: 'Landscape' })).toBeVisible();
   await expect(tiles(page).first()).toBeHidden();
   expect(errors).toEqual([]);
 });
@@ -222,33 +236,52 @@ test('the list scrolls with the library, under a search bar that stays; only the
   });
   await expect(tileAt(page, total)).toBeInViewport();
   await expect(search(page)).toBeInViewport({ ratio: 1 });
-  await expect(library(page).getByRole('tab', { name: 'Any size' })).toBeInViewport({ ratio: 1 });
+  await expect(library(page).getByRole('tab', { name: 'Other pieces' })).toBeInViewport({ ratio: 1 });
   expect(await tiles(page).count()).toBeLessThan(40);
   expect(errors).toEqual([]);
 });
 
-test('the library takes seven tenths of the column on Real frames, and three fifths on Any size', async ({ page }) => {
+test('the library takes seven tenths of the column on Real frames, and three fifths on Other pieces', async ({ page }) => {
   await openRealFrames(page);
   const pane = await page.getByRole('complementary', { name: 'Library and layers' }).boundingBox();
   const share = async (): Promise<number> => ((await library(page).boundingBox())?.height ?? 0) / (pane?.height ?? 1);
   expect(await share()).toBeCloseTo(0.7, 1);
-  await library(page).getByRole('tab', { name: 'Any size' }).click();
+  await library(page).getByRole('tab', { name: 'Other pieces' }).click();
   expect(await share()).toBeCloseTo(0.6, 1);
+});
+
+test('Edit wall opens Other pieces, where the wall features are, and closing it goes back to Real frames', async ({ page }) => {
+  const errors = await openRealFrames(page);
+  const otherTab = library(page).getByRole('tab', { name: 'Other pieces' });
+  await openEditWall(page);
+  await expect(otherTab).toHaveAttribute('aria-selected', 'true');
+  await expect(library(page).getByRole('button', { name: 'Wall features' })).toBeVisible();
+  await closeEditWall(page);
+  await expect(library(page).getByRole('tab', { name: 'Real frames' })).toHaveAttribute('aria-selected', 'true');
+  await expect(tiles(page).first()).toBeVisible();
+  // From Other pieces, it comes back to Other pieces.
+  await otherTab.click();
+  await openEditWall(page);
+  await closeEditWall(page);
+  await expect(otherTab).toHaveAttribute('aria-selected', 'true');
+  expect(errors).toEqual([]);
 });
 
 test('keyboard: the list is one Tab stop; arrows, Home, End, Page Up and Page Down move between sizes; Enter and Space add', async ({ page }) => {
   const errors = await openRealFrames(page);
-  // From the tabs: the search, the Filters button, then the list's one stop, its first chip.
+  // From the tabs: the search, the Filters button, the orientation toggle, then the list's one stop, its first chip.
   await library(page).getByRole('tab', { name: 'Real frames' }).focus();
   await page.keyboard.press('Tab');
   await expect(search(page)).toBeFocused();
   await page.keyboard.press('Tab');
   await expect(filtersButton(page)).toBeFocused();
   await page.keyboard.press('Tab');
-  expect(await focused(page)).toMatchObject({ tile: 1, chip: 0 });
-  // Tab leaves the list for the next control: the first canvas size.
+  await expect(library(page).getByRole('radio', { name: 'Portrait' })).toBeFocused();
   await page.keyboard.press('Tab');
-  await expect(library(page).locator('[data-piece="canvas:12x16"]')).toBeFocused();
+  expect(await focused(page)).toMatchObject({ tile: 1, chip: 0 });
+  // Tab leaves the list, and the Library, for the next control.
+  await page.keyboard.press('Tab');
+  expect(await page.evaluate(() => document.activeElement !== null && document.activeElement.closest('section[aria-label="Library"]') === null)).toBe(true);
   // Shift+Tab comes back to the same chip.
   await page.keyboard.press('Shift+Tab');
   expect(await focused(page)).toMatchObject({ tile: 1, chip: 0 });
@@ -298,7 +331,7 @@ test('keyboard: the list is one Tab stop; arrows, Home, End, Page Up and Page Do
 
 test('focus stays on its size when the library is scrolled away from it, and the arrows carry on from there', async ({ page }) => {
   const errors = await openRealFrames(page);
-  await filtersButton(page).focus();
+  await library(page).getByRole('radio', { name: 'Portrait' }).focus();
   await page.keyboard.press('Tab');
   await page.keyboard.press('ArrowRight');
   const start = await focused(page);
@@ -353,7 +386,7 @@ test('a size on sale shows its regular price struck through; pointing at or focu
   await expect(tile.locator('[data-part="retailer"]')).toHaveText('West Elm');
 
   // Focus shows it too.
-  await filtersButton(page).focus();
+  await library(page).getByRole('radio', { name: 'Portrait' }).focus();
   await page.keyboard.press('Tab');
   await expect(tile.locator('[data-part="outside"]')).toBeVisible();
   expect(errors).toEqual([]);
@@ -378,10 +411,10 @@ test('the list waits to re-sort for a new finish on the wall until the pointer a
   expect(errors).toEqual([]);
 });
 
-test('switching to Any size and back keeps the place in the list', async ({ page }) => {
+test('switching to Other pieces and back keeps the place in the list', async ({ page }) => {
   const errors = await openRealFrames(page);
   await scroller(page).evaluate((el) => (el.scrollTop = 2000));
-  await library(page).getByRole('tab', { name: 'Any size' }).click();
+  await library(page).getByRole('tab', { name: 'Other pieces' }).click();
   await expect(library(page).locator('[data-piece="frame:8x10"]')).toBeVisible();
   await library(page).getByRole('tab', { name: 'Real frames' }).click();
   await expect(tiles(page).first()).toBeAttached();

@@ -1,5 +1,4 @@
 import { RectangleHorizontal, RectangleVertical } from 'lucide-react';
-import { useLayoutEffect, useRef } from 'react';
 import { formatDocLength, formatDocSize } from '../../doc/display';
 import type { Orientation } from '../../doc/framing';
 import {
@@ -9,19 +8,15 @@ import {
   OBJECT_PIECES,
   pieceName,
   pieceSize,
-  productPiece,
   SHELF_PIECES,
   TV_PIECES,
   type LibraryPiece,
 } from '../../doc/library';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import type { UnitSystem } from '../../doc/types';
 import { useDocStore } from '../../store/useDocStore';
 import { uiStore, useUiStore } from '../../store/useUiStore';
 import { useLibraryDrag, type LibraryDragHandlers } from './useLibraryDrag';
 import { ENTRY } from './entryStyle';
-import { ProductBrowser } from './ProductBrowser';
-import { scrollParent } from './scrollParent';
 import { Segmented, SegmentedItem } from '../../ui/Segmented';
 import { SubHeading } from '../../ui/headings';
 import { PieceThumb, type ThumbLook } from '../../ui/PieceThumb';
@@ -143,62 +138,24 @@ export function OrientationToggle() {
 }
 
 /**
- * The gallery pieces in the library: retailers' frames ("Real frames", searched, filtered and
- * listed by product, each size a chip) or every standard frame size ("Any size", for frames
- * a person already has), a few canvases, three
+ * The gallery pieces in the library: every standard frame size, a few canvases, three
  * mirrors, the TV presets (always landscape, whichever way the toggle is), the object
  * shapes and three shelves (which come as listed too). Click one to add it at the centerline, or drag it onto the wall. The group's
- * heading and its orientation toggle are drawn by the panel (`OrientationToggle`).
+ * heading and its orientation toggle are drawn by the panel (`OrientationToggle`). The
+ * retailers' frames are the library's other tab (`RealFrames`).
  */
 export function GalleryPieces() {
   const unit = useDocStore((s) => s.doc.displayUnit);
   const orientation = useUiStore((s) => s.libraryOrientation);
-  const frameTab = useUiStore((s) => s.libraryFrameTab);
   const { dragging, handlersFor } = useLibraryDrag(orientation);
   const shared = { orientation, unit, dragging, handlersFor };
-  const root = useRef<HTMLDivElement>(null);
-  const realScroll = useRef<number | null>(null);
-
-  // Back on "Real frames": the library where it was left, not at the top.
-  useLayoutEffect(() => {
-    const box = root.current === null ? null : scrollParent(root.current);
-    if (frameTab !== 'real' || box === null || realScroll.current === null) return;
-    box.scrollTop = realScroll.current;
-    realScroll.current = null;
-  }, [frameTab]);
 
   return (
-    <div ref={root} data-part="gallery-pieces" className="pb-1">
+    <div data-part="gallery-pieces" className="pb-1">
       <p className="px-3 text-xs text-muted-foreground">Click to add, or drag onto the wall.</p>
 
-      {/* The tabs are the frames' heading ("Frames" to a screen reader). */}
-      <Tabs
-        value={frameTab}
-        onValueChange={(value) => {
-          if (value !== 'real' && value !== 'any') return;
-          // Leaving the retailers' frames: remember how far down the library was, to come back to it.
-          const box = root.current === null ? null : scrollParent(root.current);
-          if (value === 'any' && box !== null) realScroll.current = box.scrollTop;
-          uiStore.getState().setLibraryFrameTab(value);
-        }}
-        className="mt-1.5 gap-0"
-      >
-        {/* The tabs stay at the top of the library while the frames scroll under them, so either is a click away. */}
-        <div data-part="frame-tabs" className="sticky top-0 z-20 bg-background px-3 pb-2">
-          <TabsList aria-label="Frames" className="w-full">
-            <TabsTrigger value="real">Real frames</TabsTrigger>
-            <TabsTrigger value="any">Any size</TabsTrigger>
-          </TabsList>
-        </div>
-        {/* The panel itself takes no Tab stop: the search box or the first size is the next one. It
-            stays mounted while "Any size" is open, hidden, so coming back finds the list as it was left. */}
-        <TabsContent value="real" tabIndex={-1} forceMount className="data-[state=inactive]:hidden">
-          <ProductBrowser chipProps={(entry) => handlersFor(productPiece(entry))} idPrefix="library" />
-        </TabsContent>
-        <TabsContent value="any" tabIndex={-1}>
-          <SizeChips label="Frame sizes" pieces={FRAME_PIECES} {...shared} />
-        </TabsContent>
-      </Tabs>
+      <SubHeading>Frames, any size</SubHeading>
+      <SizeChips label="Frame sizes" pieces={FRAME_PIECES} {...shared} />
 
       <SubHeading>Canvases</SubHeading>
       <SizeChips label="Canvas sizes" pieces={CANVAS_PIECES} {...shared} />

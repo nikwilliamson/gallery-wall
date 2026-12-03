@@ -99,6 +99,7 @@ async function openPlanner(page: Page): Promise<string[]> {
   await page.getByRole('button', { name: 'Skip setup' }).click();
   await expect(inspector(page)).toBeVisible();
   await canvasSettled(page);
+  await showAnySizes(page);
   return errors;
 }
 
@@ -112,7 +113,6 @@ async function addTv(page: Page, diagonal = 65): Promise<void> {
 /** Adds a library piece with its left/bottom corner at the given inches. It ends up selected. */
 async function addPiece(page: Page, pieceId: string, xIn: number, yIn: number): Promise<void> {
   const before = await items(page).count();
-  await showAnySizes(page);
   await piece(page, pieceId).click();
   await expect(items(page)).toHaveCount(before + 1);
   await type(fromLeft(page), String(xIn));
@@ -317,7 +317,6 @@ test('a TV can’t be rotated', async ({ page }) => {
   await expect(field(inspector(page), 'Width')).toHaveValue(len(OUTER[55]?.w ?? 0));
 
   // A frame beside it still turns.
-  await showAnySizes(page);
   await piece(page, 'frame:8x10').click();
   await expect(inspector(page).getByRole('button', { name: 'Rotate 90°' })).toBeEnabled();
   expect(errors).toEqual([]);
@@ -415,7 +414,6 @@ test('a locked TV stays where it is while Grid arranges six frames around it', a
 
   // Six frames, added where the library puts them: along the centerline, beside the TV and each other, clear of both (L2).
   for (let i = 0; i < 6; i++) {
-    await showAnySizes(page);
     await piece(page, 'frame:8x10').click();
     await expect(items(page)).toHaveCount(i + 2);
   }

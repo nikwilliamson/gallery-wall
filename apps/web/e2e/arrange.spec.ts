@@ -463,6 +463,7 @@ test('a mixed selection of frames and a mirror shares the frame colour only', as
   const errors = await openPlanner(page);
   await addFrame(page, 10, 30);
   await addFrame(page, 30, 30);
+  await showAnySizes(page);
   await library(page).locator('[data-piece="mirror:rect"]').click();
   await expect(items(page)).toHaveCount(3);
   await type(fromLeft(page), '60');

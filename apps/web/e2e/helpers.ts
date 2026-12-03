@@ -182,13 +182,14 @@ export async function gotoBlankWall(page: Page): Promise<Locator> {
 }
 
 /**
- * Opens the Library's "Any size" tab, where the standard frame sizes are (`[data-piece="frame:…"]`,
- * the "Frame sizes" list), unless it is open already. "Real frames" is the tab a page opens on,
- * and the tab is remembered until the page is reloaded. Does nothing while the gallery pieces are folded away.
+ * Opens the Library's "Other pieces" tab, where the standard frame sizes are
+ * (`[data-piece="frame:…"]`, the "Frame sizes" list) with the canvases, mirrors and the rest,
+ * unless it is open already. "Real frames" is the tab a page opens on, and the tab is
+ * remembered until the page is reloaded (Edit wall opens "Other pieces" by itself).
+ * Named for what the specs use it for: reaching the standard, any-size frames.
  */
 export async function showAnySizes(page: Page): Promise<void> {
-  const tab = page.getByRole('tablist', { name: 'Frames' }).getByRole('tab', { name: 'Any size', exact: true });
-  if ((await tab.count()) === 0) return;
+  const tab = page.getByRole('tablist', { name: 'Library' }).getByRole('tab', { name: 'Other pieces', exact: true });
   if ((await tab.getAttribute('aria-selected')) !== 'true') await tab.click();
   await expect(tab).toHaveAttribute('aria-selected', 'true');
 }

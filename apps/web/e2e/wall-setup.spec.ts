@@ -93,6 +93,7 @@ test('wall features are in the library only while Edit wall is open', async ({ p
   const errors = await openPlanner(page);
 
   // Planning: gallery pieces and nothing else. No heading, no note, no entry anywhere on the page.
+  await showAnySizes(page);
   await expect(library(page).getByRole('button', { name: 'Gallery pieces' })).toBeVisible();
   await expect(library(page).getByText('Wall features')).toHaveCount(0);
   await expect(page.locator('[data-feature]')).toHaveCount(0);

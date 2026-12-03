@@ -553,6 +553,7 @@ test('the Layers tree: a member’s row enters its group, a group drags as one b
   ];
   const errors = await openWall(page, frames);
   // Room for the whole tree and the whole group inspector: the library folded, the window a little taller.
+  await showAnySizes(page);
   await library(page).getByRole('button', { name: 'Gallery pieces' }).click();
   await page.setViewportSize({ width: 1280, height: 960 });
   await canvasSettled(page);

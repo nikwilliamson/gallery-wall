@@ -164,6 +164,7 @@ async function listedOn(page: Page, shelf: string): Promise<string[]> {
 
 test('the library offers three shelves; a 36" one is a slim board with its brackets, depth and gap', async ({ page }) => {
   const errors = await openPlanner(page);
+  await showAnySizes(page);
   const entries = library(page).getByRole('list', { name: 'Shelves' }).getByRole('button');
   await expect(entries).toHaveCount(3);
   await expect(library(page).locator('[data-piece="shelf:36"] [data-part="size"]')).toHaveText('36" × 3/4"');
@@ -205,6 +206,7 @@ test('the library offers three shelves; a 36" one is a slim board with its brack
   await type(field(panel, 'Length'), '72');
   await expect(field(panel, 'End inset')).toHaveValue('12"');
   // A 48" shelf starts with three.
+  await showAnySizes(page);
   await library(page).locator('[data-piece="shelf:48"]').click();
   await expect(page.locator('svg [data-type="shelf"]')).toHaveCount(2);
   await expect(panel.getByRole('combobox', { name: 'Brackets' })).toHaveValue('3');

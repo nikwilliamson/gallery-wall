@@ -801,15 +801,15 @@ test('at a 720 px high window the library has gallery pieces while planning and 
   /** Layers get at least a third of the pane (three tenths while "Real frames" is open). */
   const layersShare = async (): Promise<number> => ((await layers(page).boundingBox())?.height ?? 0) / ((await pane.boundingBox())?.height ?? 1);
 
-  // Planning: gallery pieces only, on the tab a page opens on, "Real frames": a whole product and one of its sizes show.
-  await expect(pieces).toBeInViewport({ ratio: 1 });
-  await expect(features).toHaveCount(0);
+  // Planning, on the tab a page opens on, "Real frames": a whole product and one of its sizes show.
   const tile = lib.getByTestId('product-tile').first();
   await expect(tile).toBeInViewport({ ratio: 1 });
   await expect(tile.locator('[data-product-size]').first()).toBeInViewport({ ratio: 1 });
   expect(await layersShare()).toBeGreaterThanOrEqual(0.28);
-  // "Any size": the standard sizes, and layers back to a third.
+  // "Other pieces": the gallery pieces only, the standard sizes, and layers back to a third.
   await showAnySizes(page);
+  await expect(pieces).toBeInViewport({ ratio: 1 });
+  await expect(features).toHaveCount(0);
   await expect(lib.locator('[data-piece="frame:5x7"]')).toBeInViewport({ ratio: 1 });
   expect(await layersShare()).toBeGreaterThanOrEqual(0.33);
 

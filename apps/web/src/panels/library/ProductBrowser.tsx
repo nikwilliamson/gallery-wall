@@ -13,6 +13,7 @@ import { uiStore, useUiStore } from '../../store/useUiStore';
 import { Callout } from '../../ui/Callout';
 import { CatalogFilters } from './CatalogFilters';
 import { ProductList } from './ProductList';
+import { scrollParent } from './scrollParent';
 
 /** What a size chip does when it is clicked or dragged. */
 export interface ChipProps {
@@ -130,7 +131,19 @@ function countOnWall(items: Readonly<Record<ItemId, GalleryItem>>): Map<string, 
  * not while the pointer is over it or focus is in it: then it waits until they leave, so
  * nothing moves under the hand.
  */
-export function ProductBrowser({ chipProps, idPrefix }: { chipProps: (entry: CatalogEntry) => ChipProps; idPrefix: string }) {
+export function ProductBrowser({
+  chipProps,
+  idPrefix,
+  toolbar,
+  onOtherPieces,
+}: {
+  chipProps: (entry: CatalogEntry) => ChipProps;
+  idPrefix: string;
+  /** Shown at the right of the count, in the bar (the library's orientation toggle). */
+  toolbar?: ReactNode;
+  /** Given, a search that finds nothing offers the pieces that are not retailers' frames. */
+  onOtherPieces?: () => void;
+}) {
   const { status, catalog, retry } = useCatalogStatus();
   const filter = useUiStore((s) => s.catalogFilter);
   const orientation = useUiStore((s) => s.libraryOrientation);
@@ -138,17 +151,26 @@ export function ProductBrowser({ chipProps, idPrefix }: { chipProps: (entry: Cat
   const items = useDocStore((s) => s.doc.items);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const sticky = useRef<HTMLDivElement>(null);
-  const [stickyPx, setStickyPx] = useState(104);
+  const [stickyPx, setStickyPx] = useState(88);
+  const [stuck, setStuck] = useState(false);
 
   useLayoutEffect(() => {
     const el = sticky.current;
     if (el === null) return;
-    // Where the bar sticks (under the frame tabs) and how tall it is: a chip brought into view clears both.
+    // Where the bar sticks and how tall it is: a chip brought into view clears it.
     const measure = (): void => setStickyPx((parseFloat(getComputedStyle(el).top) || 0) + el.offsetHeight);
     const observer = new ResizeObserver(measure);
     measure();
     observer.observe(el);
-    return () => observer.disconnect();
+    // Once the list has scrolled under the bar, the bar casts a soft shadow, so the cut tile has an edge.
+    const box = scrollParent(el);
+    const onScroll = (): void => setStuck((box?.scrollTop ?? 0) > 0);
+    box?.addEventListener('scroll', onScroll, { passive: true });
+    onScroll();
+    return () => {
+      observer.disconnect();
+      box?.removeEventListener('scroll', onScroll);
+    };
   }, []);
 
   // The wall's finishes now, and the ones the list is sorted by: they differ only while the list is held.
@@ -196,6 +218,19 @@ export function ProductBrowser({ chipProps, idPrefix }: { chipProps: (entry: Cat
         >
           {on > 0 ? 'Clear filters' : 'Clear search'}
         </Button>
+        {onOtherPieces !== undefined && filter.text.trim() !== '' && (
+          <p className="text-xs text-muted-foreground">
+            Looking for a mirror, canvas or a custom size? See{' '}
+            <button
+              type="button"
+              onClick={onOtherPieces}
+              className="rounded-sm font-medium text-foreground underline underline-offset-2 outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              Other pieces
+            </button>
+            .
+          </p>
+        )}
       </ListPlaceholder>
     );
   } else {
@@ -215,7 +250,12 @@ export function ProductBrowser({ chipProps, idPrefix }: { chipProps: (entry: Cat
 
   return (
     <div data-part="product-browser" className="flex flex-col px-3">
-      <div ref={sticky} data-part="product-search" className="sticky top-10 z-10 -mx-3 flex flex-col gap-2 border-b bg-background px-3 pb-2">
+      <div
+        ref={sticky}
+        data-part="product-search"
+        data-stuck={stuck || undefined}
+        className="sticky top-0 z-10 -mx-3 flex flex-col gap-2 border-b bg-background px-3 pb-2 transition-shadow data-stuck:shadow-sm"
+      >
         <div className="flex items-center gap-1.5">
           <SearchBox id={`${idPrefix}-search`} />
           {/* Modal: a click outside closes it and puts focus back on the button, as Escape does. */}
@@ -255,7 +295,10 @@ export function ProductBrowser({ chipProps, idPrefix }: { chipProps: (entry: Cat
             )}
           </Popover>
         </div>
-        {catalog === null ? <p className="min-h-4" /> : <CountLine lead={capitalised} search={search} />}
+        <div className="flex min-h-8 items-center gap-2">
+          <div className="min-w-0 flex-1">{catalog === null ? <p className="min-h-4" /> : <CountLine lead={capitalised} search={search} />}</div>
+          {toolbar}
+        </div>
       </div>
       {body}
     </div>

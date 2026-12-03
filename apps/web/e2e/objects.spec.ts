@@ -40,6 +40,7 @@ async function openPlanner(page: Page): Promise<string[]> {
 
 async function addObject(page: Page, shape: string): Promise<void> {
   const before = await items(page).count();
+  await showAnySizes(page);
   await library(page).locator(`[data-piece="object:${shape}"]`).click();
   await expect(items(page)).toHaveCount(before + 1);
 }
@@ -64,6 +65,7 @@ async function dragHandle(page: Page, name: string, dxIn: number, dyIn: number):
 
 test('the library lists the five object shapes, and each one is drawn as its own SVG shape', async ({ page }) => {
   const errors = await openPlanner(page);
+  await showAnySizes(page);
   const entries = library(page).getByRole('list', { name: 'Objects' }).getByRole('button');
   await expect(entries).toHaveCount(5);
   await expect(entries.locator('span:first-child')).toHaveText(['Rectangle', 'Circle', 'Ellipse', 'Rounded rectangle', 'Polygon']);
@@ -247,6 +249,7 @@ test('an object’s depth is kept across a reload, and several objects share one
 
 test('an object can be dragged out of the library and set down on a shelf', async ({ page }) => {
   const errors = await openPlanner(page);
+  await showAnySizes(page);
   await library(page).locator('[data-piece="shelf:36"]').click();
   const panel = inspector(page);
   await type(field(panel, 'Left edge, from left wall'), '50');
