@@ -29,6 +29,7 @@ function listed(line: number, product: string, finish: string, w: number, h: num
     product,
     finish,
     sizeLabel: `${w}x${h}`,
+    sizeClass: null,
     art: null,
     matText: '',
     matOpening: null,

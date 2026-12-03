@@ -7,7 +7,7 @@
  * `catalogData.ts`, which only `loadCatalog` reaches, so it stays out of the main bundle.
  * Lengths are sixteenths of an inch (`Sx`); prices are whole cents.
  */
-import { catalogFrameItem, parseSizePair, type CatalogFrame, type InchSize } from './frameCatalog';
+import { catalogFrameItem, parseSizePair, type CatalogFrame, type InchSize, type SizeClass } from './frameCatalog';
 import type { FrameItem, Sx } from './types';
 
 // ── Finish families ───────────────────────────────────────────────
@@ -160,6 +160,8 @@ export interface CatalogEntry {
   readonly sharedListing: boolean;
   /** Art sizes it holds, short side first, in inches: `8x10`, `4.5x6.5`. */
   readonly artSizes: readonly string[];
+  /** The list's size class for it (`CatalogFrame.sizeClass`): a filter and a sorting aid, not shown as its size. */
+  readonly sizeClass: SizeClass | null;
 }
 
 /** One finish of a product, in its sizes. */
@@ -290,6 +292,7 @@ export function buildCatalog(rows: readonly CatalogFrame[]): Catalog {
       regPriceCents: toCents(row.regPrice),
       sharedListing,
       artSizes: [...artSizes],
+      sizeClass: row.sizeClass,
     };
   };
   // Every row's own (first-listed) finish first, then the others it lists, where no row has them as its own.
@@ -383,8 +386,9 @@ export function loadOnce<T>(load: () => Promise<T>): () => Promise<T> {
 /** The catalogue, fetched as its own chunk on first use and the same object after that. */
 export const loadCatalog: () => Promise<Catalog> = loadOnce(() => import('./catalogData').then((m) => m.CATALOG));
 
-// ── Filter ────────────────────────────────────────────────────────
+// ── Size bands ────────────────────────────────────────────────────
 
+/** The fill's three sizes (the engine's `SizePreference` bands). */
 export type SizeBand = 'small' | 'medium' | 'large';
 
 /** An outer long side under 14 inches is small. */
@@ -392,18 +396,25 @@ export const SIZE_BAND_SMALL_BELOW = 224;
 /** An outer long side over 24 inches is large; in between is medium. */
 export const SIZE_BAND_LARGE_ABOVE = 384;
 
+/** The band of an outer size by its long side: what a size with no size class falls in. */
 export function sizeBand(w: Sx, h: Sx): SizeBand {
   const long = Math.max(w, h);
   return long < SIZE_BAND_SMALL_BELOW ? 'small' : long > SIZE_BAND_LARGE_ABOVE ? 'large' : 'medium';
 }
 
+// ── Filter ────────────────────────────────────────────────────────
+
 export type ShapeFilter = 'any' | 'square' | 'rectangular';
+
+/** The size classes in words, for the filter. */
+export const SIZE_CLASS_NAMES: Readonly<Record<SizeClass, string>> = { xs: 'Extra small', sm: 'Small', md: 'Medium', lg: 'Large' };
 
 /** Every list is "any of"; an empty list means no limit. */
 export interface CatalogFilter {
   readonly retailers: readonly string[];
   readonly families: readonly FinishFamily[];
-  readonly sizeBands: readonly SizeBand[];
+  /** The list's size classes (`CatalogEntry.sizeClass`); an entry with none passes only when the list is empty. */
+  readonly sizeClasses: readonly SizeClass[];
   /** An art size key (`8x10`) the frame holds. */
   readonly artSize: string | null;
   readonly minPriceCents: number | null;
@@ -416,7 +427,7 @@ export interface CatalogFilter {
 export const EMPTY_FILTER: CatalogFilter = {
   retailers: [],
   families: [],
-  sizeBands: [],
+  sizeClasses: [],
   artSize: null,
   minPriceCents: null,
   maxPriceCents: null,
@@ -432,7 +443,7 @@ export function matchesFilter(entry: CatalogEntry, filter: CatalogFilter): boole
   const { row, item } = entry;
   if (filter.retailers.length > 0 && !filter.retailers.includes(row.retailer)) return false;
   if (filter.families.length > 0 && !filter.families.includes(entry.family)) return false;
-  if (filter.sizeBands.length > 0 && !filter.sizeBands.includes(sizeBand(item.rect.w, item.rect.h))) return false;
+  if (filter.sizeClasses.length > 0 && (entry.sizeClass === null || !filter.sizeClasses.includes(entry.sizeClass))) return false;
   if (filter.artSize !== null && !entry.artSizes.includes(filter.artSize)) return false;
   if (filter.minPriceCents !== null || filter.maxPriceCents !== null) {
     if (entry.priceCents === null) return false;
@@ -456,7 +467,7 @@ export function applyFilter(catalog: Catalog, filter: CatalogFilter): CatalogEnt
 
 /**
  * The products the filter leaves, each with only the finishes and sizes it leaves. The
- * finish families, sizes, art size, price, sale and shape narrow a product's finishes and
+ * finish families, size classes, art size, price, sale and shape narrow a product's finishes and
  * their entries; the search picks the products (one entry that passes everything, search
  * included), and does not narrow them further, so a tile still offers its other finishes.
  */
@@ -515,7 +526,7 @@ export function describeFilter(filter: CatalogFilter, productCount: number): str
   const parts: string[] = [];
   if (filter.retailers.length > 0) parts.push(list(filter.retailers));
   if (filter.families.length > 0) parts.push(list(filter.families.map((f) => FINISH_FAMILY_NAMES[f].toLowerCase())));
-  if (filter.sizeBands.length > 0) parts.push(list(filter.sizeBands));
+  if (filter.sizeClasses.length > 0) parts.push(list(filter.sizeClasses.map((c) => SIZE_CLASS_NAMES[c].toLowerCase())));
   if (filter.artSize !== null) parts.push(`for ${filter.artSize.replace('x', ' × ')} art`);
   const { minPriceCents: min, maxPriceCents: max } = filter;
   if (min !== null && max !== null) parts.push(`${formatPrice(min)} to ${formatPrice(max)}`);

@@ -304,8 +304,13 @@ describe('the filter', () => {
     expect(squares.every((e) => e.item.rect.w === e.item.rect.h)).toBe(true);
     const rects = applyFilter(catalog, { ...EMPTY_FILTER, shape: 'rectangular' });
     expect(rects.length + squares.length).toBe(catalog.entries.length);
-    const large = applyFilter(catalog, { ...EMPTY_FILTER, sizeBands: ['large'] });
-    expect(large.every((e) => sizeBand(e.item.rect.w, e.item.rect.h) === 'large')).toBe(true);
+    // The size filter goes by the list's own class, and combines with the others as they do with each other.
+    const large = applyFilter(catalog, { ...EMPTY_FILTER, sizeClasses: ['lg'] });
+    expect(large.length).toBeGreaterThan(0);
+    expect(large.length).toBeLessThan(catalog.entries.length);
+    expect(large.every((e) => e.sizeClass === 'lg')).toBe(true);
+    const smallBlack = applyFilter(catalog, { ...EMPTY_FILTER, families: ['black'], sizeClasses: ['xs', 'sm'] });
+    expect(smallBlack).toEqual(black.filter((e) => e.sizeClass === 'xs' || e.sizeClass === 'sm'));
     expect(applyFilter(catalog, { ...EMPTY_FILTER, retailers: ['CB2'] }).every((e) => e.row.retailer === 'CB2')).toBe(true);
     const eight = applyFilter(catalog, { ...EMPTY_FILTER, artSize: '8x10' });
     expect(eight.length).toBeGreaterThan(0);
@@ -313,7 +318,7 @@ describe('the filter', () => {
   });
 
   it('groups matching entries into products and drops empty ones', () => {
-    const filter = { ...EMPTY_FILTER, families: ['black' as const], sizeBands: ['small' as const] };
+    const filter = { ...EMPTY_FILTER, families: ['black' as const], sizeClasses: ['sm' as const] };
     const products = filteredProducts(catalog, filter);
     const total = products.reduce((n, p) => n + p.entries.length, 0);
     expect(total).toBe(applyFilter(catalog, filter).length);
@@ -351,8 +356,8 @@ describe('the filter', () => {
         3,
       ),
     ).toBe('A, B and C, for 8 × 10 art, $20 to $80, on sale, square, matching "oak": 3 products');
-    expect(describeFilter({ ...EMPTY_FILTER, minPriceCents: 2000, families: ['natural-wood'], sizeBands: ['small', 'medium'] }, 2)).toBe(
-      'natural wood, small and medium, over $20: 2 products',
+    expect(describeFilter({ ...EMPTY_FILTER, minPriceCents: 2000, families: ['natural-wood'], sizeClasses: ['xs', 'md'] }, 2)).toBe(
+      'natural wood, extra small and medium, over $20: 2 products',
     );
   });
 });

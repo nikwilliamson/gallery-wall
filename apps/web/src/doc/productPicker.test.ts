@@ -178,7 +178,7 @@ describe('filters and the count', () => {
   it('counts what is shown, and the filters it is under, without the search', () => {
     expect(countLine(EMPTY_FILTER, 235)).toBe('235 products');
     expect(countLine(EMPTY_FILTER, 1)).toBe('1 product');
-    expect(countLine({ ...EMPTY_FILTER, families: ['black'], sizeBands: ['large'], text: 'walnut' }, 16)).toBe('16 products, 2 filters');
+    expect(countLine({ ...EMPTY_FILTER, families: ['black'], sizeClasses: ['lg'], text: 'walnut' }, 16)).toBe('16 products, 2 filters');
     expect(countLine({ ...EMPTY_FILTER, shape: 'square' }, 12)).toBe('12 products, 1 filter');
     expect(countLine({ ...EMPTY_FILTER, text: 'zzzz' }, 0)).toBe('No products match');
   });

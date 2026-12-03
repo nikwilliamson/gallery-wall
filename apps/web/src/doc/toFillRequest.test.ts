@@ -15,7 +15,7 @@ import { gapFromTv } from './tv';
 import type { AreaId, GalleryItem, WallDoc } from './types';
 
 function listed(line: number, w: number, h: number, price: number | null): CatalogFrame {
-  return { line, retailer: 'Shop', product: 'Gallery', finish: 'Black', sizeLabel: `${w}x${h}`, art: null, matText: '', matOpening: null, frame: { w, h }, depth: null, price, regPrice: null, url: `https://example.com/${line}`, notes: '' };
+  return { line, retailer: 'Shop', product: 'Gallery', finish: 'Black', sizeLabel: `${w}x${h}`, sizeClass: null, art: null, matText: '', matOpening: null, frame: { w, h }, depth: null, price, regPrice: null, url: `https://example.com/${line}`, notes: '' };
 }
 const catalog = buildCatalog([listed(2, 9, 11, 30), listed(3, 11, 14, 40), listed(4, 12, 12, null)]);
 

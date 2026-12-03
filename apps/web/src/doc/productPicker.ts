@@ -205,7 +205,7 @@ export function activeFilterCount(typed: CatalogFilter): number {
   return (
     filter.retailers.length +
     filter.families.length +
-    filter.sizeBands.length +
+    filter.sizeClasses.length +
     (filter.artSize !== null ? 1 : 0) +
     (filter.minPriceCents !== null || filter.maxPriceCents !== null ? 1 : 0) +
     (filter.onSale ? 1 : 0) +

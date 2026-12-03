@@ -13,7 +13,7 @@ const catalog = buildCatalog(parseFrameCatalog(csv));
 
 /** A listed row whose outside is `w` x `h` inches. */
 function listed(line: number, product: string, finish: string, w: number, h: number, price: number | null): CatalogFrame {
-  return { line, retailer: 'Shop', product, finish, sizeLabel: `${w}x${h}`, art: null, matText: '', matOpening: null, frame: { w, h }, depth: null, price, regPrice: null, url: `https://example.com/${line}`, notes: '' };
+  return { line, retailer: 'Shop', product, finish, sizeLabel: `${w}x${h}`, sizeClass: null, art: null, matText: '', matOpening: null, frame: { w, h }, depth: null, price, regPrice: null, url: `https://example.com/${line}`, notes: '' };
 }
 
 const added = (id: string, w: number, h: number): FillAddition => ({ id, sizeId: `${Math.min(w, h)}x${Math.max(w, h)}`, w: sx(w), h: sx(h), x: sx(0), y: sx(0), spaceId: 'wall' });

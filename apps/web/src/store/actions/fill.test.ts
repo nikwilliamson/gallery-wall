@@ -17,7 +17,7 @@ import { moveItem } from './items';
 import { applyFill, fillApplication, fillCommitLabel, fillGrowthProblem, type FillApplication } from './fill';
 
 function listed(line: number, finish: string, w: number, h: number): CatalogFrame {
-  return { line, retailer: 'Shop', product: 'Gallery', finish, sizeLabel: `${w}x${h}`, art: null, matText: '', matOpening: { w: w - 4, h: h - 6 }, frame: { w, h }, depth: null, price: 40, regPrice: null, url: `https://example.com/${line}`, notes: '' };
+  return { line, retailer: 'Shop', product: 'Gallery', finish, sizeLabel: `${w}x${h}`, sizeClass: null, art: null, matText: '', matOpening: { w: w - 4, h: h - 6 }, frame: { w, h }, depth: null, price: 40, regPrice: null, url: `https://example.com/${line}`, notes: '' };
 }
 // Black is the second finish of each row: a shared listing.
 const catalog = buildCatalog([listed(2, 'White, Black', 9, 11), listed(3, 'White, Black', 11, 14)]);
