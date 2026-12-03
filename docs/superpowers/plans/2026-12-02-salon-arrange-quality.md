@@ -161,7 +161,7 @@ Why two numbers moved from what was asked:
 
 ---
 
-### T1. Example-room metrics harness, with baseline
+### Task 1: Example-room metrics harness, with baseline
 
 **Files**
 - Create `packages/layout/test/exampleRoom.ts`, `packages/layout/test/metrics.ts`, `packages/layout/test/exampleRoom.test.ts`.
@@ -229,7 +229,7 @@ export function summarise(runsPerMix: readonly AreaRun[][]): CountSummary;
 
 ---
 
-### T2. Salon's pool does not depend on input order (Shuffle cause 1)
+### Task 2: Salon's pool does not depend on input order (Shuffle cause 1)
 
 **Files:** modify `packages/layout/src/salon/layout.ts`. Tests go in `salon.layout.test.ts` and `exampleRoom.test.ts`.
 
@@ -261,7 +261,7 @@ export function summarise(runsPerMix: readonly AreaRun[][]): CountSummary;
 
 ---
 
-### T3. Centre on the centerline (visual centre)
+### Task 3: Centre on the centerline (visual centre)
 
 **Files**
 - Create `salon/centre.ts`.
@@ -318,7 +318,7 @@ Constants:
 
 ---
 
-### T4. Low-piece penalty in placement and score
+### Task 4: Low-piece penalty in placement and score
 
 **Files:** `salon/cost.ts`, `salon/score.ts`, `salon/tuning.ts`. Tests: `salon.cost.test.ts`, `salon.score.test.ts`, `exampleRoom.test.ts`.
 
@@ -349,7 +349,7 @@ Constants:
 
 ---
 
-### T5. Focal piece and gravity; remove low starts
+### Task 5: Focal piece and gravity; remove low starts
 
 **Files**
 - Create `salon/focal.ts`.
@@ -391,7 +391,7 @@ Constants:
 
 ---
 
-### T6. Lines that run through, not accidental ones
+### Task 6: Lines that run through, not accidental ones
 
 **Files:** `salon/shape.ts` (`lines`), `salon/score.ts`, `salon/board.ts` (`probe`), `salon/cost.ts` (flush), `salon/tuning.ts`. Tests: `salon.shape.test.ts`, `salon.board.test.ts`, `salon.cost.test.ts`, `salon.score.test.ts`, `exampleRoom.test.ts`.
 
@@ -431,7 +431,7 @@ Constant: `LINE_THROUGH = 0.8`.
 
 ---
 
-### T7. Above and beside a focal staying piece: let the score choose the line
+### Task 7: Above and beside a focal staying piece: let the score choose the line
 
 **Files:** `salon/arrange.ts` (`arrangeAround`, `seatBeside`), `salon/banded.ts`, `salon/tuning.ts`. Tests: `salon.arrange.test.ts`, `areas.test.ts`, `exampleRoom.test.ts`.
 
@@ -456,7 +456,7 @@ Constant: `LINE_THROUGH = 0.8`.
 
 ---
 
-### T8. Banded layouts get past small fixtures
+### Task 8: Banded layouts get past small fixtures
 
 **Files:** `salon/arrange.ts` (`seat`, `slideClear`), `salon/tuning.ts`. Tests: `salon.arrange.test.ts`, `exampleRoom.test.ts`.
 
@@ -484,7 +484,7 @@ Constant: `LINE_THROUGH = 0.8`.
 
 ---
 
-### T9. Plan by fit
+### Task 9: Plan by fit
 
 **Files:** `salon/plan.ts` (`regionValue`, `basePlan`), `areas/room.ts`, `areas/split.ts`, `areas/tuning.ts`. Tests: `salon.plan.test.ts`, `areas.test.ts`.
 
@@ -512,7 +512,7 @@ Constant: `LINE_THROUGH = 0.8`.
 
 ---
 
-### T10. One group: no cut-off frames
+### Task 10: One group: no cut-off frames
 
 **Files:** `salon/score.ts`, `salon/tuning.ts`. Tests: `salon.score.test.ts`, `exampleRoom.test.ts`.
 
@@ -534,7 +534,7 @@ Constant: `LINE_THROUGH = 0.8`.
 
 ---
 
-### T11. Pool diversity: families, look-alikes, extension
+### Task 11: Pool diversity: families, look-alikes, extension
 
 **Files:** `salon/pool.ts`, `salon/canonical.ts`, `salon/variants.ts`, `salon/tuning.ts`. Tests: `salon.pool.test.ts`, `salon.canonical.test.ts`, `salon.variants.test.ts`, `salon.walls.test.ts`, `exampleRoom.test.ts`.
 
@@ -568,7 +568,7 @@ Constant: `LINE_THROUGH = 0.8`.
 
 ---
 
-### T12. Shuffle across layout areas walks combinations (app)
+### Task 12: Shuffle across layout areas walks combinations (app)
 
 **Files**
 - Create `apps/web/src/doc/shuffleCombos.ts` and `.test.ts`.
@@ -601,7 +601,7 @@ export function comboIndex(indices: readonly number[], pools: readonly number[])
 
 ---
 
-### T13. Final targets and documentation
+### Task 13: Final targets and documentation
 
 **Files:** `exampleRoom.test.ts`, `docs/PLAN.md` (Salon section), new `docs/spikes/salon-arrange-quality.md` (harness numbers before and after, renders, the two revised targets with reasons).
 
