@@ -82,6 +82,19 @@ describe('uiStore', () => {
     expect(store.getState().catalogFilter).toEqual(filter);
   });
 
+  it('remembers the finish chosen on a product for the session: reset keeps it', () => {
+    const store = createUiStore();
+    expect(store.getState().chosenFinishes).toEqual({});
+    let calls = 0;
+    store.subscribe(() => calls++);
+    store.getState().chooseFinish('Pottery Barn\u0000Wood Gallery Frames', 'dark-walnut');
+    store.getState().chooseFinish('Pottery Barn\u0000Wood Gallery Frames', 'dark-walnut');
+    expect(calls).toBe(1);
+    store.getState().chooseFinish('IKEA\u0000RÖDALM frame', 'red');
+    store.getState().reset();
+    expect(store.getState().chosenFinishes).toEqual({ 'Pottery Barn\u0000Wood Gallery Frames': 'dark-walnut', 'IKEA\u0000RÖDALM frame': 'red' });
+  });
+
   it('keeps the selection in the order it was picked, each id once, and does not notify for the same one again', () => {
     const store = createUiStore();
     const [a, b, c] = ['a', 'b', 'c'].map((raw) => newItemId(() => raw));

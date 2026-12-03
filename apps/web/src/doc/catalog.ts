@@ -1,8 +1,9 @@
 /**
  * The retailer frame list as one catalogue: every drawable row an entry with a stable id,
- * a finish family, prices in cents and the art sizes it holds; entries gathered into
- * products (one retailer's frame in one finish, in its sizes); and the filter the picker
- * and Fill the wall share. Pure TS with no file in it: the list itself lives in
+ * a finish family, prices in cents and the art sizes it holds (a row that lists several
+ * finishes, `natural, black, gray`, is an entry for each); entries gathered into products
+ * (one retailer's frame, in its finishes and sizes); and the filter the picker and Fill the
+ * wall share. Pure TS with no file in it: the list itself lives in
  * `catalogData.ts`, which only `loadCatalog` reaches, so it stays out of the main bundle.
  * Lengths are sixteenths of an inch (`Sx`); prices are whole cents.
  */
@@ -92,9 +93,24 @@ export function rowFamily(row: Pick<CatalogFrame, 'finish' | 'product'>): Finish
   return keywordFamily(row.product.trim().toLowerCase()) ?? 'other';
 }
 
+/**
+ * The finishes a row comes in. A list separated by commas (`natural, black, gray, white,
+ * dark-walnut`) is that many finishes, each sold on its own. A slash or an ampersand is one
+ * finish with two names: two-tone (`Black/Brass`, `Black & Gold`, `Ivory/Antique Brass`,
+ * `oak effect/dark-brown`) or a finish and what comes with it (`Antique Gold/Mat`). Blank is
+ * one blank finish.
+ */
+export function splitFinishes(finish: string): string[] {
+  const parts = finish.split(',').map((p) => p.trim()).filter(Boolean);
+  return parts.length > 1 ? parts : [finish];
+}
+
 // ── Ids, sizes and prices ─────────────────────────────────────────
 
 const tidy = (text: string): string => text.trim().replace(/\s+/g, ' ').toLowerCase();
+
+/** A finish as compared with another: lower case, spaces collapsed, a hyphen read as a space (`antique-bronze` is `Antique Bronze`). */
+export const finishKey = (finish: string): string => tidy(finish.replace(/-/g, ' '));
 
 /** A row's stable id: its retailer, product, finish and size label, lower-cased, spaces collapsed, joined with `|`. */
 export function catalogId(row: Pick<CatalogFrame, 'retailer' | 'product' | 'finish' | 'sizeLabel'>): string {
@@ -125,11 +141,12 @@ const artKey = (s: InchSize): string => `${Math.min(s.w, s.h)}x${Math.max(s.w, s
 
 export interface CatalogEntry {
   readonly id: string;
+  /** The row as listed, with `finish` the one finish of this entry when the row lists several. */
   readonly row: CatalogFrame;
   readonly family: FinishFamily;
-  /** `catalogFrameItem`'s drawing, at the origin, as listed. */
+  /** `catalogFrameItem`'s drawing, at the origin, as listed, in this entry's finish. */
   readonly item: FrameItem;
-  /** `${retailer}\u0000${product}\u0000${finish}` */
+  /** `${retailer}\u0000${product}\u0000${finish}`: one finish of a product (`CatalogFinish.key`). */
   readonly productKey: string;
   /** `${retailer}\u0000${product}` */
   readonly lineKey: string;
@@ -139,10 +156,10 @@ export interface CatalogEntry {
   readonly artSizes: readonly string[];
 }
 
-export interface CatalogProduct {
+/** One finish of a product, in its sizes. */
+export interface CatalogFinish {
+  /** `CatalogEntry.productKey`: retailer, product and this finish. */
   readonly key: string;
-  readonly retailer: string;
-  readonly product: string;
   readonly finish: string;
   readonly family: FinishFamily;
   /** Smallest outer area first, then id. */
@@ -151,8 +168,29 @@ export interface CatalogProduct {
   readonly maxPriceCents: number | null;
 }
 
+/**
+ * One retailer's frame: a product name at a retailer, in each finish it comes in. The same
+ * name is two products when its finishes share no outside size, or a shared size has another
+ * moulding (`buildCatalog`).
+ */
+export interface CatalogProduct {
+  /** `${retailer}\u0000${product}`, and `\u0000#2`, `#3`… for a second product of the same name. */
+  readonly key: string;
+  readonly retailer: string;
+  readonly product: string;
+  /** Its finishes in the order the file first lists them. */
+  readonly finishes: readonly CatalogFinish[];
+  /** The first finish's name and family. */
+  readonly finish: string;
+  readonly family: FinishFamily;
+  /** Every finish's entries, finish by finish. */
+  readonly entries: readonly CatalogEntry[];
+  readonly minPriceCents: number | null;
+  readonly maxPriceCents: number | null;
+}
+
 export interface Catalog {
-  /** File order, drawable rows only. */
+  /** File order (a row's finishes in their listed order), drawable rows only. */
   readonly entries: readonly CatalogEntry[];
   readonly byId: ReadonlyMap<string, CatalogEntry>;
   /** In the order of each product's first row. */
@@ -177,60 +215,129 @@ function priceRange(entries: readonly CatalogEntry[]): { min: number | null; max
   return { min, max };
 }
 
-/** The catalogue of a list of rows. Throws `Duplicate catalogue id: <id>` when two rows share an id. */
+const byAreaThenId = (a: CatalogEntry, b: CatalogEntry): number => area(a) - area(b) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+
+function finishOf(key: string, list: readonly CatalogEntry[]): CatalogFinish {
+  const entries = [...list].sort(byAreaThenId);
+  const first = entries[0] as CatalogEntry;
+  const { min, max } = priceRange(entries);
+  return { key, finish: first.row.finish, family: first.family, entries, minPriceCents: min, maxPriceCents: max };
+}
+
+function productOf(key: string, finishes: readonly CatalogFinish[]): CatalogProduct {
+  const first = finishes[0] as CatalogFinish;
+  const entries = finishes.flatMap((f) => f.entries);
+  const { min, max } = priceRange(entries);
+  const row = (first.entries[0] as CatalogEntry).row;
+  return { key, retailer: row.retailer, product: row.product, finishes, finish: first.finish, family: first.family, entries, minPriceCents: min, maxPriceCents: max };
+}
+
+/** Mouldings this close are one moulding: what the list gives is rounded, and a moulding is worked out from it. */
+const SAME_MOULDING = 2;
+
+/**
+ * Whether two finishes are one frame: they share an outside size, and every size they share
+ * has the same moulding (to within `SAME_MOULDING`). A name whose finishes share no size, or
+ * differ in the moulding of one they share, is more than one product under that name.
+ */
+function sameFrame(a: CatalogFinish, b: CatalogFinish): boolean {
+  const moulding = new Map<string, number>();
+  for (const e of a.entries) moulding.set(sizeKey(e.item.rect.w, e.item.rect.h), e.item.frameWidth);
+  let shared = false;
+  for (const e of b.entries) {
+    const known = moulding.get(sizeKey(e.item.rect.w, e.item.rect.h));
+    if (known === undefined) continue;
+    if (Math.abs(known - e.item.frameWidth) > SAME_MOULDING) return false;
+    shared = true;
+  }
+  return shared;
+}
+
+/**
+ * The catalogue of a list of rows. A row listing several finishes is an entry for each; its
+ * price and link are those of its first-listed finish (the page it was taken from), and the
+ * other finishes take them too unless a row of their own lists them first for the same
+ * product and size, which then wins (Pottery Barn lists Hagen from its brass page and again
+ * from its silver page, at different prices). Throws `Duplicate catalogue id: <id>` when two
+ * rows' own finishes share an id, naming both lines.
+ */
 export function buildCatalog(rows: readonly CatalogFrame[]): Catalog {
-  const entries: CatalogEntry[] = [];
   const undrawn: { row: CatalogFrame; reason: string }[] = [];
   const byId = new Map<string, CatalogEntry>();
-  for (const row of rows) {
-    const drawing = catalogFrameItem(row);
-    if (!drawing.ok) {
-      undrawn.push({ row, reason: drawing.reason });
-      continue;
-    }
-    const id = catalogId(row);
-    const twin = byId.get(id);
-    if (twin !== undefined) throw new Error(`Duplicate catalogue id: ${id} (lines ${twin.row.line} and ${row.line})`);
+  const order = new Map<string, number>();
+  /** Product, finish (`finishKey`) and size: a finish another row also lists is the same entry. */
+  const taken = new Set<string>();
+  const sameEntry = (row: CatalogFrame): string => [tidy(row.retailer), tidy(row.product), finishKey(row.finish), tidy(row.sizeLabel)].join('|');
+  const make = (row: CatalogFrame, item: FrameItem, id: string): CatalogEntry => {
     const artSizes = new Set<string>();
     if (row.art !== null) artSizes.add(artKey(row.art));
     const mat = parseSizePair(row.matText);
     if (mat !== null) artSizes.add(artKey(mat));
-    const entry: CatalogEntry = {
+    return {
       id,
       row,
       family: rowFamily(row),
-      item: drawing.item,
+      item,
       productKey: `${row.retailer}\u0000${row.product}\u0000${row.finish}`,
       lineKey: `${row.retailer}\u0000${row.product}`,
       priceCents: toCents(row.price),
       regPriceCents: toCents(row.regPrice),
       artSizes: [...artSizes],
     };
-    byId.set(id, entry);
-    entries.push(entry);
+  };
+  // Every row's own (first-listed) finish first, then the others it lists, where no row has them as its own.
+  // In line order, so the file's order on disk changes nothing (of two rows listing a finish, the earlier line gives it).
+  const byLine = [...rows].sort((a, b) => a.line - b.line);
+  for (const own of [true, false]) {
+    byLine.forEach((listed, index) => {
+      const finishes = splitFinishes(listed.finish);
+      finishes.forEach((finish, f) => {
+        if ((f === 0) !== own) return;
+        const row = finishes.length > 1 ? { ...listed, finish } : listed;
+        const drawing = catalogFrameItem(row);
+        if (!drawing.ok) {
+          // A row that cannot be drawn is listed once, however many finishes it names.
+          if (own) undrawn.push({ row: listed, reason: drawing.reason });
+          return;
+        }
+        const id = catalogId(row);
+        const twin = byId.get(id);
+        if (own && twin !== undefined) throw new Error(`Duplicate catalogue id: ${id} (lines ${twin.row.line} and ${row.line})`);
+        if (taken.has(sameEntry(row))) return;
+        taken.add(sameEntry(row));
+        byId.set(id, make(row, drawing.item, id));
+        order.set(id, index * 64 + f);
+      });
+    });
   }
+  const entries = [...byId.values()].sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0));
 
-  const grouped = new Map<string, CatalogEntry[]>();
+  // Each finish of each product name, in the order the file first lists it (spellings of one finish together).
+  const byFinish = new Map<string, CatalogEntry[]>();
   for (const e of entries) {
-    const list = grouped.get(e.productKey);
-    if (list === undefined) grouped.set(e.productKey, [e]);
+    const key = `${e.lineKey}\u0000${finishKey(e.row.finish)}`;
+    const list = byFinish.get(key);
+    if (list === undefined) byFinish.set(key, [e]);
     else list.push(e);
   }
-  const products = [...grouped].map(([key, list]): CatalogProduct => {
-    const sorted = [...list].sort((a, b) => area(a) - area(b) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-    const first = sorted[0] as CatalogEntry;
-    const { min, max } = priceRange(sorted);
-    return {
-      key,
-      retailer: first.row.retailer,
-      product: first.row.product,
-      finish: first.row.finish,
-      family: first.family,
-      entries: sorted,
-      minPriceCents: min,
-      maxPriceCents: max,
-    };
-  });
+  const byName = new Map<string, CatalogFinish[]>();
+  for (const list of byFinish.values()) {
+    const first = list[0] as CatalogEntry;
+    byName.set(first.lineKey, [...(byName.get(first.lineKey) ?? []), finishOf(first.productKey, list)]);
+  }
+  // A name's finishes that are one frame (`sameFrame`), directly or through another, are one product.
+  const products: CatalogProduct[] = [];
+  for (const [line, finishes] of byName) {
+    const group = finishes.map((_, i) => i);
+    const root = (i: number): number => (group[i] === i ? i : root(group[i] as number));
+    for (let i = 0; i < finishes.length; i++)
+      for (let j = i + 1; j < finishes.length; j++)
+        if (sameFrame(finishes[i] as CatalogFinish, finishes[j] as CatalogFinish)) group[root(j)] = root(i);
+    const parts = new Map<number, CatalogFinish[]>();
+    finishes.forEach((f, i) => parts.set(root(i), [...(parts.get(root(i)) ?? []), f]));
+    [...parts.values()].forEach((part, n) => products.push(productOf(n === 0 ? line : `${line}\u0000#${n + 1}`, part)));
+  }
+  products.sort((a, b) => (a.entries[0]?.row.line ?? 0) - (b.entries[0]?.row.line ?? 0));
 
   const retailers = [...new Set(entries.map((e) => e.row.retailer))];
   const artAreas = new Map<string, number>();
@@ -340,14 +447,27 @@ export function applyFilter(catalog: Catalog, filter: CatalogFilter): CatalogEnt
   return catalog.entries.filter((e) => matchesFilter(e, filter));
 }
 
-/** The products with a matching entry, each holding only its matching entries (and their price range). */
+/**
+ * The products the filter leaves, each with only the finishes and sizes it leaves. The
+ * finish families, sizes, art size, price, sale and shape narrow a product's finishes and
+ * their entries; the search picks the products (one entry that passes everything, search
+ * included), and does not narrow them further, so a tile still offers its other finishes.
+ */
 export function filteredProducts(catalog: Catalog, filter: CatalogFilter): CatalogProduct[] {
+  const unsearched = filter.text.trim() === '' ? filter : { ...filter, text: '' };
   const out: CatalogProduct[] = [];
   for (const product of catalog.products) {
-    const entries = product.entries.filter((e) => matchesFilter(e, filter));
-    if (entries.length === 0) continue;
-    const { min, max } = priceRange(entries);
-    out.push({ ...product, entries, minPriceCents: min, maxPriceCents: max });
+    const finishes: CatalogFinish[] = [];
+    let found = unsearched === filter;
+    for (const f of product.finishes) {
+      const entries = f.entries.filter((e) => matchesFilter(e, unsearched));
+      if (entries.length === 0) continue;
+      if (!found && entries.some((e) => matchesFilter(e, filter))) found = true;
+      const { min, max } = priceRange(entries);
+      finishes.push({ ...f, entries, minPriceCents: min, maxPriceCents: max });
+    }
+    if (finishes.length === 0 || !found) continue;
+    out.push(productOf(product.key, finishes));
   }
   return out;
 }
@@ -355,14 +475,16 @@ export function filteredProducts(catalog: Catalog, filter: CatalogFilter): Catal
 const compare = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
 /**
- * Products already on the wall first, then those in a finish family already on it, then
- * cheapest first (unpriced last), then by retailer, product and finish.
+ * Products already on the wall first (any finish of them), then those with a finish in a
+ * family already on it, then cheapest first (unpriced last), then by retailer, product and
+ * first finish. A product ranks by its best finish.
  */
 export function sortProducts(
   products: readonly CatalogProduct[],
   onWall: { readonly productKeys: ReadonlySet<string>; readonly families: ReadonlySet<FinishFamily> },
 ): CatalogProduct[] {
-  const rank = (p: CatalogProduct): number => (onWall.productKeys.has(p.key) ? 0 : onWall.families.has(p.family) ? 1 : 2);
+  const onWallFinish = (f: CatalogFinish): boolean => onWall.productKeys.has(f.key) || f.entries.some((e) => onWall.productKeys.has(e.productKey));
+  const rank = (p: CatalogProduct): number => Math.min(...p.finishes.map((f) => (onWallFinish(f) ? 0 : onWall.families.has(f.family) ? 1 : 2)));
   return [...products].sort((a, b) => {
     if (rank(a) !== rank(b)) return rank(a) - rank(b);
     if (a.minPriceCents !== b.minPriceCents) {

@@ -178,6 +178,7 @@ const FINISH_HEX: readonly (readonly [keyword: string, hex: string])[] = [
   ['brass', '#b5924c'],
   ['gold', '#b9974f'],
   ['silver', '#b7babf'],
+  ['light walnut', '#9a7250'],
   ['walnut', '#5c3d2a'],
   ['dark oak', '#6e5235'],
   ['dark ash', '#5a5148'],

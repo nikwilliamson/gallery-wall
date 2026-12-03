@@ -191,6 +191,19 @@ describe('product pieces', () => {
     expect(pieceSize(p, 'landscape')).toEqual({ w: listedLandscape.item.rect.w, h: listedLandscape.item.rect.h });
   });
 
+  it('a size of one finish of a row that lists several makes that finish: its colour and its name on the frame', () => {
+    const walnut = entry('pottery barn|wood gallery frames|dark-walnut|6x8');
+    const natural = entry('pottery barn|wood gallery frames|natural|6x8');
+    const frame = createPiece(doc, productPiece(walnut), 'portrait', at);
+    expect(frame.type === 'frame' && [frame.frameColor, frame.productRef?.finish, frame.productRef?.id]).toEqual([
+      '#5c3d2a',
+      'dark-walnut',
+      'pottery barn|wood gallery frames|dark-walnut|6x8',
+    ]);
+    const other = createPiece(doc, productPiece(natural), 'portrait', at);
+    expect(other.type === 'frame' && [other.frameColor, other.productRef?.finish]).toEqual(['#c8a36e', 'natural']);
+  });
+
   it('gives every entry, both ways up, a frame the schema accepts', () => {
     // A wall holds up to 500 pieces, so the catalogue goes up a few hundred at a time.
     for (const orientation of ['portrait', 'landscape'] as const) {

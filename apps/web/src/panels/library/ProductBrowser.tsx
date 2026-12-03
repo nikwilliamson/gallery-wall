@@ -162,6 +162,7 @@ export function ProductBrowser({
   const applying = useMemo(() => effectiveFilter(filter), [filter]);
   const products = useMemo(() => (catalog === null ? [] : sortProducts(filteredProducts(catalog, applying), applied)), [catalog, applying, applied]);
   const onWallById = useMemo(() => countOnWall(items), [items]);
+  const finishContext = useMemo(() => ({ families: applying.families, wallFamilies: applied.families }), [applying.families, applied.families]);
   const on = activeFilterCount(filter);
   const filtersButton = useRef<HTMLButtonElement>(null);
   const popover = useRef<HTMLDivElement>(null);
@@ -255,6 +256,7 @@ export function ProductBrowser({
         stickyPx={stickyPx}
         resetKey={filter}
         search={filter.text}
+        finishContext={finishContext}
         chipProps={chipProps}
         onHold={setHeld}
       />

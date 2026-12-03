@@ -1,13 +1,27 @@
 import { Check } from 'lucide-react';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type PointerEvent } from 'react';
-import type { CatalogEntry, CatalogProduct } from '../../doc/catalog';
+import { finishKey, type CatalogEntry, type CatalogFinish, type CatalogProduct, type FinishFamily } from '../../doc/catalog';
 import { formatDocSize } from '../../doc/display';
 import { oriented, resolveColor, type Orientation } from '../../doc/framing';
-import { CHIP_KEYS, chipLabel, chipMove, distinctSizes, entryPrices, finishShown, outsideText, productPrices, type ChipAt, type ChipKey, type SizeChoice } from '../../doc/productPicker';
+import {
+  CHIP_KEYS,
+  chipLabel,
+  chipMove,
+  defaultFinish,
+  distinctSizes,
+  entryPrices,
+  finishName,
+  outsideText,
+  productPrices,
+  type ChipAt,
+  type ChipKey,
+  type SizeChoice,
+} from '../../doc/productPicker';
 import type { UnitSystem } from '../../doc/types';
 import { chipGrid, tileHeight, tileOffsets, tileText, windowRange, type ChipCell, type TileText } from '../../doc/windowRange';
 import { artTint } from '../../canvas/items/artTint';
 import { canvasTheme } from '../../canvas/theme';
+import { uiStore, useUiStore } from '../../store/useUiStore';
 import { PieceThumb } from '../../ui/PieceThumb';
 import { ENTRY } from './entryStyle';
 import type { ChipProps } from './ProductBrowser';
@@ -30,6 +44,9 @@ const THUMB_LONG_PX = 30;
 const NAME_PRICE_GAP_PX = 8;
 /** A chip's padding (`px-1.5`). */
 const CHIP_PAD_PX = 12;
+/** A finish swatch (`size-6`) and the gap between swatches (`gap-1`). */
+const SWATCH_PX = 24;
+const SWATCH_GAP_PX = 4;
 /** Text measured in a canvas is allowed this much over, for what the page sets differently (kerning, tabular figures). */
 const SLACK_PX = 4;
 
@@ -81,57 +98,100 @@ function useFontsVersion(): number {
 
 interface TileLayout {
   readonly product: CatalogProduct;
+  /** The finish shown, and its place among the product's finishes. */
+  readonly finish: CatalogFinish;
+  readonly chosen: number;
+  /** One swatch per finish when there is more than one, in rows of this many. */
+  readonly swatchRows: number;
+  /** Whether any size of each finish is on the wall. */
+  readonly swatchOnWall: readonly boolean[];
+  /** The chosen finish's distinct sizes, their labels, and how many of each are on the wall. */
   readonly sizes: readonly SizeChoice[];
   readonly labels: readonly string[];
-  /** How many of each size's frames are on the wall. */
   readonly onWall: readonly number[];
+  /** The chips' grid, rows counted from the first chip row. */
+  readonly chipCells: readonly ChipCell[];
+  readonly columns: number;
+  /** For the arrow keys: the swatches, then the chips, rows from the top of the tile, middles in pixels. */
   readonly cells: readonly ChipCell[];
   readonly rows: number;
+  /** Each cell's `data-chip-key`, in the order of `cells`. */
+  readonly keys: readonly string[];
   readonly text: TileText;
   readonly meta: string;
-  readonly metaFull: string;
-  readonly finish: { readonly shown: string; readonly full: string };
-  readonly columns: number;
   readonly price: { readonly now: string | null; readonly was: string | null; readonly sale: boolean };
   readonly height: number;
 }
 
+/** A finish swatch's key among a tile's cells. */
+const swatchKey = (finish: CatalogFinish): string => `finish:${finishKey(finish.finish)}`;
+
 function layoutTile(
   product: CatalogProduct,
+  chosen: number,
   width: number,
   columns: number,
   orientation: Orientation,
   onWallById: ReadonlyMap<string, number>,
   family: string,
-  search: string,
 ): TileLayout {
   const nameFont = `500 13px ${family}`;
   const smallFont = `12px ${family}`;
-  const sizes = distinctSizes(product.entries);
+  const finish = product.finishes[chosen] ?? (product.finishes[0] as CatalogFinish);
+  const sizes = distinctSizes(finish.entries);
   const labels = sizes.map((s) => chipLabel(s.entry.row.sizeLabel, orientation));
   const onWall = sizes.map((s) => s.entries.reduce((n, e) => n + (onWallById.get(e.id) ?? 0), 0));
-  const colWidth = (width - 2 * TILE_PAD_X_PX - (columns - 1) * CHIP_GAP_PX) / columns;
-  const spans = labels.map((label) => {
-    // The on-the-wall mark sits on the chip's corner, so it never changes how wide the chip is.
-    return textWidth(label, smallFont) + CHIP_PAD_PX + SLACK_PX <= colWidth ? 1 : 2;
-  });
-  const { cells, rows } = chipGrid(spans, columns);
-  const finish = finishShown(product.finish, search);
-  const meta = finish.shown === '' ? product.retailer : `${product.retailer} · ${finish.shown}`;
-  const metaFull = finish.full === '' ? product.retailer : `${product.retailer} · ${finish.full}`;
-  const price = productPrices(product.entries);
+  const inner = width - 2 * TILE_PAD_X_PX;
+  const colWidth = (inner - (columns - 1) * CHIP_GAP_PX) / columns;
+  // The on-the-wall mark sits on the chip's corner, so it never changes how wide the chip is.
+  const spans = labels.map((label) => (textWidth(label, smallFont) + CHIP_PAD_PX + SLACK_PX <= colWidth ? 1 : 2));
+  const chips = chipGrid(spans, columns);
+
+  const swatches = product.finishes.length > 1 ? product.finishes : [];
+  const swatchColumns = Math.max(1, Math.floor((inner + SWATCH_GAP_PX) / (SWATCH_PX + SWATCH_GAP_PX)));
+  const swatchRows = Math.ceil(swatches.length / swatchColumns);
+  const cells: ChipCell[] = [
+    ...swatches.map((_, i) => {
+      const col = i % swatchColumns;
+      return { row: Math.floor(i / swatchColumns), col, span: 1, x: col * (SWATCH_PX + SWATCH_GAP_PX) + SWATCH_PX / 2 };
+    }),
+    ...chips.cells.map((c) => ({ ...c, row: c.row + swatchRows, x: c.col * (colWidth + CHIP_GAP_PX) + (c.span * colWidth + (c.span - 1) * CHIP_GAP_PX) / 2 })),
+  ];
+  const keys = [...swatches.map(swatchKey), ...sizes.map((s) => s.entry.id)];
+
+  const name = finishName(finish.finish);
+  const meta = name === '' ? product.retailer : `${product.retailer} · ${name}`;
+  const price = productPrices(finish.entries);
   // A Sale tag is about as wide as `Sale` set a size smaller, with its padding.
   const priceText = `${price.now ?? 'No price'}${price.was === null ? '' : ` ${price.was}`}${price.sale ? ' Sale' : ''}`;
   const column = width - 2 * TILE_PAD_X_PX - THUMB_BOX_PX - THUMB_GAP_PX - SLACK_PX;
   const text = tileText({ name: textWidth(product.product, nameFont), meta: textWidth(meta, smallFont), price: textWidth(priceText, smallFont) }, column, NAME_PRICE_GAP_PX);
-  return { product, sizes, labels, onWall, cells, rows, text, meta, metaFull, finish, columns, price, height: tileHeight(text.lines, rows) };
+  return {
+    product,
+    finish,
+    chosen,
+    swatchRows,
+    swatchOnWall: product.finishes.map((f) => f.entries.some((e) => (onWallById.get(e.id) ?? 0) > 0)),
+    sizes,
+    labels,
+    onWall,
+    chipCells: chips.cells,
+    columns,
+    cells,
+    rows: swatchRows + chips.rows,
+    keys,
+    text,
+    meta,
+    price,
+    height: tileHeight(text.lines, chips.rows, swatchRows),
+  };
 }
 
 // ── Drawing a tile ────────────────────────────────────────────────
 
-/** The product in its own frame and mat colours, its smallest size's shape, turned with the library. */
-function ProductThumb({ product, orientation }: { product: CatalogProduct; orientation: Orientation }) {
-  const first = product.entries[0];
+/** The product in the chosen finish's frame and mat colours, its smallest size's shape, turned with the library. */
+function ProductThumb({ product, finish, orientation }: { product: CatalogProduct; finish: CatalogFinish; orientation: Orientation }) {
+  const first = finish.entries[0];
   if (first === undefined) return null;
   const { item } = first;
   const size = oriented(item.rect, orientation);
@@ -198,7 +258,8 @@ interface TileProps {
 }
 
 function ProductTile({ layout, top, position, count, orientation, unit, current, active, scrollMargin, chipProps, onChipPointer }: TileProps) {
-  const { product, sizes, labels, onWall, cells, text } = layout;
+  const { product, finish, sizes, labels, onWall, chipCells, text } = layout;
+  const isStop = (key: string): boolean => current !== null && current.product === product.key && current.chip === key;
   const shown = active !== null && active.product === product.key ? sizes.find((s) => s.entry.id === active.chip) : undefined;
   const price = shown === undefined ? layout.price : { ...entryPrices(shown.entry), sale: false };
   const outer = shown === undefined ? null : oriented(shown.entry.item.rect, orientation);
@@ -207,7 +268,8 @@ function ProductTile({ layout, top, position, count, orientation, unit, current,
     <div
       role="listitem"
       data-testid="product-tile"
-      data-family={product.family}
+      data-family={finish.family}
+      data-finish={finish.finish}
       aria-setsize={count}
       aria-posinset={position}
       className="absolute inset-x-0 box-border flex flex-col overflow-hidden border-b px-3 pt-2"
@@ -215,7 +277,7 @@ function ProductTile({ layout, top, position, count, orientation, unit, current,
     >
       <div className="flex gap-2.5">
         <span className="flex size-8 shrink-0 items-center justify-center">
-          <ProductThumb product={product} orientation={orientation} />
+          <ProductThumb product={product} finish={finish} orientation={orientation} />
         </span>
         <div className="flex min-w-0 flex-1 flex-col text-xs leading-4">
           <div className="flex items-baseline gap-2">
@@ -229,21 +291,17 @@ function ProductTile({ layout, top, position, count, orientation, unit, current,
             {text.priceBesideName && priceEl}
           </div>
           {/* The retailer and finish, or, while a size is pointed at or in focus, its outside size. */}
-          <span className={`text-muted-foreground ${text.metaLines === 2 ? 'line-clamp-2' : 'truncate'}`} title={layout.metaFull}>
+          <span className={`text-muted-foreground ${text.metaLines === 2 ? 'line-clamp-2' : 'truncate'}`} title={layout.meta}>
             {outer !== null ? (
               // In inches, the chips' style (`17¼ × 21¼`); in millimetres, the app's.
               <span data-part="outside">{unit === 'imperial' ? outsideText(outer.w, outer.h) : `Outside ${formatDocSize(outer.w, outer.h, unit)}`}</span>
             ) : (
               <>
                 <span data-part="retailer">{product.retailer}</span>
-                {layout.finish.shown !== '' && (
+                {finishName(finish.finish) !== '' && (
                   <>
                     {' · '}
-                    {/* A list of finishes shows its first and how many more; a screen reader hears the list. */}
-                    <span data-part="finish" aria-hidden={layout.finish.shown !== layout.finish.full || undefined}>
-                      {layout.finish.shown}
-                    </span>
-                    {layout.finish.shown !== layout.finish.full && <span className="sr-only">{layout.finish.full}</span>}
+                    <span data-part="finish">{finishName(finish.finish)}</span>
                   </>
                 )}
               </>
@@ -252,14 +310,45 @@ function ProductTile({ layout, top, position, count, orientation, unit, current,
           {!text.priceBesideName && priceEl}
         </div>
       </div>
+      {layout.swatchRows > 0 && (
+        // The finishes it comes in: choosing one shows its picture, price and sizes, and is what its chips add.
+        <div role="radiogroup" aria-label="Finish" className="mt-1 flex flex-wrap gap-1">
+          {product.finishes.map((f, i) => {
+            const key = swatchKey(f);
+            const named = finishName(f.finish) || 'unnamed finish';
+            const onWallToo = layout.swatchOnWall[i] === true;
+            return (
+              <button
+                key={key}
+                type="button"
+                role="radio"
+                aria-checked={i === layout.chosen}
+                aria-posinset={i + 1}
+                aria-setsize={product.finishes.length}
+                aria-label={onWallToo ? `${named}, on your wall` : named}
+                title={named}
+                tabIndex={isStop(key) ? 0 : -1}
+                data-chip-key={key}
+                data-finish={f.finish}
+                className="relative flex size-6 shrink-0 items-center justify-center rounded-full border-[1.5px] border-transparent outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring aria-checked:border-foreground"
+                style={{ scrollMarginTop: scrollMargin, scrollMarginBottom: 8 }}
+                onClick={() => uiStore.getState().chooseFinish(product.key, f.finish)}
+              >
+                <span aria-hidden className="block size-4 rounded-full" style={{ background: resolveColor(f.entries[0]?.item.frameColor ?? ''), boxShadow: 'inset 0 0 0 1px var(--thumb-edge)' }} />
+                {onWallToo && <span aria-hidden data-part="on-wall" className="absolute -top-0.5 -right-0.5 size-2 rounded-full bg-foreground ring-2 ring-background" />}
+              </button>
+            );
+          })}
+        </div>
+      )}
       <div className="mt-1.5 grid gap-1" style={{ gridTemplateColumns: `repeat(${layout.columns}, minmax(0, 1fr))` }}>
         {sizes.map((size, i) => {
-          const cell = cells[i] ?? { row: 0, col: 0, span: 1 };
+          const cell = chipCells[i] ?? { row: 0, col: 0, span: 1 };
           const each = entryPrices(size.entry);
           const n = onWall[i] ?? 0;
           const handlers = chipProps(size.entry);
           const me = { product: product.key, chip: size.entry.id };
-          const isCurrent = current !== null && current.product === me.product && current.chip === me.chip;
+          const isCurrent = isStop(me.chip);
           return (
             <button
               key={size.entry.id}
@@ -334,6 +423,7 @@ export function ProductList({
   stickyPx,
   resetKey,
   search,
+  finishContext,
   chipProps,
   onHold,
 }: {
@@ -344,8 +434,10 @@ export function ProductList({
   /** How tall the sticky search bar over the list is: a chip brought into view clears it. */
   stickyPx: number;
   resetKey: unknown;
-  /** The search typed, so a finish it matched shows in the tile. */
+  /** The search typed: a finish it names is the one a tile shows first. */
   search: string;
+  /** The finish families ticked, and those on the wall: which finish a tile shows first, after the shopper's own choice and the search (`defaultFinish`). */
+  finishContext: { readonly families: readonly FinishFamily[]; readonly wallFamilies: ReadonlySet<FinishFamily> };
   chipProps: (entry: CatalogEntry) => ChipProps;
   onHold: (held: boolean) => void;
 }) {
@@ -353,6 +445,7 @@ export function ProductList({
   const listRef = useRef<HTMLDivElement>(null);
   const [view, setView] = useState<View>({ scrollTop: 0, height: 900, listTop: 0, width: 280 });
   const fontsVersion = useFontsVersion();
+  const chosenFinishes = useUiStore((s) => s.chosenFinishes);
   const [current, setCurrent] = useState<ActiveChip | null>(null);
   const [focusInside, setFocusInside] = useState(false);
   const [pointerInside, setPointerInside] = useState(false);
@@ -416,8 +509,11 @@ export function ProductList({
   const family = useMemo(() => (fontsVersion >= 0 ? getComputedStyle(document.body).fontFamily : 'sans-serif'), [fontsVersion]);
   const columns = chipColumnsFor(view.width);
   const layouts = useMemo(
-    () => products.map((p) => layoutTile(p, view.width, columns, orientation, onWallById, family, search)),
-    [products, view.width, columns, orientation, onWallById, family, search],
+    () =>
+      products.map((p) =>
+        layoutTile(p, defaultFinish(p.finishes, { search, ...finishContext, chosen: chosenFinishes[p.key] }), view.width, columns, orientation, onWallById, family),
+      ),
+    [products, view.width, columns, orientation, onWallById, family, search, finishContext, chosenFinishes],
   );
   const offsets = useMemo(() => tileOffsets(layouts.map((l) => l.height)), [layouts]);
   const total = offsets[offsets.length - 1] ?? 0;
@@ -426,13 +522,13 @@ export function ProductList({
   // Where the Tab stop is: the chip last moved to or focused, else the first chip of the list.
   const at: ChipAt = (() => {
     const tile = current === null ? undefined : indexOf.get(current.product);
-    const chip = tile === undefined ? -1 : (layouts[tile]?.sizes.findIndex((s) => s.entry.id === current?.chip) ?? -1);
+    const chip = tile === undefined ? -1 : (layouts[tile]?.keys.indexOf(current?.chip ?? '') ?? -1);
     return tile === undefined || chip < 0 ? { tile: 0, chip: 0 } : { tile, chip };
   })();
   const stop: ActiveChip | null = (() => {
     const layout = layouts[at.tile];
-    const size = layout?.sizes[at.chip];
-    return layout === undefined || size === undefined ? null : { product: layout.product.key, chip: size.entry.id };
+    const key = layout?.keys[at.chip];
+    return layout === undefined || key === undefined ? null : { product: layout.product.key, chip: key };
   })();
 
   const { start, end } = windowRange(offsets, view.scrollTop, view.height, OVERSCAN_PX, view.listTop);
@@ -484,9 +580,9 @@ export function ProductList({
     const page = Math.max(80, view.height - stickyPx - 40);
     const next = chipMove(layouts, offsets, at, e.key as ChipKey, page);
     const layout = layouts[next.tile];
-    const size = layout?.sizes[next.chip];
-    if (layout === undefined || size === undefined) return;
-    setCurrent({ product: layout.product.key, chip: size.entry.id });
+    const key = layout?.keys[next.chip];
+    if (layout === undefined || key === undefined) return;
+    setCurrent({ product: layout.product.key, chip: key });
     pendingFocus.current = true;
   };
 

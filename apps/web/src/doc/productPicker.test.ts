@@ -12,7 +12,9 @@ import {
   distinctSizes,
   effectiveFilter,
   entryPrices,
-  finishShown,
+  defaultFinish,
+  finishName,
+  searchNamesFinish,
   inchText,
   outsideText,
   priceLimitsCross,
@@ -107,19 +109,46 @@ describe('prices', () => {
   });
 });
 
-describe('finishShown', () => {
-  it('shows a list of finishes as its first and how many more', () => {
-    expect(finishShown('black, gray, white, natural, dark-walnut')).toEqual({ shown: 'black +4', full: 'black, gray, white, natural, dark-walnut' });
-    expect(finishShown('Black/Brass')).toEqual({ shown: 'Black/Brass', full: 'Black/Brass' });
-    expect(finishShown(' dark gray-brown ')).toEqual({ shown: 'dark gray-brown', full: 'dark gray-brown' });
-    expect(finishShown('')).toEqual({ shown: '', full: '' });
+describe('finishes', () => {
+  it('names a finish as it is read', () => {
+    expect(finishName('dark-walnut')).toBe('dark walnut');
+    expect(finishName(' Black/Brass ')).toBe('Black/Brass');
+    expect(finishName('')).toBe('');
   });
 
-  it('shows the finish a search matched, when it is one of the others', () => {
-    expect(finishShown('black, gray, white, natural, dark-walnut', 'walnut')).toEqual({ shown: 'dark-walnut +4', full: 'black, gray, white, natural, dark-walnut' });
-    expect(finishShown('black, gray, white', 'wood gallery black')).toMatchObject({ shown: 'black +2' });
-    expect(finishShown('black, gray, white', 'oak')).toMatchObject({ shown: 'black +2' });
-    expect(finishShown('Walnut', 'black')).toMatchObject({ shown: 'Walnut' });
+  it('a search names a finish by the start of one of its words, a single letter only as a whole word', () => {
+    expect(searchNamesFinish('dark-walnut', 'walnut')).toBe(true);
+    expect(searchNamesFinish('dark-walnut', 'wood gallery wal')).toBe(true);
+    expect(searchNamesFinish('Polished Brass', 'brass frames')).toBe(true);
+    expect(searchNamesFinish('black', 'a')).toBe(false);
+    expect(searchNamesFinish('natural', 'a')).toBe(false);
+    expect(searchNamesFinish('dark-walnut', 'alnut')).toBe(false);
+    expect(searchNamesFinish('black', '')).toBe(false);
+  });
+
+  const wood = [
+    { finish: 'natural', family: 'natural-wood' as const },
+    { finish: 'black', family: 'black' as const },
+    { finish: 'gray', family: 'other' as const },
+    { finish: 'white', family: 'white' as const },
+    { finish: 'dark-walnut', family: 'dark-wood' as const },
+  ];
+  const none = { search: '', families: [], wallFamilies: new Set<never>() };
+
+  it('a tile first shows the finish the search names, else a ticked family, else one on the wall, else the first', () => {
+    expect(defaultFinish(wood, none)).toBe(0);
+    expect(defaultFinish(wood, { ...none, search: 'walnut' })).toBe(4);
+    expect(defaultFinish(wood, { ...none, families: ['white'] })).toBe(3);
+    expect(defaultFinish(wood, { ...none, wallFamilies: new Set(['black' as const]) })).toBe(1);
+    // In that order: the search before a ticked family before the wall.
+    expect(defaultFinish(wood, { search: 'gray', families: ['white'], wallFamilies: new Set(['black' as const]) })).toBe(2);
+    expect(defaultFinish(wood, { search: '', families: ['white'], wallFamilies: new Set(['black' as const]) })).toBe(3);
+  });
+
+  it('the shopper\'s own choice wins, while that finish is offered', () => {
+    expect(defaultFinish(wood, { search: 'walnut', families: ['white'], wallFamilies: new Set(['black' as const]), chosen: 'gray' })).toBe(2);
+    expect(defaultFinish(wood, { ...none, chosen: 'Dark Walnut' })).toBe(4);
+    expect(defaultFinish(wood.slice(0, 2), { ...none, search: 'black', chosen: 'gray' })).toBe(1);
   });
 });
 
@@ -181,6 +210,26 @@ describe('chipMove', () => {
   it('Home and End go to the first and last chip of the list', () => {
     expect(move({ tile: 1, chip: 0 }, 'Home')).toEqual({ tile: 0, chip: 0 });
     expect(move({ tile: 0, chip: 3 }, 'End')).toEqual({ tile: 2, chip: 3 });
+  });
+
+  it('a row of finish swatches over the chips is the tile\'s first row: Left and Right walk on into the chips, Down and Up go by where things are', () => {
+    // Tile 0: three swatches (24px apart from 12px), then chips of 3 columns 76px wide: middles at 38, 118, 198.
+    const swatches = [0, 1, 2].map((i) => ({ row: 0, col: i, span: 1, x: 12 + i * 28 }));
+    const chipCells = chipGrid([1, 1, 1, 1], 3).cells.map((c) => ({ ...c, row: c.row + 1, x: 38 + c.col * 80 }));
+    const next = chipGrid([1, 1], 3);
+    const withSwatches = [{ cells: [...swatches, ...chipCells], rows: 3 }, { cells: next.cells.map((c) => ({ ...c, x: 38 + c.col * 80 })), rows: next.rows }];
+    const offs = tileOffsets([tileHeight(2, 2, 1), tileHeight(2, 1)]);
+    const go = (at: ChipAt, key: Parameters<typeof chipMove>[3]): ChipAt => chipMove(withSwatches, offs, at, key, 100);
+    expect(go({ tile: 0, chip: 0 }, 'ArrowRight')).toEqual({ tile: 0, chip: 1 });
+    expect(go({ tile: 0, chip: 2 }, 'ArrowRight')).toEqual({ tile: 0, chip: 3 });
+    // Down from the third swatch (middle 68px): the chip whose middle is nearest, the first (38px).
+    expect(go({ tile: 0, chip: 2 }, 'ArrowDown')).toEqual({ tile: 0, chip: 3 });
+    // Up from the second chip (118px): the swatch nearest, the third (68px).
+    expect(go({ tile: 0, chip: 4 }, 'ArrowUp')).toEqual({ tile: 0, chip: 2 });
+    expect(go({ tile: 0, chip: 0 }, 'ArrowUp')).toEqual({ tile: 0, chip: 0 });
+    // Up from the next tile's first row lands on the last chip row of this one.
+    expect(go({ tile: 1, chip: 0 }, 'ArrowUp')).toEqual({ tile: 0, chip: 6 });
+    expect(go({ tile: 0, chip: 6 }, 'ArrowDown')).toEqual({ tile: 1, chip: 0 });
   });
 
   it('Page Up and Page Down go a screenful, at least a tile, and stop at the ends', () => {

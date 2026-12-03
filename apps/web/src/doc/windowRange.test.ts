@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CHIP_ROW_PX, chipGrid, TEXT_LINE_PX, TILE_CHROME_PX, tileHeight, tileOffsets, tileText, windowRange } from './windowRange';
+import { CHIP_ROW_PX, chipGrid, SWATCH_ROW_PX, TEXT_LINE_PX, TILE_CHROME_PX, tileHeight, tileOffsets, tileText, windowRange } from './windowRange';
 
 describe('tileOffsets', () => {
   it('is the running total of the heights, from 0, one longer than the list', () => {
@@ -113,5 +113,14 @@ describe('tileHeight', () => {
     expect(tileHeight(2, rows)).toBe(107);
     expect(tileHeight(3, rows)).toBe(123);
     expect(tileHeight(4, rows)).toBe(139);
+  });
+
+  it('a tile offering several finishes adds a row of swatches, or two when they wrap', () => {
+    expect(SWATCH_ROW_PX).toBe(28);
+    expect(tileHeight(2, 2, 0)).toBe(107);
+    expect(tileHeight(2, 2, 1)).toBe(135);
+    // The ten finishes of West Elm's oversized frame, nine to a row at 256px: two rows.
+    expect(Math.ceil(10 / Math.floor((256 + 4) / 28))).toBe(2);
+    expect(tileHeight(2, 3, 2)).toBe(19 + 32 + 56 + 84);
   });
 });

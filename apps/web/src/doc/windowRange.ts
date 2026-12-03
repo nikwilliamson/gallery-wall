@@ -11,6 +11,8 @@ export const TILE_CHROME_PX = 19;
 export const TEXT_LINE_PX = 16;
 /** One row of size chips: a 24px chip and the 4px under it. */
 export const CHIP_ROW_PX = 28;
+/** One row of finish swatches: 4px over it (or between rows) and a 24px swatch. */
+export const SWATCH_ROW_PX = 28;
 
 /** Where each row starts and, last, where the list ends: running totals of `heights`, from 0, one longer than it. */
 export function tileOffsets(heights: readonly number[]): number[] {
@@ -62,6 +64,8 @@ export interface ChipCell {
   readonly row: number;
   readonly col: number;
   readonly span: number;
+  /** Where its middle is across the tile, in pixels, when rows of different cells are compared (finish swatches over chips). */
+  readonly x?: number;
 }
 
 /**
@@ -108,7 +112,7 @@ export function tileText(widths: { readonly name: number; readonly meta: number;
   return { nameLines, metaLines, priceBesideName, lines: nameLines + metaLines + (priceBesideName ? 0 : 1) };
 }
 
-/** A product tile's height: its chrome, its lines of text and its rows of chips. */
-export function tileHeight(textLines: number, chipRows: number): number {
-  return TILE_CHROME_PX + textLines * TEXT_LINE_PX + chipRows * CHIP_ROW_PX;
+/** A product tile's height: its chrome, its lines of text, its rows of finish swatches (none for one finish) and its rows of chips. */
+export function tileHeight(textLines: number, chipRows: number, swatchRows = 0): number {
+  return TILE_CHROME_PX + textLines * TEXT_LINE_PX + swatchRows * SWATCH_ROW_PX + chipRows * CHIP_ROW_PX;
 }

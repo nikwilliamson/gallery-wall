@@ -72,6 +72,8 @@ export interface UiState {
    * frames. A preference, so `reset` keeps it.
    */
   readonly catalogFilter: CatalogFilter;
+  /** The finish the shopper chose on a product's tile, by product key (`CatalogProduct.key`): kept for the session, so `reset` keeps it. */
+  readonly chosenFinishes: Readonly<Record<string, string>>;
   /**
    * How far the last duplicate put its copies from their originals (SEL-6), in wall units:
    * set by an Alt-drag or by Cmd/Ctrl+D, and what the next Cmd/Ctrl+D repeats. Null until
@@ -120,6 +122,7 @@ export interface UiState {
   setLibraryOrientation(orientation: Orientation): void;
   setLibraryFrameTab(tab: 'real' | 'any'): void;
   setCatalogFilter(filter: CatalogFilter): void;
+  chooseFinish(productKey: string, finish: string): void;
   setLastDuplicateOffset(offset: Point | null): void;
   /** Back to the initial state, for when another doc is opened. */
   reset(): void;
@@ -142,6 +145,7 @@ export function createUiStore(): UiStore {
     libraryOrientation: 'portrait',
     libraryFrameTab: 'real',
     catalogFilter: EMPTY_FILTER,
+    chosenFinishes: {},
     lastDuplicateOffset: null,
     layout: LAYOUT_IDLE,
     layoutGap: null,
@@ -211,6 +215,9 @@ export function createUiStore(): UiStore {
     },
     setCatalogFilter(filter) {
       if (filter !== get().catalogFilter) set({ catalogFilter: filter });
+    },
+    chooseFinish(productKey, finish) {
+      if (get().chosenFinishes[productKey] !== finish) set({ chosenFinishes: { ...get().chosenFinishes, [productKey]: finish } });
     },
     setLastDuplicateOffset(offset) {
       set({ lastDuplicateOffset: offset === null ? null : { x: offset.x, y: offset.y } });

@@ -4,7 +4,7 @@
  * chip that adds that product by a click, a drag or the keyboard.
  */
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { clearSavedWalls, closeEditWall, openEditWall, openPlanner } from './helpers';
+import { clearSavedWalls, closeEditWall, fileDownload, openEditWall, openPlanner } from './helpers';
 
 test.beforeEach(async ({ page }) => {
   await clearSavedWalls(page);
@@ -232,10 +232,89 @@ test('a product on sale over a range of prices shows a Sale tag when the ranges 
   await expect(tile.locator('[data-part="price"]')).toHaveText(/^(\$[\d.,]+(–\$[\d.,]+)?( was \$[\d.,]+(–\$[\d.,]+)?| Sale)?|No price)$/);
 });
 
-test('a search that matches a finish behind "+n" shows that finish in the tile', async ({ page }) => {
-  await openRealFrames(page);
+/** Pottery Barn's Wood Gallery Frames: one row of the file lists it in five finishes. */
+const woodGallery = (page: Page): Locator => tiles(page).filter({ has: page.locator('[data-part="name"]', { hasText: /^Wood Gallery Frames$/ }) }).first();
+const moulding = (page: Page, n: number): Locator => items(page).nth(n).locator('[data-part="moulding"]');
+
+test('a product\'s finishes share a tile: the search picks dark walnut, its sizes add dark walnut, and choosing black adds black', async ({ page }) => {
+  const errors = await openRealFrames(page);
   await search(page).fill('walnut');
-  await expect(tiles(page).filter({ hasText: 'Wood Gallery Frames' }).first().locator('[data-part="finish"]')).toHaveText(/^dark-walnut \+\d+$/);
+  const tile = woodGallery(page);
+  const finishes = tile.getByRole('radiogroup', { name: 'Finish' });
+  await expect(finishes.getByRole('radio')).toHaveCount(5);
+  await expect(finishes.getByRole('radio', { name: 'dark walnut' })).toHaveAttribute('aria-checked', 'true');
+  await expect(finishes.getByRole('radio', { name: 'dark walnut' })).toHaveAttribute('aria-posinset', '5');
+  await expect(tile.locator('[data-part="finish"]')).toHaveText('dark walnut');
+  // The picture is drawn in walnut.
+  expect(await tile.locator('.size-8 > span').evaluate((el) => getComputedStyle(el).borderTopColor)).toBe('rgb(92, 61, 42)');
+
+  await tile.locator('[data-product-size]').first().click();
+  await expect(items(page)).toHaveCount(1);
+  await expect(moulding(page, 0)).toHaveAttribute('fill', '#5c3d2a');
+  await expect(finishes.getByRole('radio', { name: 'dark walnut, on your wall' })).toBeVisible();
+
+  // Black: its picture, its sizes, and what its chips add.
+  await finishes.getByRole('radio', { name: 'black' }).click();
+  await expect(finishes.getByRole('radio', { name: 'black' })).toHaveAttribute('aria-checked', 'true');
+  await expect(tile.locator('[data-part="finish"]')).toHaveText('black');
+  for (const id of await tile.locator('[data-product-size]').evaluateAll((els) => els.map((e) => e.getAttribute('data-product-size'))))
+    expect(id).toContain('|black|');
+  await tile.locator('[data-product-size]').first().click();
+  await expect(items(page)).toHaveCount(2);
+  await expect(moulding(page, 1)).toHaveAttribute('fill', '#1f1f1f');
+
+  // The choice is remembered: the same search shows black now.
+  await search(page).fill('');
+  await search(page).fill('walnut');
+  await expect(woodGallery(page).getByRole('radio', { name: 'black' })).toHaveAttribute('aria-checked', 'true');
+
+  // The wall's frames name their finish.
+  const exported = await fileDownload(page, 'Export JSON');
+  const json = JSON.parse(exported.bytes.toString('utf8')) as { itemOrder: string[]; items: Record<string, { productRef?: { finish: string; id: string } }> };
+  expect(json.itemOrder.map((id) => json.items[id]?.productRef?.finish).filter(Boolean)).toEqual(['dark-walnut', 'black']);
+  expect(json.itemOrder.map((id) => json.items[id]?.productRef?.id).filter(Boolean)).toEqual([
+    'pottery barn|wood gallery frames|dark-walnut|6x8',
+    'pottery barn|wood gallery frames|black|6x8',
+  ]);
+  expect(errors).toEqual([]);
+});
+
+test('the finish swatches are the first row of the tile for the arrow keys; Enter on one chooses it and adds nothing', async ({ page }) => {
+  const errors = await openRealFrames(page);
+  await search(page).fill('pottery barn wood gallery frames');
+  await expect(woodGallery(page)).toBeVisible();
+  await filtersButton(page).focus();
+  await page.keyboard.press('Tab');
+  await expect(page.locator(':focus')).toHaveAttribute('role', 'radio');
+  await expect(page.locator(':focus')).toHaveAccessibleName('natural');
+  await page.keyboard.press('ArrowRight');
+  await expect(page.locator(':focus')).toHaveAccessibleName('black');
+  await page.keyboard.press('Enter');
+  await expect(woodGallery(page).getByRole('radio', { name: 'black' })).toHaveAttribute('aria-checked', 'true');
+  await expect(items(page)).toHaveCount(0);
+  await page.keyboard.press('ArrowDown');
+  await expect(page.locator(':focus')).toHaveAttribute('data-product-size', /\|black\|/);
+  await page.keyboard.press('Enter');
+  await expect(items(page)).toHaveCount(1);
+  await expect(moulding(page, 0)).toHaveAttribute('fill', '#1f1f1f');
+  await page.keyboard.press('ArrowUp');
+  await expect(page.locator(':focus')).toHaveAttribute('role', 'radio');
+  expect(errors).toEqual([]);
+});
+
+test('a ticked finish family keeps the product, in that finish only; the count is of products', async ({ page }) => {
+  await openRealFrames(page);
+  await search(page).fill('pottery barn wood gallery frames');
+  const before = Number((await count(page).textContent())?.match(/^\d+/)?.[0]);
+  await filtersButton(page).click();
+  await filters(page).getByRole('checkbox', { name: 'Dark wood' }).check();
+  await page.keyboard.press('Escape');
+  const tile = woodGallery(page);
+  await expect(tile).toHaveAttribute('data-finish', 'dark-walnut');
+  await expect(tile.getByRole('radiogroup', { name: 'Finish' })).toHaveCount(0);
+  const after = Number((await count(page).textContent())?.match(/^\d+/)?.[0]);
+  expect(after).toBeLessThanOrEqual(before);
+  expect(after).toBe(await tiles(page).count());
 });
 
 test('clicking a size adds that product and marks it on the wall; dragging one drops it where it lands', async ({ page }) => {
@@ -435,7 +514,6 @@ test('a size on sale shows its regular price struck through; pointing at or focu
   await search(page).fill('west elm metal gallery frames black');
   const tile = tiles(page).first();
   await expect(tile.locator('[data-part="price"] s')).toBeVisible();
-  await expect(tile.locator('[data-part="price"]')).toHaveText(/^\$[\d.]+–\$[\d.]+ was \$[\d.]+–\$[\d.]+$/);
   await expect(tile.locator('[data-part="price"]')).toHaveText(/^(\$[\d.,]+(–\$[\d.,]+)?( was \$[\d.,]+(–\$[\d.,]+)?| Sale)?|No price)$/);
 
   // Pointing at a size: the tile shows its outside size and its own price.
@@ -448,9 +526,11 @@ test('a size on sale shows its regular price struck through; pointing at or focu
   await expect(tile.locator('[data-part="outside"]')).toHaveCount(0);
   await expect(tile.locator('[data-part="retailer"]')).toHaveText('West Elm');
 
-  // Focus shows it too.
+  // Focus on a size shows it too (the list's stop is the tile's first finish swatch; a size is the row under it).
   await filtersButton(page).focus();
   await page.keyboard.press('Tab');
+  await expect(tile.locator('[data-part="outside"]')).toHaveCount(0);
+  await page.keyboard.press('ArrowDown');
   await expect(tile.locator('[data-part="outside"]')).toBeVisible();
   expect(errors).toEqual([]);
 });

@@ -6,7 +6,7 @@
  * and no catalogue data (entries come in as arguments). Lengths are sixteenths of an inch,
  * prices whole cents.
  */
-import { EMPTY_FILTER, formatPrice, sizeKey, type CatalogEntry, type CatalogFilter } from './catalog';
+import { EMPTY_FILTER, finishKey, formatPrice, sizeKey, type CatalogEntry, type CatalogFilter, type FinishFamily } from './catalog';
 import type { Orientation } from './framing';
 import type { ChipCell } from './windowRange';
 
@@ -133,19 +133,43 @@ export function entryPrices(entry: CatalogEntry): { now: string | null; was: str
 
 // ── Finish ────────────────────────────────────────────────────────
 
+/** A finish as it is read out and shown: `dark-walnut` is `dark walnut`. */
+export function finishName(finish: string): string {
+  return finish.replace(/-/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
 /**
- * The finish as a tile shows it. A list of the finishes it comes in (`black, gray, white,
- * natural, dark-walnut`) shows one and how many more (`black +4`): the first, or the first
- * that a word of the search is in, so a match is explained (`walnut` shows `dark-walnut +4`);
- * `full` is the list. One finish, two-tone ones too (`Black/Brass`), shows whole.
+ * Whether a search names a finish: a word of the search begins a word of the finish
+ * (`wal` and `walnut` name `dark-walnut`). A one-letter word must be the whole word, so a
+ * stray letter picks nothing.
  */
-export function finishShown(finish: string, search = ''): { shown: string; full: string } {
-  const full = finish.trim();
-  const parts = full.split(',').map((p) => p.trim()).filter(Boolean);
-  if (parts.length < 2) return { shown: full, full };
-  const words = search.toLowerCase().split(/\s+/).filter(Boolean);
-  const first = parts.find((p) => words.some((w) => p.toLowerCase().includes(w))) ?? parts[0];
-  return { shown: `${first} +${parts.length - 1}`, full };
+export function searchNamesFinish(finish: string, search: string): boolean {
+  const words = finishKey(finish).split(/[\s/&]+/).filter(Boolean);
+  const asked = search.toLowerCase().split(/\s+/).filter(Boolean);
+  return asked.some((a) => words.some((w) => (a.length > 1 ? w.startsWith(a) : w === a)));
+}
+
+/**
+ * Which of a product's finishes a tile shows first: the shopper's own choice on it, if it is
+ * still there; else one the search names; else one in a ticked finish family; else one in a
+ * family the wall already has; else the first. Returns its index.
+ */
+export function defaultFinish(
+  finishes: readonly { readonly finish: string; readonly family: FinishFamily }[],
+  context: { readonly search: string; readonly families: readonly FinishFamily[]; readonly wallFamilies: ReadonlySet<FinishFamily>; readonly chosen?: string },
+): number {
+  const pick = (test: (f: { readonly finish: string; readonly family: FinishFamily }) => boolean): number => finishes.findIndex(test);
+  const order = [
+    (f: { readonly finish: string }) => context.chosen !== undefined && finishKey(f.finish) === finishKey(context.chosen),
+    (f: { readonly finish: string }) => searchNamesFinish(f.finish, context.search),
+    (f: { readonly family: FinishFamily }) => context.families.includes(f.family),
+    (f: { readonly family: FinishFamily }) => context.wallFamilies.has(f.family),
+  ];
+  for (const test of order) {
+    const i = pick(test);
+    if (i >= 0) return i;
+  }
+  return 0;
 }
 
 // ── Filters ───────────────────────────────────────────────────────
@@ -213,7 +237,8 @@ export type ChipKey = 'ArrowLeft' | 'ArrowRight' | 'ArrowUp' | 'ArrowDown' | 'Ho
 
 export const CHIP_KEYS: readonly string[] = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown'];
 
-const centre = (c: ChipCell): number => c.col + (c.span - 1) / 2;
+/** Where a cell's middle is across its tile: its own `x` when it has one (in pixels, so a row of finish swatches and a row of chips compare), else its column. */
+const centre = (c: ChipCell): number => c.x ?? c.col + (c.span - 1) / 2;
 
 /** The chip in `row` whose centre is nearest `target`, the first of a tie. */
 function nearestInRow(cells: readonly ChipCell[], row: number, target: number): number {
