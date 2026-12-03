@@ -10,6 +10,10 @@
  *    equal ranks keep the order the layouts were made in.
  *    Beside or around a staying piece, layouts with a frame under the piece are
  *    then dropped, unless every layout has one (`clearOfPiece`).
+ *    A thin pool (fewer than `POOL_MIN_DISTINCT` looks, up to `EXTEND_UNTIL`
+ *    frames) packs as many variants again (`extensionCount`); their layouts are
+ *    ranked the same way but behind the first ones, so an extension never
+ *    changes what the first shuffles show, only adds to the end.
  * 4. Walk down the list and keep a layout only if it does not look like one
  *    already kept (70% of its frame area in the same place), until 16 are kept.
  *
@@ -38,12 +42,13 @@ import {
   FALLBACK_EVALUATIONS,
   FIT_VARIANTS,
   GREEDY_HANDICAP,
+  POOL_MIN_DISTINCT,
   POOL_SIZE,
   RANK_STEP,
   SAME_LOOK,
   SAME_LOOK_GAPS,
 } from './tuning';
-import { fallbackVariants, makeVariants, variantCount, type Variant } from './variants';
+import { extensionCount, fallbackVariants, makeVariants, variantCount, type Variant } from './variants';
 
 export interface Ranked {
   readonly frames: readonly PlacedItem[];
@@ -51,7 +56,10 @@ export interface Ranked {
   readonly key: string;
   /** Made by the banded generator (banded.ts) rather than the greedy packer. */
   readonly banded: boolean;
-  /** What the pool is sorted by: the score's total, times `GREEDY_HANDICAP` for a greedy layout. */
+  /**
+   * What the pool is sorted by: the score's total, times `GREEDY_HANDICAP` for a greedy layout; lowered to just under
+   * another layout's when a pool rule moves it behind that one (`centredFirst`, the extension in `rankAll`).
+   */
   readonly rank: number;
 }
 
@@ -98,7 +106,7 @@ function packEach(
 /** `items` must not be empty. */
 export function buildPool(env: Env, plan: Plan, items: readonly LayoutItem[]): Pool {
   const all = rankAll(env, plan, items);
-  return { ...all, layouts: distinct(all.layouts, SAME_LOOK_GAPS * env.gap + env.q) };
+  return { ...all, layouts: distinct(all.layouts, lookTolerance(env)) };
 }
 
 /** Every distinct layout the call found, best first, before look-alikes are dropped. `items` must not be empty. */
@@ -125,14 +133,45 @@ export function rankAll(env: Env, plan: Plan, items: readonly LayoutItem[]): Poo
   }
   banded = false;
   const budget = { left: CALL_EVALUATIONS };
-  packEach(env, plan, makeVariants(env, plan, items, variantCount(items.length)), budget, collect);
+  const k = variantCount(items.length);
+  packEach(env, plan, makeVariants(env, plan, items, k), budget, collect);
   if (layouts.length === 0) {
     const reserve = { left: FALLBACK_EVALUATIONS };
     packEach(env, plan, fallbackVariants(env, items), reserve, collect);
     if (layouts.length === 0) return { layouts, unplaced, exhausted: budget.left <= 0 || reserve.left <= 0 };
   }
-  layouts.sort((a, b) => b.rank - a.rank);
-  return { layouts: plan.mode === 'region' ? centredFirst(layouts, plan) : clearOfPiece(layouts, plan), unplaced: [], exhausted: false };
+  const made = layouts.length;
+  let ranked = rankRules(layouts, made, plan);
+  const more = extensionCount(items.length);
+  if (more > 0 && distinct(ranked, lookTolerance(env)).length < POOL_MIN_DISTINCT) {
+    // A thin pool: pack the next variants of the same fixed sequence. Their layouts rank behind the first ones.
+    packEach(env, plan, makeVariants(env, plan, items, k + more).slice(k), budget, collect);
+    ranked = rankRules(layouts, made, plan);
+  }
+  return { layouts: ranked, unplaced: [], exhausted: false };
+}
+
+/** How far apart two frames' centres may be and still count as the same spot when look-alikes are judged. */
+function lookTolerance(env: Env): number {
+  return SAME_LOOK_GAPS * env.gap + env.q;
+}
+
+const byRank = (layouts: readonly Ranked[]): Ranked[] => [...layouts].sort((a, b) => b.rank - a.rank);
+
+/**
+ * The pool's order: the layouts made first (`layouts[0..made)`), sorted by rank (stable: equal ranks keep the order
+ * made), then the extension's (`layouts[made..]`), sorted the same way, and the plan's rules applied over both.
+ */
+function rankRules(layouts: readonly Ranked[], made: number, plan: Plan): Ranked[] {
+  const head = byRank(layouts.slice(0, made));
+  const first = plan.mode === 'region' ? centredFirst(head, plan) : head;
+  // An extension layout's rank is held under the last first layout's, so the pool stays sorted by rank.
+  const floor = first[first.length - 1]!.rank;
+  const tail = byRank(layouts.slice(made)).map((l, j) => {
+    const cap = floor * (1 - RANK_STEP * (j + 1));
+    return l.rank <= cap ? l : { ...l, rank: cap };
+  });
+  return plan.mode === 'region' ? [...first, ...tail] : clearOfPiece([...first, ...tail], plan);
 }
 
 /** Frames lying under the box: within its width and below its top. */

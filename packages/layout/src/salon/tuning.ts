@@ -141,6 +141,21 @@ export const VARIANTS_FULL_UNTIL = 12;
 export const VARIANT_WORK = 576;
 export const VARIANTS_MIN = 6;
 
+/**
+ * A pool with fewer distinct layouts than this is thin: Shuffle would soon repeat. When the first variants leave a pool
+ * this thin, the call packs as many variants again (`extensionCount`) and ranks them with the rest. Higher extends more
+ * pools, at up to twice the packing time for those calls.
+ */
+export const POOL_MIN_DISTINCT = 8;
+
+/**
+ * No extension above this many frames: a variant costs about the square of the count, so the 30- and 60-frame timing
+ * budgets are left as they are. Higher gives larger walls more variety, slower. (The plan's 24 was lowered to 18, as
+ * the brief directs, because a 24-frame call already takes over 100 ms here: about 230 ms in Node on this machine, and
+ * an extension can nearly double a call.)
+ */
+export const EXTEND_UNTIL = 18;
+
 /** Each frame's area is scaled by 1 ± this before sorting largest-first. More gives more varied, less orderly clusters. */
 export const ORDER_JITTER = 0.35;
 

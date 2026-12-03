@@ -7,8 +7,9 @@ import { canonicalOrder } from '../src/salon/layout';
 import { pack, packOnce } from '../src/salon/pack';
 import { buildPool, centredFirst, clearOfPiece, distinct, firstFit, type Ranked } from '../src/salon/pool';
 import { scoreLayout } from '../src/salon/score';
-import { GREEDY_HANDICAP, POOL_SIZE, SAME_LOOK } from '../src/salon/tuning';
-import { makeVariants } from '../src/salon/variants';
+import { BAND_EVALUATIONS, GREEDY_HANDICAP, POOL_SIZE, SAME_LOOK } from '../src/salon/tuning';
+import { bandedLayouts } from '../src/salon/banded';
+import { makeVariants, variantCount } from '../src/salon/variants';
 import { EXAMPLE_MIXES, exampleItems, exampleRuns } from './exampleRoom';
 import { envOf, GAP, item, planOf } from './salon.helpers';
 
@@ -86,6 +87,23 @@ describe('buildPool', () => {
     const pool = buildPool(env, choosePlan(env, items), items);
     expect(pool.layouts).toHaveLength(1);
     expect(pool.layouts[0]!.frames.map((f) => f.x).sort((p, q) => p - q)).toEqual([0, 132, 264]);
+  });
+
+  it('extends a thin pool with the next variants, ranked behind every layout of the first ones', () => {
+    // Example room, 18-frame random mix 3, right of the door: three looks from the banded shapes and the first variants.
+    const run = exampleRuns(exampleItems(EXAMPLE_MIXES[18][3]!)).find((r) => r.id === 'right-of-door')!;
+    const items = canonicalOrder(run.items);
+    const made = [
+      ...bandedLayouts(run.env, run.plan, items, { left: BAND_EVALUATIONS }),
+      ...makeVariants(run.env, run.plan, items, variantCount(items.length)).map((v) => pack(run.env, run.plan, v, 1e9).frames),
+    ];
+    const firstKeys = new Set(made.map((frames) => canonicalKey(frames)));
+    const pool = run.pool.layouts;
+    const added = pool.findIndex((l) => !firstKeys.has(l.key));
+    expect(added).toBeGreaterThan(0);
+    expect(pool.slice(added).every((l) => !firstKeys.has(l.key))).toBe(true);
+    const ranks = pool.map((l) => l.rank);
+    expect(ranks).toEqual([...ranks].sort((a, b) => b - a));
   });
 
   it('reports the fewest frames any variant left out when nothing fits', () => {

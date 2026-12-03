@@ -2,12 +2,17 @@ import { describe, expect, it } from 'vitest';
 import { salonClear, salonDoorMid, salonTv, salonWindow } from '../src';
 import { createRng } from '../src/rng';
 import { pieceOf } from '../src/salon/blocks';
-import { fallbackVariants, jitteredOrder, makeVariants, variantCount } from '../src/salon/variants';
+import { extensionCount, fallbackVariants, jitteredOrder, makeVariants, variantCount } from '../src/salon/variants';
 import { item, planOf } from './salon.helpers';
 
 describe('variantCount', () => {
   it('depends only on the number of frames', () => {
     expect([1, 12, 13, 25, 30, 48, 60, 96, 97, 1000].map(variantCount)).toEqual([48, 48, 44, 23, 19, 12, 9, 6, 6, 6]);
+  });
+
+  it('a thin pool may run as many again up to EXTEND_UNTIL frames, none above', () => {
+    // EXTEND_UNTIL is 18, not the plan's 24 (a 24-frame call is already over the 100 ms budget: see tuning.ts).
+    expect([extensionCount(12), extensionCount(18), extensionCount(19), extensionCount(24)]).toEqual([48, 32, 0, 0]);
   });
 });
 

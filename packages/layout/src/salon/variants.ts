@@ -26,7 +26,8 @@
  *
  * How many variants run is a rule on the frame count only, never on the clock:
  * 48 for up to 12 frames, then 576 / count, at least 6. One variant costs
- * roughly the square of the count, so the total grows about linearly.
+ * roughly the square of the count, so the total grows about linearly. A thin
+ * pool may run as many again (`extensionCount`, pool.ts).
  *
  * `fallbackVariants` are the last resort when no variant places every frame:
  * the whole zone as the target, then plain bottom-left packing in three orders.
@@ -40,6 +41,7 @@ import { centerTargets, haloArea, regionTarget } from './targets';
 import {
   ASPECT_JITTER,
   DISTANCE_NORMS,
+  EXTEND_UNTIL,
   FOCAL_SWING_EVERY,
   ORDER_JITTER,
   TARGET_ASPECTS,
@@ -75,6 +77,15 @@ const PAIRINGS: readonly Pairing[] = ['row', 'column', 'row', 'none'];
 /** How many variants to run for `n` frames. Depends on nothing else. */
 export function variantCount(n: number): number {
   return n <= VARIANTS_FULL_UNTIL ? VARIANTS_MAX : Math.max(VARIANTS_MIN, Math.floor(VARIANT_WORK / n));
+}
+
+/**
+ * How many more variants a thin pool may pack (pool.ts): as many again as `variantCount(n)` up to `EXTEND_UNTIL` frames,
+ * none above. The extra variants are variants `variantCount(n)` onward of the same fixed sequence, so they are the same
+ * for the same frames and wall.
+ */
+export function extensionCount(n: number): number {
+  return n <= EXTEND_UNTIL ? variantCount(n) : 0;
 }
 
 const areaOf = (p: { readonly w: number; readonly h: number }): number => p.w * p.h;
