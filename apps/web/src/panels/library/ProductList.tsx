@@ -20,7 +20,7 @@ import {
 } from '../../doc/productPicker';
 import type { UnitSystem } from '../../doc/types';
 import { chipGrid, tileHeight, tileOffsets, tileText, windowRange, type ChipCell, type TileText } from '../../doc/windowRange';
-import { uiStore, useUiStore } from '../../store/useUiStore';
+import { useBrowse, useBrowseNow } from './browseState';
 import { ENTRY } from './entryStyle';
 import { FinishSwatch, FrameThumb, Price } from './ProductParts';
 import type { ChipProps } from './ProductBrowser';
@@ -212,11 +212,12 @@ interface TileProps {
   active: ActiveChip | null;
   scrollMargin: number;
   markPhrase: string;
+  onChooseFinish: (productKey: string, finish: string) => void;
   chipProps: (entry: CatalogEntry) => ChipProps;
   onChipPointer: (chip: ActiveChip | null, touch: boolean) => void;
 }
 
-function ProductTile({ layout, top, position, count, orientation, unit, current, active, scrollMargin, markPhrase, chipProps, onChipPointer }: TileProps) {
+function ProductTile({ layout, top, position, count, orientation, unit, current, active, scrollMargin, markPhrase, onChooseFinish, chipProps, onChipPointer }: TileProps) {
   const { product, finish, sizes, labels, onWall, chipCells, text } = layout;
   const isStop = (key: string): boolean => current !== null && current.product === product.key && current.chip === key;
   const shown = active !== null && active.product === product.key ? sizes.find((s) => s.entry.id === active.chip) : undefined;
@@ -293,7 +294,7 @@ function ProductTile({ layout, top, position, count, orientation, unit, current,
                 data-chip-key={key}
                 data-finish={f.finish}
                 style={{ scrollMarginTop: scrollMargin, scrollMarginBottom: 8 }}
-                onClick={() => uiStore.getState().chooseFinish(product.key, f.finish)}
+                onClick={() => onChooseFinish(product.key, f.finish)}
               />
             );
           })}
@@ -408,7 +409,8 @@ export function ProductList({
   const listRef = useRef<HTMLDivElement>(null);
   const [view, setView] = useState<View>({ scrollTop: 0, height: 900, listTop: 0, width: 280 });
   const fontsVersion = useFontsVersion();
-  const chosenFinishes = useUiStore((s) => s.chosenFinishes);
+  const chosenFinishes = useBrowse((s) => s.chosenFinishes);
+  const now = useBrowseNow();
   const [current, setCurrent] = useState<ActiveChip | null>(null);
   const [focusInside, setFocusInside] = useState(false);
   const [pointerInside, setPointerInside] = useState(false);
@@ -601,6 +603,7 @@ export function ProductList({
               active={active}
               scrollMargin={stickyPx + 8}
               markPhrase={markPhrase}
+              onChooseFinish={(productKey, finish) => now().chooseFinish(productKey, finish)}
               chipProps={chipProps}
               onChipPointer={onChipPointer}
             />

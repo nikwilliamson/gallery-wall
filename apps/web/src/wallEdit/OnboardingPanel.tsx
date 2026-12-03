@@ -14,6 +14,7 @@ import { Button } from '@/components/ui/button';
 import { layoutSession } from '../app/layoutSession';
 import { pickerProblem, pickerTotal } from '../doc/framePicker';
 import { cancelGesture } from '../interaction/gesture';
+import { BrowseProvider, createBrowseSource } from '../panels/library/browseState';
 import { addPickedPieces, restartWall, startingPointNeedsConfirm } from '../store/actions/onboarding';
 import { docStore } from '../store/useDocStore';
 import { uiStore } from '../store/useUiStore';
@@ -127,8 +128,10 @@ function RoomStep() {
 function FramesStep() {
   return (
     <>
-      <p className="shrink-0 px-3 pt-2.5 pb-3 text-sm text-muted-foreground">
-        Choose real frames, or say how many of each size you already have. You can add, remove and resize pieces later, from the library.
+      {/* On a short window the intro is one line, to leave the room to the lists. */}
+      <p className="shrink-0 px-3 pt-1.5 pb-2 text-sm text-muted-foreground">
+        <span className="[@media(max-height:760px)]:hidden">Choose real frames, or say how many of each size you already have. You can add, remove and resize pieces later, from the library.</span>
+        <span className="hidden [@media(max-height:760px)]:inline">Choose real frames, or count sizes you own.</span>
       </p>
       <FramePicker />
     </>
@@ -146,6 +149,8 @@ function FramesStep() {
  */
 export function OnboardingPanel() {
   const step = useWallEditStore((s) => s.step);
+  // The frame list's search, filters and chosen finishes are its own, kept across Back and Next and gone when onboarding ends: the Library's are untouched.
+  const [browse] = useState(createBrowseSource);
   const picker = useWallEditStore((s) => s.picker);
   const panel = useRef<HTMLElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -182,7 +187,13 @@ export function OnboardingPanel() {
         <h3 ref={heading} tabIndex={-1} className="shrink-0 px-3 pt-3 text-base leading-snug font-medium outline-none">
           {TITLES[step]}
         </h3>
-        {step === 'room' ? <RoomStep /> : <FramesStep />}
+        {step === 'room' ? (
+          <RoomStep />
+        ) : (
+          <BrowseProvider source={browse}>
+            <FramesStep />
+          </BrowseProvider>
+        )}
       </div>
       {step === 'room' ? (
         <div className="flex shrink-0 items-center gap-2 border-t px-3 py-2">

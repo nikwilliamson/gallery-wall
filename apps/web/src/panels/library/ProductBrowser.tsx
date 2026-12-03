@@ -10,8 +10,9 @@ import { wallFinishes } from '../../doc/product';
 import { activeFilterCount, clearedFilters, countLine, effectiveFilter } from '../../doc/productPicker';
 import type { GalleryItem, ItemId } from '../../doc/types';
 import { docStore, useDocStore } from '../../store/useDocStore';
-import { uiStore, useUiStore } from '../../store/useUiStore';
+import { useUiStore } from '../../store/useUiStore';
 import { Callout } from '../../ui/Callout';
+import { useBrowse, useBrowseNow } from './browseState';
 import { CatalogFilters } from './CatalogFilters';
 import { ProductList } from './ProductList';
 import { scrollParent } from './scrollParent';
@@ -29,10 +30,11 @@ export interface ChipProps {
 const PLACEHOLDER_PX = 240;
 
 function SearchBox({ id }: { id: string }) {
-  const text = useUiStore((s) => s.catalogFilter.text);
+  const text = useBrowse((s) => s.catalogFilter.text);
+  const now = useBrowseNow();
   const setText = (next: string): void => {
-    const filter = uiStore.getState().catalogFilter;
-    uiStore.getState().setCatalogFilter({ ...filter, text: next });
+    const { catalogFilter, setCatalogFilter } = now();
+    setCatalogFilter({ ...catalogFilter, text: next });
   };
   const input = useRef<HTMLInputElement>(null);
   return (
@@ -139,7 +141,8 @@ export function ProductBrowser({
   onOtherPieces?: () => void;
 }) {
   const { status, catalog, retry } = useCatalogStatus();
-  const filter = useUiStore((s) => s.catalogFilter);
+  const filter = useBrowse((s) => s.catalogFilter);
+  const now = useBrowseNow();
   const libraryOrientation = useUiStore((s) => s.libraryOrientation);
   const orientation = orientationOverride ?? libraryOrientation;
   const unit = useDocStore((s) => s.doc.displayUnit);
@@ -255,7 +258,7 @@ export function ProductBrowser({
           type="button"
           variant="outline"
           size="sm"
-          onClick={() => uiStore.getState().setCatalogFilter(on > 0 ? clearedFilters(filter) : { ...filter, text: '' })}
+          onClick={() => now().setCatalogFilter(on > 0 ? clearedFilters(filter) : { ...filter, text: '' })}
         >
           {on > 0 ? 'Clear filters' : 'Clear search'}
         </Button>
@@ -351,7 +354,7 @@ export function ProductBrowser({
                   <span data-part="filter-count" aria-live="polite" className="text-xs text-muted-foreground tabular-nums">
                     {products.length} {products.length === 1 ? 'product' : 'products'}
                   </span>
-                  <Button type="button" variant="ghost" size="sm" disabled={on === 0} onClick={() => uiStore.getState().setCatalogFilter(clearedFilters(filter))}>
+                  <Button type="button" variant="ghost" size="sm" disabled={on === 0} onClick={() => now().setCatalogFilter(clearedFilters(filter))}>
                     Clear filters
                   </Button>
                 </div>

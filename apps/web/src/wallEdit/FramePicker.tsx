@@ -1,5 +1,5 @@
-import { ChevronDown, ChevronRight, Minus, Plus, RectangleHorizontal, RectangleVertical, X } from 'lucide-react';
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { ChevronDown, ChevronRight, Minus, Plus, RectangleHorizontal, RectangleVertical, Trash2, X } from 'lucide-react';
+import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { inches } from '@salon/geometry';
 import { Button } from '@/components/ui/button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -40,16 +40,41 @@ import { useDocStore } from '../store/useDocStore';
 import { useWallEditStore, wallEditStore } from './useWallEditStore';
 import { SEGMENT_ON } from '../ui/states';
 
-const STEP_BUTTON =
-  'flex size-6 shrink-0 items-center justify-center rounded-md border bg-background text-foreground outline-none hover:bg-muted focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/70 disabled:pointer-events-none disabled:opacity-40';
+const STEP_BASE =
+  'flex shrink-0 items-center justify-center rounded-md border bg-background text-foreground outline-none hover:bg-muted focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/70 disabled:pointer-events-none disabled:opacity-40';
+const STEP_BUTTON = `size-6 ${STEP_BASE}`;
+/** The same in a list row that is 28px tall. */
+const STEP_BUTTON_TALL = `h-7 w-6 ${STEP_BASE}`;
 
-/** A quantity from `min` (0 unless said) to 20: minus, a box to type in, plus. */
-function Stepper({ value, onChange, min = 0 }: { value: number; onChange: (value: number) => void; min?: number }) {
+/**
+ * A quantity from `min` (0 unless said) to 20: minus, a box to type in, plus. With `onRemove`, the
+ * minus at the least becomes a bin that takes the row away (a row that cannot go below one).
+ */
+function Stepper({
+  value,
+  onChange,
+  min = 0,
+  tall = false,
+  onRemove,
+}: {
+  value: number;
+  onChange: (value: number) => void;
+  min?: number;
+  tall?: boolean;
+  onRemove?: () => void;
+}) {
+  const removing = onRemove !== undefined && value <= min;
   return (
     <div className="flex shrink-0 items-center gap-1">
-      <button type="button" aria-label="Fewer" className={STEP_BUTTON} disabled={value <= min} onClick={() => onChange(value - 1)}>
-        <Minus className="size-3" aria-hidden />
-      </button>
+      {removing ? (
+        <button type="button" aria-label="Remove" title="Remove this frame" className={tall ? STEP_BUTTON_TALL : STEP_BUTTON} onClick={onRemove}>
+          <Trash2 className="size-3" aria-hidden />
+        </button>
+      ) : (
+        <button type="button" aria-label="Fewer" className={tall ? STEP_BUTTON_TALL : STEP_BUTTON} disabled={value <= min} onClick={() => onChange(value - 1)}>
+          <Minus className="size-3" aria-hidden />
+        </button>
+      )}
       <input
         aria-label="Quantity"
         inputMode="numeric"
@@ -61,11 +86,11 @@ function Stepper({ value, onChange, min = 0 }: { value: number; onChange: (value
           const parsed = parseQuantity(e.target.value);
           if (parsed !== null && parsed >= min) onChange(parsed);
         }}
-        className={`h-6 w-8 rounded-md border border-input bg-transparent text-center text-xs tabular-nums outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/70 ${
+        className={`${tall ? 'h-7 w-7' : 'h-6 w-8'} rounded-md border border-input bg-transparent text-center text-xs tabular-nums outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/70 ${
           value > 0 ? 'font-medium text-foreground' : 'text-muted-foreground'
         }`}
       />
-      <button type="button" aria-label="More" className={STEP_BUTTON} disabled={value >= PICKER_MAX_QUANTITY} onClick={() => onChange(value + 1)}>
+      <button type="button" aria-label="More" className={tall ? STEP_BUTTON_TALL : STEP_BUTTON} disabled={value >= PICKER_MAX_QUANTITY} onClick={() => onChange(value + 1)}>
         <Plus className="size-3" aria-hidden />
       </button>
     </div>
@@ -73,16 +98,16 @@ function Stepper({ value, onChange, min = 0 }: { value: number; onChange: (value
 }
 
 // The segmented look (`ui/Segmented`), compact for a list row, on two pressed-state buttons.
-const TURN_BUTTON = `flex h-5 w-6 items-center justify-center rounded-[5px] outline-none hover:text-foreground focus-visible:z-10 focus-visible:ring-3 focus-visible:ring-ring/70 ${SEGMENT_ON}`;
+const TURN_BUTTON = `flex w-6 items-center justify-center rounded-[5px] outline-none hover:text-foreground focus-visible:z-10 focus-visible:ring-3 focus-visible:ring-ring/70 ${SEGMENT_ON}`;
 
 /** Which way up this row's frames hang. */
-function Turn({ value, onChange }: { value: Orientation; onChange: (value: Orientation) => void }) {
+function Turn({ value, onChange, tall = false }: { value: Orientation; onChange: (value: Orientation) => void; tall?: boolean }) {
   return (
     <div role="group" aria-label="Orientation" className="flex shrink-0 gap-0.5 rounded-md bg-muted p-0.5 text-muted-foreground">
-      <button type="button" aria-label="Portrait" title="Portrait" aria-pressed={value === 'portrait'} className={TURN_BUTTON} onClick={() => onChange('portrait')}>
+      <button type="button" aria-label="Portrait" title="Portrait" aria-pressed={value === 'portrait'} className={`${TURN_BUTTON} ${tall ? 'h-6' : 'h-5'}`} onClick={() => onChange('portrait')}>
         <RectangleVertical className="size-3.5" aria-hidden />
       </button>
-      <button type="button" aria-label="Landscape" title="Landscape" aria-pressed={value === 'landscape'} className={TURN_BUTTON} onClick={() => onChange('landscape')}>
+      <button type="button" aria-label="Landscape" title="Landscape" aria-pressed={value === 'landscape'} className={`${TURN_BUTTON} ${tall ? 'h-6' : 'h-5'}`} onClick={() => onChange('landscape')}>
         <RectangleHorizontal className="size-3.5" aria-hidden />
       </button>
     </div>
@@ -199,10 +224,19 @@ function CustomSize({ picker, unit }: { picker: PickerState; unit: UnitSystem })
 /** A real frame chosen, as `pickedEntries` lists it. */
 type ProductEntry = Extract<PickedEntry, { kind: 'product' }>;
 
+/** One chosen frame's row is this tall, border included: the list is cut between rows. */
+const CHOSEN_ROW_PX = 36;
+/** The list's heading. */
+const CHOSEN_HEADING_PX = 22;
+/** The list shows this many rows at least, however short the window. */
+const CHOSEN_MIN_ROWS = 3;
+/** The list takes at most this share of the picker (the rest is the list of frames to choose from). */
+const CHOSEN_SHARE = 0.4;
+
 /**
- * One real frame chosen: its picture, its name and price as the library's tile gives them, its
- * retailer and finish, and its size with the way up it hangs and how many. Taking the last one
- * off is the cross's job: the count stops at one.
+ * One real frame chosen, on one row: its picture, its name over its finish, size and price
+ * (as the library's tile writes them), then its way up and its count; the count's minus is a
+ * bin at one, which takes the frame off.
  */
 function ChosenRow({ picked, product }: { picked: ProductEntry; product: CatalogProduct | undefined }) {
   const { entry, orientation, quantity } = picked;
@@ -211,80 +245,105 @@ function ChosenRow({ picked, product }: { picked: ProductEntry; product: Catalog
   const size = chipLabel(entry.row.sizeLabel, orientation);
   const outside = oriented(entry.item.rect, orientation);
   const prices = entryPrices(entry);
+  const detail = [size, finish].filter((part) => part !== '').join(' · ');
   const update = (next: PickerState): void => wallEditStore.getState().setPicker(next);
   const picker = (): PickerState => wallEditStore.getState().picker;
   return (
-    <li>
+    <li className="shrink-0 snap-start" style={{ height: CHOSEN_ROW_PX }}>
       {/* Named for the frame as it is chosen, finish and size included: two sizes or two finishes of one product are two rows. */}
       <div
         role="group"
         aria-label={[name, finish, size].filter((part) => part !== '').join(', ')}
         data-row={productRowKey(entry.id)}
         data-quantity={quantity}
-        className="flex gap-2.5 border-b py-1.5 last:border-b-0"
+        className="flex h-full items-center gap-1.5 border-b"
       >
-        <span className="flex size-8 shrink-0 items-center justify-center">
+        <span className="flex w-[30px] shrink-0 items-center justify-center">
           <FrameThumb w={outside.w} h={outside.h} frameColor={entry.item.frameColor} matColor={entry.item.mat?.color ?? null} artKey={product?.key ?? entry.lineKey} />
         </span>
-        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <div className="flex items-baseline gap-2 text-xs leading-4">
-            <span title={name} className="min-w-0 flex-1 truncate text-[13px] leading-4 font-medium text-foreground">
-              {name}
+        <div className="flex min-w-0 flex-1 flex-col">
+          <span title={name} className="truncate text-[13px] leading-4 font-medium text-foreground">
+            {name}
+          </span>
+          <span className="flex items-baseline gap-1 text-xs leading-4 text-muted-foreground">
+            <span title={`${entry.row.retailer} · ${detail}`} className="truncate">
+              {detail} ·
             </span>
             <Price now={prices.now} was={prices.was} sale={false} shared={entry.sharedListing} />
-          </div>
-          <span title={finish === '' ? entry.row.retailer : `${entry.row.retailer} · ${finish}`} className="truncate text-xs leading-4 text-muted-foreground">
-            {entry.row.retailer}
-            {finish !== '' && ` · ${finish}`}
           </span>
-          <div className="mt-1 flex items-center gap-2">
-            <span data-part="size" className="min-w-0 flex-1 truncate text-xs text-foreground tabular-nums">
-              {size}
-            </span>
-            {/* A square frame has no other way up. */}
-            {entry.item.rect.w !== entry.item.rect.h && (
-              <Turn value={orientation} onChange={(next) => update(setOrientation(picker(), productRowKey(entry.id), next))} />
-            )}
-            <Stepper min={1} value={quantity} onChange={(next) => update(setProductQuantity(picker(), entry.id, next))} />
-            <button
-              type="button"
-              aria-label="Remove"
-              title="Remove this frame"
-              className={`${STEP_BUTTON} border-transparent text-muted-foreground`}
-              onClick={() => update(setProductQuantity(picker(), entry.id, 0))}
-            >
-              <X className="size-3" aria-hidden />
-            </button>
-          </div>
         </div>
+        {/* A square frame has no other way up. */}
+        {entry.item.rect.w !== entry.item.rect.h && <Turn tall value={orientation} onChange={(next) => update(setOrientation(picker(), productRowKey(entry.id), next))} />}
+        <Stepper
+          tall
+          min={1}
+          value={quantity}
+          onChange={(next) => update(setProductQuantity(picker(), entry.id, next))}
+          onRemove={() => update(setProductQuantity(picker(), entry.id, 0))}
+        />
       </div>
     </li>
   );
 }
 
-/** The real frames chosen so far, under the list they were chosen from, in the order they were chosen. */
+/** A mask that fades the list out at its foot while there are more rows below. */
+const FADE_BELOW = 'linear-gradient(to bottom, black calc(100% - 12px), transparent)';
+
+/**
+ * The real frames chosen so far, under the list they were chosen from, in the order they were
+ * chosen. A box of its own: a heading, then rows that scroll under it, cut between rows (the
+ * height is a whole number of them, at least three) with a fade at the foot while there are more.
+ */
 function ChosenFrames({ picker, catalog }: { picker: PickerState; catalog: Catalog | null }) {
   const headingId = useId();
+  const section = useRef<HTMLElement>(null);
   const list = useRef<HTMLUListElement>(null);
+  const [capRows, setCapRows] = useState(CHOSEN_MIN_ROWS);
+  const [moreBelow, setMoreBelow] = useState(false);
   const rows = useMemo(() => pickedEntries(picker, catalog).filter((e): e is ProductEntry => e.kind === 'product'), [picker, catalog]);
   const productOf = useMemo(() => {
     const byEntry = new Map<string, CatalogProduct>();
     for (const product of catalog?.products ?? []) for (const entry of product.entries) byEntry.set(entry.id, product);
     return byEntry;
   }, [catalog]);
-  // A frame added is the last row: if the list is scrolled, bring it into view.
+  const shown = rows.length > 0;
+
+  // How many rows the picker can spare: a share of its height, in whole rows.
+  useLayoutEffect(() => {
+    const picker = section.current?.parentElement;
+    if (!shown || picker == null) return;
+    const measure = (): void => setCapRows(Math.max(CHOSEN_MIN_ROWS, Math.floor((picker.clientHeight * CHOSEN_SHARE - CHOSEN_HEADING_PX) / CHOSEN_ROW_PX)));
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(picker);
+    return () => observer.disconnect();
+  }, [shown]);
+
+  const readEdges = (): void => {
+    const el = list.current;
+    if (el === null) return;
+    setMoreBelow(el.scrollTop + el.clientHeight < el.scrollHeight - 1);
+  };
+  // A frame added is the last row: bring it into view. Whether there is more below is read again whenever the rows or the room change.
   const count = useRef(rows.length);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (rows.length > count.current) list.current?.scrollTo({ top: list.current.scrollHeight });
     count.current = rows.length;
-  }, [rows.length]);
-  if (rows.length === 0) return null;
+    readEdges();
+  }, [rows.length, capRows]);
+
+  if (!shown) return null;
   return (
-    <section aria-labelledby={headingId} data-part="chosen-frames" className="flex max-h-[max(45%,7rem)] min-h-0 shrink-0 flex-col border-t bg-background">
-      <h4 id={headingId} className="shrink-0 border-b px-3 py-1.5 text-xs font-medium text-muted-foreground">
+    <section ref={section} aria-labelledby={headingId} data-part="chosen-frames" className="flex shrink-0 flex-col border-t bg-background">
+      <h4 id={headingId} className="flex shrink-0 items-center px-3 text-xs font-medium text-muted-foreground" style={{ height: CHOSEN_HEADING_PX }}>
         Chosen frames
       </h4>
-      <ul ref={list} className="min-h-0 flex-1 overflow-y-auto px-3">
+      <ul
+        ref={list}
+        onScroll={readEdges}
+        className="snap-y snap-mandatory overflow-y-auto px-3"
+        style={{ maxHeight: capRows * CHOSEN_ROW_PX, maskImage: moreBelow ? FADE_BELOW : undefined }}
+      >
         {rows.map((row) => (
           <ChosenRow key={row.entry.id} picked={row} product={productOf.get(row.entry.id)} />
         ))}

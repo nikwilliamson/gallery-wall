@@ -297,6 +297,8 @@ test('Choose your frames: two real frames and two generic sizes are added and ar
   // "Real frames" comes first: the retailers' list, as the library has it, where a size is a click.
   await expect(panel.getByRole('tab', { name: /^Real frames/ })).toHaveAttribute('aria-selected', 'true');
   await panel.getByRole('searchbox', { name: 'Search frames' }).fill('abel black');
+  // The list's search is its own: the Library's, beside it, is untouched.
+  await expect(library(page).getByRole('searchbox', { name: 'Search frames' })).toHaveValue('');
   const abel = (size: string): Locator => panel.getByRole('button', { name: new RegExp(`^Abel Black Picture Frame, ${size},`) });
   await abel('8 × 10').click();
   await abel('5 × 7').click();
