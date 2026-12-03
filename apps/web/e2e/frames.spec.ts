@@ -7,11 +7,11 @@ test('the frame inventory page draws the whole retailer list', async ({ page }) 
   await expect(page.getByRole('heading', { name: 'Frame inventory' })).toBeVisible();
 
   const tiles = page.getByTestId('frame-tile');
-  await expect(tiles).toHaveCount(636);
-  await expect(page.getByTestId('frame-counts')).toContainText('636 frames · 601 drawn · 35 not drawn');
+  await expect(tiles).toHaveCount(664);
+  await expect(page.getByTestId('frame-counts')).toContainText('664 frames · 629 drawn · 35 not drawn');
 
   // Every drawn tile is the planner's own frame drawing; the rest say why they are not drawn.
-  await expect(page.locator('[data-testid="frame-tile"][data-drawn="true"] [data-part="moulding"]')).toHaveCount(601);
+  await expect(page.locator('[data-testid="frame-tile"][data-drawn="true"] [data-part="moulding"]')).toHaveCount(629);
   await expect(page.locator('[data-testid="frame-tile"][data-drawn="false"] [data-part="placeholder"]')).toHaveCount(35);
   await expect(page.getByTestId('frame-retailer')).toHaveCount(6);
 
