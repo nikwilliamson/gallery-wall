@@ -11,7 +11,7 @@
  * a downloaded file, or the SVG's own attributes.
  */
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { canvasSettled, clearSavedWalls, editWallPanel, fileButton, fileDownload, importJsonFile, onboardingPanel, pieceRects, screenshot, type PieceRect } from './helpers';
+import { canvasSettled, clearSavedWalls, editWallPanel, fileButton, fileDownload, importJsonFile, onboardingPanel, pieceRects, screenshot, type PieceRect, showAnySizes } from './helpers';
 
 const SX = 16;
 const WALL = { w: 144, h: 96 };
@@ -122,6 +122,7 @@ test('v1 gate: a room set up with a door, a switch and a vent, 12 frames, Salon,
 
   // ── 2. Twelve frames from the library ────────────────────────────────────────────────
   for (const [i, size] of FRAMES.entries()) {
+    await showAnySizes(page);
     await library(page).locator(`[data-piece="frame:${size}"]`).click();
     await expect(items(page)).toHaveCount(i + 1);
   }

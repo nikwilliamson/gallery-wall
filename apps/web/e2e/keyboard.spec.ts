@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { KEYMAP } from '../src/interaction/keymap';
-import { clearSavedWalls, fileCommand, closeEditWall, pieceRects, onboardingPanel, gotoBlankWall } from './helpers';
+import { clearSavedWalls, fileCommand, closeEditWall, pieceRects, onboardingPanel, gotoBlankWall, showAnySizes } from './helpers';
 
 test.beforeEach(async ({ page }) => {
   await clearSavedWalls(page);
@@ -28,6 +28,7 @@ async function openPlanner(page: Page): Promise<string[]> {
 async function threeFrames(page: Page): Promise<void> {
   const left = page.getByRole('textbox', { name: 'Left edge, from left wall' });
   for (const [i, x] of [20, 60, 100].entries()) {
+    await showAnySizes(page);
     await library(page).locator('[data-piece="frame:8x10"]').click();
     await expect(items(page)).toHaveCount(i + 1);
     await left.fill(String(x));
@@ -136,7 +137,9 @@ test('a collision is in the row\'s accessible name, and is drawn solid for an ov
   const errors = await openPlanner(page);
   const left = page.getByRole('textbox', { name: 'Left edge, from left wall' });
   // Two frames, the second moved half over the first (added by a click it lands beside it, clear: L2).
+  await showAnySizes(page);
   await library(page).locator('[data-piece="frame:8x10"]').click();
+  await showAnySizes(page);
   await library(page).locator('[data-piece="frame:8x10"]').click();
   await expect(items(page)).toHaveCount(2);
   await expect(page.locator('svg [data-collision-for]')).toHaveCount(0);
@@ -234,6 +237,7 @@ test('? opens the keyboard shortcuts, listing every binding in the keymap, and E
 
 test('arrow keys on a set of radio buttons change the choice and leave the selected piece where it is', async ({ page }) => {
   const errors = await openPlanner(page);
+  await showAnySizes(page);
   await library(page).locator('[data-piece="frame:8x10"]').click();
   await expect(outlines(page)).toHaveCount(1);
   const before = await pieceRects(page);
@@ -257,6 +261,7 @@ test('a brand-new wall says what to do next, until there is a piece on it', asyn
   await expect(hint).toHaveText('Click a size to add a frame, or drag it onto the wall.');
   await expect(layers(page)).toContainText('Nothing is on this wall yet.');
 
+  await showAnySizes(page);
   await library(page).locator('[data-piece="frame:8x10"]').click();
   await expect(items(page)).toHaveCount(1);
   await expect(hint).toHaveCount(0);

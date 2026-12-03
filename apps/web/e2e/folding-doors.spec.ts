@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { fileURLToPath } from 'node:url';
 import { createEmptyDoc } from '../src/doc/defaults';
-import { addWallFeature, openEditWall, closeEditWall, canvasSettled, clearSavedWalls, gotoBlankWall, editWallPanel, onboardingPanel } from './helpers';
+import { addWallFeature, openEditWall, closeEditWall, canvasSettled, clearSavedWalls, gotoBlankWall, editWallPanel, onboardingPanel, showAnySizes } from './helpers';
 
 test.beforeEach(async ({ page }) => {
   await clearSavedWalls(page);
@@ -225,6 +225,7 @@ test('a frame inside a folding door’s clearance is amber and one overlapping i
   const frame = items(page).first();
   const collisions = panel.getByRole('list', { name: 'Collisions' });
   await library(page).getByRole('radio', { name: 'Landscape' }).click();
+  await showAnySizes(page);
   await library(page).locator('[data-piece="frame:5x7"]').click();
   await expect(items(page)).toHaveCount(1);
 

@@ -8,14 +8,18 @@ import {
   OBJECT_PIECES,
   pieceName,
   pieceSize,
+  productPiece,
   SHELF_PIECES,
   TV_PIECES,
   type LibraryPiece,
 } from '../../doc/library';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import type { UnitSystem } from '../../doc/types';
 import { useDocStore } from '../../store/useDocStore';
 import { uiStore, useUiStore } from '../../store/useUiStore';
 import { useLibraryDrag, type LibraryDragHandlers } from './useLibraryDrag';
+import { ENTRY } from './entryStyle';
+import { ProductBrowser } from './ProductBrowser';
 import { Segmented, SegmentedItem } from '../../ui/Segmented';
 import { SubHeading } from '../../ui/headings';
 import { PieceThumb, type ThumbLook } from '../../ui/PieceThumb';
@@ -31,10 +35,6 @@ function sizeText(piece: LibraryPiece, orientation: Orientation, unit: UnitSyste
   const { w, h } = pieceSize(piece, orientation);
   return piece.shape === 'round' || piece.objectShape === 'circle' ? `${formatDocLength(w, unit)} dia.` : formatDocSize(w, h, unit);
 }
-
-const ENTRY =
-  // `touch-pan-y`: a vertical swipe still scrolls the library; a sideways one (towards the wall) drags.
-  'touch-pan-y select-none outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset';
 
 interface PieceListProps {
   label: string;
@@ -141,7 +141,9 @@ export function OrientationToggle() {
 }
 
 /**
- * The gallery pieces in the library: every standard frame size, a few canvases, three
+ * The gallery pieces in the library: retailers' frames ("Real frames", searched, filtered and
+ * listed by product, each size a chip) or every standard frame size ("Any size", for frames
+ * a person already has), a few canvases, three
  * mirrors, the TV presets (always landscape, whichever way the toggle is), the object
  * shapes and three shelves (which come as listed too). Click one to add it at the centerline, or drag it onto the wall. The group's
  * heading and its orientation toggle are drawn by the panel (`OrientationToggle`).
@@ -149,6 +151,7 @@ export function OrientationToggle() {
 export function GalleryPieces() {
   const unit = useDocStore((s) => s.doc.displayUnit);
   const orientation = useUiStore((s) => s.libraryOrientation);
+  const frameTab = useUiStore((s) => s.libraryFrameTab);
   const { dragging, handlersFor } = useLibraryDrag(orientation);
   const shared = { orientation, unit, dragging, handlersFor };
 
@@ -157,7 +160,25 @@ export function GalleryPieces() {
       <p className="px-3 text-xs text-muted-foreground">Click to add, or drag onto the wall.</p>
 
       <SubHeading>Frames</SubHeading>
-      <SizeChips label="Frame sizes" pieces={FRAME_PIECES} {...shared} />
+      <Tabs
+        value={frameTab}
+        onValueChange={(value) => {
+          if (value === 'real' || value === 'any') uiStore.getState().setLibraryFrameTab(value);
+        }}
+        className="gap-2"
+      >
+        <TabsList aria-label="Frames" className="mx-3 w-auto">
+          <TabsTrigger value="real">Real frames</TabsTrigger>
+          <TabsTrigger value="any">Any size</TabsTrigger>
+        </TabsList>
+        {/* The panel itself takes no Tab stop: the search box or the first size is the next one. */}
+        <TabsContent value="real" tabIndex={-1}>
+          <ProductBrowser chipProps={(entry) => handlersFor(productPiece(entry))} idPrefix="library" />
+        </TabsContent>
+        <TabsContent value="any" tabIndex={-1}>
+          <SizeChips label="Frame sizes" pieces={FRAME_PIECES} {...shared} />
+        </TabsContent>
+      </Tabs>
 
       <SubHeading>Canvases</SubHeading>
       <SizeChips label="Canvas sizes" pieces={CANVAS_PIECES} {...shared} />

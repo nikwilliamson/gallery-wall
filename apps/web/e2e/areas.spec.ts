@@ -19,8 +19,7 @@ import {
   pressAndDrag,
   type AreaRect,
   type PieceRect,
-  type ScreenPoint,
-} from './helpers';
+  type ScreenPoint, showAnySizes } from './helpers';
 
 test.beforeEach(async ({ page }) => {
   await clearSavedWalls(page);
@@ -84,6 +83,7 @@ async function frameRects(page: Page): Promise<PieceRect[]> {
 /** An 8 × 10 frame added from the library and put at the given left and bottom edges, in inches. */
 async function addFrame(page: Page, x: number, y: number): Promise<void> {
   const before = await items(page).count();
+  await showAnySizes(page);
   await library(page).locator('[data-piece="frame:8x10"]').click();
   await expect(items(page)).toHaveCount(before + 1);
   for (const [label, value] of [
@@ -380,6 +380,7 @@ test('a keep-clear area is avoided by a whole-wall arrange, and a piece dragged 
   expect(keepClear.kind).toBe('clear');
   expect(keepClear.name).toBe('Keep clear 1');
   await expect(areaInspector(page).getByTestId('area-keep-clear-note')).toBeVisible();
+  await showAnySizes(page);
   for (let i = 0; i < 6; i++) await library(page).locator('[data-piece="frame:8x10"]').click();
   await expect(frames(page)).toHaveCount(6);
   await deselect(page);

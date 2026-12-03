@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { fileURLToPath } from 'node:url';
-import { canvasSettled, clearSavedWalls, pressAndDrag, type ScreenPoint, gotoBlankWall } from './helpers';
+import { canvasSettled, clearSavedWalls, pressAndDrag, type ScreenPoint, gotoBlankWall, showAnySizes } from './helpers';
 
 /** Each test starts with no saved walls. */
 test.beforeEach(async ({ page }) => {
@@ -141,6 +141,7 @@ async function openPlanner(page: Page): Promise<string[]> {
 /** Adds a library piece and types its left and bottom edges, in inches. It ends up selected. */
 async function addPiece(page: Page, pieceId: string, xIn: number, yIn: number): Promise<void> {
   const before = await items(page).count();
+  await showAnySizes(page);
   await library(page).locator(`[data-piece="${pieceId}"]`).click();
   await expect(items(page)).toHaveCount(before + 1);
   await type(fromLeft(page), String(xIn));

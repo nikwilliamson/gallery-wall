@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { canvasSettled, clearSavedWalls, gotoBlankWall } from './helpers';
+import { canvasSettled, clearSavedWalls, gotoBlankWall, showAnySizes } from './helpers';
 
 /** Each test starts with no saved walls. */
 test.beforeEach(async ({ page }) => {
@@ -237,6 +237,7 @@ test('an object’s depth is kept across a reload, and several objects share one
   await row(page, 'Object 1').click();
   await expect(depth).toHaveValue('3"');
   // An object and a frame have nothing type-specific in common.
+  await showAnySizes(page);
   await library(page).locator('[data-piece="frame:5x7"]').click();
   await row(page, 'Object 1').click({ modifiers: ['Shift'] });
   await expect(panel.getByRole('heading', { name: 'Objects' })).toHaveCount(0);

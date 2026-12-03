@@ -59,7 +59,8 @@ export function useLibraryDrag(orientation: Orientation): {
     state.current = next;
     for (const effect of effects) {
       if (effect.type !== 'place') continue;
-      placeLibraryPiece(docStore, uiStore, effect.pieceId, orientation, { x: sx(effect.to.x), y: sx(effect.to.y) });
+      // The held piece itself: a product's size is not one of the library's own pieces, so its id alone would not do.
+      placeLibraryPiece(docStore, uiStore, held.current ?? effect.pieceId, orientation, { x: sx(effect.to.x), y: sx(effect.to.y) });
     }
 
     const placing = next.mode === 'placingFromLibrary' ? next : null;
@@ -161,7 +162,7 @@ export function useLibraryDrag(orientation: Orientation): {
         // pointer behind it, so it is never the tail end of a drag.
         const afterDrag = swallowClick.current && e.detail !== 0;
         swallowClick.current = false;
-        if (!afterDrag) addLibraryPiece(docStore, uiStore, piece.id, orientation);
+        if (!afterDrag) addLibraryPiece(docStore, uiStore, piece, orientation);
       },
     }),
   };

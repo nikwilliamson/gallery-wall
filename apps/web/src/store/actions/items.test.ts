@@ -11,6 +11,7 @@ import { productFrameItem } from '../../doc/product';
 import { parseDoc } from '../../doc/schema';
 import { createSampleDoc } from '../../doc/testing';
 import type { FrameItem, GroupId, ItemId, ProductRef, WallDoc } from '../../doc/types';
+import { productPiece } from '../../doc/library';
 import { createDocStore, type DocStore } from '../docStore';
 import { createUiStore } from '../uiStore';
 import { alignSelection } from './arrange';
@@ -477,6 +478,34 @@ describe('a frame from a product', () => {
     const found = docOf(store).items[id(which)];
     return found?.type === 'frame' ? found.productRef : undefined;
   };
+
+  it('adds a product from the library as one undo step, selected', () => {
+    const store = fresh();
+    const ui = createUiStore();
+    const id = addLibraryPiece(store, ui, productPiece(abel8x10), 'portrait');
+    expect(store.getState().doc.items[id!]).toMatchObject({ type: 'frame', productRef: { id: abel8x10.id } });
+    expect(store.getState().undoStack.length).toBe(1);
+    expect(ui.getState().selection).toEqual([id]);
+    expect(addLibraryPiece(store, ui, 'frame:8x10', 'portrait')).not.toBeNull(); // ids still work
+    expect(labels(store)).toEqual(['Add Frame 1', 'Add Frame 2']);
+    valid(store);
+  });
+
+  it('drops a product from the library where it lands, turned with the library, as one undo step', () => {
+    const store = fresh();
+    const ui = createUiStore();
+    const dropped = placeLibraryPiece(store, ui, productPiece(abel8x10), 'landscape', { x: inches(30), y: inches(50) });
+    if (dropped === null) throw new Error('expected an id');
+    expect(docOf(store).items[dropped]).toMatchObject({
+      type: 'frame',
+      rect: rect(inches(30), inches(50), 176, 144),
+      frameColor: abel8x10.item.frameColor,
+      productRef: { id: abel8x10.id, product: 'Abel Black Picture Frame' },
+    });
+    expect(ui.getState().selection).toEqual([dropped]);
+    expect(labels(store)).toEqual(['Add Frame 1']);
+    valid(store);
+  });
 
   it('hand edits to size, moulding, colour or mat detach it, in the same undo step', () => {
     for (const edit of ['size', 'moulding', 'colour', 'mat'] as const) {

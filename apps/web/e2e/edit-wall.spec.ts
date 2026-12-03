@@ -16,8 +16,7 @@ import {
   openPlanner,
   pressAndDrag,
   screenshot,
-  type ScreenPoint,
-} from './helpers';
+  type ScreenPoint, showAnySizes } from './helpers';
 
 test.beforeEach(async ({ page }) => {
   await clearSavedWalls(page);
@@ -66,6 +65,7 @@ async function open(page: Page): Promise<string[]> {
 /** Adds an 8 × 10 frame with its left and bottom edges at the given inches. It ends up selected. */
 async function addFrame(page: Page, xIn: number, yIn: number): Promise<void> {
   const before = await items(page).count();
+  await showAnySizes(page);
   await library(page).locator('[data-piece="frame:8x10"]').click();
   await expect(items(page)).toHaveCount(before + 1);
   await type(field(inspector(page), 'Left edge, from left wall'), String(xIn));
@@ -129,6 +129,7 @@ test('Edit wall is one panel: size, trim, spacing and wall features all at once,
 
   // A gallery piece can still be selected and moved here, but the panel stays on the wall and says where the piece's own fields are.
   await library(page).getByRole('button', { name: 'Gallery pieces' }).click();
+  await showAnySizes(page);
   await library(page).locator('[data-piece="frame:8x10"]').click();
   await expect(items(page)).toHaveCount(1);
   await expect(panel).toBeVisible();

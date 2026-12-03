@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { addWallFeature, canvasSettled, clearSavedWalls, editWallPanel, openEditWall, openPlanner, pieceRects, pressAndDrag, setWallField } from './helpers';
+import { addWallFeature, canvasSettled, clearSavedWalls, editWallPanel, openEditWall, openPlanner, pieceRects, pressAndDrag, setWallField, showAnySizes } from './helpers';
 
 /**
  * G6: wall features and the wall are not left in impossible states without saying so.
@@ -103,6 +103,7 @@ test('a typed position that would put a wall feature off the wall is refused wit
 test('shrinking the wall under features and pieces flags each feature that no longer fits and says how many are outside; nothing is moved', async ({ page }) => {
   const errors = await open(page);
   // A frame at 120", then a door at 100" and a switch at 80".
+  await showAnySizes(page);
   await library(page).locator('[data-piece="frame:8x10"]').click();
   await expect(items(page)).toHaveCount(1);
   const left = inspector(page).getByRole('textbox', { name: 'Left edge, from left wall', exact: true });

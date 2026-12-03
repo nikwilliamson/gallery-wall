@@ -2,7 +2,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import { fileURLToPath } from 'node:url';
 import { formatShapeSize } from '../src/doc/display';
 import { DOOR_DEFAULTS, FIXTURE_PRESETS, WALL_FEATURES, WINDOW_DEFAULTS } from '../src/doc/presets';
-import { addWallFeature, canvasSettled, closeEditWall, editWallButton, editWallPanel, gotoBlankWall, onboardingPanel, openEditWall } from './helpers';
+import { addWallFeature, canvasSettled, closeEditWall, editWallButton, editWallPanel, gotoBlankWall, onboardingPanel, openEditWall, showAnySizes } from './helpers';
 
 /** Each test starts with no saved walls. The debug route never opens IndexedDB, so nothing blocks the delete. */
 test.beforeEach(async ({ page }) => {
@@ -435,6 +435,7 @@ test('no layout zone is drawn, and a frame hangs beside and above a door without
   const panel = inspector(page);
   const frame = items(page).first();
   await library(page).getByRole('radio', { name: 'Landscape' }).click();
+  await showAnySizes(page);
   await library(page).locator('[data-piece="frame:5x7"]').click();
   await expect(items(page)).toHaveCount(1);
   await type(field(panel, 'Left edge, from left wall'), '51');

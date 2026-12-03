@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { fileURLToPath } from 'node:url';
-import { canvasSettled, clearSavedWalls, pressAndDrag, type ScreenPoint, addWallFeature, openEditWall, closeEditWall, gotoBlankWall } from './helpers';
+import { canvasSettled, clearSavedWalls, pressAndDrag, type ScreenPoint, addWallFeature, openEditWall, closeEditWall, gotoBlankWall, showAnySizes } from './helpers';
 
 test.beforeEach(async ({ page }) => {
   await clearSavedWalls(page);
@@ -63,6 +63,7 @@ async function openPlanner(page: Page): Promise<string[]> {
 /** Adds an 8 × 10 frame with its left/bottom corner at the given inches. It ends up selected. */
 async function addFrame(page: Page, xIn: number, yIn: number): Promise<void> {
   const before = await items(page).count();
+  await showAnySizes(page);
   await library(page).locator('[data-piece="frame:8x10"]').click();
   await expect(items(page)).toHaveCount(before + 1);
   await type(fromLeft(page), String(xIn));
@@ -803,6 +804,7 @@ test('at a 720 px high window the library has gallery pieces while planning and 
   // Planning: gallery pieces only.
   await expect(pieces).toBeInViewport({ ratio: 1 });
   await expect(features).toHaveCount(0);
+  await showAnySizes(page);
   await expect(lib.locator('[data-piece="frame:5x7"]')).toBeInViewport({ ratio: 1 });
   expect(await layersShare()).toBeGreaterThanOrEqual(0.33);
 
@@ -811,6 +813,7 @@ test('at a 720 px high window the library has gallery pieces while planning and 
   await expect(features).toBeInViewport({ ratio: 1 });
   await expect(pieces).toBeInViewport({ ratio: 1 });
   await expect(pieces).toHaveAttribute('aria-expanded', 'false');
+  await showAnySizes(page);
   await expect(lib.locator('[data-piece="frame:5x7"]')).toHaveCount(0);
   await expect(lib.getByRole('radio', { name: 'Landscape' })).toHaveCount(0);
   await expect(lib.locator('[data-feature="door"]')).toBeInViewport({ ratio: 1 });
@@ -824,6 +827,7 @@ test('at a 720 px high window the library has gallery pieces while planning and 
   await expect(pieces).toHaveAttribute('aria-expanded', 'true');
   await expect(features).toBeInViewport({ ratio: 1 });
   await expect(pieces).toBeInViewport({ ratio: 1 });
+  await showAnySizes(page);
   await expect(lib.locator('[data-piece="frame:5x7"]')).toBeInViewport({ ratio: 1 });
   await expect(lib.locator('[data-feature="door"]')).toBeInViewport({ ratio: 1 });
   expect((await featureList.boundingBox())?.height ?? 0).toBeLessThan(alone - 60);
@@ -839,6 +843,7 @@ test('at a 720 px high window the library has gallery pieces while planning and 
   await closeEditWall(page);
   await expect(features).toHaveCount(0);
   await expect(pieces).toHaveAttribute('aria-expanded', 'true');
+  await showAnySizes(page);
   await expect(lib.locator('[data-piece="frame:5x7"]')).toBeInViewport({ ratio: 1 });
 });
 

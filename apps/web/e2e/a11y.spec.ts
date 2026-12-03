@@ -5,7 +5,7 @@
  */
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { addWallFeature, clearSavedWalls, closeEditWall, editWallPanel, fileCommand, gotoBlankWall, onboardingPanel, openEditWall, openFileMenu } from './helpers';
+import { addWallFeature, clearSavedWalls, closeEditWall, editWallPanel, fileCommand, gotoBlankWall, onboardingPanel, openEditWall, openFileMenu, showAnySizes } from './helpers';
 
 // Menus and dialogs fade in. With motion reduced they are at full strength at once, so axe never
 // measures a colour halfway through a fade.
@@ -50,12 +50,14 @@ async function openPlannerWithPieces(page: Page): Promise<void> {
   await closeEditWall(page);
   const left = page.getByRole('textbox', { name: 'Left edge, from left wall' });
   for (const [i, x] of [60, 80, 100].entries()) {
+    await showAnySizes(page);
     await library(page).locator('[data-piece="frame:8x10"]').click();
     await expect(items(page)).toHaveCount(i + 1);
     await left.fill(String(x));
     await left.press('Enter');
   }
   // A fourth, left where it lands: over another, so the collision marks are on the page too.
+  await showAnySizes(page);
   await library(page).locator('[data-piece="frame:11x14"]').click();
   await expect(items(page)).toHaveCount(4);
   await expect(page.locator('svg [data-collision-for]')).not.toHaveCount(0);
@@ -71,6 +73,21 @@ test('axe: the planner with a few pieces, one selected and two colliding', async
   await page.keyboard.press('Escape');
   await expect(page.getByTestId('wall-summary')).toBeVisible();
   await audit(page, 'the planner, nothing selected');
+});
+
+test('axe: the Library with Real frames open and the filters unfolded', async ({ page }) => {
+  await gotoBlankWall(page);
+  await page.getByRole('button', { name: 'Skip setup' }).click();
+  await expect(page.getByRole('tab', { name: 'Real frames' })).toHaveAttribute('aria-selected', 'true');
+  await expect(library(page).getByTestId('product-tile').first()).toBeVisible();
+  await library(page).getByRole('button', { name: /^Filters/ }).click();
+  await library(page).getByRole('group', { name: 'Finish' }).getByLabel('Black').check();
+  await expect(library(page).getByRole('button', { name: 'Filters, 1 on' })).toBeVisible();
+  await audit(page, 'the Library, Real frames with the filters open');
+  // Nothing found: the sentence and its button.
+  await library(page).getByRole('searchbox', { name: 'Search frames' }).fill('zzzz');
+  await expect(library(page).getByText('No frames match. Clear a filter or change the search.')).toBeVisible();
+  await audit(page, 'the Library, Real frames with nothing found');
 });
 
 test('axe: a brand-new wall in onboarding, on both of its steps', async ({ page }) => {

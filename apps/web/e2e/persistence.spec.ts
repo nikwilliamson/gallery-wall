@@ -10,8 +10,7 @@ import {
   openEditWall,
   openPlanner,
   pieceRects,
-  skipSetup,
-} from './helpers';
+  skipSetup, showAnySizes } from './helpers';
 
 /**
  * Data safety: the last edit survives a reload or a closed tab (B1), two tabs on one wall
@@ -33,6 +32,7 @@ const leftField = (page: Page): Locator => inspector(page).getByRole('textbox', 
 /** Adds a 16" × 20" frame from the library. It ends up selected. */
 async function addFrame(page: Page): Promise<void> {
   const before = await items(page).count();
+  await showAnySizes(page);
   await library(page).locator('[data-piece="frame:16x20"]').click();
   await expect(items(page)).toHaveCount(before + 1);
 }

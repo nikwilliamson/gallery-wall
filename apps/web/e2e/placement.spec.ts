@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { clearSavedWalls, openPlanner, pieceRects } from './helpers';
+import { clearSavedWalls, openPlanner, pieceRects, showAnySizes } from './helpers';
 
 /** L2: pieces added by clicking the library land beside each other, not on top of each other. */
 
@@ -15,6 +15,7 @@ test('six frames added by clicking the library have no collision mark between th
   await openPlanner(page);
   const sizes = ['frame:8x10', 'frame:8x10', 'frame:11x14', 'frame:16x20', 'frame:5x7', 'frame:8x10'];
   for (const [i, size] of sizes.entries()) {
+    await showAnySizes(page);
     await library(page).locator(`[data-piece="${size}"]`).click();
     await expect(items(page)).toHaveCount(i + 1);
   }

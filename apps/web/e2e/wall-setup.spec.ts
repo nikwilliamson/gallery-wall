@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { fileURLToPath } from 'node:url';
 import { WALL_FEATURES } from '../src/doc/presets';
-import { addWallFeature, canvasSettled, clearSavedWalls, closeEditWall, editWallButton, editWallPanel, gotoBlankWall, onboardingPanel, openEditWall, pressAndDrag } from './helpers';
+import { addWallFeature, canvasSettled, clearSavedWalls, closeEditWall, editWallButton, editWallPanel, gotoBlankWall, onboardingPanel, openEditWall, pressAndDrag, showAnySizes } from './helpers';
 
 /**
  * The planner's two states. Planning (the default): wall features (doors, windows, switches,
@@ -84,6 +84,7 @@ async function openPlanner(page: Page): Promise<string[]> {
 
 const addFrame = async (page: Page): Promise<void> => {
   const before = await items(page).count();
+  await showAnySizes(page);
   await library(page).locator('[data-piece="frame:8x10"]').click();
   await expect(items(page)).toHaveCount(before + 1);
 };

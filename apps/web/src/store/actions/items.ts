@@ -9,7 +9,7 @@ import { bulkUpdate, type BulkChange, type BulkResult } from '../../doc/bulk';
 import { contentSize, sizePresetFor, type Orientation } from '../../doc/framing';
 import { isEffectivelyLocked, selectionLeaves, withEffectiveLocks } from '../../doc/groups';
 import { defaultItemRect, itemName } from '../../doc/items';
-import { createPiece, libraryPiece, pieceSize } from '../../doc/library';
+import { createPiece, libraryPiece, pieceSize, type LibraryPiece } from '../../doc/library';
 import { addingProblem, clampPosition, MAX_DIAGONAL_INCHES, rectWithinLimits } from '../../doc/limits';
 import { detachesProduct, turnedMat } from '../../doc/productEdit';
 import { settleShelves, withItemRect } from '../../doc/shelves';
@@ -424,35 +424,40 @@ function addAndSelect(store: DocStore, ui: UiStore, make: (doc: WallDoc) => Gall
   return item.id;
 }
 
+/** The piece itself, or the library's piece with that id (null for an id it does not have). */
+const pieceOf = (piece: LibraryPiece | string): LibraryPiece | null => (typeof piece === 'string' ? libraryPiece(piece) : piece);
+
 /**
  * Adds a library piece at its default position (on the centerline, clear of fixtures and
- * of a piece already there) and selects it. Returns the new item's id, or null for an
- * unknown piece or a wall that is full.
+ * of a piece already there) and selects it. `piece` is the piece (a product's size from the
+ * picker) or the id of one of `LIBRARY_PIECES`. Returns the new item's id, or null for an
+ * unknown id or a wall that is full.
  */
-export function addLibraryPiece(store: DocStore, ui: UiStore, pieceId: string, orientation: Orientation): ItemId | null {
-  const piece = libraryPiece(pieceId);
-  if (piece === null) return null;
+export function addLibraryPiece(store: DocStore, ui: UiStore, piece: LibraryPiece | string, orientation: Orientation): ItemId | null {
+  const found = pieceOf(piece);
+  if (found === null) return null;
   return addAndSelect(store, ui, (doc) => {
-    const size = pieceSize(piece, orientation);
+    const size = pieceSize(found, orientation);
     const at = defaultItemRect(doc, size.w, size.h);
-    return createPiece(doc, piece, orientation, { x: at.x, y: at.y });
+    return createPiece(doc, found, orientation, { x: at.x, y: at.y });
   });
 }
 
 /**
- * Adds a library piece with its left/bottom corner at `corner` (where a drag from the
- * library dropped it) and selects it: one undo step. A corner beyond the position limit is
- * brought back to it. Null for an unknown piece or a wall that is full.
+ * Adds a library piece (or the library's piece with that id) with its left/bottom corner at
+ * `corner` (where a drag from the library dropped it) and selects it: one undo step. A
+ * corner beyond the position limit is brought back to it. Null for an unknown id or a wall
+ * that is full.
  */
 export function placeLibraryPiece(
   store: DocStore,
   ui: UiStore,
-  pieceId: string,
+  piece: LibraryPiece | string,
   orientation: Orientation,
   corner: Pt,
 ): ItemId | null {
-  const piece = libraryPiece(pieceId);
-  if (piece === null) return null;
+  const found = pieceOf(piece);
+  if (found === null) return null;
   const at: Pt = { x: sx(clampPosition(corner.x)), y: sx(clampPosition(corner.y)) };
-  return addAndSelect(store, ui, (doc) => createPiece(doc, piece, orientation, at));
+  return addAndSelect(store, ui, (doc) => createPiece(doc, found, orientation, at));
 }
