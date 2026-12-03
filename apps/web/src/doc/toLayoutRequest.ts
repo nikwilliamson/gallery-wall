@@ -263,12 +263,12 @@ export function blockOf(doc: WallDoc, unit: Unit): LayoutBlock {
  * or merely outside the run's scope: either way it is on the wall next to what the run places,
  * and the two will be seen as one group.
  */
-function stayingPiece(item: GalleryItem, clearance: Sx): Obstacle {
+export function stayingPiece(item: GalleryItem, clearance: Sx): Obstacle {
   return { id: item.id, rect: item.rect, clearance, role: 'piece' };
 }
 
 /** The keep-outs (doors, windows, fixtures, trim) and the keep-clear areas: what is on the wall whichever way a run is scoped. */
-function wallObstacles(doc: WallDoc): Obstacle[] {
+export function wallObstacles(doc: WallDoc): Obstacle[] {
   const obstacles: Obstacle[] = selectKeepOuts(doc).map((o) => ({ id: o.id, rect: o.rect, clearance: o.clearance }));
   for (const area of selectClearAreas(doc)) obstacles.push({ id: area.id, rect: area.rect, clearance: sx(0), role: 'void' });
   return obstacles;

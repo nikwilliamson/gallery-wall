@@ -12,6 +12,7 @@ import { createPendingStore, holdTabLock, recoverPending, tabIsAlive, type TabLo
 import type { DocRepository } from '../persistence/repository';
 import { createTabChannel } from '../persistence/tabChannel';
 import { cancelGesture } from '../interaction/gesture';
+import { forgetFillPrefs } from '../store/fillPrefs';
 import { bindScaleCue, forgetScaleCue } from '../store/scaleCuePrefs';
 import { docStore } from '../store/useDocStore';
 import { uiStore } from '../store/useUiStore';
@@ -184,6 +185,7 @@ export function startSession(): Promise<void> {
       },
       onRemoved: (id) => {
         forgetScaleCue(storage, id);
+        forgetFillPrefs(storage, id);
         channel.post({ type: 'removed', id, session: repo.session });
       },
     });
