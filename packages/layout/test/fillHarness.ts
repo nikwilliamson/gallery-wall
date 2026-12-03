@@ -23,7 +23,8 @@ const owned = (id: string, w: number, h: number, x: number, y: number): FillFram
 const kept = (id: string, w: number, h: number, x: number, y: number): Obstacle => ({ id, rect: rect(x, y, w, h), clearance: sx(32), role: 'piece' });
 
 export const FILL_WALLS: readonly FillWall[] = [
-  { name: 'example-room', spaces: defaultRoomAreas.areas, obstacles: defaultRoomAreas.obstacles, mustUse: [] },
+  // The whole wall as Fill the wall sends it: the default room's layout area (inside the 3" edge margin and the baseboard), not its layout areas.
+  { name: 'example-room', spaces: [{ id: 'wall', rect: rect(48, 144, 4384, 1392) }], obstacles: defaultRoomAreas.obstacles, mustUse: [] },
   { name: 'blank', spaces: [blankSpace], obstacles: [], mustUse: [] },
   { name: 'sofa', spaces: [blankSpace], obstacles: [{ id: 'sofa', rect: rect(480, 80, 1344, 544), clearance: sx(0), role: 'void' }], mustUse: [] },
   { name: 'window', spaces: [blankSpace], obstacles: [{ id: 'window', rect: rect(816, 480, 576, 768), clearance: sx(32) }], mustUse: [] },
@@ -35,12 +36,12 @@ export const FILL_WALLS: readonly FillWall[] = [
 ];
 
 /**
- * The request for `wall`: a 2" gap, the centreline at 58", no budget. `limits` 'app' (the default) is what the app
- * sends: the floor line FILL_FLOOR_DEFAULT and at most FILL_ADDITIONS_DEFAULT additions; 'none' fills floor to
- * ceiling with up to 500.
+ * The request for `wall`: a 2" gap, the centreline at 58", no budget. `limits` 'none' (the default) is what the app
+ * sends by default: floor to ceiling with up to 500 additions; 'held' is the setup step's "Above 24"" and "40": the
+ * floor line FILL_FLOOR_DEFAULT and at most FILL_ADDITIONS_DEFAULT additions.
  */
-export function fillRequestFor(wall: FillWall, style: FillStyle, pref: SizePreference, menu: readonly MenuSize[], seed = 0, limits: 'app' | 'none' = 'app'): FillRequest {
-  const bounds = limits === 'app' ? { maxAdditions: FILL_ADDITIONS_DEFAULT, floorY: FILL_FLOOR_DEFAULT } : { maxAdditions: 500 };
+export function fillRequestFor(wall: FillWall, style: FillStyle, pref: SizePreference, menu: readonly MenuSize[], seed = 0, limits: 'held' | 'none' = 'none'): FillRequest {
+  const bounds = limits === 'held' ? { maxAdditions: FILL_ADDITIONS_DEFAULT, floorY: FILL_FLOOR_DEFAULT } : { maxAdditions: 500 };
   return {
     spaces: wall.spaces,
     obstacles: wall.obstacles,

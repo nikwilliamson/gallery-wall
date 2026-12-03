@@ -1,5 +1,5 @@
 import { FILL_FLOOR_DEFAULT, type SizePreference } from '@salon/layout';
-import { ChevronDown, ChevronRight, Sparkles } from 'lucide-react';
+import { ChevronDown, ChevronRight } from 'lucide-react';
 import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Button } from '@/components/ui/button';
@@ -9,14 +9,11 @@ import { areaOf, itemsInArea, layoutAreas } from '../doc/areas';
 import { describeFilter, filteredProducts } from '../doc/catalog';
 import { formatDocLength, formatDocSize } from '../doc/display';
 import { itemList, itemName } from '../doc/items';
-import { suggestAreas } from '../doc/suggestAreas';
-import { usableAreas } from '../doc/toAreasRequest';
 import { DEFAULT_FILL_ANSWERS, fillPlan, type FillAnswers, type FillScope } from '../doc/toFillRequest';
 import type { WallDoc } from '../doc/types';
 import { CatalogFilters } from '../panels/library/CatalogFilters';
 import { CheckField } from '../panels/inspector/fields';
 import { FIELD_LABEL } from '../panels/inspector/LengthField';
-import { addSuggestedAreas } from '../store/actions/areas';
 import { setOwned } from '../store/actions/items';
 import { readFillPrefs, writeFillPrefs } from '../store/fillPrefs';
 import { docStore, useDocStore } from '../store/useDocStore';
@@ -108,12 +105,9 @@ function parseBudget(text: string): number | null | undefined {
 const budgetText = (cents: number | null): string => (cents === null ? '' : cents % 100 === 0 ? String(cents / 100) : (cents / 100).toFixed(2));
 
 /** What "No" would take off the wall, said for the step. */
-function removalSentence(removed: number, outside: number): string {
+function removalSentence(removed: number): string {
   if (removed === 0) return 'Nothing will be removed: every frame is locked or yours.';
-  const what = removed === 1 ? '1 frame that is neither locked nor yours will be removed' : `${removed} frames that are neither locked nor yours will be removed`;
-  if (outside === 0) return `${what} and replaced.`;
-  const where = removed === 1 ? 'It hangs' : outside === 1 ? '1 of them hangs' : `${outside} of them hang`;
-  return `${what}. ${where} outside the layout areas and ${outside === 1 ? 'is' : 'are'} not replaced.`;
+  return removed === 1 ? '1 frame that is neither locked nor yours will be removed and replaced.' : `${removed} frames that are neither locked nor yours will be removed and replaced.`;
 }
 
 /** The frames the checklist lists: every frame on the wall, or in the area. */
@@ -216,7 +210,6 @@ function FillSetupBody({ scope }: { scope: FillScope }) {
   const [answers, setAnswers] = useState<FillAnswers>(() => startingAnswers(stored?.answers ?? null));
   const [budget, setBudget] = useState(() => budgetText(answers.budgetCents));
   const [filtersOpen, setFiltersOpen] = useState(false);
-  const fillButton = useRef<HTMLButtonElement>(null);
   const ids = useId();
   const unit = doc.displayUnit;
   const set = (change: Partial<FillAnswers>): void => setAnswers((a) => ({ ...a, ...change }));
@@ -225,9 +218,7 @@ function FillSetupBody({ scope }: { scope: FillScope }) {
   const frames = framesIn(doc, scope);
   const plan = useMemo(() => fillPlan(doc, scope, false), [doc, scope]);
   const budgetCents = parseBudget(budget);
-  const wholeWall = scope.kind === 'wall' && Object.keys(doc.areas).length === 0;
-  const unusableAreas = scope.kind === 'wall' && layoutAreas(doc).length > 0 && usableAreas(doc).length === 0;
-  const suggestions = useMemo(() => (wholeWall ? suggestAreas(doc).length : 0), [doc, wholeWall]);
+  const hasLayoutAreas = layoutAreas(doc).length > 0;
   const floorLine = formatDocLength(FILL_FLOOR_DEFAULT, unit);
 
   const fill = (): void => {
@@ -277,7 +268,7 @@ function FillSetupBody({ scope }: { scope: FillScope }) {
             onChange={(v) => set({ keepLayout: v === 'yes' })}
           />
           <p data-testid="fill-removals" aria-live="polite" className="text-xs text-muted-foreground">
-            {answers.keepLayout ? 'Every piece stays where it is, and the fill grows around them.' : removalSentence(plan.removals.length, plan.outsideAreas.length)}
+            {answers.keepLayout ? 'Every piece stays where it is, and the fill grows around them.' : removalSentence(plan.removals.length)}
           </p>
         </Question>
 
@@ -290,8 +281,8 @@ function FillSetupBody({ scope }: { scope: FillScope }) {
             label="How far down"
             value={answers.aboveFloor ? 'above' : 'floor'}
             options={[
-              { value: 'above', text: `Above ${floorLine}`, title: `No added frame hangs lower than ${floorLine} above the floor` },
               { value: 'floor', text: 'Floor to ceiling' },
+              { value: 'above', text: `Above ${floorLine}`, title: `No added frame hangs lower than ${floorLine} above the floor` },
             ]}
             onChange={(v) => set({ aboveFloor: v === 'above' })}
           />
@@ -372,35 +363,12 @@ function FillSetupBody({ scope }: { scope: FillScope }) {
           )}
         </Question>
 
-        {wholeWall && (
-          <Callout data-testid="fill-whole-wall" role="note" className="flex flex-col gap-2 rounded-md px-2.5 py-2 text-xs">
-            <p>
-              {answers.aboveFloor
-                ? `The fill will cover the whole wall, from ${floorLine} above the floor to the ceiling margin.`
-                : 'The fill will cover the whole wall, from just above the baseboard to the ceiling margin.'}{' '}
-              Mark areas to keep clear first, or let Salon suggest layout areas.
-            </p>
-            <span title={suggestions === 0 ? 'Nothing to suggest: no clear stretch of this wall is big enough for a layout area.' : undefined} className="self-start">
-              <Button
-                variant="outline"
-                size="sm"
-                className="bg-background"
-                disabled={suggestions === 0}
-                onClick={() => {
-                  addSuggestedAreas(docStore, uiStore);
-                  // The note goes with the areas it asked for; focus stays in the step.
-                  fillButton.current?.focus();
-                }}
-              >
-                <Sparkles data-icon="inline-start" />
-                Suggest areas
-              </Button>
-            </span>
-          </Callout>
-        )}
-        {unusableAreas && (
-          <Callout role="note" className="rounded-md px-2.5 py-2 text-xs">
-            None of this wall’s layout areas can be filled (they overlap, or sit above the ceiling margin), so the fill will cover the whole wall.
+        {scope.kind === 'wall' && (
+          <Callout data-testid="fill-whole-wall" role="note" className="rounded-md px-2.5 py-2 text-xs">
+            {answers.aboveFloor
+              ? `The fill will cover the whole wall, from ${floorLine} above the floor to just below the ceiling.`
+              : 'The fill will cover the whole wall, from just above the baseboard to just below the ceiling.'}{' '}
+            {hasLayoutAreas ? 'Mark areas to keep clear first. To fill one layout area only, select it and choose Fill this area.' : 'Mark areas to keep clear first.'}
           </Callout>
         )}
       </div>
@@ -409,7 +377,7 @@ function FillSetupBody({ scope }: { scope: FillScope }) {
         <Button variant="outline" size="sm" onClick={() => setCurrent(null)}>
           Cancel
         </Button>
-        <Button ref={fillButton} size="sm" disabled={budgetCents === undefined} onClick={fill}>
+        <Button size="sm" disabled={budgetCents === undefined} onClick={fill}>
           Fill
         </Button>
       </DialogFooter>

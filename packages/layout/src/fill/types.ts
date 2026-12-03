@@ -42,12 +42,12 @@ export interface FillOptions {
   readonly seed: number;
   /** A hard cap on what the additions cost, or null for none. */
   readonly budgetCents: number | null;
-  /** The most frames the fill may add. The app passes min(FILL_ADDITIONS_DEFAULT, pieces it has left). */
+  /** The most frames the fill may add. The app passes the pieces it has left, or the person's limit when that is lower. */
   readonly maxAdditions: number;
   /**
    * The lowest an addition's bottom edge may be, in wall coordinates (the same sense as `anchorY`); absent, no limit.
    * Spaces are clipped to it before they are tiled. Owned frames are not held to it: one whose home is below it keeps
-   * its home. The engine applies no default; the app passes FILL_FLOOR_DEFAULT.
+   * its home. The engine applies no default; the app passes FILL_FLOOR_DEFAULT when the person asks for it.
    */
   readonly floorY?: Sx;
   /** Positions are multiples of this. Default 2 (1/8"). */

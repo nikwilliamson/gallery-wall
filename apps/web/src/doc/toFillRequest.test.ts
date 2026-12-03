@@ -1,5 +1,5 @@
 import { inches, rect, sx } from '@salon/geometry';
-import { checkFillRequest, FILL_ADDITIONS_DEFAULT, FILL_FLOOR_DEFAULT } from '@salon/layout';
+import { checkFillRequest, FILL_FLOOR_DEFAULT } from '@salon/layout';
 import { describe, expect, it } from 'vitest';
 import { createArea, withArea } from './areas';
 import { buildCatalog, EMPTY_FILTER } from './catalog';
@@ -7,7 +7,7 @@ import { createEmptyDoc, createFrame } from './defaults';
 import type { CatalogFrame } from './frameCatalog';
 import { newGroupId } from './ids';
 import { itemId } from './layoutTesting';
-import { selectArrangeArea } from './selectors';
+import { selectArrangeArea, selectLayoutArea } from './selectors';
 import { canvasAt, frameAt, shelfAt, tvAt, withItems } from './shelfTesting';
 import { buildFillRequest, DEFAULT_FILL_ANSWERS, fillPlan, type FillAnswers } from './toFillRequest';
 import { intersection } from './toAreasRequest';
@@ -39,12 +39,11 @@ describe('buildFillRequest', () => {
     expect(built.request.mustUse).toEqual([{ id: O, w: doc.items[O]!.rect.w, h: doc.items[O]!.rect.h, home: doc.items[O]!.rect }]);
     const pieces = built.request.obstacles.filter((o) => o.role === 'piece').map((o) => [o.id, o.clearance]);
     expect(pieces).toEqual([[L, 32], [C, 32], [T, gapFromTv(gap)]]);
-    expect(built.request.spaces).toEqual([{ id: 'wall', rect: selectArrangeArea(doc) }]);
-    expect(built.request.options).toMatchObject({ gap: 32, anchorY: doc.constraints.centerlineHeight, maxAdditions: FILL_ADDITIONS_DEFAULT, floorY: FILL_FLOOR_DEFAULT, quantum: 2, budgetCents: null });
+    expect(built.request.spaces).toEqual([{ id: 'wall', rect: selectLayoutArea(doc) }]);
+    expect(built.request.options).toMatchObject({ gap: 32, anchorY: doc.constraints.centerlineHeight, quantum: 2, budgetCents: null });
     expect(built.request.menu.map((m) => m.id)).toHaveLength(3);
     expect(checkFillRequest(built.request)).toBeNull();
-    expect(fillPlan(doc, { kind: 'wall' }, false)).toEqual({ removals: [P], mustUse: [O], staying: [L, C, T], outsideAreas: [] });
-    expect(built.usedWholeWall).toBe(false);
+    expect(fillPlan(doc, { kind: 'wall' }, false)).toEqual({ removals: [P], mustUse: [O], staying: [L, C, T] });
   });
 
   it('keep layout yes: nothing removed or used, every piece an obstacle; a budget leaves unpriced sizes off the menu', () => {
@@ -53,11 +52,15 @@ describe('buildFillRequest', () => {
     expect([built.removals, built.request.mustUse]).toEqual([[], []]);
     expect(built.request.obstacles.filter((o) => o.role === 'piece').map((o) => o.id)).toEqual([L, O, P, C, T]);
     expect(built.request.menu.every((m) => m.priceCents !== null)).toBe(true);
-    expect(built.request.options.maxAdditions).toBe(FILL_ADDITIONS_DEFAULT);
     expect(checkFillRequest(built.request)).toBeNull();
-    // Floor to ceiling, no limit: no floor line, and as many frames as the wall has room for.
-    const open = buildFillRequest(wall(), { kind: 'wall' }, { ...DEFAULT_FILL_ANSWERS, aboveFloor: false, maxFrames: null }, catalog, EMPTY_FILTER, 0, gap);
-    expect(open.ok && [open.request.options.maxAdditions, 'floorY' in open.request.options]).toEqual([495, false]);
+    // Above 24" and up to 40 are still choices.
+    const held = buildFillRequest(wall(), { kind: 'wall' }, { ...DEFAULT_FILL_ANSWERS, aboveFloor: true, maxFrames: 40 }, catalog, EMPTY_FILTER, 0, gap);
+    expect(held.ok && [held.request.options.maxAdditions, held.request.options.floorY]).toEqual([40, FILL_FLOOR_DEFAULT]);
+  });
+
+  it('by default sends no floor line and no frame limit below the piece limit', () => {
+    const built = buildFillRequest(wall(), { kind: 'wall' }, DEFAULT_FILL_ANSWERS, catalog, EMPTY_FILTER, 0, gap);
+    expect(built.ok && [built.request.options.maxAdditions, 'floorY' in built.request.options]).toEqual([495, false]);
   });
 
   it('without a budget the menu keeps to priced sizes when the family has enough, and never offers a tabletop frame', () => {
@@ -86,7 +89,7 @@ describe('buildFillRequest', () => {
     expect(plan.staying).toEqual(expect.arrayContaining([itemId('H'), itemId('S'), itemId('onShelf'), itemId('G1'), itemId('G2')]));
   });
 
-  it('two usable areas are two spaces in areaOrder; an area fill touches only its frames and uses its own gap', () => {
+  it('a whole-wall fill is one space, the layout area, even over layout areas; an area fill touches only its frames and uses its own gap', () => {
     let doc = wall();
     const right = createArea(doc, 'layout', rect(inches(90), inches(20), inches(50), inches(60)), 'Right', () => 'right');
     doc = withArea(doc, right);
@@ -95,8 +98,7 @@ describe('buildFillRequest', () => {
     const arrange = selectArrangeArea(doc)!;
     const whole = buildFillRequest(doc, { kind: 'wall' }, no, catalog, EMPTY_FILTER, 0, gap);
     if (!whole.ok) throw new Error(whole.reason);
-    expect(whole.request.spaces.map((s) => s.id)).toEqual(['right', 'left']);
-    expect(fillPlan(withItems(doc, [frameAt('X', 75, 40)]), { kind: 'wall' }, false).outsideAreas).toEqual([itemId('X')]);
+    expect(whole.request.spaces).toEqual([{ id: 'wall', rect: selectLayoutArea(doc) }]);
     expect(checkFillRequest(whole.request)).toBeNull();
 
     const one = buildFillRequest(doc, { kind: 'area', id: 'left' as AreaId }, no, catalog, EMPTY_FILTER, 0, gap);
@@ -120,9 +122,6 @@ describe('buildFillRequest', () => {
     expect(at('clear')).toEqual({ ok: false, reason: 'not-a-layout-area' });
     expect(at('nope')).toEqual({ ok: false, reason: 'not-a-layout-area' });
     expect(at('high')).toEqual({ ok: false, reason: 'area-above-ceiling' });
-    // The area above the ceiling margin is left out of a whole-wall fill, which falls back to the arrange area.
-    const whole = buildFillRequest(doc, { kind: 'wall' }, no, catalog, EMPTY_FILTER, 0, gap);
-    expect(whole.ok && [whole.request.spaces.map((s) => s.id), whole.usedWholeWall]).toEqual([['wall'], true]);
   });
 
   it('a wall at 500 pieces with keep layout asks for 0 additions', () => {

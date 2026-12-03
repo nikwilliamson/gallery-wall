@@ -1,53 +1,54 @@
 /**
  * The fill harness (Task 10): seven fixture walls (fillHarness.ts) filled by the mosaic generator at each size
  * preference with the black family's menu (fillMenu.ts), seed 0, measured by fillMetrics.ts. Every run sends what the
- * app sends: the floor line at 24" and at most 40 additions; each wall is also run once at medium floor to ceiling
- * with up to 500 ("no limits"), printed so the difference stays visible. The example room is also run with the
- * all-families menu. A run must be ok and pass `validateFill` (the only strict assertions); the other bounds are
- * loose, at the measured values with headroom, and Task 16 tightens them.
+ * app sends by default: floor to ceiling with up to 500 additions (the example room as one space, its whole layout
+ * area); each wall is also run once at medium with the floor line at 24" and at most 40 additions ("held", the setup
+ * step's other choices), printed so the difference stays visible. The example room is also run with the all-families
+ * menu. A run must be ok and pass `validateFill` (the only strict assertions); the other bounds are loose, at the
+ * measured values with headroom, and Task 16 tightens them.
  *
- * Baseline after the mosaic fix round (the commit that updated this table), black menu, seed 0, gap 2", centreline 58",
- * no budget. cover = share of capacity covered (above the floor line when there is one); spread" = largest less
- * smallest facing separation; <40" and <20" = frames centred below 40" and 20" from the floor (owned frames included);
- * low" = lowest bottom; edge" = left/right margin difference (worst space); sizes = distinct sizes added; ms = this
- * machine, one run (varies by about 20%).
+ * Baseline after whole-wall fills (the commit that updated this table: no frame limit or floor line by default, 12
+ * panels down to 8"), black menu, seed 0, gap 2", centreline 58", no budget. cover = share of capacity covered (above
+ * the floor line when there is one); spread" = largest less smallest facing separation; <40" and <20" = frames centred
+ * below 40" and 20" from the floor (owned frames included); low" = lowest bottom; edge" = left/right margin difference
+ * (worst space); sizes = distinct sizes added; ms = this machine, one run (varies by about 20%).
  *
  *   run                                     adds   cover   cost$ spread"    <40"    <20"    low"   edge"   sizes   valid      ms
- *   example-room mosaic smaller               40    0.60     940     0.7       4       0    30.5     0.5       9    100%     377
- *   example-room mosaic medium                29    0.67     889     0.4       6       0    26.0     0.5      11    100%     171
- *   example-room mosaic larger                24    0.77     915     0.4       3       0    24.8     0.0       5    100%     165
- *   example-room mosaic medium, no limits     40    0.67    1004     0.8      11       4    10.0     0.1       9    100%     241
- *   blank mosaic smaller                      40    0.66    1625     0.0      10       0    31.9     0.0      10    100%     138
- *   blank mosaic medium                       33    0.76    1316     0.0       9       0    28.0     0.0       8    100%      95
- *   blank mosaic larger                       11    0.84    2111     0.3       1       0    28.8     0.0       5    100%      66
- *   blank mosaic medium, no limits            42    0.80    1966     0.0      19       9     6.0     0.0      12    100%     135
- *   sofa mosaic smaller                       31    0.57     836     0.3       0       0    39.0     0.0       4    100%     107
- *   sofa mosaic medium                        15    0.72    1189     0.0       0       0    39.0     0.0       5    100%      74
- *   sofa mosaic larger                        13    0.79     815     0.0       0       0    39.0     0.0       3    100%      54
- *   sofa mosaic medium, no limits             23    0.81    1489     0.4       8       4     5.0     0.0       7    100%     112
- *   window mosaic smaller                     33    0.59     829     0.1       8       0    33.1     0.0       6    100%     183
- *   window mosaic medium                      23    0.72     992     0.0       6       0    29.0     0.0       8    100%      91
- *   window mosaic larger                      12    0.79    1199     0.0       0       0    28.0     0.0       7    100%      63
- *   window mosaic medium, no limits           51    0.75    1665     0.0      22      15     5.3     0.0      14    100%     141
- *   narrow mosaic smaller                     29    0.70     686     0.3      10       0    24.4     0.0       7    100%     123
- *   narrow mosaic medium                      16    0.78     266     0.1       6       0    26.3     0.0       8    100%      81
- *   narrow mosaic larger                       7    0.80     269     0.0       0       0    30.0     0.0       3    100%      52
- *   narrow mosaic medium, no limits           20    0.80     512     0.0       9       6     5.3     0.0       8    100%      98
- *   owned mosaic smaller                      39    0.74    1677     3.0      10       0    26.9     0.0       8    100%     302
- *   owned mosaic medium                       26    0.80    1309     3.4       9       0    25.3     0.0      13    100%     271
- *   owned mosaic larger                       10    0.76    1532     3.0       1       0    32.0     0.0       4    100%     255
- *   owned mosaic medium, no limits            35    0.80    1758     3.0      17       9     6.3     0.0       9    100%     312
- *   kept mosaic smaller                       32    0.44     669     0.3       4       0    30.0     0.0       9    100%     243
- *   kept mosaic medium                        29    0.65    1270     0.3      16       0    24.0     0.0      10    100%     104
- *   kept mosaic larger                        22    0.68    1285     0.0      11       0    24.0     0.0       8    100%      76
- *   kept mosaic medium, no limits             58    0.66    1321     0.4      34      14     6.4     0.0      12    100%     127
- *   example-room all-families medium          38    0.64     753     0.3       8       0    29.3     0.0      18    100%     236
+ *   example-room mosaic smaller              122    0.56    1373     0.7      32      11     9.6     0.0      16    100%     685
+ *   example-room mosaic medium                83    0.69    3082     0.4      26      12     9.0     0.8      18    100%     362
+ *   example-room mosaic larger                59    0.65    1439     0.4      16       7     9.0     2.0      16    100%     234
+ *   example-room mosaic medium, held          40    0.39     594     0.4       7       0    29.3     0.3      15    100%     245
+ *   blank mosaic smaller                      93    0.69    2037     0.3      32      11     6.5     0.0       7    100%     241
+ *   blank mosaic medium                       42    0.80    1966     0.0      19       9     6.0     0.0      12    100%     148
+ *   blank mosaic larger                       16    0.82    1968     0.3       8       2    11.0     0.0       5    100%      89
+ *   blank mosaic medium, held                 33    0.76    1316     0.0       9       0    28.0     0.0       8    100%     103
+ *   sofa mosaic smaller                       63    0.70    1063     0.4      17       7     5.3     0.0      10    100%     230
+ *   sofa mosaic medium                        23    0.81    1489     0.4       8       4     5.0     0.0       7    100%     124
+ *   sofa mosaic larger                        15    0.77     622     0.3       8       4    10.0     0.0       7    100%      90
+ *   sofa mosaic medium, held                  27    0.79    1207     0.3      12       0    24.0     0.0       6    100%      91
+ *   window mosaic smaller                     83    0.65    1726     1.0      36      28     5.3     0.1      15    100%     328
+ *   window mosaic medium                      51    0.75    1665     0.0      22      15     5.3     0.0      14    100%     149
+ *   window mosaic larger                      20    0.80     592     0.3      11       6     7.3     0.0       5    100%     100
+ *   window mosaic medium, held                23    0.72     992     0.0       6       0    29.0     0.0       8    100%     102
+ *   narrow mosaic smaller                     31    0.69     775     0.3      14       5     8.3     0.0      10    100%     181
+ *   narrow mosaic medium                      20    0.80     512     0.0       9       6     5.3     0.0       8    100%     108
+ *   narrow mosaic larger                       5    0.91     708     0.0       3       1     6.8     0.0       3    100%      70
+ *   narrow mosaic medium, held                16    0.78     266     0.1       6       0    26.3     0.0       8    100%      85
+ *   owned mosaic smaller                      70    0.72    1719     3.0      25      11     6.3     0.0      16    100%     396
+ *   owned mosaic medium                       35    0.80    1758     3.0      17       9     6.3     0.0       9    100%     346
+ *   owned mosaic larger                       16    0.86    2544     3.0       7       5     6.8     0.0       5    100%     311
+ *   owned mosaic medium, held                 26    0.80    1309     3.4       9       0    25.3     0.0      13    100%     288
+ *   kept mosaic smaller                       78    0.67    1754     0.3      38      16     5.6     0.0      15    100%     279
+ *   kept mosaic medium                        53    0.75    1892     0.4      28       8     5.5     0.0      12    100%     128
+ *   kept mosaic larger                        23    0.81    2082     0.4       8       2     8.0     0.0       8    100%      74
+ *   kept mosaic medium, held                  33    0.73    1547     0.3      16       0    24.0     0.0      10    100%     129
+ *   example-room all-families medium          86    0.66    1952     0.4      28      14    10.5     0.0      25    100%     458
  *
- * The bounds below: coverage >= 0.5 on blank, sofa and window (measured 0.57 at least) and >= 0.4 everywhere (0.44 at
- * least; it was 0.45 before the 40-frame cap, which at smaller takes whole bands off); spread <= 6" (3.4" at most); edge difference <= 1" (0.5" at most); lowest bottom
- * >= 3" (24" at least under the floor line); at least 2 sizes (3 at least). Time is bounded at 20 s per run, a sanity
- * bound for a slow runner. The time budget is fill.timing.test.ts's (1000 ms on a developer machine for the example
- * room, mosaic, medium).
+ * The bounds below: coverage >= 0.5 on blank, sofa and window (measured 0.65 at least) and >= 0.4 everywhere (0.56 at
+ * least); spread <= 6" (3.0" at most); edge difference <= 2" (2.0" at most: the example room at larger, where the strip
+ * left of the double doors takes a column); lowest bottom >= 3" (5" at least); at least 2 sizes (3 at least). Time is
+ * bounded at 20 s per run, a sanity bound for a slow runner. The time budget is fill.timing.test.ts's (1000 ms on a
+ * developer machine for the example room, mosaic, medium).
  */
 import { rect, sx } from '@salon/geometry';
 import { describe, expect, it } from 'vitest';
@@ -74,21 +75,21 @@ describe.each(FILL_WALLS)('fill harness: $name', (wall) => {
     expect(m.additions).toBeGreaterThan(0);
     if (['blank', 'sofa', 'window'].includes(wall.name)) expect(m.coverage).toBeGreaterThanOrEqual(0.5);
     // Loose, at the measured values with headroom (Task 16 tightens them). lowFrames and lowFramesFloor are printed only.
-    expect(m.coverage).toBeGreaterThanOrEqual(0.4); // 0.45 before the 40-frame cap: at smaller it takes whole bands off
+    expect(m.coverage).toBeGreaterThanOrEqual(0.4);
     expect(m.gapSpread).toBeLessThanOrEqual(6 * 16);
-    expect(m.edgeGap).toBeLessThanOrEqual(16);
+    expect(m.edgeGap).toBeLessThanOrEqual(2 * 16);
     expect(m.lowest).toBeGreaterThanOrEqual(3 * 16);
     expect(m.distinctSizes).toBeGreaterThanOrEqual(2);
     expect(m.additions).toBeLessThanOrEqual(500);
     expect(run.ms).toBeLessThan(20_000); // a sanity bound for a slow runner; the time budget is in fill.timing.test.ts
   });
 
-  it('mosaic, medium, floor to ceiling with no cap: valid (printed so the limits stay visible)', () => {
-    const run = runFill(fillRequestFor(wall, 'mosaic', 'medium', FILL_MENU_BLACK, 0, 'none'));
+  it('mosaic, medium, above 24" with up to 40: valid (printed so the limits stay visible)', () => {
+    const run = runFill(fillRequestFor(wall, 'mosaic', 'medium', FILL_MENU_BLACK, 0, 'held'));
     expect(run.result.ok).toBe(true);
     if (!run.result.ok) return;
     expect(run.violations).toEqual([]);
-    rows.push({ label: `${wall.name} mosaic medium, no limits`, m: measureFillResult(run.req, run.result), valid: true, ms: run.ms });
+    rows.push({ label: `${wall.name} mosaic medium, held`, m: measureFillResult(run.req, run.result), valid: true, ms: run.ms });
   });
 
   it('prints its rows', () => {
