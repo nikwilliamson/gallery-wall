@@ -33,7 +33,9 @@
  *     a failure with a reason and suggestions (fit.ts).
  *  7. In a region plan, a layout whose visual centre (centre.ts) is more than
  *     `CENTRE_WARN` off the centerline carries an `off-centerline` warning with
- *     the distance. Around or beside a focal piece there is none (Task 7).
+ *     the distance. Around or beside a focal piece (centre.ts `focalObject`) the
+ *     layout may relate to the piece instead, so it warns only when no layout in
+ *     the pool is within `CENTRE_WARN`: the frames could not be centred there.
  *
  * A success always satisfies `validatePlacements`: every position any step
  * accepts has passed the same separation tests the validator uses.
@@ -47,6 +49,7 @@
 import { sx } from '@salon/geometry';
 import { inchesText } from '../regions';
 import type { LayoutFn, LayoutItem, LayoutWarning, Placement } from '../types';
+import type { PlacedItem } from './blocks';
 import { compositionCentreY, focalObject } from './centre';
 import { explainFailure } from './fit';
 import { choosePlan, makeEnv } from './plan';
@@ -86,8 +89,12 @@ export const layoutSalon: LayoutFn = (items, obstacles, zone, opts) => {
     const f = at.get(item)!;
     return { id: item.id, x: sx(f.x), y: sx(f.y) };
   });
-  // Region plans only: with a focal piece the piece is the base, and Task 7 revisits the warning there.
-  const off = plan.mode === 'region' ? offCenterline(compositionCentreY(frames, focalObject(env, plan, ordered)) - env.anchorY) : null;
+  const focal = focalObject(env, plan, ordered);
+  const offset = (fs: readonly PlacedItem[]): number => compositionCentreY(fs, focal) - env.anchorY;
+  // With a focal piece the piece is the base: the chosen layout may relate to it instead of the line, and only a pool
+  // in which no layout is centred (none of the levels a block is tried at brings it there) warns. A door is no focal piece.
+  const warn = plan.mode === 'region' || (focal !== null && pool.layouts.every((l) => Math.abs(offset(l.frames)) > CENTRE_WARN));
+  const off = warn ? offCenterline(offset(frames)) : null;
   return { ok: true, placements, warnings: off === null ? [] : [off], variants: { index, count } };
 };
 

@@ -17,7 +17,8 @@
  *  - `arrangeAround` (centerpiece) stands the left and right bands against the
  *    obstacle's keep-out, longest nearest, centered on the obstacle's height
  *    (a TV) or the anchor height (a door), and lays the row above along the
- *    top of whatever it spans.
+ *    top of whatever it spans: its frames' bottoms on that line, or centred on
+ *    one line with the tallest standing on it (`rowAlign`).
  *  - `seat` moves a finished cluster onto the plan's axis, its visual centre
  *    (centre.ts) at the anchor height, inside the region. If a small obstacle (a switch) is in the way it slides
  *    the whole cluster up or down, whichever is shorter, until it is clear. A
@@ -26,7 +27,8 @@
  *    large void never reaches this point inside the region, since the plan keeps
  *    the region clear of large keep-outs, voids included.
  *  - `seatBeside` does the same beside a staying piece: the cluster stands
- *    against the piece's keep-out, its bottom, middle or top on the piece's.
+ *    against the piece's keep-out, its bottom, middle or top on the piece's, or
+ *    its visual centre on the centerline (level 2).
  *
  * Positions are multiples of the quantum. Nothing here checks the result; the
  * caller runs `isValid` on it and drops the layout if it fails.
@@ -132,7 +134,8 @@ export interface Around {
  * (`side` -1 or 1, one of `parts.left` and `parts.right` empty) the columns stand on the piece's
  * bottom line, and the row above starts at the piece's far edge, so the piece and the row share
  * that line, and runs toward the columns; with `rowNear` it is set from the other end instead: on
- * the columns' outer edge when it runs over them, else a gap short of them.
+ * the columns' outer edge when it runs over them, else a gap short of them. `rowAlign` -1 stands every frame
+ * of the row on the line under it; 0 centres them on one line, the tallest standing on it.
  */
 export function arrangeAround(
   env: Env,
@@ -143,6 +146,7 @@ export function arrangeAround(
   flipped: readonly Size[],
   side: -1 | 0 | 1 = 0,
   rowNear = false,
+  rowAlign: -1 | 0 = -1,
 ): Spot[] {
   const { gap, q, zone } = env;
   const keep = grow(center.box, center.clearance);
@@ -182,9 +186,10 @@ export function arrangeAround(
     const x = clamp(roundQ(from, q), ceilQ(zone.x, q), floorQ(right(zone) - above.h, q));
     let y = top(keep);
     for (const c of columns) if (c.x < x + above.h + gap && right(c) > x - gap) y = Math.max(y, top(c) + gap);
-    // Laid in flipped space at the origin: there x is up the wall and y along it.
+    // Laid in flipped space at the origin: there x is up the wall and y along it, so a shelf is a frame (or a stack)
+    // and aligning it across the band sets its height in the row.
     const row: Spot[] = [];
-    layBand(above, flipped, gap, q, 0, 0, -1, -1, row);
+    layBand(above, flipped, gap, q, 0, 0, rowAlign, -1, row);
     const y0 = ceilQ(y, q);
     for (const s of row) out.push({ id: s.id, x: x + s.y, y: y0 + s.x });
   }
@@ -263,10 +268,11 @@ export function seat(frames: readonly PlacedItem[], env: Env, plan: Plan): Place
 /**
  * Beside a piece (plan mode 'beside'): moves a cluster against the piece's keep-out on the plan's
  * side, with its bottom on the piece's bottom line (`level` -1), its middle on the piece's middle
- * (0) or its top on the piece's top line (1), held inside the zone. Off a small obstacle it slides
- * up or down like `seat`. Returns null when it cannot be done, or the plan is not beside a piece.
+ * (0), its top on the piece's top line (1), or its visual centre (centre.ts, the piece counted as
+ * `compositionCentreY` counts it) on the centerline (2), held inside the zone. Off a small obstacle it
+ * slides up or down like `seat`. Returns null when it cannot be done, or the plan is not beside a piece.
  */
-export function seatBeside(frames: readonly PlacedItem[], env: Env, plan: Plan, level: -1 | 0 | 1): PlacedItem[] | null {
+export function seatBeside(frames: readonly PlacedItem[], env: Env, plan: Plan, level: -1 | 0 | 1 | 2): PlacedItem[] | null {
   const bb = boundsOf(frames);
   const piece = plan.center;
   if (bb === null || piece === null || plan.side === undefined || bb.h > env.zone.h) return null;
@@ -274,7 +280,16 @@ export function seatBeside(frames: readonly PlacedItem[], env: Env, plan: Plan, 
   const p = piece.box;
   const k = grow(p, piece.clearance);
   const x = plan.side > 0 ? ceilQ(right(k), q) : floorQ(k.x - bb.w, q);
-  const want = level < 0 ? p.y : level > 0 ? top(p) - bb.h : p.y + p.h / 2 - bb.h / 2;
+  // Level 2 measures the rise from the box's bottom to the visual centre as `seat` does. With the piece's weight 0
+  // (centre.ts) that is the frames' own; a weighted piece would need the shift scaled, since the piece does not move.
+  const want =
+    level === 2
+      ? centreTarget(env, plan) - (compositionCentreY(frames, focalObject(env, plan, frames)) - bb.y)
+      : level < 0
+        ? p.y
+        : level > 0
+          ? top(p) - bb.h
+          : p.y + p.h / 2 - bb.h / 2;
   const y = clamp(roundQ(want, q), ceilQ(zone.y, q), floorQ(top(zone) - bb.h, q));
   const home = frames.map((f) => ({ ...f, x: f.x - bb.x + x, y: f.y - bb.y + y }));
   if (isValid(home, env)) return home;

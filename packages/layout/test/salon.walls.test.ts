@@ -412,11 +412,14 @@ describe.each([salonLockedFrame, ...salonPieceWalls].map((f) => [f.name, f] as c
       }
     });
 
-    it('beside: seed 0 shares the piece\'s bottom, middle or top line, holds together, and goes no lower than the piece', () => {
+    it('beside: seed 0 shares the piece\'s bottom, middle or top line, or centres the frames on the centerline, holds together, and goes no lower than the piece', () => {
       const { frames } = layout(fixture, 0);
       const bb = boundsOf(besideOf(frames))!;
       const p = piece.box;
-      expect(bb.y === p.y || top(bb) === top(p) || 2 * bb.y + bb.h === 2 * p.y + p.h).toBe(true);
+      // Task 7: a block beside the piece is also tried with the frames' visual centre on the centerline (BESIDE_LEVELS 2).
+      const { env } = planOf(fixture);
+      const centred = Math.abs(compositionCentreY(frames, null) - env.anchorY) <= env.q;
+      expect(bb.y === p.y || top(bb) === top(p) || 2 * bb.y + bb.h === 2 * p.y + p.h || centred).toBe(true);
       expect(together(frames, 2 * GAP + 2)).toBe(1);
       for (const f of frames) expect(f.y).toBeGreaterThanOrEqual(p.y);
     });

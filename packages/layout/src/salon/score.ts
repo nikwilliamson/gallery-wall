@@ -21,9 +21,10 @@
  *  - straggler: the same measure for the worst frame, full marks from
  *    `STRAGGLER_SIDES` of one side.
  *  - height: in a region plan, the frames' visual centre against the centerline
- *    (centre.ts), nothing at `CENTRE_REACH` off. Around or beside a focal piece,
- *    still the bounding box's center against the plan's anchor height, nothing at
- *    `FOCAL_HEIGHT_REACH` of the zone's height off (Task 7 revisits it).
+ *    (centre.ts), nothing at `CENTRE_REACH` off. Beside a staying piece the same
+ *    centre, nothing at `BESIDE_HEIGHT_REACH` of the zone's height off. Around a
+ *    centerpiece, still the bounding box's center against the plan's anchor
+ *    height, nothing at `FOCAL_HEIGHT_REACH` of the zone's height off.
  *  - anchor: a largest frame near the middle of the cluster. Around a
  *    centerpiece the obstacle is the middle, so this is always 1.
  *  - center: the bounding box centered on the plan's axis.
@@ -62,6 +63,7 @@ import {
   STRAGGLER_SIDES,
   ASPECT_FORCED,
   ASPECT_RANGE,
+  BESIDE_HEIGHT_REACH,
   BESIDE_OUTLINE_DEPTH,
   BESIDE_WEIGHTS,
   GAPS_NEAR,
@@ -281,11 +283,15 @@ export function scoreLayout(frames: readonly Box[], env: Env, plan: Plan): Score
   const gaps = exact + loose === 0 ? 1 : exact / (exact + loose);
   const low = unit(1 - lows / n / LOW_SHARE_ZERO);
   let balance = unit(1 - over(Math.abs(over(mx, area) - plan.axisX), bb.w / 4));
-  // In a region plan the frames' visual centre goes on the line; with a focal piece the piece is the base (Task 7 revisits).
+  // The frames' visual centre goes on the line in a region plan, and beside a piece (where one of the levels a block is
+  // seated at puts it there); around a centerpiece the piece is the base and the box's centre is measured.
+  const centreOff = Math.abs(compositionCentreY(frames, focal) - centreTarget(env, plan));
   const height =
     plan.mode === 'region'
-      ? unit(1 - Math.abs(compositionCentreY(frames, focal) - centreTarget(env, plan)) / CENTRE_REACH)
-      : unit(1 - over(Math.abs(bb.y + bb.h / 2 - plan.anchorY), env.zone.h * FOCAL_HEIGHT_REACH));
+      ? unit(1 - centreOff / CENTRE_REACH)
+      : plan.mode === 'beside'
+        ? unit(1 - over(centreOff, env.zone.h * BESIDE_HEIGHT_REACH))
+        : unit(1 - over(Math.abs(bb.y + bb.h / 2 - plan.anchorY), env.zone.h * FOCAL_HEIGHT_REACH));
 
   const centerpiece = plan.mode === 'centerpiece';
   let center = centerpiece

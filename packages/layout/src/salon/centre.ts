@@ -9,9 +9,11 @@
  * count toward it at `FOCAL_PIECE_WEIGHT` times its area. That weight is 0 by owner-level ruling: the
  * centre is the frames'. In region plans the score's `height` term, the greedy balance, `recenter`, the
  * re-pack in pack.ts and banded `seat` all aim the visual centre at `centreTarget`, and a finished layout
- * further than `CENTRE_WARN` off the centerline carries an `off-centerline` warning (layout.ts). Around
- * or beside a focal piece the piece is the base: `height` keeps its box-centre form there and nothing
- * warns, until Task 7 adds the beside level that puts the frames' centre on the line.
+ * further than `CENTRE_WARN` off the centerline carries an `off-centerline` warning (layout.ts). Beside a
+ * staying piece a block is also seated with its visual centre on the line (`seatBeside` level 2), the score's
+ * `height` measures the frames' visual centre there too (over a longer reach), and a layout warns only when
+ * no layout in its pool is within `CENTRE_WARN`. Around a centerpiece the piece is the base: `height` keeps
+ * its box-centre form there.
  *
  * Every caller sums the frames in the order it holds them, which is the pool's frame order, so the
  * score and the clean-up passes add the same numbers in the same order.

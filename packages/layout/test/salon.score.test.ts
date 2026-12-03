@@ -4,7 +4,7 @@ import type { Box } from '../src/salon/box';
 import { choosePlan, type Plan } from '../src/salon/plan';
 import { relation, SCORE_TERMS, scoreLayout, together } from '../src/salon/score';
 import { lines } from '../src/salon/shape';
-import { BESIDE_WEIGHTS, CENTERPIECE_WEIGHTS, CENTRE_REACH, RELATION_REACH, SCORE_WEIGHTS, STRAGGLER_SIDES } from '../src/salon/tuning';
+import { BESIDE_HEIGHT_REACH, BESIDE_WEIGHTS, CENTERPIECE_WEIGHTS, CENTRE_REACH, RELATION_REACH, SCORE_WEIGHTS, STRAGGLER_SIDES } from '../src/salon/tuning';
 import { envOf, IN, item, obstacle, piece, SQUARE, voidArea } from './salon.helpers';
 
 const box = (x: number, y: number, w: number, h: number): Box => ({ x, y, w, h });
@@ -111,10 +111,12 @@ describe('scoreLayout', () => {
     expect(scoreLayout(twoLow.map((b) => box(b.x, 300, b.w, b.h)), at58, on58).low).toBe(0);
   });
 
-  it('low has a weight in every plan kind: region, around a centerpiece, and beside a piece at half of it', () => {
+  it('low has the same weight in every plan kind: region, around a centerpiece, and beside a piece', () => {
+    // Task 7 restored the full weight beside a piece (it was half, a stopgap from Task 4): the levels a block is tried
+    // at include one with the frames' centre on the line, so a block standing low on a TV's bottom line now pays for it.
     expect(SCORE_WEIGHTS.low).toBeGreaterThan(0);
     expect(CENTERPIECE_WEIGHTS.low).toBe(SCORE_WEIGHTS.low);
-    expect(BESIDE_WEIGHTS.low).toBe(SCORE_WEIGHTS.low / 2);
+    expect(BESIDE_WEIGHTS.low).toBe(SCORE_WEIGHTS.low);
   });
 
   it('wants the largest frame in the middle', () => {
@@ -256,6 +258,16 @@ describe('scoreLayout beside a staying piece (docs/spikes/salon-locked.md)', () 
     expect(r).toMatchObject({ relation: 1, together: 1 });
     const base = SCORE_TERMS.reduce((a, t) => a + SCORE_WEIGHTS[t] * r[t], 0) / SCORE_TERMS.reduce((a, t) => a + SCORE_WEIGHTS[t], 0);
     expect(r.total).toBe(base);
+  });
+
+  it('height: the frames\' visual centre against the centerline, nothing at BESIDE_HEIGHT_REACH of the zone\'s height', () => {
+    // The block's frames are centred on 800, the anchor: full marks. Raised 100 the piece and block's box would be
+    // centred 50 off; what counts is the frames' own centre, 100 off, against a sixth of the 1600 zone.
+    expect(scoreLayout(block, besideEnv, besidePlan).height).toBe(1);
+    const up = (d: number) => block.map((b) => box(b.x, b.y + d, b.w, b.h));
+    expect(scoreLayout(up(100), besideEnv, besidePlan).height).toBeCloseTo(1 - 100 / (1600 * BESIDE_HEIGHT_REACH), 10);
+    expect(scoreLayout(up(-100), besideEnv, besidePlan).height).toBeCloseTo(1 - 100 / (1600 * BESIDE_HEIGHT_REACH), 10);
+    expect(scoreLayout(up(300), besideEnv, besidePlan).height).toBe(0);
   });
 
   it('judges the piece and the frames as one shape: the piece is filled wall, and its keep-out covers the rim', () => {

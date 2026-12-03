@@ -9,12 +9,15 @@
  *    A cluster that lands on a small obstacle (a switch) slides the shortest
  *    way clear of it, so the low, wide clusters end up wholly above a switch.
  *  - Centerpiece plan: one or two columns on each side, plus a row above when
- *    the obstacle is short and the wall has room over it (a TV); nothing goes
- *    above a door.
+ *    the obstacle is short and the wall has room over it (a TV), laid twice:
+ *    bottoms on the keep-out, and centred on one line; nothing goes above a door.
  *  - Beside a staying piece: the region plan's clusters, each set against the
- *    piece with its bottom, middle or top on the piece's line; and a few columns
- *    on its open side, with a row above a short one that hangs low, the piece
- *    and the frames making one rectangle (`besideJobs`).
+ *    piece with its bottom, middle or top on the piece's line, or its visual
+ *    centre on the centerline, whichever of those scores highest (`bestLevel`);
+ *    and a few columns on its open side, with a row above a short one that
+ *    hangs low (bottoms on the keep-out, and centred), the piece and the frames
+ *    making one rectangle (`besideJobs`). A shape whose row floats above the
+ *    piece, or whose columns fall short of the row, is dropped.
  *
  * A layout that breaks the engine contract (does not fit the region, sits on a
  * switch it cannot slide off) is dropped here, so everything returned is valid.
@@ -28,6 +31,7 @@ import { partition, shelve, type Band, type BinRole, type Problem, type Size } f
 import type { PlacedItem } from './blocks';
 import { grow, right, top } from './box';
 import { isShortCenter, rowAbove, type Env, type Fixture, type Plan } from './plan';
+import { scoreLayout, together } from './score';
 import {
   BAND_ASPECT,
   BAND_ORDER_WORK,
@@ -39,6 +43,8 @@ import {
   BESIDE_COLUMNS,
   BESIDE_LEVELS,
   BESIDE_REACH,
+  HELD_SLACK,
+  ROW_ALIGNS,
   TWIN_SHARE,
   ORDER_JITTER, SIDE_COLUMNS, VARIANT_SEED } from './tuning';
 
@@ -151,17 +157,47 @@ function besideJobs(
         if (Math.max(...lengths) - Math.min(...lengths) > base.rowH) return;
         const parts = { left: side < 0 ? columns : [], right: side > 0 ? columns : [], above: short ? bands[count]! : null };
         for (const near of short ? [false, true] : [false]) {
-          const frames = toFrames(arrangeAround(env, piece, p.y + p.h / 2, parts, sizes, flipped, side, near), items, false);
-          // A row pushed up by columns that ran long floats over a hole above the piece: the shape failed, so it is not kept.
-          // Up to two gaps over the keep-out the hole is no more than a wider clearance.
-          const row = frames.filter((f) => f.x < right(p) && f.x + f.w > p.x);
-          if (row.every((f) => f.y <= top(keepOut) + 2 * env.gap)) keep(frames);
+          for (const rowAlign of short ? ROW_ALIGNS : [-1 as const]) {
+            const frames = toFrames(arrangeAround(env, piece, p.y + p.h / 2, parts, sizes, flipped, side, near, rowAlign), items, false);
+            // A row pushed up by columns that ran long floats over a hole above the piece: the shape failed, so it is not kept.
+            // Up to two gaps over the keep-out the hole is no more than a wider clearance. A centred row is judged by where
+            // its frames would stand bottom-aligned: each lifted by half of what it is shorter than the row's tallest.
+            const row = frames.filter((f) => f.x < right(p) && f.x + f.w > p.x);
+            let tallest = 0;
+            for (const f of row) tallest = Math.max(tallest, f.h);
+            const lift = (h: number): number => (rowAlign === 0 ? (tallest - h) / 2 : 0);
+            if (!row.every((f) => f.y - lift(f.h) <= top(keepOut) + 2 * env.gap)) continue;
+            // Columns that ran short of the row leave a hole between them and it: two groups, not the one rectangle this
+            // shape is for (the score's `together` would mark it down, but a centred one still ranked into the top five).
+            if (together(frames, env.gap + HELD_SLACK * env.gap + env.q) < 1) continue;
+            keep(frames);
+          }
         }
       };
       for (const order of orders) jobs.push({ problem, order, build });
     }
   }
   return jobs;
+}
+
+/**
+ * Beside a piece: the cluster seated at each of `BESIDE_LEVELS`, the valid seat that scores highest (the first
+ * on a tie), or null. The levels are one cluster slid up or down, which the pool counts as one layout (its
+ * canonical key ignores where the cluster is), so the choice between them is made here, by the same score.
+ */
+export function bestLevel(frames: readonly PlacedItem[], env: Env, plan: Plan): PlacedItem[] | null {
+  let best: PlacedItem[] | null = null;
+  let most = -Infinity;
+  for (const level of BESIDE_LEVELS) {
+    const seated = seatBeside(frames, env, plan, level);
+    if (seated === null || !isValid(seated, env)) continue;
+    const total = scoreLayout(seated, env, plan).total;
+    if (total > most) {
+      best = seated;
+      most = total;
+    }
+  }
+  return best;
 }
 
 export function bandedLayouts(env: Env, plan: Plan, items: readonly LayoutItem[], budget: { left: number }): PlacedItem[][] {
@@ -217,7 +253,7 @@ export function bandedLayouts(env: Env, plan: Plan, items: readonly LayoutItem[]
       };
       const build = (bands: Band[]): void => {
         const parts = { left: bands.slice(0, l), right: bands.slice(l, l + r), above: short ? bands[l + r]! : null };
-        keep(toFrames(arrangeAround(env, center, midY, parts, sizes, flipped), items, false));
+        for (const rowAlign of short ? ROW_ALIGNS : [-1 as const]) keep(toFrames(arrangeAround(env, center, midY, parts, sizes, flipped, 0, false, rowAlign), items, false));
       };
       for (const order of orders) jobs.push({ problem, order, build });
     }
@@ -233,7 +269,7 @@ export function bandedLayouts(env: Env, plan: Plan, items: readonly LayoutItem[]
           for (const inward of [true, false]) {
             const frames = toFrames(arrangeCluster(bands, space, gap, q, anchor, o % 2 === 1, inward), items, flip);
             if (besideOf === null) keep(seat(frames, env, plan));
-            else for (const level of BESIDE_LEVELS) keep(seatBeside(frames, env, plan, level));
+            else keep(bestLevel(frames, env, plan));
           }
         };
         jobs.push({ problem, order, build });

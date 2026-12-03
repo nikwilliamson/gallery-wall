@@ -1,12 +1,13 @@
 import { rect } from '@salon/geometry';
 import { describe, expect, it } from 'vitest';
+import { salonRoomTvEight } from '../src';
 import { arrangeAround, arrangeCluster, isValid, layBand, middleOut, seat, seatBeside, toFrames, type Spot } from '../src/salon/arrange';
 import { shelve, type Size } from '../src/salon/bands';
 import type { PlacedItem } from '../src/salon/blocks';
 import { boundsOf, top } from '../src/salon/box';
 import { compositionCentreY } from '../src/salon/centre';
 import { choosePlan, type Plan } from '../src/salon/plan';
-import { envOf, GAP, IN, item, obstacle, piece, SQUARE } from './salon.helpers';
+import { envOf, GAP, IN, item, obstacle, piece, planOf, SQUARE } from './salon.helpers';
 
 const size = (w: number, h: number): Size => ({ w, h });
 const at = (spots: readonly Spot[], id: number): Spot => spots.find((s) => s.id === id)!;
@@ -224,6 +225,23 @@ describe('arrangeAround beside a piece', () => {
     expect(isValid(toFrames(near, items, false), env)).toBe(true);
   });
 
+  it('lays the row above centred on one line when rowAlign is 0', () => {
+    // Heights 100, 120 and 100: bottom-aligned (the default) they share the keep-out's top; centred, one middle line.
+    const parts = { left: [], right: [shelve(sizes, [0], GAP, 2)], above: shelve(flipped, [2, 3, 4], GAP, 2) };
+    const ids = [2, 3, 4];
+    const rowOf = (out: Spot[]) => ids.map((id) => ({ ...at(out, id), h: sizes[id]!.h }));
+    for (const near of [false, true]) {
+      const row = rowOf(arrangeAround(env, center, 0, parts, sizes, flipped, 1, near, 0));
+      const ys = row.map((f) => 2 * f.y + f.h);
+      expect(new Set(ys).size).toBe(1);
+      // The tallest frame still stands on the keep-out's top.
+      expect(Math.min(...row.map((f) => f.y))).toBe(56 * IN + 96);
+      expect(isValid(toFrames(arrangeAround(env, center, 0, parts, sizes, flipped, 1, near, 0), items, false), env)).toBe(true);
+    }
+    const bottoms = rowOf(arrangeAround(env, center, 0, parts, sizes, flipped, 1, false, -1)).map((f) => f.y);
+    expect(new Set(bottoms).size).toBe(1);
+  });
+
   it('with `rowNear`, a row that runs over the columns ends on their outer edge', () => {
     // 800 long: more than the 704 from the piece's far edge to a gap short of the column.
     const long = [size(160, 200), size(800, 100)];
@@ -281,6 +299,27 @@ describe('seatBeside', () => {
     expect(seatBeside([], env, plan, 0)).toBeNull();
     // Not beside a piece: nothing to stand against.
     expect(seatBeside(frames(200), envOf(), choosePlan(envOf(), [item('a', 200, 200)]), 0)).toBeNull();
+  });
+
+  it('level 2: the composition\'s centre on the centerline, held under the zone top', () => {
+    // The default room right of the door (anchor 57"), the TV at its left end. Two 16x20s stacked are 42" tall: their
+    // centre goes on 57" (top at 78", under the zone's 87"). Three stacked are 64": centred on 57" their top would be at
+    // 89", so they are held at the zone's top. (The plan's sketch held two at the top: that counted the TV toward the
+    // centre, which FOCAL_PIECE_WEIGHT 0 no longer does.)
+    const { env: roomEnv, plan: roomPlan } = planOf(salonRoomTvEight);
+    expect(roomPlan).toMatchObject({ mode: 'beside', side: 1 });
+    const stack = (count: number): PlacedItem[] =>
+      Array.from({ length: count }, (_, i) => ({ item: item(`s${i}`, 256, 320), x: 0, y: i * (320 + GAP), w: 256, h: 320 }));
+    const two = seatBeside(stack(2), roomEnv, roomPlan, 2)!;
+    expect(compositionCentreY(two, null)).toBe(roomEnv.anchorY);
+    expect(top(boundsOf(two)!)).toBeLessThan(top(roomEnv.zone));
+    const three = seatBeside(stack(3), roomEnv, roomPlan, 2)!;
+    expect(top(boundsOf(three)!)).toBe(top(roomEnv.zone));
+    const k = roomPlan.center!;
+    for (const seated of [two, three]) {
+      expect(isValid(seated, roomEnv)).toBe(true);
+      expect(boundsOf(seated)!.x).toBe(k.box.x + k.box.w + k.clearance);
+    }
   });
 
   it('on the left of a piece the cluster\'s right edge is at the keep-out', () => {

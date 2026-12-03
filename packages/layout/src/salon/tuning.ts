@@ -40,12 +40,20 @@ export const FURNITURE_SPAN = 0.4;
 export const CENTRE_REACH = 96;
 
 /**
- * `height` in a plan with a focal piece (centerpiece, beside): the bounding box's centre (the piece's and the
- * frames' together beside a piece) this share of the zone's height off the plan's anchor height scores
- * nothing. The piece is the base there, and a frames-only pull drops frames under a TV. Task 7 replaces this
- * with a beside level that puts the frames' centre on the line.
+ * `height` around a centerpiece: the bounding box's centre this share of the zone's height off the plan's anchor
+ * height scores nothing. The piece is the base there, and a frames-only pull drops frames under a TV. (Beside a
+ * piece the frames' visual centre is measured instead: `BESIDE_HEIGHT_REACH`.)
  */
 export const FOCAL_HEIGHT_REACH = 1 / 6;
+
+/**
+ * `height` beside a staying piece: the frames' visual centre this share of the zone's height (13" on a 78" area)
+ * off the centerline scores nothing. Longer than `CENTRE_REACH`, so a block that cannot be centred (too tall for
+ * the area, or held by a fixture) still scores higher the nearer the line it hangs, instead of every level of it
+ * scoring 0 and `relation` alone choosing one that stands on the floor. Shorter asks harder for the line beside a
+ * piece, at the price of that ordering.
+ */
+export const BESIDE_HEIGHT_REACH = 1 / 6;
 
 /** A finished region-plan Salon layout whose visual centre is further than this (3") off the centerline carries `off-centerline`. */
 export const CENTRE_WARN = 48;
@@ -227,9 +235,20 @@ export const BESIDE_REACH: readonly [number, number] = [0.5, 2];
 
 /**
  * How a block beside a piece is set against it: its bottom on the piece's bottom line (-1), its
- * middle on the piece's (0), its top on the piece's top line (1). Each block is tried at each.
+ * middle on the piece's (0), its top on the piece's top line (1), or its visual centre on the
+ * centerline (2, clamped into the zone). Each block is tried at each and the score chooses. Level 2 is
+ * what centres a block beside a low TV on the line instead of standing it on the TV's bottom (where
+ * its lowest frames hang at knee height); each level costs one seat and one score per block.
  */
-export const BESIDE_LEVELS: ReadonlyArray<-1 | 0 | 1> = [-1, 0, 1];
+export const BESIDE_LEVELS: ReadonlyArray<-1 | 0 | 1 | 2> = [-1, 0, 1, 2];
+
+/**
+ * How the row above a short centerpiece or a low piece is laid (`arrangeAround`'s `rowAlign`): every frame's
+ * bottom on the keep-out's top (-1), and every frame's middle on one line with the tallest on the keep-out (0).
+ * Both are made and the score chooses: the bottom line runs under the row, the middle line through it, and a row
+ * of mixed heights reads straighter one way or the other. Each align is one more layout per row shape.
+ */
+export const ROW_ALIGNS: ReadonlyArray<-1 | 0> = [-1, 0];
 
 // --- Focal piece and gravity (focal.ts) ----------------------------------------
 
@@ -393,34 +412,39 @@ export const SCORE_WEIGHTS = {
 
 /**
  * The weights around a centerpiece: `SCORE_WEIGHTS` with `height` at the weight it had before the visual-centre
- * term, since there `height` is still the box's centre against the plan's anchor (`FOCAL_HEIGHT_REACH`).
- * Task 7 revisits it. Every other term, `low` included, weighs what it does in a region plan.
+ * term, since there `height` is still the box's centre against the plan's anchor (`FOCAL_HEIGHT_REACH`). Every
+ * other term, `low` included, weighs what it does in a region plan.
  */
 export const CENTERPIECE_WEIGHTS = { ...SCORE_WEIGHTS, height: 6 } as const;
 
 /**
  * The weights beside a staying piece (plan mode 'beside'). The shape terms are measured on the
  * piece and the frames together, so the same weights ask for one composition with a clean outline.
- * `low` counts here too (frames hung low beside or under a TV are knee height), at half weight: see below.
+ * `low` counts here too (frames hung low beside or under a TV are knee height), at its full weight: see below.
  * Two terms only this mode has: `relation`, the frames beside the piece stand against it at its
  * clearance and share its top, bottom or middle line, and `together`, they are one group.
  */
 export const BESIDE_WEIGHTS = {
   ...SCORE_WEIGHTS,
   /**
-   * The piece's and the frames' center against the anchor height (`FOCAL_HEIGHT_REACH`): half the weight it has
-   * around a centerpiece. The piece already sets the composition's height; at full weight a low TV drew every
-   * frame above it, towers included.
+   * The frames' visual centre against the centerline (`BESIDE_HEIGHT_REACH`), as in a region plan and at its weight.
+   * It was the piece's and the frames' box centre at 3 (a low TV drew every frame above it, towers included, at
+   * more); measured on the frames alone a tower over the TV is off the line too, and this is what lets the level
+   * that centres a block on the line (`BESIDE_LEVELS` 2) beat the one standing it on a low TV's bottom line, where
+   * `relation` (4) favours the latter. Example room, right of the door: at 5 that block's level 2 won only with the
+   * 6" region reach, which let `relation` stand blocks too tall to centre on the floor (lowest bottom of the fixed
+   * mix 17" to 9" at 12 frames, 13" to 9" at 18); at 6 with the 13" reach level -1 kept the low frame and within 3"
+   * at 12 frames was 0.56. Higher pulls beside layouts onto the line harder, at the cost of the shape terms.
    */
-  height: 3,
+  height: 8,
   /**
-   * Frames centred under the low line: half the weight it has elsewhere. Beside a piece the banded blocks that
-   * stand on a low TV's bottom line are the ones with low frames; at the full 4 the term ranked above them a
-   * greedy layout that lifted one frame clear of the group and left it alone beside the TV (default room, TV and
-   * 8 frames beside it, seed 4). Higher pushes beside layouts off knee height harder, at the cost of rewarding
-   * a frame cut off from the group; Task 7 (beside levels) is what lifts those blocks.
+   * Frames centred under the low line: the weight it has elsewhere. Task 4 halved it as a stopgap (at 4 a greedy
+   * layout that lifted one frame clear of the group ranked into the top five on the default room, TV and 8 frames
+   * beside it); with the beside levels and the frames' centre in `height` the top five there hold together at 4,
+   * and at 2 right of the door within 3" falls to 0.56 at 12 frames. Higher pushes beside layouts off knee height
+   * harder, at the cost of rewarding a frame cut off from the group.
    */
-  low: 2,
+  low: 4,
   /** The frames beside the piece stand against it at its clearance and share its top, bottom or middle line. */
   relation: 4,
   /** Share of the frame area in one group, the frames within a held distance of each other (not through the piece). */

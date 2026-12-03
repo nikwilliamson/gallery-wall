@@ -228,15 +228,29 @@ describe('bandedLayouts beside a staying piece', () => {
   });
 
   it('a row above only a piece that hangs low, and never floating over a hole above it', () => {
-    const above = (fixture: typeof salonRoomTvEight): number[] => {
+    const above = (fixture: typeof salonRoomTvEight) => {
       const { plan } = planOf(fixture);
       const p = plan.center!.box;
-      return run(fixture).flatMap((frames) => frames.filter((f) => f.x < right(p) && right(f) > p.x).map((f) => f.y - top(p)));
+      return run(fixture)
+        .map((frames) => frames.filter((f) => f.x < right(p) && right(f) > p.x))
+        .filter((row) => row.length > 0)
+        .map((row) => ({ row, top: top(p) }));
     };
-    // The TV hangs low: rows above it, each at most two gaps above its keep-out.
+    // The TV hangs low: rows above it, each standing at most two gaps above its keep-out. Task 7: a row is laid either with
+    // every frame's bottom on that line, or centred on one middle line with its tallest frame standing on it.
     const tv = above(salonRoomTvEight);
     expect(tv.length).toBeGreaterThan(0);
-    for (const dy of tv) expect(dy).toBeLessThanOrEqual(6 * IN + 2 * GAP);
+    let centred = 0;
+    for (const { row, top: pieceTop } of tv) {
+      const base = Math.min(...row.map((f) => f.y));
+      expect(base - pieceTop).toBeLessThanOrEqual(6 * IN + 2 * GAP);
+      const tallest = Math.max(...row.map((f) => f.h));
+      const onBottom = row.every((f) => f.y === base);
+      const onMiddle = row.every((f) => Math.abs(2 * f.y + f.h - (2 * base + tallest)) <= 4);
+      expect(onBottom || onMiddle).toBe(true);
+      if (!onBottom) centred++;
+    }
+    expect(centred).toBeGreaterThan(0);
     // The locked 30x40 is at eye level: nothing above it.
     expect(above(salonLockedFrame)).toEqual([]);
   });

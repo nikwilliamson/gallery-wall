@@ -2,10 +2,15 @@
  * The example-room harness (docs/superpowers/plans/2026-12-02-salon-arrange-quality.md, Task 1): the
  * default room, its two layout areas and the locked TV, Salon, four mixes per frame count (the fixed one and
  * three random ones), every layout of each area's pool measured (metrics.ts). Later tasks tighten the bounds
- * below as the engine improves; these are the numbers on the engine after Task 6 (the score's `lines` credits lines that
+ * below as the engine improves; these are the numbers on the engine after Task 7 (beside a staying piece a block is
+ * also seated with the frames' visual centre on the centreline and the score chooses the level, `height` there measures
+ * the frames' visual centre, `low` has its full weight, the row above a TV is laid bottom-aligned and centred, and a
+ * beside shape whose columns fall short of its row is dropped). After Task 6 (the score's `lines` credits lines that
  * run through and counts an accidental bottom run, along the bottom only, against all its frames; centre lines within
- * a quantum count as aligned in placement;
- * bottom and top shelf credits go only to pieces of the most common height). After Task 5 (clusters grow from a focal
+ * a quantum count as aligned in placement; bottom and top shelf credits go only to pieces of the most common height)
+ * the table read, 12/18/24 (re-measured at the start of Task 7, agreeing): below 40" 0.93/1.99/5.10, none below 40"
+ * 0.51/0.14/0.01, accidental 0.08/0.11/0.08, banded TV 0.63/0.15/0.38, TV within 1" 0.47/0.35/0.02, TV within 3"
+ * 0.56/0.67/0.42, distinct TV 4/3/1; the rest as below. After Task 5 (clusters grow from a focal
  * frame on the centerline, more reluctantly downward; no low-start variants; the clean-up passes charge for low frames;
  * the focal frame starts clear of small fixtures; up to two re-packs) the table read, 12/18/24 (re-measured in Task 6:
  * the table recorded then disagreed with the harness at 18 and 24): below 40" 0.89/2.29/5.51, none below 40"
@@ -31,19 +36,19 @@
  * Part 1 "Centre" of the plan (it counts the TV); the with-TV numbers are printed as well, and no assertion uses them:
  *
  *   frames                                   12       18       24
- *   mean frames centred below 40"           0.93     1.99     5.10
- *   layouts with none below 40"             0.51     0.14     0.01
- *   layouts with an accidental bottom run   0.08     0.11     0.08
+ *   mean frames centred below 40"           0.79     2.09     5.18
+ *   layouts with none below 40"             0.63     0.14     0.01
+ *   layouts with an accidental bottom run   0.08     0.11     0.04
  *   mean frames cut off from their cluster  0.02     0.39     0.63    (max 1 / 3 / 5)
  *   lowest bottom, fixed mix                17"      13"      11"
  *   structure at seed 0                     0.46     0.35     0.28
- *   banded share of the pool   doors / TV   0.06/0.63  0/0.15   0/0.38
- *   centre of frames within 1" doors / TV   0.59/0.47   0.59/0.35 0.61/0.02
- *   centre of frames within 3" doors / TV   0.73/0.56   0.85/0.67 0.67/0.42
+ *   banded share of the pool   doors / TV   0.06/0.61  0/0.15   0/0.35
+ *   centre of frames within 1" doors / TV   0.59/0.66   0.59/0.40 0.61/0.10
+ *   centre of frames within 3" doors / TV   0.73/0.66   0.85/0.72 0.67/0.50
  *   (with the TV counted, reported only)
- *   centre within 1"           doors / TV   0.59/0.02   0.59/0    0.61/0.02
- *   centre within 3"           doors / TV   0.73/0.05   0.85/0.10 0.67/0.10
- *   distinct layouts (smallest over mixes)  8 / 4     6 / 3    3 / 1   (doors / TV; pool sizes are the same)
+ *   centre within 1"           doors / TV   0.59/0.02   0.59/0    0.61/0
+ *   centre within 3"           doors / TV   0.73/0.05   0.85/0.10 0.67/0.04
+ *   distinct layouts (smallest over mixes)  8 / 3     6 / 3    3 / 1   (doors / TV; pool sizes are the same)
  *
  * Need against clear wall at or above 34" (centreline - 24"), square inches, "need" being the frames with
  * half a gap around each. Clear wall is 3,367 (doors) and 3,409 (TV), 6,776 together.
@@ -60,7 +65,9 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { sx } from '@salon/geometry';
 import { distribute, distributeAreas, validatePlacements, type LayoutItem, type Placement } from '../src';
 import { separation, type Box } from '../src/salon/box';
+import { compositionCentreY } from '../src/salon/centre';
 import { lines } from '../src/salon/shape';
+import { CENTRE_WARN } from '../src/salon/tuning';
 import { haloArea } from '../src/salon/targets';
 import { coveredArea, keepOuts } from '../src/areas/room';
 import {
@@ -402,20 +409,21 @@ describe.each([12, 18, 24] as const)('example room, %i frames', (n) => {
 
     expect(s.meanCentreBelow40).toBeLessThanOrEqual({ 12: 3, 18: 6, 24: 9 }[n]);
     // Task 5: the focal frame and gravity. The brief's target is a mean of at most 1.5 frames centred below 40" at 18
-    // frames; this is the bound measured after Task 5 (2.29, rounded up to 2.5; it was 3.40). Task 7 (the TV area's blocks
-    // and greedy layouts below the TV: 20 of its 25 layouts are low at 18) and Task 9 (fit) own the rest.
+    // frames; this is the bound measured after Task 5 (2.29, rounded up to 2.5; it was 3.40). Task 7 measured 2.09 (1.99
+    // after Task 6): at 18 frames right of the door the pools are greedy layouts and blocks too tall to centre beside the
+    // TV, which the beside levels do not lift; Task 9 (fit) owns the rest.
     if (n === 18) expect(s.meanCentreBelow40).toBeLessThanOrEqual(2.5);
-    // Task 4, then Task 5: the brief's target is no frame centred below 40" in 90% of wall layouts at 12 frames; this is
-    // the floor measured after Task 5's fix round (0.53, rounded down to 0.50; 0.45 as Task 5 was first committed, 0.44
-    // after Task 4). Task 7 (blocks standing on the TV's bottom line: 13 of the TV area's 37 layouts at 12) owns the
-    // rest; Task 13 pins 0.9.
-    if (n === 12) expect(s.shareNoLow).toBeGreaterThanOrEqual(0.5);
+    // Task 4, then Task 5, then Task 7: the brief's target is no frame centred below 40" in 90% of wall layouts at 12
+    // frames; this is the floor measured after Task 7 (0.63, rounded down to 0.60; 0.51 after Task 6, 0.53 after Task 5's
+    // fix round, 0.44 after Task 4). Right of the door the low layouts left are greedy ones and blocks too tall to
+    // centre; between the doors Task 8 (banded share) and Task 9 (fit) own the rest; Task 13 pins 0.9.
+    if (n === 12) expect(s.shareNoLow).toBeGreaterThanOrEqual(0.6);
     // Task 6: lines that run through, not accidental ones. The brief's target is at most 0.10 of wall layouts with an
     // accidental bottom run at every frame count; these are the ceilings measured after Task 6, rounded up (0.08, 0.11
-    // and 0.08; they were 0.11, 0.13 and 0.24). Task 8 (banded share: lined layouts in every pool; the runs left are
-    // greedy top rows of small frames resting on the base, and at 24 banded blocks standing on the TV's bottom line)
-    // owns the rest.
-    expect(s.accidentalShare).toBeLessThanOrEqual({ 12: 0.1, 18: 0.15, 24: 0.1 }[n]);
+    // and 0.08; they were 0.11, 0.13 and 0.24), at 24 frames tightened to Task 7's 0.04 (blocks beside the TV no longer
+    // stand on its bottom line). Task 8 (banded share: lined layouts in every pool; the runs left are greedy top rows
+    // of small frames resting on the base) owns the rest.
+    expect(s.accidentalShare).toBeLessThanOrEqual({ 12: 0.1, 18: 0.15, 24: 0.05 }[n]);
     expect(s.meanCutOff).toBeLessThanOrEqual({ 12: 6, 18: 8, 24: 10 }[n]);
     expect(Object.values(s.poolSize).every((p) => p >= 1)).toBe(true);
     // Layouts are measured on the boxes the pool holds.
@@ -432,15 +440,22 @@ describe.each([12, 18, 24] as const)('example room, %i frames', (n) => {
       expect(s.within3['between-doors']).toBeGreaterThanOrEqual({ 12: 0.7, 18: 0.8 }[n]);
       expect(s.within1['between-doors']).toBeGreaterThanOrEqual(0.45);
     }
+    // Task 7: right of the door (beside the TV) a block is also tried with the frames' visual centre on the centreline,
+    // and the row above the TV centred as well as bottom-aligned; the score chooses. The target is within 3" in 60% of
+    // the area's layouts at 12 and 18 frames, measured on the frames alone.
+    if (n !== 24) expect(s.within3['right-of-door']).toBeGreaterThanOrEqual(0.6);
   });
 
-  it('right of the door (a plan beside the TV): Salon issues no off-centerline warning', { timeout: 300_000 }, () => {
-    // With a focal piece the piece is the base, and Task 7 revisits the warning there (with the beside level that puts
-    // the frames' centre on the line). Until then only region plans warn.
+  it('right of the door (a plan beside the TV): warns off-centerline only when no layout in the pool is centred', { timeout: 300_000 }, () => {
+    // Task 7: beside the TV one of the levels a block is tried at puts the frames' visual centre on the line, so a pool
+    // with a layout centred within 3" never warns, whichever layout the seed picks (the chosen one may relate to the TV
+    // instead). Only a pool with no centred layout warns, every seed, by the chosen layout's own distance.
     runsPerMix.forEach((runs, k) => {
       const tv = runs.find((r) => r.id === 'right-of-door');
       if (tv === undefined) return;
       expect(tv.plan.mode).toBe('beside');
+      const offsets = tv.pool.layouts.map((l) => compositionCentreY(boxesOf(l), null) - tv.env.anchorY);
+      const centred = offsets.some((o) => Math.abs(o) <= CENTRE_WARN);
       const items = exampleItems(EXAMPLE_MIXES[n][mixOf[k]!]!);
       const count = tv.pool.layouts.length;
       for (let seed = 0; seed < count; seed++) {
@@ -448,7 +463,8 @@ describe.each([12, 18, 24] as const)('example room, %i frames', (n) => {
         if (!real.ok) throw new Error('distributeAreas failed');
         const area = real.areas.find((a) => a.id === tv.id)!;
         expect(area.variants).toEqual({ index: seed, count });
-        expect(area.warnings, `mix ${mixOf[k]} seed ${seed}`).toEqual([]);
+        const codes = area.warnings.map((w) => w.code);
+        expect(codes, `mix ${mixOf[k]} seed ${seed}`).toEqual(centred ? [] : ['off-centerline']);
       }
     });
   });
