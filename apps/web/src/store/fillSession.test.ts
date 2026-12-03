@@ -249,11 +249,11 @@ describe('the fill session', () => {
   });
 
   it('a near-full wall: the summary says fewer were added', async () => {
-    // 495 small frames to the right of the area; the fill may add 5.
-    const pieces = Array.from({ length: 495 }, (_, i) => frameAt(`n${i}`, 64 + (i % 24) * 2.25, 4 + Math.floor(i / 24) * 2.25, 2, 2));
+    // 498 small frames to the right of the area; the fill may add 2.
+    const pieces = Array.from({ length: 498 }, (_, i) => frameAt(`n${i}`, 64 + (i % 24) * 2.25, 4 + Math.floor(i / 24) * 2.25, 2, 2));
     const { session, shown, sent } = setup({ doc: withItems(smallWall(), pieces), answers: { sizePreference: 'smaller' } });
     expect(await session.run(WALL)).toBe('committed');
-    expect(sent[0]?.fill.options.maxAdditions).toBe(5);
+    expect(sent[0]?.fill.options.maxAdditions).toBe(2);
     expect(describeFillSummary(shown())).toContain('Fewer frames were added than would fit: a wall holds at most 500 pieces.');
   });
 
