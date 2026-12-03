@@ -1,6 +1,7 @@
 /**
- * The fill's time budget: the example room's whole wall, mosaic, medium, with every family's menu, under 1000 ms on a
- * developer machine (about 450 ms when this was written). The assert is a sanity bound for a slow shared runner
+ * The fill's time budget: the example room's whole wall, mosaic, medium, with every family's menu and the app's limits
+ * (floor 24", 40 frames), under 1000 ms on a developer machine (about 450 ms when this was written, 240 ms after the
+ * mosaic fix round). The assert is a sanity bound for a slow shared runner
  * (CI runs under coverage, about 9x a developer machine); the measured median is printed.
  */
 import { describe, expect, it } from 'vitest';

@@ -59,6 +59,8 @@ export const MOSAIC_PANEL_MIN_SIDE = 224;
 export const MOSAIC_SIDE_SHORTEST = 0.6;
 /** Narrowest the row of menu slots under a shorter owned frame may be, as a share of the frame's width: lower fills more such holes, with narrower rows. */
 export const MOSAIC_UNDER_NARROWEST = 0.75;
+/** Long side under which a frame is tiny (6"): none is added outside 'smaller', and under 'smaller' no row is only tiny frames. Higher keeps more small frames out. */
+export const MOSAIC_TINY_BELOW = 96;
 /** Band stacks drawn per panel per candidate, the largest outline kept: more covers better, slower. */
 export const MOSAIC_STACK_TRIES = 6;
 /** Anchor pieces a dense salon starts from, per preference: more anchors, fewer small frames. */
