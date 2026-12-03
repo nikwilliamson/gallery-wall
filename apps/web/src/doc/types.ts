@@ -108,6 +108,8 @@ export interface ProductRef {
   sharedListing?: true;
 }
 
+export type FrameHolds = 'photo' | 'art';
+
 export interface FrameItem extends ItemBase {
   type: 'frame';
   frameWidth: Sx;
@@ -119,6 +121,18 @@ export interface FrameItem extends ItemBase {
    * it something else: its size, moulding, colour or mat (`detachesProduct`, `doc/product.ts`).
    */
   productRef?: ProductRef;
+  /**
+   * What the frame is for: a photograph or a piece of art. Set by Fill the wall on the frames
+   * it adds (the wizard's "Photographs or artwork"); absent on every other frame, and on walls
+   * saved before it existed.
+   */
+  holds?: FrameHolds;
+  /**
+   * The print the product takes (through its mat when it has one), short side first. Set with
+   * `holds` when the catalogue says; it goes when the frame stops being that product. Without
+   * it the print is read off the frame's own opening (`framePrint`, `doc/framing.ts`).
+   */
+  printSize?: { w: Sx; h: Sx };
 }
 
 export interface CanvasItem extends ItemBase {
@@ -220,7 +234,7 @@ export interface PositionRef {
 }
 
 export interface WallDoc {
-  schemaVersion: 4;
+  schemaVersion: 5;
   id: DocId;
   name: string;
   /** ISO 8601 UTC timestamps. */

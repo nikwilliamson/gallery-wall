@@ -57,6 +57,19 @@ export function productRefOf(entry: CatalogEntry): ProductRef {
   return entry.sharedListing ? { ...ref, sharedListing: true } : ref;
 }
 
+/**
+ * The print a catalogue entry takes, short side first, in sixteenths: through its mat when it
+ * has one, else the art it holds with none. Undefined when the list does not say (the frame's
+ * own opening then stands for it, `framePrint`).
+ */
+export function printSizeOf(entry: CatalogEntry): { w: Sx; h: Sx } | undefined {
+  const sizes = entry.artSizes;
+  // `artSizes` lists the unmatted art first, then the art the mat shows.
+  const key = entry.item.mat === null ? sizes[0] : entry.row.art === null || sizes.length > 1 ? sizes[sizes.length - 1] : undefined;
+  const [w, h] = (key ?? '').split('x').map((n) => Math.round(Number(n) * 16));
+  return w !== undefined && h !== undefined && w > 0 && h > 0 ? { w: w as Sx, h: h as Sx } : undefined;
+}
+
 /** A finish as it is read out and shown: `dark-walnut` is `dark walnut`. */
 export function finishName(finish: string): string {
   return finish.replace(/-/g, ' ').replace(/\s+/g, ' ').trim();
