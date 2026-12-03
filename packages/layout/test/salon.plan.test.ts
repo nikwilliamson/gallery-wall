@@ -1,8 +1,8 @@
 import { rect, sx } from '@salon/geometry';
 import { describe, expect, it } from 'vitest';
 import { fixtures, salonLockedFrame, salonPieceAtEnd, salonPieceCentered, salonRoomTvEight, salonTv, salonWalls, salonWindow, salonSofa } from '../src';
-import { basePlan, choosePlan, makeEnv, rowAbove } from '../src/salon/plan';
-import { LARGE_OBSTACLE_AREA } from '../src/salon/tuning';
+import { basePlan, choosePlan, makeEnv, regionValue, rowAbove } from '../src/salon/plan';
+import { LARGE_OBSTACLE_AREA, TARGET_FILLS } from '../src/salon/tuning';
 import { envOf, IN, item, obstacle, piece, planOf, SQUARE, voidArea, withoutRoles } from './salon.helpers';
 
 describe('makeEnv', () => {
@@ -94,6 +94,18 @@ describe('choosePlan on the eight walls', () => {
   });
 });
 
+describe('regionValue by fit', () => {
+  const box = (x: number, y: number, w: number, h: number) => ({ x, y, w, h });
+
+  it('with a need, counts a region\'s area only up to it, so two regions that both fit tie', () => {
+    expect(regionValue(box(0, 0, 2000, 2000), 1000, 100, 100, 1e6)).toBe(1e6);
+    expect(regionValue(box(0, 0, 1500, 1500), 750, 100, 100, 1e6)).toBe(1e6);
+    expect(regionValue(box(0, 0, 1500, 1500), 750, 100, 100)).toBe(1500 * 1500); // without one, the whole area (Symmetric)
+    // A strip too narrow for the cluster counts what a need-sized box clipped to it uses, not its height.
+    expect(regionValue(box(0, 0, 20, 2000), 1000, 10, 10, 1e6)).toBe(20 * 1000);
+  });
+});
+
 describe('choosePlan rules', () => {
   const frames = [item('a', 16 * IN, 20 * IN), item('b', 8 * IN, 10 * IN)];
   const zone = rect(0, 0, 144 * IN, 96 * IN);
@@ -159,10 +171,14 @@ describe('choosePlan rules', () => {
     // A band across the wall from 20" to 50": below it 144 x 20, above it 144 x 46 spanning 57".
     const high = plan(['band', rect(-10, 20 * IN, 200 * IN, 30 * IN), 0]);
     expect(high.region).toEqual(rect(0, 50 * IN, 144 * IN, 46 * IN));
-    // A band from 50" to 62" covers the anchor: neither rectangle spans it, so the larger (below) wins.
+    // A band from 50" to 62" covers the anchor: neither rectangle spans it, and the two frames fit either, so they tie on
+    // fit and the one whose anchor is nearer 57" wins: above (62", 5" off), not the larger below (50", 7" off).
     const low = plan(['band', rect(-10, 50 * IN, 200 * IN, 12 * IN), 0]);
-    expect(low.region).toEqual(rect(0, 0, 144 * IN, 50 * IN));
-    expect(low.anchorY).toBe(50 * IN); // clamped into the region
+    expect(low.region).toEqual(rect(0, 62 * IN, 144 * IN, 34 * IN));
+    expect(low.anchorY).toBe(62 * IN); // clamped into the region
+    // Symmetric's basePlan, without a need, still takes the larger.
+    const env = makeEnv([obstacle('band', rect(-10, 50 * IN, 200 * IN, 12 * IN), 0)], zone, { gap: sx(32), anchorY: sx(57 * IN) });
+    expect(basePlan(env, frames).region).toEqual(rect(0, 0, 144 * IN, 50 * IN));
   });
 
   it('marks down a region too small for the largest frame', () => {
@@ -204,10 +220,11 @@ describe('choosePlan with a staying piece (docs/spikes/salon-locked.md)', () => 
   // A 24" x 24" piece on the wall's center line, hung high: centered on 74", its keep-out starts at 60" and misses the 57" anchor.
   const high = rect(60 * IN, 62 * IN, 24 * IN, 24 * IN);
 
-  it('a wall with no piece is planned exactly as basePlan plans it', () => {
+  it('a wall with no piece is planned exactly as basePlan plans it, valuing regions by the frames\' need', () => {
     for (const f of fixtures.filter((x) => x.obstacles.every((o) => o.role !== 'piece'))) {
       const env = makeEnv(f.obstacles, f.zone, { gap: sx(32), anchorY: sx(57 * IN) });
-      expect(choosePlan(env, f.items)).toEqual(basePlan(env, f.items));
+      const need = f.items.reduce((s, it) => s + (it.w + 32) * (it.h + 32), 0) / TARGET_FILLS[1]!;
+      expect(choosePlan(env, f.items)).toEqual(basePlan(env, f.items, need));
     }
   });
 

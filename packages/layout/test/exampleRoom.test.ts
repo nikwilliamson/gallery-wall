@@ -421,6 +421,14 @@ describe.each([12, 18, 24] as const)('example room, %i frames', (n) => {
     // after Task 6): at 18 frames right of the door the pools are greedy layouts and blocks too tall to centre beside the
     // TV, which the beside levels do not lift; Task 9 (fit) owns the rest.
     if (n === 18) expect(s.meanCentreBelow40).toBeLessThanOrEqual(2.5);
+    // Task 9: plan by fit. The brief's targets are no frame's bottom under 20" in any layout of the fixed 18-frame mix, and
+    // a mean of at most 4 frames centred below 40" at 24 frames. Task 9 committed only Salon's region choice by fit, which
+    // changes no plan on the example room; sharing pieces between areas by eye-level wall moved both numbers the wrong way
+    // (lowest 10", 8.17 below 40" at 24: the fixed 24-frame mix needs 7,257 sq in against 6,776 of eye-level wall, so
+    // whichever area gets more overflows, and between the doors it fails and repair moves three frames beside the TV).
+    // These are the values measured (13" and 5.16, rounded); Task 13 pins the targets, and the split is left open.
+    if (n === 18) expect(s.lowestBottomFixed).toBeGreaterThanOrEqual(13 * IN);
+    if (n === 24) expect(s.meanCentreBelow40).toBeLessThanOrEqual(5.2);
     // Task 4, then Task 5, then Task 7: the brief's target is no frame centred below 40" in 90% of wall layouts at 12
     // frames; this is the floor measured after Task 7 (0.63, rounded down to 0.60; 0.51 after Task 6, 0.53 after Task 5's
     // fix round, 0.44 after Task 4). Right of the door the low layouts left are greedy ones and blocks too tall to
