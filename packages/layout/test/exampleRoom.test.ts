@@ -2,10 +2,18 @@
  * The example-room harness (docs/superpowers/plans/2026-12-02-salon-arrange-quality.md, Task 1): the
  * default room, its two layout areas and the locked TV, Salon, four mixes per frame count (the fixed one and
  * three random ones), every layout of each area's pool measured (metrics.ts). Later tasks tighten the bounds
- * below as the engine improves; these are the numbers on the engine after Task 7 (beside a staying piece a block is
+ * below as the engine improves; these are the numbers on the engine after Task 8 (a banded cluster on a switch slides
+ * up or down, or sideways when neither is clear, and may overflow its region by 4"; one that only clears the switch
+ * sideways lifts up to 3" clear of the low line; the largest frame's band goes as near the middle as the widths allow;
+ * beside a staying piece a capped shape, columns no taller than the keep-out under one or two rows, and columns that may
+ * end level with the longest or under the row). After Task 7 (beside a staying piece a block is
  * also seated with the frames' visual centre on the centreline and the score chooses the level, `height` there measures
  * the frames' visual centre, `low` has its full weight, the row above a TV is laid bottom-aligned and centred, and a
- * beside shape whose columns fall short of its row is dropped). After Task 6 (the score's `lines` credits lines that
+ * beside shape whose columns fall short of its row is dropped) the table read, 12/18/24 (re-measured at the start of
+ * Task 8, agreeing): below 40" 0.79/2.09/5.18, none below 40" 0.63/0.14/0.01, accidental 0.08/0.11/0.04, structure
+ * 0.46/0.35/0.28, banded doors 0.06/0/0, banded TV 0.61/0.15/0.35, doors within 1" 0.59/0.59/0.61, doors within 3"
+ * 0.73/0.85/0.67, TV within 1" 0.66/0.40/0.10, TV within 3" 0.66/0.72/0.50, distinct doors 8/6/3; the rest as below.
+ * After Task 6 (the score's `lines` credits lines that
  * run through and counts an accidental bottom run, along the bottom only, against all its frames; centre lines within
  * a quantum count as aligned in placement; bottom and top shelf credits go only to pieces of the most common height)
  * the table read, 12/18/24 (re-measured at the start of Task 7, agreeing): below 40" 0.93/1.99/5.10, none below 40"
@@ -36,19 +44,19 @@
  * Part 1 "Centre" of the plan (it counts the TV); the with-TV numbers are printed as well, and no assertion uses them:
  *
  *   frames                                   12       18       24
- *   mean frames centred below 40"           0.79     2.09     5.18
- *   layouts with none below 40"             0.63     0.14     0.01
- *   layouts with an accidental bottom run   0.08     0.11     0.04
+ *   mean frames centred below 40"           0.62     2.08     5.16
+ *   layouts with none below 40"             0.71     0.14     0.01
+ *   layouts with an accidental bottom run   0.06     0.10     0.04    (0.104 at 18)
  *   mean frames cut off from their cluster  0.02     0.39     0.63    (max 1 / 3 / 5)
  *   lowest bottom, fixed mix                17"      13"      11"
- *   structure at seed 0                     0.46     0.35     0.28
- *   banded share of the pool   doors / TV   0.06/0.61  0/0.15   0/0.35
- *   centre of frames within 1" doors / TV   0.59/0.66   0.59/0.40 0.61/0.10
- *   centre of frames within 3" doors / TV   0.73/0.66   0.85/0.72 0.67/0.50
+ *   structure at seed 0                     0.53     0.35     0.28
+ *   banded share of the pool   doors / TV   0.18/0.63  0/0.24   0/0.33
+ *   centre of frames within 1" doors / TV   0.59/0.66   0.59/0.38 0.61/0.10
+ *   centre of frames within 3" doors / TV   0.76/0.70   0.85/0.71 0.67/0.50
  *   (with the TV counted, reported only)
- *   centre within 1"           doors / TV   0.59/0.02   0.59/0    0.61/0
- *   centre within 3"           doors / TV   0.73/0.05   0.85/0.10 0.67/0.04
- *   distinct layouts (smallest over mixes)  8 / 3     6 / 3    3 / 1   (doors / TV; pool sizes are the same)
+ *   centre within 1"           doors / TV   0.59/0.03   0.59/0.04 0.61/0
+ *   centre within 3"           doors / TV   0.76/0.05   0.85/0.13 0.67/0.06
+ *   distinct layouts (smallest over mixes)  10 / 3    6 / 3    3 / 1   (doors / TV; pool sizes are the same)
  *
  * Need against clear wall at or above 34" (centreline - 24"), square inches, "need" being the frames with
  * half a gap around each. Clear wall is 3,367 (doors) and 3,409 (TV), 6,776 together.
