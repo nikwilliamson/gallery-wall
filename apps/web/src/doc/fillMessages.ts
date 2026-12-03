@@ -17,6 +17,8 @@ export interface FillSummary {
   readonly costCents: number;
   /** How many of the added frames have no price. */
   readonly unpriced: number;
+  /** How many of the added frames are a finish of a listing shared with other finishes, whose price may differ. */
+  readonly shared: number;
   /** Owned frames the fill moved. */
   readonly moved: number;
   /** Frames the fill took off the wall. */
@@ -24,6 +26,8 @@ export interface FillSummary {
   readonly variants: { readonly index: number; readonly count: number };
   readonly limitedBy: readonly ('items' | 'budget')[];
   readonly budgetCents: number | null;
+  /** The person's "Up to how many frames" when it, not the wall's own limit, held the fill back; else null. */
+  readonly frameCap: number | null;
   /** What the fill covered (`fillScopeKey`). */
   readonly scopeKey: string;
   readonly addedIds: readonly string[];
@@ -51,8 +55,6 @@ export const FILL_CHANGED = 'The wall changed while this was being worked out. F
 export const FILL_CATALOG_FAILED = 'The frame list did not load, so nothing was filled. Fill again to retry.';
 /** The request named an area that is not a layout area (a keep-clear area, or one since deleted). */
 export const FILL_NOT_A_LAYOUT_AREA = 'Only a layout area can be filled. Choose a layout area, or fill the whole wall.';
-/** Until the setup step lands: what pressing Fill says when the wall has no answers yet. */
-export const FILL_NEEDS_ANSWERS = 'Fill the wall needs a few answers first.';
 
 const plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
 
@@ -66,15 +68,17 @@ export function fillOverBudgetMessage(totalCents: number, budgetCents: number): 
 
 /** The summary's lines, in order, each only when it applies. */
 export function describeFillSummary(summary: FillSummary): string[] {
-  const { added, costCents, unpriced, moved, removed, variants, limitedBy, budgetCents } = summary;
+  const { added, costCents, unpriced, shared, moved, removed, variants, limitedBy, budgetCents, frameCap } = summary;
   const lines: string[] = [];
   const frames = plural(added, 'frame', 'frames');
   if (added === 0) lines.push('No frames were added.');
-  else lines.push(unpriced >= added ? `Added ${frames}.` : `Added ${frames}, ${formatPrice(costCents)}.`);
+  // A shared listing's price is another finish's, so the total is hedged as the shopping list hedges it.
+  else lines.push(unpriced >= added ? `Added ${frames}.` : `Added ${frames}, ${shared > 0 ? 'about ' : ''}${formatPrice(costCents)}.`);
   if (unpriced > 0) lines.push(unpriced === 1 ? '1 of them has no price.' : `${unpriced} of them have no price.`);
   if (moved > 0) lines.push(`${moved} of your frames moved.`);
   if (removed > 0) lines.push(`Removed ${plural(removed, 'frame', 'frames')}.`);
-  if (limitedBy.includes('items')) lines.push(`Fewer frames were added than would fit: a wall holds at most ${MAX_ITEMS} pieces.`);
+  if (limitedBy.includes('items'))
+    lines.push(frameCap !== null ? `More would fit with a higher limit than ${frameCap} frames.` : `Fewer frames were added than would fit: a wall holds at most ${MAX_ITEMS} pieces.`);
   if (budgetCents !== null) lines.push(`Kept under your ${formatPrice(budgetCents)} budget.`);
   if (variants.count > 1) lines.push(`Fill ${variants.index + 1} of ${variants.count}.`);
   return lines;

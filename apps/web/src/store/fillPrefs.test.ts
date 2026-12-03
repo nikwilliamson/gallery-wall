@@ -19,7 +19,7 @@ const blocked: PrefsStorage = {
   },
 };
 
-const prefs: FillPrefs = { answers: { keepLayout: false, sizePreference: 'larger', style: 'salon', budgetCents: 50000, mixedFinishes: true }, seed: 7 };
+const prefs: FillPrefs = { answers: { keepLayout: false, sizePreference: 'larger', style: 'salon', budgetCents: 50000, mixedFinishes: true, aboveFloor: false, maxFrames: null }, seed: 7 };
 
 describe('fill prefs', () => {
   it('round-trips per wall, and forgetting the wall removes its key', () => {
@@ -47,6 +47,10 @@ describe('fill prefs', () => {
       JSON.stringify({ ...prefs, answers: { ...prefs.answers, sizePreference: 'huge' } }),
       JSON.stringify({ ...prefs, answers: { ...prefs.answers, budgetCents: -5 } }),
       JSON.stringify({ ...prefs, answers: { ...prefs.answers, keepLayout: 'yes' } }),
+      JSON.stringify({ ...prefs, answers: { ...prefs.answers, maxFrames: 0 } }),
+      JSON.stringify({ ...prefs, answers: { ...prefs.answers, aboveFloor: undefined } }),
+      // The shape before "How far down" and "Up to how many frames".
+      JSON.stringify({ ...prefs, answers: { keepLayout: true, sizePreference: 'medium', style: 'mosaic', budgetCents: null, mixedFinishes: false } }),
       JSON.stringify({ ...prefs, answers: { keepLayout: true, sizePreference: 'medium', style: 'mosaic', budgetCents: null } }),
     ];
     for (const text of bad) {

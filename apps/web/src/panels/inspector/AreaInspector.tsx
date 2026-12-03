@@ -18,6 +18,7 @@ import { SECTION, SECTION_TITLE } from '../../ui/headings';
 import { Segmented, SegmentedItem } from '../../ui/Segmented';
 import { LAST_USED } from '../../ui/states';
 import { Section, TextField } from './fields';
+import { FillControls } from './FillControls';
 import { LAYOUT_MODES, LayoutRunStatus } from './LayoutRunStatus';
 import { FIELD_LABEL, FIELD_ROW, LengthField } from './LengthField';
 import { PositionFields } from './PositionFields';
@@ -148,6 +149,7 @@ function AreaLayout({ area }: { area: LayoutAreaDoc }) {
         </p>
       </div>
       <LayoutRunStatus layout={mine} revision={revision} unit={unit} />
+      <FillControls scope={{ kind: 'area', id: area.id }} />
     </Section>
   );
 }

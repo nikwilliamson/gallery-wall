@@ -1,5 +1,5 @@
 import { inches, rect, sx } from '@salon/geometry';
-import { checkFillRequest } from '@salon/layout';
+import { checkFillRequest, FILL_ADDITIONS_DEFAULT, FILL_FLOOR_DEFAULT } from '@salon/layout';
 import { describe, expect, it } from 'vitest';
 import { createArea, withArea } from './areas';
 import { buildCatalog, EMPTY_FILTER } from './catalog';
@@ -40,7 +40,7 @@ describe('buildFillRequest', () => {
     const pieces = built.request.obstacles.filter((o) => o.role === 'piece').map((o) => [o.id, o.clearance]);
     expect(pieces).toEqual([[L, 32], [C, 32], [T, gapFromTv(gap)]]);
     expect(built.request.spaces).toEqual([{ id: 'wall', rect: selectArrangeArea(doc) }]);
-    expect(built.request.options).toMatchObject({ gap: 32, anchorY: doc.constraints.centerlineHeight, maxAdditions: 500 - (5 - 1), quantum: 2, budgetCents: null });
+    expect(built.request.options).toMatchObject({ gap: 32, anchorY: doc.constraints.centerlineHeight, maxAdditions: FILL_ADDITIONS_DEFAULT, floorY: FILL_FLOOR_DEFAULT, quantum: 2, budgetCents: null });
     expect(built.request.menu.map((m) => m.id)).toHaveLength(3);
     expect(checkFillRequest(built.request)).toBeNull();
     expect(fillPlan(doc, { kind: 'wall' }, false)).toEqual({ removals: [P], mustUse: [O], staying: [L, C, T], outsideAreas: [] });
@@ -53,8 +53,22 @@ describe('buildFillRequest', () => {
     expect([built.removals, built.request.mustUse]).toEqual([[], []]);
     expect(built.request.obstacles.filter((o) => o.role === 'piece').map((o) => o.id)).toEqual([L, O, P, C, T]);
     expect(built.request.menu.every((m) => m.priceCents !== null)).toBe(true);
-    expect(built.request.options.maxAdditions).toBe(495);
+    expect(built.request.options.maxAdditions).toBe(FILL_ADDITIONS_DEFAULT);
     expect(checkFillRequest(built.request)).toBeNull();
+    // Floor to ceiling, no limit: no floor line, and as many frames as the wall has room for.
+    const open = buildFillRequest(wall(), { kind: 'wall' }, { ...DEFAULT_FILL_ANSWERS, aboveFloor: false, maxFrames: null }, catalog, EMPTY_FILTER, 0, gap);
+    expect(open.ok && [open.request.options.maxAdditions, 'floorY' in open.request.options]).toEqual([495, false]);
+  });
+
+  it('without a budget the menu keeps to priced sizes when the family has enough, and never offers a tabletop frame', () => {
+    const named = (line: number, product: string, w: number, h: number, price: number | null): CatalogFrame => ({ ...listed(line, w, h, price), product });
+    const rows = [5, 7, 8, 9, 11, 12].map((s, i) => named(2 + i, 'Gallery', s, s + 2, 20 + i));
+    const many = buildCatalog([...rows, named(20, 'Gallery', 13, 15, null), named(21, 'Wood Gallery Tabletop Frames', 14, 16, 30), named(22, 'Double Matted Table Frame', 15, 17, 30)]);
+    const built = buildFillRequest(wall(), { kind: 'wall' }, DEFAULT_FILL_ANSWERS, many, EMPTY_FILTER, 0, gap);
+    if (!built.ok) throw new Error(built.reason);
+    // Six priced sizes: the unpriced 13 x 15 and both tabletop frames are left out.
+    expect(built.request.menu.map((m) => [m.w / 16, m.h / 16])).toEqual([[5, 7], [7, 9], [8, 10], [9, 11], [11, 13], [12, 14]]);
+    expect(built.entries.some((e) => /table/i.test(e.row.product))).toBe(false);
   });
 
   it('a frame in a group, on a shelf or marked already on the wall stays put whatever the answers', () => {

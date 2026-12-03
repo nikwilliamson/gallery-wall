@@ -5,7 +5,7 @@
  */
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { addWallFeature, clearSavedWalls, closeEditWall, editWallPanel, fileCommand, gotoBlankWall, onboardingPanel, openEditWall, openFileMenu, showAnySizes } from './helpers';
+import { addWallFeature, clearSavedWalls, closeEditWall, editWallPanel, fileCommand, gotoBlankWall, onboardingPanel, openEditWall, openFileMenu, openPlanner, showAnySizes } from './helpers';
 
 // Menus and dialogs fade in. With motion reduced they are at full strength at once, so axe never
 // measures a colour halfway through a fade.
@@ -194,6 +194,20 @@ test('axe: the keyboard shortcuts dialog', async ({ page }) => {
   await page.keyboard.press('?');
   await expect(page.getByRole('dialog', { name: 'Keyboard shortcuts' })).toBeVisible();
   await audit(page, 'the keyboard shortcuts dialog');
+});
+
+test('axe: the fill setup step, and the summary after a fill', async ({ page }) => {
+  await openPlanner(page, { wall: 'example' });
+  const inspector = page.getByRole('complementary', { name: 'Inspector' });
+  await inspector.getByTestId('fill-wall').click();
+  const setup = page.getByTestId('fill-setup');
+  await expect(setup).toBeVisible();
+  await expect(setup.getByTestId('fill-pool')).toContainText('products');
+  await setup.getByRole('button', { name: 'Edit filters' }).click();
+  await audit(page, 'the fill setup step, its filters open');
+  await setup.getByRole('button', { name: 'Fill', exact: true }).click();
+  await expect(inspector.getByTestId('fill-summary')).toBeVisible({ timeout: 20_000 });
+  await audit(page, 'the summary after a fill');
 });
 
 test('axe: the debug page', async ({ page }) => {

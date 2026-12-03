@@ -123,7 +123,13 @@ export function createFillSession(deps: FillSessionDeps): FillSession {
       const seed = replacing !== null ? (replacing.seed + 1) % replacing.count : shuffle ? prefs.seed + 1 : prefs.seed;
       // Dense salon is not built: the engine throws "not built yet" for it, so a stored 'salon'
       // fills as mosaic. Remove this when the dense-salon generator lands in `fill`.
-      const answers: FillAnswers = prefs.answers.style === 'salon' ? { ...prefs.answers, style: 'mosaic' } : prefs.answers;
+      // 'Mostly smaller' is not offered (its fills read as rows of tiny frames under the frame
+      // cap), so a stored 'smaller' fills as 'medium'. Remove this when 'smaller' is offered again.
+      const answers: FillAnswers = {
+        ...prefs.answers,
+        style: prefs.answers.style === 'salon' ? 'mosaic' : prefs.answers.style,
+        sizePreference: prefs.answers.sizePreference === 'smaller' ? 'medium' : prefs.answers.sizePreference,
+      };
 
       const fail = (message: string, detail?: string): void =>
         ui.getState().setFill({ status: 'failed', revision: doc.getState().revision, scopeKey: key, message, ...(detail === undefined ? {} : { detail }) });
@@ -239,11 +245,13 @@ export function createFillSession(deps: FillSessionDeps): FillSession {
         added: applied.added.length,
         costCents: matches.reduce((sum, m) => sum + (m.entry.priceCents ?? 0), 0),
         unpriced: matches.filter((m) => m.entry.priceCents === null).length,
+        shared: matches.filter((m) => m.entry.sharedListing).length,
         moved: application.moves.length,
         removed: application.removals.length,
         variants: result.variants,
         limitedBy: result.limitedBy,
         budgetCents: answers.budgetCents,
+        frameCap: answers.maxFrames !== null && built.request.options.maxAdditions === answers.maxFrames ? answers.maxFrames : null,
         scopeKey: key,
         addedIds: applied.added,
       };

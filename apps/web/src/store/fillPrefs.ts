@@ -21,6 +21,7 @@ const PREFERENCES: readonly SizePreference[] = ['smaller', 'medium', 'larger'];
 const field = (raw: object, key: string): unknown => Reflect.get(raw, key);
 const isObject = (value: unknown): value is object => typeof value === 'object' && value !== null && !Array.isArray(value);
 const wholeAtLeast0 = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+const wholeAtLeast1 = (value: unknown): value is number => wholeAtLeast0(value) && value >= 1;
 
 /** The answers as stored, or null unless every one is there and is one the setup step can give. */
 function answersOf(raw: unknown): FillAnswers | null {
@@ -28,11 +29,14 @@ function answersOf(raw: unknown): FillAnswers | null {
   const keepLayout = field(raw, 'keepLayout');
   const mixedFinishes = field(raw, 'mixedFinishes');
   const budgetCents = field(raw, 'budgetCents');
+  const aboveFloor = field(raw, 'aboveFloor');
+  const maxFrames = field(raw, 'maxFrames');
   const style = STYLES.find((s) => s === field(raw, 'style'));
   const sizePreference = PREFERENCES.find((p) => p === field(raw, 'sizePreference'));
   if (typeof keepLayout !== 'boolean' || typeof mixedFinishes !== 'boolean' || style === undefined || sizePreference === undefined) return null;
   if (budgetCents !== null && !wholeAtLeast0(budgetCents)) return null;
-  return { keepLayout, sizePreference, style, budgetCents, mixedFinishes };
+  if (typeof aboveFloor !== 'boolean' || (maxFrames !== null && !wholeAtLeast1(maxFrames))) return null;
+  return { keepLayout, sizePreference, style, budgetCents, mixedFinishes, aboveFloor, maxFrames };
 }
 
 /**
@@ -59,9 +63,9 @@ export function readFillPrefs(storage: PrefsStorage | null, wallId: string): Fil
 /** Stores the wall's answers and seed. Storage that refuses is ignored: the fill still works for this visit. */
 export function writeFillPrefs(storage: PrefsStorage | null, wallId: string, prefs: FillPrefs): void {
   if (storage === null) return;
-  const { keepLayout, sizePreference, style, budgetCents, mixedFinishes } = prefs.answers;
+  const { keepLayout, sizePreference, style, budgetCents, mixedFinishes, aboveFloor, maxFrames } = prefs.answers;
   try {
-    storage.setItem(fillPrefsKey(wallId), JSON.stringify({ answers: { keepLayout, sizePreference, style, budgetCents, mixedFinishes }, seed: prefs.seed }));
+    storage.setItem(fillPrefsKey(wallId), JSON.stringify({ answers: { keepLayout, sizePreference, style, budgetCents, mixedFinishes, aboveFloor, maxFrames }, seed: prefs.seed }));
   } catch {
     // Full or blocked.
   }
