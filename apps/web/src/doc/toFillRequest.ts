@@ -21,7 +21,7 @@
  * `checkFillRequest`: space ids are unique, every space and must-use frame has a positive
  * size, and the menu leaves out unpriced sizes under a budget (`buildFillMenu`).
  */
-import { FILL_FLOOR_DEFAULT, type FillFrame, type FillRequest, type FillStyle, type Obstacle, type SizePreference } from '@salon/layout';
+import { FILL_FLOOR_DEFAULT, type FillFrame, type FillLook, type FillRequest, type Obstacle, type SizePreference } from '@salon/layout';
 import { areaOf, itemsInArea } from './areas';
 import { applyFilter, type Catalog, type CatalogEntry, type CatalogFilter, type FinishFamily } from './catalog';
 import { buildFillMenu, chooseFillFamily, FILL_FAMILY_MIN_SIZES, hangsOnWall } from './fillMenu';
@@ -42,7 +42,8 @@ export interface FillAnswers {
   /** Yes: every piece stays where it is and the fill grows around them. */
   readonly keepLayout: boolean;
   readonly sizePreference: SizePreference;
-  readonly style: FillStyle;
+  /** How regular the fill looks: a grid, an organic hang, or between the two. */
+  readonly look: FillLook;
   /** A hard cap on what the additions cost, in whole cents, or null for none. */
   readonly budgetCents: number | null;
   readonly mixedFinishes: boolean;
@@ -55,7 +56,7 @@ export interface FillAnswers {
 export const DEFAULT_FILL_ANSWERS: FillAnswers = {
   keepLayout: true,
   sizePreference: 'larger',
-  style: 'mosaic',
+  look: 'mixed',
   budgetCents: null,
   mixedFinishes: false,
   aboveFloor: false,
@@ -185,7 +186,8 @@ export function buildFillRequest(
     mustUse,
     menu,
     options: {
-      style: answers.style,
+      style: 'mosaic',
+      look: answers.look,
       sizePreference: answers.sizePreference,
       gap: where.gap,
       anchorY: doc.constraints.centerlineHeight,

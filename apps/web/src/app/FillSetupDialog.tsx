@@ -1,4 +1,4 @@
-import { FILL_FLOOR_DEFAULT, type SizePreference } from '@salon/layout';
+import { FILL_FLOOR_DEFAULT, type FillLook, type SizePreference } from '@salon/layout';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -70,6 +70,12 @@ const SIZES: ReadonlyArray<{ value: SizePreference; text: string }> = [
   { value: 'medium', text: 'Mostly medium' },
   { value: 'larger', text: 'Mostly larger' },
 ];
+/** The looks, most regular first, each with the line shown under the track while it is chosen. */
+const LOOKS: ReadonlyArray<{ value: FillLook; text: string; about: string }> = [
+  { value: 'grid', text: 'Grid', about: 'Tidy rows that line up across the wall, with sizes that repeat.' },
+  { value: 'mixed', text: 'Mixed', about: 'Rows of different heights. Sizes change along each row, so columns do not line up.' },
+  { value: 'organic', text: 'Organic', about: 'A salon hang. No rows across the wall: a few large frames with smaller ones gathered around them.' },
+];
 const CAPS: ReadonlyArray<{ value: string; text: string }> = [
   { value: '20', text: '20' },
   { value: '40', text: '40' },
@@ -80,14 +86,13 @@ const CAPS: ReadonlyArray<{ value: string; text: string }> = [
 /** The answers the step starts from: the stored ones, as the step can show them. */
 function startingAnswers(stored: FillAnswers | null): FillAnswers {
   const answers = stored ?? DEFAULT_FILL_ANSWERS;
-  // Dense salon is not offered either: only mosaic is built.
-  return { ...answers, style: 'mosaic', sizePreference: answers.sizePreference === 'smaller' ? 'medium' : answers.sizePreference };
+  return { ...answers, sizePreference: answers.sizePreference === 'smaller' ? 'medium' : answers.sizePreference };
 }
 
 const sameAnswers = (a: FillAnswers, b: FillAnswers): boolean =>
   a.keepLayout === b.keepLayout &&
   a.sizePreference === b.sizePreference &&
-  a.style === b.style &&
+  a.look === b.look &&
   a.budgetCents === b.budgetCents &&
   a.mixedFinishes === b.mixedFinishes &&
   a.aboveFloor === b.aboveFloor &&
@@ -274,6 +279,13 @@ function FillSetupBody({ scope }: { scope: FillScope }) {
 
         <Question id={`${ids}-size`} title="Frame size">
           <OneOf label="Frame size" value={answers.sizePreference} options={SIZES} onChange={(sizePreference) => set({ sizePreference })} />
+        </Question>
+
+        <Question id={`${ids}-look`} title="Look">
+          <OneOf label="Look" value={answers.look} options={LOOKS} onChange={(look) => set({ look })} />
+          <p data-testid="fill-look-about" aria-live="polite" className="text-xs text-muted-foreground">
+            {LOOKS.find((l) => l.value === answers.look)?.about}
+          </p>
         </Question>
 
         <Question id={`${ids}-floor`} title="How far down">

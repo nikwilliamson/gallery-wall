@@ -19,7 +19,7 @@ const blocked: PrefsStorage = {
   },
 };
 
-const prefs: FillPrefs = { answers: { keepLayout: false, sizePreference: 'larger', style: 'salon', budgetCents: 50000, mixedFinishes: true, aboveFloor: false, maxFrames: null }, seed: 7 };
+const prefs: FillPrefs = { answers: { keepLayout: false, sizePreference: 'larger', look: 'organic', budgetCents: 50000, mixedFinishes: true, aboveFloor: false, maxFrames: null }, seed: 7 };
 
 describe('fill prefs', () => {
   it('round-trips per wall, and forgetting the wall removes its key', () => {
@@ -51,7 +51,7 @@ describe('fill prefs', () => {
       '[]',
       JSON.stringify({ answers: prefs.answers }),
       JSON.stringify({ ...prefs, seed: 1.5 }),
-      JSON.stringify({ ...prefs, answers: { ...prefs.answers, style: 'grid' } }),
+      JSON.stringify({ ...prefs, answers: { ...prefs.answers, look: 'salon' } }),
       JSON.stringify({ ...prefs, answers: { ...prefs.answers, sizePreference: 'huge' } }),
       JSON.stringify({ ...prefs, answers: { ...prefs.answers, budgetCents: -5 } }),
       JSON.stringify({ ...prefs, answers: { ...prefs.answers, keepLayout: 'yes' } }),
@@ -65,6 +65,14 @@ describe('fill prefs', () => {
       storage.data.set(fillPrefsKey('w'), text);
       expect(readFillPrefs(storage, 'w'), text).toBeNull();
     }
+  });
+
+  it('reads answers kept before the step asked for a look, with the default look', () => {
+    const storage = memory();
+    const before = Object.fromEntries(Object.entries(prefs.answers).filter(([key]) => key !== 'look'));
+    storage.data.set(fillPrefsKey('w'), JSON.stringify({ answers: { ...before, style: 'mosaic' }, seed: 3 }));
+    expect(readFillPrefs(storage, 'w')).toEqual({ answers: { ...before, look: DEFAULT_FILL_ANSWERS.look }, seed: 3 });
+    expect(DEFAULT_FILL_ANSWERS.look).toBe('mixed');
   });
 
   it('ignores storage that is missing or refuses', () => {
