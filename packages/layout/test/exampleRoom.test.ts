@@ -6,16 +6,20 @@
  * left loose on purpose.
  *
  * Baseline (printed by the "prints the baseline" tests, whole-wall numbers; areas are "between-doors" = doors,
- * "right-of-door" = TV; centre offsets count the TV as part of the group):
+ * "right-of-door" = TV). The centre is measured on the frames alone, by the controller's ruling, which deviates from
+ * Part 1 "Centre" of the plan (it counts the TV); the with-TV numbers are printed as well, and no assertion uses them:
  *
  *   frames                                   12       18       24
  *   mean frames centred below 40"           1.40     4.08     7.19
  *   layouts with none below 40"             0.41     0.03     0
- *   layouts with an accidental bottom run   0.14     0.25     0.16
+ *   layouts with an accidental bottom run   0.14     0.04     0.36
  *   mean frames cut off from their cluster  0.11     0.53     1.33    (max 2 / 3 / 8)
  *   lowest bottom, fixed mix                17"      13"      9"
  *   structure at seed 0                     0.75     0.38     0.43
  *   banded share of the pool   doors / TV   0.04/0.66  0/0.18   0/0.49
+ *   centre of frames within 1" doors / TV   0.25/0.28   0.28/0.24 0.53/0.06
+ *   centre of frames within 3" doors / TV   0.63/0.48   0.67/0.58 0.81/0.32
+ *   (with the TV counted, reported only)
  *   centre within 1"           doors / TV   0.25/0      0.28/0   0.53/0
  *   centre within 3"           doors / TV   0.63/0.03   0.67/0.05 0.81/0.04
  *   distinct layouts (smallest over mixes)  7 / 4     6 / 3    5 / 1   (doors / TV; pool sizes are the same)
@@ -29,7 +33,7 @@
  *
  * One 24-frame random mix (index 3) cannot be arranged by the app at all today (the TV area is blocked), so it is
  * left out of the 24-frame numbers; `UNARRANGEABLE` below may shrink, never grow. No bound was exceeded, so none was
- * raised.
+ * raised. A test asserts that mix still fails, so a mix that starts to arrange must be taken off the list on purpose.
  */
 import { beforeAll, describe, expect, it } from 'vitest';
 import { sx } from '@salon/geometry';
@@ -46,10 +50,12 @@ import {
   exampleItems,
   exampleRuns,
   FRAME_SIZES,
+  randomMix,
   readingOrderOf,
+  repairNeeded,
   type AreaRun,
 } from './exampleRoom';
-import { boxesOf, distinctCount, formatSummary, measureLayout, sameLayout, summarise } from './metrics';
+import { boxesOf, distinctCount, formatSummary, measureLayout, sameLayout, summarise, type MeasureContext } from './metrics';
 
 declare const console: { log(...args: unknown[]): void };
 
@@ -57,7 +63,8 @@ const IN = 16;
 const GAP = 2 * IN;
 const ANCHOR = 58 * IN;
 const box = (x: number, y: number, w: number, h: number) => ({ x: x * IN, y: y * IN, w: w * IN, h: h * IN });
-const ctx = { gap: GAP, anchorY: ANCHOR, focal: null };
+const Q = 2; // the app's quantum: 1/8"
+const ctx: MeasureContext = { gap: GAP, q: Q, anchorY: ANCHOR, focal: null };
 
 describe('example room: the harness is faithful to what the app sends', () => {
   it('has the sizes, mixes and items the plan names', () => {
@@ -83,8 +90,8 @@ describe('example room: the harness is faithful to what the app sends', () => {
     expect(separation(a!.rect, b!.rect)).toBeGreaterThan(EXAMPLE_OPTS.gap);
   });
 
-  it.each([12, 18, 24] as const)('%i frames: the harness pools are the pools distributeAreas builds', { timeout: 300_000 }, (n) => {
-    const items = exampleItems(EXAMPLE_MIXES[n][0]!);
+  /** The harness's pools are the ones distributeAreas picks from, for seeds 0 to 2: same items, same count, same placements. */
+  function expectPoolsEqualDistributeAreas(items: ReturnType<typeof exampleItems>): void {
     const runs = exampleRuns(items);
     for (const seed of [0, 1, 2]) {
       const real = distributeAreas(items, EXAMPLE_OBSTACLES, EXAMPLE_SPECS.map((s) => ({ ...s, seed })), { ...EXAMPLE_OPTS, seed });
@@ -99,6 +106,18 @@ describe('example room: the harness is faithful to what the app sends', () => {
         for (const it of run.items) expect([at.get(it.id)!.x, at.get(it.id)!.y]).toEqual([chosen.get(it.id)!.x, chosen.get(it.id)!.y]);
       }
     }
+  }
+
+  it.each([12, 18, 24] as const)('%i frames: the harness pools are the pools distributeAreas builds', { timeout: 300_000 }, (n) => {
+    expectPoolsEqualDistributeAreas(exampleItems(EXAMPLE_MIXES[n][0]!));
+  });
+
+  it('a mix whose first split leaves an area without a layout is repaired as distributeAreas repairs it', { timeout: 300_000 }, () => {
+    // 24 frames from randomMix(24, 24022): the split's first try fails in one area, a piece moves to the other, and it arranges.
+    // (A salon area fails only when its pool is empty, so a non-empty pool in every area means distributeAreas succeeds too.)
+    const items = exampleItems(randomMix(24, 24022));
+    expect(repairNeeded(items)).toBe(true);
+    expectPoolsEqualDistributeAreas(items);
   });
 });
 
@@ -140,25 +159,83 @@ describe('example room: metric definitions', () => {
     expect(measureLayout([box(2, 68, 10, 10), box(2, 20, 10, 6)], { ...ctx, focal: tv }).cutOff).toBe(0);
   });
 
-  it('accidentalRuns: three or more frames on one bottom line, all different heights, not a through-line', () => {
-    const cluster = box(0, 60, 100, 10); // sets the cluster width to 100"
-    const run = [box(0, 30, 6, 8), box(10, 30, 6, 10), box(20, 30, 6, 12)];
-    expect(measureLayout([...run, cluster], ctx).accidentalRuns).toBe(1);
-    // Two of the frames share a top: not accidental.
-    expect(measureLayout([box(0, 30, 6, 8), box(10, 30, 6, 10), box(20, 30, 6, 10), cluster], ctx).accidentalRuns).toBe(0);
-    // Only two frames.
-    expect(measureLayout([box(0, 30, 6, 8), box(10, 30, 6, 10), cluster], ctx).accidentalRuns).toBe(0);
-    // A run covering 80% of the cluster or more is a through-line.
-    expect(measureLayout([box(0, 30, 6, 8), box(40, 30, 6, 10), box(80, 30, 6, 12), cluster], ctx).accidentalRuns).toBe(0);
-    expect(measureLayout([box(0, 30, 6, 8), box(30, 30, 6, 10), box(60, 30, 6, 12), cluster], ctx).accidentalRuns).toBe(1);
+  describe('accidentalRuns', () => {
+    // A chain: frames side by side on one bottom line, each facing the next within 3 gaps (6"); here 2" apart.
+    const row = (y: number, sizes: ReadonlyArray<readonly [number, number]>, x0 = 0) => {
+      let x = x0;
+      return sizes.map(([w, h]) => {
+        const b = box(x, y, w, h);
+        x += w + 2;
+        return b;
+      });
+    };
+    const cluster = box(0, 60, 100, 10); // sets the layout's width to 100"
+    const count = (frames: ReturnType<typeof box>[], c = ctx) => measureLayout([...frames, cluster], c).accidentalRuns;
+
+    it('counts the owner\'s example: 16x20, 18x24, 20x24 on one bottom line (two share a height)', () => {
+      expect(count(row(30, [[16, 20], [18, 24], [20, 24]]))).toBe(1);
+    });
+
+    it('counts 5x7, 5x7, 11x14 side by side', () => {
+      expect(count(row(30, [[5, 7], [5, 7], [11, 14]]))).toBe(1);
+    });
+
+    it('does not count three frames of one height, or only two frames', () => {
+      expect(count(row(30, [[8, 10], [8, 10], [8, 10]]))).toBe(0);
+      expect(count(row(30, [[8, 10], [8, 12]]))).toBe(0);
+    });
+
+    it('does not count scattered frames that share a bottom line but do not face each other', () => {
+      expect(count([box(0, 30, 6, 8), box(30, 30, 6, 10), box(60, 30, 6, 12)])).toBe(0);
+    });
+
+    it('breaks a line into chains and judges each: two frames, a gap, then three', () => {
+      const frames = [...row(30, [[6, 8], [6, 10]]), ...row(30, [[6, 8], [6, 10], [6, 12]], 40)];
+      expect(count(frames)).toBe(1);
+    });
+
+    it('does not count a row resting on the focal piece\'s keep-out top (piece top 56" + clearance 6" = 62")', () => {
+      const tv = { box: box(0, 28, 40, 28), clearance: 6 * IN };
+      const rest = row(62, [[6, 8], [6, 10], [6, 12]]);
+      expect(count(rest, { ...ctx, focal: tv })).toBe(0);
+      expect(count(rest)).toBe(1); // the same row with nothing under it is an accident
+      expect(count(row(63, [[6, 8], [6, 10], [6, 12]]), { ...ctx, focal: tv })).toBe(1); // 1" above the keep-out: not resting on it
+    });
+
+    it('does not count a symmetric row: 8x10, 12x12, 12x12, 8x10', () => {
+      expect(count(row(30, [[8, 10], [12, 12], [12, 12], [8, 10]]))).toBe(0);
+      expect(count(row(30, [[8, 10], [12, 12], [12, 12], [8, 12]]))).toBe(1); // one frame taller: no longer symmetric
+    });
+
+    it('does not count a chain spanning 0.8 of the layout\'s width or more', () => {
+      // Three 28" frames and two 2" gaps span 88" of 100".
+      expect(count(row(30, [[28, 8], [28, 10], [28, 12]]))).toBe(0);
+      // 76" is under 0.8.
+      expect(count(row(30, [[24, 8], [24, 10], [24, 12]]))).toBe(1);
+    });
+
+    it('puts bottoms one quantum apart on one line and two quanta apart on different lines', () => {
+      const at = (dy: number) => {
+        const [a, b, c] = row(30, [[6, 8], [6, 10], [6, 12]]);
+        return [a!, { ...b!, y: b!.y + dy }, c!];
+      };
+      expect(count(at(Q))).toBe(1);
+      expect(count(at(2 * Q))).toBe(0);
+    });
   });
 
-  it('centreOffset: area-weighted centre of the frames and the focal staying piece, less the anchor', () => {
+  it('centreOffset is the area-weighted centre of the frames alone, less the anchor; the focal piece only moves centreOffsetWithFocal', () => {
     // One 10" square at centre 60": 2" above the anchor.
-    expect(measureLayout([box(0, 55, 10, 10)], ctx).centreOffset).toBe(2 * IN);
-    // A TV of the same area with its centre at 40" pulls the centre down to 50".
+    const one = measureLayout([box(0, 55, 10, 10)], ctx);
+    expect(one.centreOffset).toBe(2 * IN);
+    expect(one.centreOffsetWithFocal).toBe(2 * IN);
+    // Two frames, areas 100 and 300 sq in, at centres 50" and 70": (5000 + 21000) / 400 = 65" -> 7" above.
+    expect(measureLayout([box(0, 45, 10, 10), box(20, 65, 30, 10)], ctx).centreOffset).toBe(7 * IN);
+    // A TV of the same area with its centre at 40" does not change centreOffset; counted, it pulls the centre down to 50".
     const tv = { box: box(20, 35, 10, 10), clearance: GAP };
-    expect(measureLayout([box(0, 55, 10, 10)], { ...ctx, focal: tv }).centreOffset).toBe(-8 * IN);
+    const withTv = measureLayout([box(0, 55, 10, 10)], { ...ctx, focal: tv });
+    expect(withTv.centreOffset).toBe(2 * IN);
+    expect(withTv.centreOffsetWithFocal).toBe(-8 * IN);
   });
 
   it('structure is the engine\'s rows-and-columns measure on the cluster box', () => {
@@ -222,6 +299,11 @@ describe.each([12, 18, 24] as const)('example room, %i frames', (n) => {
   it('arranges every mix the app can arrange today', () => {
     expect(failed.filter((m) => !UNARRANGEABLE[n].includes(m))).toEqual([]);
     expect(runsPerMix.length).toBeGreaterThanOrEqual(1);
+  });
+
+  it('every mix listed as unarrangeable still fails', () => {
+    const arranges = UNARRANGEABLE[n].filter((m) => !failed.includes(m));
+    expect(arranges, `mix ${arranges.join(', ')} now arranges: remove it from UNARRANGEABLE on purpose, so it joins the numbers knowingly`).toEqual([]);
   });
 
   it('every layout of every pool is valid inside its area', { timeout: 300_000 }, () => {

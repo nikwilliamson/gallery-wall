@@ -16,13 +16,18 @@
  *    too, joined to a frame facing it within its clearance + 3 gaps; it has no area of its own, so
  *    it can connect groups but never be the largest. (measure.ts has no such node: a deliberate
  *    change, so a row hung over a TV is one group.)
- *  - accidentalRuns: groups of 3 or more frames on one exact bottom line, with no two of them sharing
- *    a top line or a centre line (so with different heights all round), that cover less than 0.8 of
- *    the layout's width. That is a staircase of leftovers, not a deliberate row. A bottom line shared
- *    by frames that also share tops (a shelf of equal frames and one odd one) is not counted.
+ *  - accidentalRuns: a bottom line that is a leftover rather than a design. Frames whose bottoms are on one
+ *    line (within one quantum) are split into maximal chains, each frame facing the next along x within 3 gaps.
+ *    A chain is an accident when it has 3 or more frames, 2 or more distinct heights and an x-span under 0.8 of
+ *    the layout's width (a through-line is deliberate), except (a) a chain resting on the focal piece's keep-out
+ *    (its bottom line is the piece's top plus its clearance, within a quantum), and (b) a chain whose heights
+ *    read the same left to right and right to left (a symmetric row). Counted per chain.
  *  - structure: `structure` of the frames inside their bounding box.
- *  - centreOffset: the area-weighted centre of the frames' y, with the focal staying piece counted
- *    at its own area, minus the centreline. Signed: above the line is positive.
+ *  - centreOffset: the area-weighted centre y of the frames alone, minus the centreline, signed (above the line
+ *    positive). By the controller's ruling "58 on centre" is measured on the frames, NOT on the frames plus the
+ *    focal staying piece: this deviates from Part 1 "Centre" of the plan, which counts the piece. The number with
+ *    the piece counted at its own area is kept as `centreOffsetWithFocal`, printed but asserted by nothing, so the
+ *    difference stays visible. Independent of the engine's own centre code.
  *
  * The wall is two areas that are arranged independently (the harness ignores neighbour obstacles:
  * see exampleRoom.ts), so wall-level numbers combine the areas: means and counts add, "share of
@@ -46,7 +51,7 @@ const LOW_BOTTOM = 20 * IN;
 const NEAR_GAPS = 3;
 /** A bottom run shorter than this share of the layout's width is not a through-line. */
 const THROUGH_LINE = 0.8;
-/** The focal staying piece counts at this multiple of its own area in the centre (the engine's FOCAL_PIECE_WEIGHT, kept as its own copy). */
+/** In `centreOffsetWithFocal` the focal staying piece counts at this multiple of its own area (the plan's FOCAL_PIECE_WEIGHT, kept as its own copy). */
 const FOCAL_WEIGHT = 1;
 /** Two layouts are the same when every piece is within this of a same-size piece. */
 const SAME_TOLERANCE = IN;
@@ -61,11 +66,16 @@ export interface FrameMetrics {
   readonly cutOff: number;
   readonly accidentalRuns: number;
   readonly structure: number;
+  /** Frames alone, less the centreline. */
   readonly centreOffset: number;
+  /** The frames and the focal staying piece (at its own area), less the centreline. Reported, never asserted. */
+  readonly centreOffsetWithFocal: number;
 }
 
 export interface MeasureContext {
   readonly gap: number;
+  /** The quantum: bottoms within one of each other are on one line. */
+  readonly q: number;
   readonly anchorY: number;
   readonly focal: { readonly box: Box; readonly clearance: number } | null;
 }
@@ -114,27 +124,52 @@ function cutOffOf(frames: readonly Box[], ctx: MeasureContext): number {
   return n - count[main]!;
 }
 
-/** Bottom-line groups that are an accident: 3 or more frames, no two sharing a top or a centre, short of a through-line. */
-function accidentalRunsOf(frames: readonly Box[]): number {
+/** Whether `a` and `b` face each other along x within `near`: overlapping in y, a gap of 0 to `near` between them in x. */
+function nextTo(a: Box, b: Box, near: number): boolean {
+  const gx = Math.max(a.x - right(b), b.x - right(a));
+  const gy = Math.max(a.y - top(b), b.y - top(a));
+  return gy < 0 && gx >= 0 && gx <= near;
+}
+
+/** Bottom-line chains that are an accident (see the header). */
+function accidentalRunsOf(frames: readonly Box[], ctx: MeasureContext): number {
   const bb = boundsOf(frames);
   if (bb === null) return 0;
-  const byBottom = new Map<number, Box[]>();
-  for (const f of frames) byBottom.set(f.y, [...(byBottom.get(f.y) ?? []), f]);
+  // Lines: from the lowest bottom up, a line takes every frame whose bottom is within one quantum above its first.
+  const byBottom = [...frames].sort((a, b) => a.y - b.y || a.x - b.x);
+  const lines: Box[][] = [];
+  for (const f of byBottom) {
+    const line = lines[lines.length - 1];
+    if (line !== undefined && f.y - line[0]!.y <= ctx.q) line.push(f);
+    else lines.push([f]);
+  }
+  const restsOn = ctx.focal === null ? null : top(ctx.focal.box) + ctx.focal.clearance;
   let runs = 0;
-  for (const group of byBottom.values()) {
-    if (group.length < 3) continue;
-    const tops = new Set(group.map((f) => top(f)));
-    const centres = new Set(group.map((f) => 2 * f.y + f.h));
-    if (tops.size < group.length || centres.size < group.length) continue;
-    const span = Math.max(...group.map(right)) - Math.min(...group.map((f) => f.x));
-    if (span < THROUGH_LINE * bb.w) runs++;
+  for (const line of lines) {
+    const row = [...line].sort((a, b) => a.x - b.x);
+    // Maximal chains of frames facing the next within 3 gaps.
+    const chains: Box[][] = [];
+    for (const f of row) {
+      const chain = chains[chains.length - 1];
+      if (chain !== undefined && nextTo(chain[chain.length - 1]!, f, NEAR_GAPS * ctx.gap)) chain.push(f);
+      else chains.push([f]);
+    }
+    for (const chain of chains) {
+      if (chain.length < 3 || new Set(chain.map((f) => f.h)).size < 2) continue;
+      const span = right(chain[chain.length - 1]!) - chain[0]!.x;
+      if (span >= THROUGH_LINE * bb.w) continue;
+      if (restsOn !== null && Math.abs(chain[0]!.y - restsOn) <= ctx.q) continue;
+      const heights = chain.map((f) => f.h);
+      if (heights.every((h, i) => h === heights[heights.length - 1 - i])) continue;
+      runs++;
+    }
   }
   return runs;
 }
 
 export function measureLayout(frames: readonly Box[], ctx: MeasureContext): FrameMetrics {
   if (frames.length === 0) {
-    return { centreBelow40: 0, bottomBelow20: 0, lowest: 0, cutOff: 0, accidentalRuns: 0, structure: 1, centreOffset: 0 };
+    return { centreBelow40: 0, bottomBelow20: 0, lowest: 0, cutOff: 0, accidentalRuns: 0, structure: 1, centreOffset: 0, centreOffsetWithFocal: 0 };
   }
   const lowLine = ctx.anchorY - LOW_BELOW_CENTRELINE;
   let area = 0;
@@ -143,19 +178,21 @@ export function measureLayout(frames: readonly Box[], ctx: MeasureContext): Fram
     area += f.w * f.h;
     moment += f.w * f.h * (f.y + f.h / 2);
   }
+  const centre = moment / area;
+  let withFocal = centre;
   if (ctx.focal !== null) {
     const a = FOCAL_WEIGHT * ctx.focal.box.w * ctx.focal.box.h;
-    area += a;
-    moment += a * (ctx.focal.box.y + ctx.focal.box.h / 2);
+    withFocal = (moment + a * (ctx.focal.box.y + ctx.focal.box.h / 2)) / (area + a);
   }
   return {
     centreBelow40: frames.filter((f) => f.y + f.h / 2 < lowLine).length,
     bottomBelow20: frames.filter((f) => f.y < LOW_BOTTOM).length,
     lowest: Math.min(...frames.map((f) => f.y)),
     cutOff: cutOffOf(frames, ctx),
-    accidentalRuns: accidentalRunsOf(frames),
+    accidentalRuns: accidentalRunsOf(frames, ctx),
     structure: structure(frames, boundsOf(frames)!, STRUCTURE_CUTS),
-    centreOffset: moment / area - ctx.anchorY,
+    centreOffset: centre - ctx.anchorY,
+    centreOffsetWithFocal: withFocal - ctx.anchorY,
   };
 }
 
@@ -214,8 +251,11 @@ export interface CountSummary {
   readonly bandedShare: Record<string, number>;
   /** Share of the area's layouts whose centre is within 1" of the centreline. */
   readonly within1: Record<string, number>;
-  /** Likewise within 3". */
+  /** Likewise within 3". Both are of the frames alone (`centreOffset`). */
   readonly within3: Record<string, number>;
+  /** The same two with the focal staying piece counted (`centreOffsetWithFocal`): reported, never asserted. */
+  readonly within1WithFocal: Record<string, number>;
+  readonly within3WithFocal: Record<string, number>;
   /** Pairwise-distinct layouts in the area's pool: the smallest over the mixes. */
   readonly distinct: Record<string, number>;
   /** Layouts in the area's pool: the smallest over the mixes. */
@@ -235,6 +275,8 @@ interface AreaStats {
   readonly banded: number;
   readonly within1: number;
   readonly within3: number;
+  readonly within1WithFocal: number;
+  readonly within3WithFocal: number;
   readonly distinct: number;
   readonly pool: number;
 }
@@ -245,6 +287,7 @@ const share = (values: readonly number[], test: (v: number) => boolean): number 
 function statsOf(run: AreaRun): AreaStats {
   const ctx: MeasureContext = {
     gap: run.env.gap,
+    q: run.env.q,
     anchorY: run.env.anchorY,
     focal: run.focal === null ? null : { box: run.focal.box, clearance: run.focal.clearance },
   };
@@ -264,13 +307,15 @@ function statsOf(run: AreaRun): AreaStats {
     banded: share(run.pool.layouts.map((l) => (l.banded ? 1 : 0)), (v) => v === 1),
     within1: share(m.map((x) => Math.abs(x.centreOffset)), (v) => v <= WITHIN_1),
     within3: share(m.map((x) => Math.abs(x.centreOffset)), (v) => v <= WITHIN_3),
+    within1WithFocal: share(m.map((x) => Math.abs(x.centreOffsetWithFocal)), (v) => v <= WITHIN_1),
+    within3WithFocal: share(m.map((x) => Math.abs(x.centreOffsetWithFocal)), (v) => v <= WITHIN_3),
     distinct: distinctCount(layouts),
     pool: layouts.length,
   };
 }
 
 /** One mix: the areas combined into wall-level numbers. */
-function wallOf(areas: readonly AreaStats[]): Omit<CountSummary, 'bandedShare' | 'within1' | 'within3' | 'distinct' | 'poolSize'> {
+function wallOf(areas: readonly AreaStats[]): Omit<CountSummary, 'bandedShare' | 'within1' | 'within3' | 'within1WithFocal' | 'within3WithFocal' | 'distinct' | 'poolSize'> {
   const frameArea = areas.reduce((s, a) => s + a.frameArea, 0);
   return {
     meanCentreBelow40: areas.reduce((s, a) => s + a.meanCentreBelow40, 0),
@@ -304,6 +349,8 @@ export function summarise(runsPerMix: readonly AreaRun[][]): CountSummary {
     bandedShare: each((a) => a.banded, mean),
     within1: each((a) => a.within1, mean),
     within3: each((a) => a.within3, mean),
+    within1WithFocal: each((a) => a.within1WithFocal, mean),
+    within3WithFocal: each((a) => a.within3WithFocal, mean),
     distinct: each((a) => a.distinct, (v) => Math.min(...v)),
     poolSize: each((a) => a.pool, (v) => Math.min(...v)),
   };
@@ -324,7 +371,8 @@ export function formatSummary(s: CountSummary): string {
     `  lowest bottom, fixed mix: ${f2(s.lowestBottomFixed / IN)}"`,
     `  structure at seed 0: ${f2(s.structureSeed0)}`,
     `  banded share of the pool: ${perArea(s.bandedShare)}`,
-    `  centre within 1": ${perArea(s.within1)}; within 3": ${perArea(s.within3)}`,
+    `  centre of the frames within 1": ${perArea(s.within1)}; within 3": ${perArea(s.within3)}`,
+    `  centre with the focal piece counted (reported only) within 1": ${perArea(s.within1WithFocal)}; within 3": ${perArea(s.within3WithFocal)}`,
     `  distinct layouts in the pool (smallest over mixes): ${perArea(s.distinct)}; pool size: ${perArea(s.poolSize)}`,
   ].join('\n');
 }

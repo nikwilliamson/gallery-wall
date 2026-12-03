@@ -58,7 +58,7 @@ const FIXED: Readonly<Record<12 | 18 | 24, Mix>> = {
 };
 
 /** A random mix of `n` frames, biased toward small and medium frames as real walls are. */
-function randomMix(n: number, seed: number): Mix {
+export function randomMix(n: number, seed: number): Mix {
   const rng = createRng(seed);
   const mix: Record<string, number> = {};
   const weights = [3, 4, 3, 2, 2, 2, 1.5, 1, 1, 0.6];
@@ -158,6 +158,11 @@ function runsOf(items: readonly LayoutItem[], owner: ReadonlyMap<string, string>
     runs.push({ id: spec.id, env, plan, items: mine, pool, focal });
   }
   return runs;
+}
+
+/** Whether the split `distributeAreas` starts from leaves an area with no layout, so the app repairs by moving a piece. */
+export function repairNeeded(items: readonly LayoutItem[]): boolean {
+  return runsOf(items, firstSplit(items)) === null;
 }
 
 /**
