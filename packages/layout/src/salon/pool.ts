@@ -17,6 +17,8 @@
  *    changes what the first shuffles show, only adds to the end.
  * 4. Walk down the list and keep a layout only if it does not look like one
  *    already kept (70% of its frame area in the same place), until 16 are kept.
+ * 5. After the first layout, a centred one with a frame at knee height moves
+ *    behind the last centred one without (`cleanFirst`).
  *
  * The caller's seed then picks `pool[seed mod size]`: seed 0 is the best
  * layout and each next seed is the next best one that looks different.
@@ -34,6 +36,7 @@ import type { PlacedItem } from './blocks';
 import { boundsOf, grow, right, top, type Box } from './box';
 import { canonicalKey, similarity } from './canonical';
 import { pack, packOnce, type Packed } from './pack';
+import { compositionCentreY } from './centre';
 import type { Env, Plan } from './plan';
 import { scoreLayout, together, type Score } from './score';
 import {
@@ -44,6 +47,7 @@ import {
   FIT_VARIANTS,
   GREEDY_HANDICAP,
   HELD_SLACK,
+  LOW_REACH,
   POOL_KEEP,
   POOL_MIN_DISTINCT,
   POOL_SIZE,
@@ -109,7 +113,7 @@ function packEach(
 /** `items` must not be empty. */
 export function buildPool(env: Env, plan: Plan, items: readonly LayoutItem[]): Pool {
   const all = rankAll(env, plan, items);
-  return { ...all, layouts: distinct(all.layouts, lookTolerance(env)) };
+  return { ...all, layouts: cleanFirst(distinct(all.layouts, lookTolerance(env)), env) };
 }
 
 /** Every distinct layout the call found, best first, before look-alikes are dropped. `items` must not be empty. */
@@ -211,6 +215,40 @@ export function heldTogether(layouts: readonly Ranked[], env: Env, plan: Plan): 
   if (whole.length === 0) return [...layouts];
   if (distinct(whole, lookTolerance(env)).length >= POOL_KEEP) return whole;
   return behind(whole, layouts.filter((l) => !whole.includes(l)));
+}
+
+/** Whether a frame's centre is under the low line (`LOW_REACH` below the anchor height): at knee height. */
+function hasLow(frames: readonly PlacedItem[], env: Env): boolean {
+  return frames.some((f) => f.y + f.h / 2 < env.anchorY - LOW_REACH);
+}
+
+/** Whether the frames' visual centre is within `CENTRE_WARN` of the anchor height (the off-centerline warning's test). */
+function onLine(frames: readonly PlacedItem[], env: Env): boolean {
+  return Math.abs(compositionCentreY(frames, null) - env.anchorY) <= CENTRE_WARN;
+}
+
+/**
+ * Low frames (Task 11, from the Task 8 review): after the first layout, a centred layout with a frame centred under the
+ * low line may not outrank a centred one with none. Each such layout ahead of the last centred clean one moves just
+ * behind it (`RANK_STEP` apart, in their own order); nothing is dropped, so the pool's count and every seed's meaning
+ * stay. The first layout is left where it is: moving it promoted, on the door-at-left wall, a less compact layout (fill
+ * 0.8788 against S1b-8's 0.88). Run after look-alikes are cut, so it changes the order, never which layouts are kept.
+ * `layouts` must be sorted by rank, and comes back sorted.
+ */
+export function cleanFirst(layouts: readonly Ranked[], env: Env): Ranked[] {
+  const clean = (l: Ranked): boolean => onLine(l.frames, env) && !hasLow(l.frames, env);
+  const lowCentred = (l: Ranked): boolean => onLine(l.frames, env) && hasLow(l.frames, env);
+  let last = -1;
+  for (let i = 1; i < layouts.length; i++) if (clean(layouts[i]!)) last = i;
+  if (last < 0) return [...layouts];
+  const anchor = layouts[last]!;
+  let k = 0;
+  const out = layouts.map((l, i) => {
+    if (i === 0 || i >= last || !lowCentred(l)) return l;
+    k++;
+    return { ...l, rank: anchor.rank * (1 - RANK_STEP * k) };
+  });
+  return out.sort((a, b) => b.rank - a.rank);
 }
 
 /** Frames lying under the box: within its width and below its top. */

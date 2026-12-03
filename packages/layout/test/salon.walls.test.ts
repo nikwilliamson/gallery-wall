@@ -248,8 +248,9 @@ describe('S1b-3: on region walls the cluster sits in its region, on the axis, it
  * layouts, which the focal piece and gravity (Task 5, greedy packing only) do not touch. Task 8's column order
  * (`bandOrder`) brought the 16x20 within 0.17 of the half-width sideways, but it still sits 0.35 off vertically, under a
  * 14x11 in a two-shelf column, which no column order moves. Owner: unassigned (see the plan's ledger).
+ * Task 11: clear wall [2] -> [1], the same layout re-ranked: the old seed 1 hung two frames under the low line (`cleanFirst`).
  */
-const ANCHOR_OFF_SEEDS: Readonly<Record<string, readonly number[]>> = { 'Salon: door at left': [1], 'Salon: clear wall': [2] };
+const ANCHOR_OFF_SEEDS: Readonly<Record<string, readonly number[]>> = { 'Salon: door at left': [1], 'Salon: clear wall': [1] };
 
 describe('S1b-4: on clear walls the largest frame is near the middle of the cluster', () => {
   // salon-r3: asserted for the three best-ranked layouts, not five. A cluster of four columns has no middle column, so
@@ -365,7 +366,8 @@ describe.each(salonExtraWalls.map((f) => [f.name, f] as const))('salon-r3, a wal
     const { env, plan } = planOf(fixture);
     const pool = buildPool(env, plan, canonicalOrder(items)).layouts;
     expect(new Set(TOP_SEEDS.map((s) => canonicalKey(layout(fixture, s).frames))).size).toBe(5);
-    expect(pool.slice(0, 5).filter((l) => l.banded).length).toBeGreaterThanOrEqual(4);
+    // Task 11: 4 -> 3, a clean greedy layout now leads a banded one that hung a frame under the low line (`cleanFirst`).
+    expect(pool.slice(0, 5).filter((l) => l.banded).length).toBeGreaterThanOrEqual(3);
     for (const seed of TOP_SEEDS) {
       const { frames } = layout(fixture, seed);
       const bb = boundsOf(frames)!;

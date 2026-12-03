@@ -2,7 +2,10 @@
  * The example-room harness (docs/superpowers/plans/2026-12-02-salon-arrange-quality.md, Task 1): the
  * default room, its two layout areas and the locked TV, Salon, four mixes per frame count (the fixed one and
  * three random ones), every layout of each area's pool measured (metrics.ts). Later tasks tighten the bounds
- * below as the engine improves; these are the numbers on the engine after Task 11 step 2 (beside or around a staying
+ * below as the engine improves; these are the numbers on the engine after Task 11 step 3 (after the first layout, a
+ * centred one with a frame under the low line moves behind the last centred one without, once look-alikes are cut: it
+ * reorders pools, so no number below moves; between the doors at 18 frames the fixed mix's entries 2 and 3 go to 5 and
+ * 6), and so after Task 11 step 2 (beside or around a staying
  * object, a layout with a frame standing apart is dropped while three looks that hold together are left: right of the
  * door 12 mix 0 6 -> 5, mix 3 10 -> 8, 18 mix 0 9 -> 8, 24 mix 1 16 -> 7). Before it, after step 1, the table read as
  * below except: at 12 frames below 40" 0.62, none below 40" 0.71, banded TV 0.63, TV within 1" 0.66, TV within 3" 0.70;
