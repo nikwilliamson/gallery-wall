@@ -1,3 +1,4 @@
+import { ExternalLink } from 'lucide-react';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Button } from '@/components/ui/button';
@@ -8,8 +9,12 @@ import {
   shoppingList,
   shoppingListCsv,
   shoppingListFileName,
+  shoppingLinePrice,
   shoppingListText,
+  shoppingPriceNote,
+  shoppingPriceTotal,
   shoppingTotals,
+  productTitle,
   type ShoppingLine,
 } from '../doc/shopping';
 import { setOwned } from '../store/actions/items';
@@ -123,6 +128,10 @@ function ShoppingListBody() {
 
   const list = shoppingList(doc);
   const empty = shoppingEmptyMessage(list);
+  const priceTotal = shoppingPriceTotal(list);
+  const priceNote = shoppingPriceNote(list);
+  // A wall of generic pieces has no prices to show, so it has no price column either.
+  const showPrices = list.lines.some((line) => line.product !== null);
   const undoable = marked !== null && marked.depth === undoDepth ? marked : null;
 
   const selectOnWall = (line: ShoppingLine): void => {
@@ -158,7 +167,23 @@ function ShoppingListBody() {
     <>
       <DialogHeader>
         <DialogTitle>Shopping list</DialogTitle>
-        <DialogDescription data-testid="shopping-totals">{shoppingTotals(list)}</DialogDescription>
+        <DialogDescription asChild>
+          <div>
+            <span data-testid="shopping-totals" className="block">
+              {shoppingTotals(list)}
+            </span>
+            {priceTotal !== null && (
+              <span data-testid="shopping-price-total" className="block font-medium text-foreground tabular-nums">
+                {priceTotal}
+              </span>
+            )}
+            {priceNote !== null && (
+              <span data-testid="shopping-price-note" className="block text-xs">
+                {priceNote}
+              </span>
+            )}
+          </div>
+        </DialogDescription>
       </DialogHeader>
 
       <div className="-mx-4 flex min-h-0 flex-col gap-2 overflow-y-auto px-4">
@@ -177,6 +202,11 @@ function ShoppingListBody() {
                 <th scope="col" className="py-1.5 pr-3 font-medium">
                   Item
                 </th>
+                {showPrices && (
+                  <th scope="col" className="py-1.5 pr-3 font-medium whitespace-nowrap">
+                    Price
+                  </th>
+                )}
                 <th scope="col" className="w-[22%] py-1.5 pr-3 font-medium">
                   Pieces
                 </th>
@@ -188,16 +218,43 @@ function ShoppingListBody() {
             <tbody>
               {list.lines.map((line) => {
                 const name = `${ITEM_TYPE_NAMES[line.type]}, ${line.size}`;
+                const { product } = line;
+                const price = shoppingLinePrice(line);
                 return (
                   <tr key={line.key} data-testid="shopping-line" data-type={line.type} className="border-b align-top last:border-b-0">
                     <td className="py-2 pr-3 whitespace-nowrap tabular-nums">{line.quantity} ×</td>
                     <th scope="row" className="py-2 pr-3 text-left font-normal">
                       <span className="font-medium">{name}</span>
+                      {product !== null && (
+                        <span data-part="product" className="block text-xs break-words">
+                          {productTitle(product)}
+                        </span>
+                      )}
                       {line.details !== '' && <span className="block text-xs text-muted-foreground">{line.details}</span>}
+                      {product !== null && product.note !== null && (
+                        <span data-part="note" className="mt-0.5 block text-xs text-muted-foreground">
+                          {product.note}
+                        </span>
+                      )}
                     </th>
-                    <td className="py-2 pr-3 text-xs break-words text-muted-foreground">{line.labels.join(', ')}</td>
+                    {showPrices && (
+                      <td data-part="price" className="py-2 pr-3 text-xs whitespace-nowrap tabular-nums">
+                        {price === null ? <span className="text-muted-foreground">{product === null ? '–' : 'No price'}</span> : price}
+                      </td>
+                    )}
+                    <td data-part="pieces" className="py-2 pr-3 text-xs break-words text-muted-foreground">
+                      {line.labels.join(', ')}
+                    </td>
                     <td className="py-1.5">
                       <div className="flex justify-end gap-1.5">
+                        {product !== null && product.url !== null && (
+                          <Button variant="outline" size="sm" asChild>
+                            <a href={product.url} target="_blank" rel="noreferrer" aria-label={`View ${product.product} at ${product.retailer}`}>
+                              View
+                              <ExternalLink aria-hidden />
+                            </a>
+                          </Button>
+                        )}
                         <Button variant="outline" size="sm" aria-label={`Select on wall: ${line.quantity} × ${name}`} onClick={() => selectOnWall(line)}>
                           Select on wall
                         </Button>
