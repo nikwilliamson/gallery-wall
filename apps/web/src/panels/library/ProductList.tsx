@@ -2,7 +2,7 @@ import { Check } from 'lucide-react';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type PointerEvent } from 'react';
 import { finishKey, type CatalogEntry, type CatalogFinish, type CatalogProduct, type FinishFamily } from '../../doc/catalog';
 import { formatDocSize } from '../../doc/display';
-import { oriented, resolveColor, type Orientation } from '../../doc/framing';
+import { oriented, type Orientation } from '../../doc/framing';
 import {
   CHIP_KEYS,
   chipLabel,
@@ -19,11 +19,9 @@ import {
 } from '../../doc/productPicker';
 import type { UnitSystem } from '../../doc/types';
 import { chipGrid, tileHeight, tileOffsets, tileText, windowRange, type ChipCell, type TileText } from '../../doc/windowRange';
-import { artTint } from '../../canvas/items/artTint';
-import { canvasTheme } from '../../canvas/theme';
 import { uiStore, useUiStore } from '../../store/useUiStore';
-import { PieceThumb } from '../../ui/PieceThumb';
 import { ENTRY } from './entryStyle';
+import { FinishDisc, FrameThumb, Price } from './ProductParts';
 import type { ChipProps } from './ProductBrowser';
 import { scrollParent } from './scrollParent';
 
@@ -38,8 +36,6 @@ const TILE_PAD_X_PX = 12;
 /** The picture's box (`size-8`) and the gap after it (`gap-2.5`). */
 const THUMB_BOX_PX = 32;
 const THUMB_GAP_PX = 10;
-/** The picture's longer side. */
-const THUMB_LONG_PX = 30;
 /** Between a one-line name and the price beside it (`gap-2`). */
 const NAME_PRICE_GAP_PX = 8;
 /** A chip's padding (`px-1.5`). */
@@ -195,46 +191,7 @@ function ProductThumb({ product, finish, orientation }: { product: CatalogProduc
   if (first === undefined) return null;
   const { item } = first;
   const size = oriented(item.rect, orientation);
-  const scale = THUMB_LONG_PX / Math.max(size.w, size.h);
-  const art = artTint(product.key, canvasTheme.artTints);
-  return (
-    <PieceThumb
-      w={Math.max(4, Math.round(size.w * scale))}
-      h={Math.max(4, Math.round(size.h * scale))}
-      // No mat: the picture comes right up to the frame.
-      look={{ kind: 'frame', frame: resolveColor(item.frameColor), mat: item.mat === null ? art : resolveColor(item.mat.color), art }}
-    />
-  );
-}
-
-/** A price; on sale, what it was struck through, or a small Sale tag (`productPrices`). */
-function Price({ now, was, sale = false }: { now: string | null; was: string | null; sale?: boolean }) {
-  return (
-    <span data-part="price" className="shrink-0 text-xs text-muted-foreground tabular-nums">
-      {now === null ? (
-        'No price'
-      ) : (
-        <>
-          <span className={was === null && !sale ? undefined : 'text-foreground'}>{now}</span>
-          {was !== null && (
-            <>
-              {' '}
-              <span className="sr-only">was </span>
-              <s>{was}</s>
-            </>
-          )}
-          {sale && (
-            <>
-              {' '}
-              <span data-part="sale" className="rounded-sm border px-1 align-[1px] text-[10px] leading-3 font-medium text-foreground">
-                Sale
-              </span>
-            </>
-          )}
-        </>
-      )}
-    </span>
-  );
+  return <FrameThumb w={size.w} h={size.h} frameColor={item.frameColor} matColor={item.mat?.color ?? null} artKey={product.key} />;
 }
 
 /** The chip a tile is showing the details of: pointed at, in focus, or last pressed on a touch screen. */
@@ -262,8 +219,10 @@ function ProductTile({ layout, top, position, count, orientation, unit, current,
   const isStop = (key: string): boolean => current !== null && current.product === product.key && current.chip === key;
   const shown = active !== null && active.product === product.key ? sizes.find((s) => s.entry.id === active.chip) : undefined;
   const price = shown === undefined ? layout.price : { ...entryPrices(shown.entry), sale: false };
+  // The price is from a listing shared with other finishes: said to assistive technology and in a tooltip only.
+  const shared = shown === undefined ? finish.entries.some((e) => e.sharedListing) : shown.entry.sharedListing;
   const outer = shown === undefined ? null : oriented(shown.entry.item.rect, orientation);
-  const priceEl = <Price now={price.now} was={price.was} sale={price.sale} />;
+  const priceEl = <Price now={price.now} was={price.was} sale={price.sale} shared={shared} />;
   return (
     <div
       role="listitem"
@@ -315,7 +274,8 @@ function ProductTile({ layout, top, position, count, orientation, unit, current,
         <div role="radiogroup" aria-label="Finish" className="mt-1 flex flex-wrap gap-1">
           {product.finishes.map((f, i) => {
             const key = swatchKey(f);
-            const named = finishName(f.finish) || 'unnamed finish';
+            // A finish the list leaves blank is the product as the retailer names it.
+            const named = finishName(f.finish) || product.product;
             const onWallToo = layout.swatchOnWall[i] === true;
             return (
               <button
@@ -334,7 +294,7 @@ function ProductTile({ layout, top, position, count, orientation, unit, current,
                 style={{ scrollMarginTop: scrollMargin, scrollMarginBottom: 8 }}
                 onClick={() => uiStore.getState().chooseFinish(product.key, f.finish)}
               >
-                <span aria-hidden className="block size-4 rounded-full" style={{ background: resolveColor(f.entries[0]?.item.frameColor ?? ''), boxShadow: 'inset 0 0 0 1px var(--thumb-edge)' }} />
+                <FinishDisc color={f.entries[0]?.item.frameColor ?? ''} />
                 {onWallToo && <span aria-hidden data-part="on-wall" className="absolute -top-0.5 -right-0.5 size-2 rounded-full bg-foreground ring-2 ring-background" />}
               </button>
             );

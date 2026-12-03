@@ -4,7 +4,7 @@
  * chip that adds that product by a click, a drag or the keyboard.
  */
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { clearSavedWalls, closeEditWall, fileDownload, openEditWall, openPlanner } from './helpers';
+import { clearSavedWalls, closeEditWall, fileDownload, importJsonFile, openEditWall, openPlanner, showAnySizes } from './helpers';
 
 test.beforeEach(async ({ page }) => {
   await clearSavedWalls(page);
@@ -600,4 +600,94 @@ test('a frame list that fails to load once loads when Retry is pressed', async (
   await library(page).getByRole('button', { name: 'Retry' }).click();
   await expect(tiles(page).first()).toBeVisible();
   expect(failed).toBe(1);
+});
+
+test('a product frame shows its product and a link; Other frames this size swaps it, and one undo puts it back', async ({ page }) => {
+  const errors = await openRealFrames(page);
+  await search(page).fill('abel black');
+  await chip(page, ABEL_8X10).click();
+  await expect(items(page)).toHaveCount(1);
+  const product = inspector(page).getByRole('region', { name: 'Product' });
+  await expect(product.locator('[data-part="product-name"]')).toHaveText('Abel Black Picture Frame');
+  await expect(product.locator('[data-part="product-meta"]')).toHaveText('CB2 · Black');
+  await expect(product.getByText('Sold as 8 × 10')).toBeVisible();
+  await expect(product.locator('[data-part="price"]')).toHaveText(/^\$[\d.,]+/);
+  const link = product.getByRole('link', { name: /View at CB2/ });
+  await expect(link).toHaveAttribute('href', /^https:\/\/www\.cb2\.com\//);
+  await expect(link).toHaveAttribute('target', '_blank');
+  // The position and size are the frame's own, whatever it is swapped for.
+  const place = async (): Promise<string[]> => [await fromLeft(page).inputValue(), await fromFloor(page).inputValue(), await width(page).inputValue(), await height(page).inputValue()];
+  const before = await place();
+
+  await product.getByRole('button', { name: /^Other frames this size/ }).click();
+  const choices = product.getByRole('list', { name: 'Other frames this size' });
+  const current = choices.getByRole('button', { name: /^CB2 · Abel Black Picture Frame/ });
+  await expect(current).toHaveAttribute('aria-current', 'true');
+  await expect(current).toHaveAttribute('aria-disabled', 'true');
+  expect(await choices.getByRole('button').count()).toBeGreaterThan(5);
+  await expect(moulding(page, 0)).toHaveAttribute('fill', '#1f1f1f');
+
+  await choices.getByRole('button', { name: /^CB2 · Abel Brass Picture Frame/ }).click();
+  await expect(product.locator('[data-part="product-meta"]')).toHaveText('CB2 · Brass');
+  await expect(product.locator('[data-part="product-name"]')).toHaveText('Abel Brass Picture Frame');
+  await expect(choices.getByRole('button', { name: /^CB2 · Abel Brass Picture Frame/ })).toHaveAttribute('aria-current', 'true');
+  // The canvas redraws in the new moulding, and nothing else about the frame changes.
+  await expect(moulding(page, 0)).not.toHaveAttribute('fill', '#1f1f1f');
+  expect(await place()).toEqual(before);
+  await expect(items(page)).toHaveCount(1);
+
+  // One undo step.
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(product.locator('[data-part="product-name"]')).toHaveText('Abel Black Picture Frame');
+  await expect(moulding(page, 0)).toHaveAttribute('fill', '#1f1f1f');
+  expect(errors).toEqual([]);
+});
+
+test('a product no longer in the list shows its saved details, and still offers frames of its size', async ({ page }) => {
+  const errors = await openRealFrames(page);
+  await search(page).fill('abel black');
+  await chip(page, ABEL_8X10).click();
+  await expect(items(page)).toHaveCount(1);
+  const exported = await fileDownload(page, 'Export JSON');
+  const wall = JSON.parse(exported.bytes.toString('utf8')) as { items: Record<string, { productRef?: { id: string } }> };
+  for (const item of Object.values(wall.items)) if (item.productRef !== undefined) item.productRef.id = 'gone|gone|gone|8x10';
+  await importJsonFile(page, 'gone.json', JSON.stringify(wall));
+  await items(page).first().click();
+  const product = inspector(page).getByRole('region', { name: 'Product' });
+  await expect(product.getByTestId('product-gone-note')).toHaveText('This product is no longer in the frame list.');
+  await expect(product.locator('[data-part="product-name"]')).toHaveText('Abel Black Picture Frame');
+  await expect(product.getByRole('link', { name: /View at CB2/ })).toBeVisible();
+  await product.getByRole('button', { name: /^Other frames this size/ }).click();
+  const choices = product.getByRole('list', { name: 'Other frames this size' });
+  expect(await choices.getByRole('button').count()).toBeGreaterThan(5);
+  await expect(choices.locator('[aria-current]')).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test('a finish from a shared listing says so; a frame with no product, or several selected, shows no Product section', async ({ page }) => {
+  const errors = await openRealFrames(page);
+  await search(page).fill('pottery barn wood gallery frames');
+  const tile = library(page).locator('[data-testid="product-tile"]').filter({ hasText: 'Wood Gallery Frames' }).first();
+  // The tile's price, for a finish whose listing is shared with other finishes, says so (and the row's own finish does not).
+  await expect(tile.locator('[data-part="price"]').first()).not.toHaveAttribute('title', /.+/);
+  await tile.getByRole('radio', { name: 'dark walnut' }).click();
+  await expect(tile.locator('[data-part="price"]').first()).toHaveAttribute('title', 'From the shared listing');
+  await expect(tile.locator('[data-part="price"]').first()).toContainText('from the shared listing');
+  await tile.locator('[data-product-size]').first().click();
+  const product = inspector(page).getByRole('region', { name: 'Product' });
+  await expect(product.getByTestId('shared-listing-note')).toHaveText("Listed with other finishes. Choose dark walnut on the retailer's page; the price may differ.");
+  await expect(product.getByRole('link', { name: /View at Pottery Barn/ })).toBeVisible();
+  // Natural is the row's own finish: no note.
+  await product.getByRole('button', { name: /^Other frames this size/ }).click();
+  await product.getByRole('button', { name: /^Pottery Barn · Wood Gallery Frames · natural/ }).click();
+  await expect(product.getByTestId('shared-listing-note')).toHaveCount(0);
+
+  // A second, generic frame: no product; both selected: none either.
+  await showAnySizes(page);
+  await library(page).locator('[data-piece^="frame:"]').first().click();
+  await expect(items(page)).toHaveCount(2);
+  await expect(product).toHaveCount(0);
+  await page.keyboard.press('ControlOrMeta+a');
+  await expect(product).toHaveCount(0);
+  expect(errors).toEqual([]);
 });

@@ -6,7 +6,8 @@
  * Lengths are sixteenths of an inch.
  */
 import { matForOpening, openingFor, resolveColor, type Size } from './framing';
-import type { FrameItem, MatSpec, Rect, Sx } from './types';
+import type { CatalogEntry } from './catalog';
+import type { FrameItem, MatSpec, ProductRef, Rect, Sx } from './types';
 
 /** Two stored colours that draw the same: the palette id `black` and the hex `#1f1f1f` are one colour. */
 const sameColor = (a: string, b: string): boolean => a === b || resolveColor(a) === resolveColor(b);
@@ -15,7 +16,7 @@ const sameMat = (a: MatSpec | null, b: MatSpec | null): boolean =>
   a === b || (a !== null && b !== null && sameColor(a.color, b.color) && a.top === b.top && a.side === b.side && a.bottom === b.bottom);
 
 /** Whether two outer sizes are the same size, turned or not. */
-const sameSize = (a: Size, b: Size): boolean => Math.min(a.w, a.h) === Math.min(b.w, b.h) && Math.max(a.w, a.h) === Math.max(b.w, b.h);
+export const sameSize = (a: Size, b: Size): boolean => Math.min(a.w, a.h) === Math.min(b.w, b.h) && Math.max(a.w, a.h) === Math.max(b.w, b.h);
 
 /**
  * Whether a hand edit makes a product frame something else, so it stops naming its product:
@@ -47,4 +48,11 @@ export function turnedMat(made: Size, frameWidth: Sx, mat: MatSpec | null): MatS
   const opening = openingFor(made, frameWidth, mat);
   if (opening === null) return mat;
   return matForOpening({ w: made.h, h: made.w }, frameWidth, { w: opening.h, h: opening.w }, mat.color) ?? mat;
+}
+
+/** What a frame keeps of the catalogue entry it was made from. */
+export function productRefOf(entry: CatalogEntry): ProductRef {
+  const { retailer, product, finish, sizeLabel, url } = entry.row;
+  const ref: ProductRef = { id: entry.id, retailer, product, finish, sizeLabel, priceCents: entry.priceCents, url };
+  return entry.sharedListing ? { ...ref, sharedListing: true } : ref;
 }

@@ -306,11 +306,11 @@ describe('schema version 4', () => {
   const asV3 = (doc: WallDoc): Record<string, unknown> => ({ ...structuredClone(doc), schemaVersion: 3 });
 
   /** The sample wall with its first frame naming a product. */
-  function withProduct(): WallDoc {
+  function withProduct(shared = false): WallDoc {
     const doc = createSampleDoc();
     const frame = Object.values(doc.items).find((item) => item.type === 'frame');
     if (frame === undefined) throw new Error('the sample has no frame');
-    Reflect.set(frame, 'productRef', { ...REF });
+    Reflect.set(frame, 'productRef', shared ? { ...REF, sharedListing: true } : { ...REF });
     return doc;
   }
 
@@ -341,7 +341,7 @@ describe('schema version 4', () => {
   });
 
   it('a version 4 wall round-trips byte for byte, with a product on a frame and without', () => {
-    for (const doc of [createSampleDoc(), withProduct()]) {
+    for (const doc of [createSampleDoc(), withProduct(), withProduct(true)]) {
       const text = exportDoc(doc);
       const result = importDoc(text);
       expect(result).toEqual({ ok: true, doc });
@@ -349,6 +349,8 @@ describe('schema version 4', () => {
     }
     expect(exportDoc(withProduct())).toContain('"productRef"');
     expect(exportDoc(createSampleDoc())).not.toContain('productRef');
+    expect(exportDoc(withProduct(true))).toContain('"sharedListing": true');
+    expect(exportDoc(withProduct())).not.toContain('sharedListing');
   });
 
   it('an unknown key inside productRef is refused, naming the frame', () => {

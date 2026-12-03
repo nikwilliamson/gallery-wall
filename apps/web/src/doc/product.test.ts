@@ -2,11 +2,11 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { inches, rect, sx } from '@salon/geometry';
 import { describe, expect, it } from 'vitest';
-import { buildCatalog, finishFamily, type CatalogEntry } from './catalog';
+import { buildCatalog, entriesOfSize, finishFamily, sizeKey, type CatalogEntry } from './catalog';
 import { createEmptyDoc, createFrame } from './defaults';
 import { parseFrameCatalog } from './frameCatalog';
 import { newItemId } from './ids';
-import { detachesProduct, frameFamily, productFrameItem, productKeyOf, productLink, productRefOf, wallFinishes } from './product';
+import { detachesProduct, frameFamily, productFrameItem, productKeyOf, productLink, productRefOf, sharedListingNote, swapOptions, wallFinishes } from './product';
 import { parseDoc } from './schema';
 import type { FrameItem, Pt, WallDoc } from './types';
 
@@ -33,6 +33,17 @@ describe('productRefOf', () => {
       priceCents: 6300,
       url: 'https://www.cb2.com/abel-black-picture-frame-8x10/s453702',
     });
+  });
+
+  it('marks a shared listing, and only then; the note says which finish to choose on the retailer\'s page', () => {
+    expect('sharedListing' in productRefOf(abel8x10)).toBe(false);
+    expect(sharedListingNote(productRefOf(abel8x10))).toBeNull();
+    const walnut = entry('pottery barn|wood gallery frames|dark-walnut|6x8');
+    const ref = productRefOf(walnut);
+    expect(ref.sharedListing).toBe(true);
+    expect(sharedListingNote(ref)).toBe("Listed with other finishes. Choose dark walnut on the retailer's page; the price may differ.");
+    expect(productFrameItem(doc, walnut, 'portrait', at(0, 0)).productRef?.sharedListing).toBe(true);
+    expect(productRefOf(entry('pottery barn|wood gallery frames|natural|6x8')).sharedListing).toBeUndefined();
   });
 
   it('holds only what a saved wall may: every entry in the catalogue gives a reference the schema accepts', () => {
@@ -216,5 +227,49 @@ describe('wallFinishes', () => {
     expect([...productKeys]).toEqual([abel8x10.productKey]);
     expect([...families].sort()).toEqual(['black', 'dark-wood']);
     expect(wallFinishes(doc)).toEqual({ productKeys: new Set(), families: new Set() });
+  });
+});
+
+describe('swapOptions', () => {
+  const sizeOf = (e: CatalogEntry): CatalogEntry[] => entriesOfSize(catalog.entries, sizeKey(e.item.rect.w, e.item.rect.h));
+  const optionsFor = (e: CatalogEntry): CatalogEntry[] => swapOptions(sizeOf(e), productRefOf(e));
+
+  it('lists every entry of the size once, the current one among them', () => {
+    const options = optionsFor(abel8x10);
+    expect(options).toHaveLength(sizeOf(abel8x10).length);
+    expect(new Set(options.map((e) => e.id)).size).toBe(options.length);
+    expect(options.map((e) => e.id)).toContain(abel8x10.id);
+  });
+
+  it("puts the same product's other finishes first, then its finish family, then the cheapest, unpriced last, then by id", () => {
+    const options = optionsFor(abel8x10);
+    // The Abel Black has one finish: itself leads, then another black frame (the Abel Brass is another product, in another family).
+    expect(options.slice(0, 2).map((e) => e.id)).toEqual([abel8x10.id, 'ikea|knoppäng frame|black|8x10']);
+    const rest = options.filter((e) => e.lineKey !== abel8x10.lineKey);
+    const rank = (e: CatalogEntry): number => (e.family === abel8x10.family ? 0 : 1);
+    for (let i = 1; i < rest.length; i++) {
+      const [a, b] = [rest[i - 1] as CatalogEntry, rest[i] as CatalogEntry];
+      expect(rank(a)).toBeLessThanOrEqual(rank(b));
+      if (rank(a) === rank(b)) {
+        if (a.priceCents === null) expect(b.priceCents).toBeNull();
+        else if (b.priceCents !== null) expect(a.priceCents).toBeLessThanOrEqual(b.priceCents);
+      }
+    }
+  });
+
+  it("a finish of a product with several leads with that product's other finishes, whatever their price", () => {
+    const wood = entry('pottery barn|wood gallery frames|natural|9x11');
+    const options = optionsFor(wood);
+    expect(options.slice(0, 5).map((e) => e.row.finish)).toEqual(['natural', 'black', 'gray', 'white', 'dark-walnut']);
+    expect(options.slice(0, 5).every((e) => e.lineKey === wood.lineKey)).toBe(true);
+  });
+
+  it('works from the saved reference alone: a product no longer listed has no current entry, and its family comes from its saved finish', () => {
+    const gone = { ...productRefOf(abel8x10), id: 'gone|gone|gone|8x10', retailer: 'Gone', product: 'Gone' };
+    const options = swapOptions(sizeOf(abel8x10), gone);
+    expect(options.map((e) => e.id)).not.toContain(gone.id);
+    expect(options).toHaveLength(sizeOf(abel8x10).length);
+    // Black like the saved finish says: black frames come before the others.
+    expect(options[0]?.family).toBe('black');
   });
 });

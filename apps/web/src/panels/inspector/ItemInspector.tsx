@@ -16,6 +16,7 @@ import { FramePlacement, FrameStyle } from './FrameFields';
 import { LockedNote } from './itemFields';
 import { MirrorPlacement, MirrorStyle } from './MirrorFields';
 import { ObjectPlacement, ObjectStyle } from './ObjectFields';
+import { ProductFields } from './ProductFields';
 import { ShelfPlacement, ShelfStyle } from './ShelfFields';
 import { TvPlacement, TvStyle } from './TvFields';
 import { SECTION, SECTION_TITLE } from '../../ui/headings';
@@ -142,6 +143,7 @@ export function ItemInspector({ item }: { item: GalleryItem }) {
           </p>
         )}
       </section>
+      {item.type === 'frame' && item.productRef !== undefined && <ProductFields item={item} product={item.productRef} />}
       <ArrangeSection ids={[item.id]} />
       {item.type === 'frame' && <FrameStyle item={item} {...fields} />}
       {item.type === 'canvas' && <CanvasStyle item={item} {...fields} />}

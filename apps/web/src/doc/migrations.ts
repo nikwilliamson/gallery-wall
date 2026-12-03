@@ -33,8 +33,10 @@ export interface MigrationStep {
  * wall's own `edgeMargin` so a saved wall is arranged exactly as it was before.
  *
  * 3 → 4 adds `productRef` on a frame, optional: no data changes. It names the retailer
- * product the frame came from. A version 3 wall has none, and is valid as version 4 as it
- * stands, so the step only moves the number.
+ * product the frame came from, and inside it `sharedListing` (true, or absent) for a finish whose
+ * price and link are a listing shared with other finishes (version 4 had not shipped when that
+ * was added). A version 3 wall has neither, and is valid as version 4 as it stands, so the
+ * step only moves the number.
  * Any later addition to the doc, optional or not, takes a version of its own.
  */
 export const MIGRATIONS: readonly MigrationStep[] = [

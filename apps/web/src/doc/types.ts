@@ -104,6 +104,8 @@ export interface ProductRef {
   priceCents: number | null;
   /** Always an https:// link. */
   url: string;
+  /** Present only when true: the price and link are those of a listing that offers other finishes first, so the price may differ for this one. */
+  sharedListing?: true;
 }
 
 export interface FrameItem extends ItemBase {

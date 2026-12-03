@@ -152,6 +152,12 @@ export interface CatalogEntry {
   readonly lineKey: string;
   readonly priceCents: number | null;
   readonly regPriceCents: number | null;
+  /**
+   * Whether its price and link are those of a row that lists another finish first (a row
+   * listing `natural, black, gray` has one price and one page): the shopper chooses this
+   * finish on that page, and the price may differ. False for the first-listed finish of a row.
+   */
+  readonly sharedListing: boolean;
   /** Art sizes it holds, short side first, in inches: `8x10`, `4.5x6.5`. */
   readonly artSizes: readonly string[];
 }
@@ -268,7 +274,7 @@ export function buildCatalog(rows: readonly CatalogFrame[]): Catalog {
   /** Product, finish (`finishKey`) and size: a finish another row also lists is the same entry. */
   const taken = new Set<string>();
   const sameEntry = (row: CatalogFrame): string => [tidy(row.retailer), tidy(row.product), finishKey(row.finish), tidy(row.sizeLabel)].join('|');
-  const make = (row: CatalogFrame, item: FrameItem, id: string): CatalogEntry => {
+  const make = (row: CatalogFrame, item: FrameItem, id: string, sharedListing: boolean): CatalogEntry => {
     const artSizes = new Set<string>();
     if (row.art !== null) artSizes.add(artKey(row.art));
     const mat = parseSizePair(row.matText);
@@ -282,6 +288,7 @@ export function buildCatalog(rows: readonly CatalogFrame[]): Catalog {
       lineKey: `${row.retailer}\u0000${row.product}`,
       priceCents: toCents(row.price),
       regPriceCents: toCents(row.regPrice),
+      sharedListing,
       artSizes: [...artSizes],
     };
   };
@@ -305,7 +312,7 @@ export function buildCatalog(rows: readonly CatalogFrame[]): Catalog {
         if (own && twin !== undefined) throw new Error(`Duplicate catalogue id: ${id} (lines ${twin.row.line} and ${row.line})`);
         if (taken.has(sameEntry(row))) return;
         taken.add(sameEntry(row));
-        byId.set(id, make(row, drawing.item, id));
+        byId.set(id, make(row, drawing.item, id, !own));
         order.set(id, index * 64 + f);
       });
     });

@@ -94,6 +94,19 @@ test('axe: the Library with Real frames open and the filters unfolded', async ({
   await audit(page, 'the Library, Real frames with nothing found');
 });
 
+test("axe: the inspector's Product section, its other frames open", async ({ page }) => {
+  await gotoBlankWall(page);
+  await page.getByRole('button', { name: 'Skip setup' }).click();
+  await library(page).getByRole('searchbox', { name: 'Search frames' }).fill('abel black');
+  await library(page).locator('[data-product-size="cb2|abel black picture frame|black|8x10"]').click();
+  const product = page.getByRole('complementary', { name: 'Inspector' }).getByRole('region', { name: 'Product' });
+  await expect(product).toBeVisible();
+  await audit(page, 'the Product section');
+  await product.getByRole('button', { name: /^Other frames this size/ }).click();
+  await expect(product.getByRole('list', { name: 'Other frames this size' })).toBeVisible();
+  await audit(page, 'the Product section with other frames open');
+});
+
 test('axe: a brand-new wall in onboarding, on both of its steps', async ({ page }) => {
   // The wall a first visit really opens: the example room, with its features and its TV.
   await page.goto('./#/');

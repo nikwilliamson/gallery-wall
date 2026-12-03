@@ -196,6 +196,29 @@ describe('a row listing several finishes', () => {
     expect(new Set(catalog.entries.map((e) => e.id)).size).toBe(catalog.entries.length);
   });
 
+  it('marks an entry whose price and link come from a row listing another finish first (items/frameInventory.csv:322, 354-356, 404)', () => {
+    const wood = catalog.entries.filter((e) => e.row.line === 322);
+    expect(wood.map((e) => [e.row.finish, e.sharedListing])).toEqual([
+      ['natural', false],
+      ['black', true],
+      ['gray', true],
+      ['white', true],
+      ['dark-walnut', true],
+    ]);
+    const hagen = catalog.entries.filter((e) => e.row.product === 'Hagen Picture Frames' && e.row.sizeLabel === '5x5');
+    expect(hagen.map((e) => [e.row.finish, e.sharedListing])).toEqual([
+      ['brass', false],
+      ['antique-bronze', true],
+      // Silver has a row of its own (line 404), so its price and link are its own.
+      ['Silver', false],
+    ]);
+    expect(catalog.entries.filter((e) => e.row.line === 355).map((e) => [e.row.finish, e.sharedListing])).toEqual([
+      ['brass', false],
+      ['antique-bronze', true],
+    ]);
+    expect(catalog.entries.filter((e) => e.sharedListing)).toHaveLength(144);
+  });
+
   it('a finish a row of its own lists first keeps that row: its price and link, not another row\'s', () => {
     // Pottery Barn's Hagen frames are listed from the brass page (lines 354-356) and from the silver page (404-406).
     const hagen = catalog.entries.filter((e) => e.row.product === 'Hagen Picture Frames' && e.row.sizeLabel === '5x5');

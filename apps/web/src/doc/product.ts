@@ -9,15 +9,20 @@ import { rowFamily, type CatalogEntry, type FinishFamily } from './catalog';
 import { FRAME_COLORS, oriented, resolveColor, sizePresetFor, type Orientation } from './framing';
 import { newItemId } from './ids';
 import { nextItemLabel } from './items';
-import { turnedMat } from './productEdit';
+import { productRefOf, turnedMat } from './productEdit';
+import { finishName } from './productPicker';
 import type { FrameItem, ProductRef, Pt, WallDoc } from './types';
 
-export { detachesProduct } from './productEdit';
+export { detachesProduct, productRefOf } from './productEdit';
 
-/** What a frame keeps of the catalogue entry it was made from. */
-export function productRefOf(entry: CatalogEntry): ProductRef {
-  const { retailer, product, finish, sizeLabel, url } = entry.row;
-  return { id: entry.id, retailer, product, finish, sizeLabel, priceCents: entry.priceCents, url };
+/**
+ * What to tell a shopper whose frame is a finish of a shared listing (one page, one price,
+ * several finishes): which finish to choose there, and that the price may differ. Null for
+ * a product with its own listing.
+ */
+export function sharedListingNote(ref: ProductRef): string | null {
+  if (ref.sharedListing !== true) return null;
+  return `Listed with other finishes. Choose ${finishName(ref.finish)} on the retailer's page; the price may differ.`;
 }
 
 /** The key the catalogue groups a product by: one retailer's frame in one finish (`CatalogEntry.productKey`). */
@@ -90,4 +95,31 @@ export function wallFinishes(doc: WallDoc): { readonly productKeys: ReadonlySet<
     if (family !== null) families.add(family);
   }
   return { productKeys, families };
+}
+
+const compare = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+
+/**
+ * The entries a frame of this product can be swapped for: `sameSize` (the entries of its outer
+ * size, see `entriesOfSize`) in the order a shopper wants them. The product's own other
+ * finishes first, in the order the list gives them; then those in the same finish family;
+ * then the cheapest first, unpriced last; then by id. The product itself is among them, in
+ * its place (the caller marks it). Works from what the frame saved, so a product that has left
+ * the list still gets its choices.
+ */
+export function swapOptions(sameSize: readonly CatalogEntry[], current: ProductRef): CatalogEntry[] {
+  const line = `${current.retailer}\u0000${current.product}`;
+  const family = rowFamily(current);
+  const rank = (e: CatalogEntry): number => (e.lineKey === line ? 0 : e.family === family ? 1 : 2);
+  const order = new Map(sameSize.map((e, i) => [e.id, i]));
+  return [...sameSize].sort((a, b) => {
+    if (rank(a) !== rank(b)) return rank(a) - rank(b);
+    if (rank(a) === 0) return (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0);
+    if (a.priceCents !== b.priceCents) {
+      if (a.priceCents === null) return 1;
+      if (b.priceCents === null) return -1;
+      return a.priceCents - b.priceCents;
+    }
+    return compare(a.id, b.id);
+  });
 }

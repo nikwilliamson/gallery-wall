@@ -620,6 +620,12 @@ describe('productRef', () => {
     expect(errorsFor({ ...ref, priceCents: 10_000_000 })).toEqual([]);
   });
 
+  it('may say it is a shared listing, which is true or absent', () => {
+    expect(errorsFor({ ...ref, sharedListing: true })).toEqual([]);
+    expect(errorsFor({ ...ref, sharedListing: false })).not.toEqual([]);
+    expect(errorsFor({ ...ref, sharedListing: 'yes' })).not.toEqual([]);
+  });
+
   it('holds every field to its limit', () => {
     expect(errorsFor({ ...ref, id: '' })).not.toEqual([]);
     expect(errorsFor({ ...ref, id: 'x'.repeat(1000) })).toEqual([]);

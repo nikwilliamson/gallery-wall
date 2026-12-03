@@ -241,6 +241,8 @@ const productRefSchema = z.strictObject({
     .string({ error: 'expected a link' })
     .max(2000, { error: 'must be at most 2000 characters' })
     .regex(/^https:\/\//, { error: 'expected an https:// link' }),
+  // Additive and optional: present only when true.
+  sharedListing: z.literal(true, { error: 'expected true, or leave it out' }).optional(),
 });
 
 const unitFraction = z.number().min(0).max(1);
