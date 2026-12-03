@@ -85,18 +85,21 @@ describe('heldTogether (beside or around a staying object)', () => {
 });
 
 describe('cleanFirst (low frames)', () => {
-  it('after the first layout, a centred one with a frame at knee height moves behind the last centred one without', () => {
+  it('after the first layout, a centred one with a frame at knee height moves behind the last centred one without that no rule moved', () => {
     const env = envOf([], undefined, { anchorY: 912 }); // the low line at 912 - 288 = 624
     const at = (key: string, centres: readonly number[], rank: number): Ranked =>
-      ({ frames: centres.map((cy, i) => ({ item: item(`${key}${i}`, 160, 160), x: 200 * i, y: cy - 80, w: 160, h: 160 })), score: {} as Ranked['score'], key, banded: false, rank }) as Ranked;
+      ({ frames: centres.map((cy, i) => ({ item: item(`${key}${i}`, 160, 160), x: 200 * i, y: cy - 80, w: 160, h: 160 })), score: { total: rank } as Ranked['score'], key, banded: true, rank }) as Ranked;
     // Centred on 912 either way; a pair 400 above and below hangs one frame at 512, under the low line.
     const low0 = at('low0', [1312, 512], 0.9);
     const low1 = at('low1', [1312, 512], 0.8);
     const high = at('high', [1312, 1312], 0.75); // off the line: neither clean nor moved
     const clean1 = at('clean1', [912], 0.7);
     const clean2 = at('clean2', [952, 872], 0.6);
-    const out = cleanFirst([low0, low1, high, clean1, clean2], env);
-    expect(out.map((l) => l.key)).toEqual(['low0', 'high', 'clean1', 'clean2', 'low1']);
+    // Clean too, but not anchors: one a pool rule already moved (its rank under its score), and an extension layout.
+    const moved = { ...at('moved', [912, 912], 0.55), score: { total: 0.9 } as Ranked['score'] };
+    const tail = { ...at('tail', [912], 0.5), extension: true };
+    const out = cleanFirst([low0, low1, high, clean1, clean2, moved, tail], env);
+    expect(out.map((l) => l.key)).toEqual(['low0', 'high', 'clean1', 'clean2', 'low1', 'moved', 'tail']);
     expect(out.map((l) => l.rank)).toEqual([...out.map((l) => l.rank)].sort((a, b) => b - a));
   });
 });

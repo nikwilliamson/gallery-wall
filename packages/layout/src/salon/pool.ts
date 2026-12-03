@@ -65,6 +65,8 @@ export interface Ranked {
   readonly key: string;
   /** Made by the banded generator (banded.ts) rather than the greedy packer. */
   readonly banded: boolean;
+  /** Made by a thin pool's extension (`extensionCount`), not by the first batch of variants. */
+  readonly extension?: boolean;
   /**
    * What the pool is sorted by: the score's total, times `GREEDY_HANDICAP` for a greedy layout; lowered to just under
    * another layout's when a pool rule moves it behind that one (`centredFirst`, the extension in `rankAll`).
@@ -122,6 +124,7 @@ export function buildPool(env: Env, plan: Plan, items: readonly LayoutItem[]): P
 export function rankAll(env: Env, plan: Plan, items: readonly LayoutItem[]): Pool {
   const layouts: Ranked[] = [];
   let banded = true;
+  let extension = false;
   const seen = new Set<string>();
   let unplaced: readonly LayoutItem[] = items;
   const collect = (packed: Packed): boolean => {
@@ -133,7 +136,8 @@ export function rankAll(env: Env, plan: Plan, items: readonly LayoutItem[]): Poo
     if (!seen.has(key)) {
       seen.add(key);
       const score = scoreLayout(packed.frames, env, plan);
-      layouts.push({ frames: packed.frames, score, key, banded, rank: score.total * (banded ? 1 : GREEDY_HANDICAP) });
+      const rank = score.total * (banded ? 1 : GREEDY_HANDICAP);
+      layouts.push(extension ? { frames: packed.frames, score, key, banded, rank, extension } : { frames: packed.frames, score, key, banded, rank });
     }
     return false;
   };
@@ -154,6 +158,7 @@ export function rankAll(env: Env, plan: Plan, items: readonly LayoutItem[]): Poo
   const more = extensionCount(items.length);
   if (more > 0 && distinct(ranked, lookTolerance(env)).length < POOL_MIN_DISTINCT) {
     // A thin pool: pack the next variants of the same fixed sequence. Their layouts rank behind the first ones (but see `rankRules`).
+    extension = true;
     packEach(env, plan, makeVariants(env, plan, items, k + more).slice(k), budget, collect);
     ranked = rankRules(layouts, made, env, plan);
   }
@@ -235,8 +240,8 @@ function onLine(frames: readonly PlacedItem[], env: Env): boolean {
 
 /**
  * Low frames (Task 11, from the Task 8 review): after the first layout, a centred layout with a frame centred under the
- * low line may not outrank a centred one with none. Each such layout ahead of the last centred clean one moves just
- * behind it (`RANK_STEP` apart, in their own order); nothing is dropped, so the pool's count and every seed's meaning
+ * low line may not outrank a centred one with none. Each such layout ahead of the last centred clean one that no pool
+ * rule moved and the extension did not make moves just behind it (`RANK_STEP` apart, in their own order); nothing is dropped, so the pool's count and every seed's meaning
  * stay. The first layout is left where it is: moving it promoted, on the door-at-left wall, a less compact layout (fill
  * 0.8788 against S1b-8's 0.88). Run after look-alikes are cut, so it changes the order, never which layouts are kept.
  * `layouts` must be sorted by rank, and comes back sorted.
@@ -244,8 +249,10 @@ function onLine(frames: readonly PlacedItem[], env: Env): boolean {
 export function cleanFirst(layouts: readonly Ranked[], env: Env): Ranked[] {
   const clean = (l: Ranked): boolean => onLine(l.frames, env) && !hasLow(l.frames, env);
   const lowCentred = (l: Ranked): boolean => onLine(l.frames, env) && hasLow(l.frames, env);
+  // An anchor is a first-batch layout no pool rule moved, so this cannot undo `centredFirst` or promote the extension.
+  const unmoved = (l: Ranked): boolean => l.extension !== true && l.rank === l.score.total * (l.banded ? 1 : GREEDY_HANDICAP);
   let last = -1;
-  for (let i = 1; i < layouts.length; i++) if (clean(layouts[i]!)) last = i;
+  for (let i = 1; i < layouts.length; i++) if (clean(layouts[i]!) && unmoved(layouts[i]!)) last = i;
   if (last < 0) return [...layouts];
   const anchor = layouts[last]!;
   let k = 0;
