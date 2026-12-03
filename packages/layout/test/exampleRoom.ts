@@ -41,6 +41,7 @@ import { makeUnits, splitUnits } from '../src/areas/split';
 import { keepOuts, roomOf } from '../src/areas/room';
 import { clamp } from '../src/salon/box';
 import { choosePlan, isShortCenter, makeEnv, type Env, type Fixture, type Plan } from '../src/salon/plan';
+import { canonicalOrder } from '../src/salon/layout';
 import { buildPool, type Pool } from '../src/salon/pool';
 
 const IN = 16;
@@ -150,11 +151,13 @@ function runsOf(items: readonly LayoutItem[], owner: ReadonlyMap<string, string>
     const mine = items.filter((it) => owner.get(it.id) === spec.id);
     if (mine.length === 0) continue;
     const env = makeEnv(EXAMPLE_OBSTACLES, spec.rect, areaOptions(spec, EXAMPLE_OPTS));
-    const plan = choosePlan(env, mine);
-    const pool = buildPool(env, plan, mine);
+    // As `layoutSalon` runs them: in canonical order, so the pool is the same whatever order the app hands the pieces over in.
+    const ordered = canonicalOrder(mine);
+    const plan = choosePlan(env, ordered);
+    const pool = buildPool(env, plan, ordered);
     if (pool.layouts.length === 0) return null;
     const c = plan.center;
-    const focal = c !== null && (c.piece === true || isShortCenter(env, c, mine)) ? c : null;
+    const focal = c !== null && (c.piece === true || isShortCenter(env, c, ordered)) ? c : null;
     runs.push({ id: spec.id, env, plan, items: mine, pool, focal });
   }
   return runs;

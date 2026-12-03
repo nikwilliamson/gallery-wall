@@ -1105,7 +1105,9 @@ describe('layout session with areas', () => {
     expect(shuffled.areas[aid('big')]?.layoutSeed).toBe(1 % count);
     expect(corners(shuffled)).not.toEqual(corners(arranged));
     expect(shuffled.zone).toEqual(wallZone);
-    expect(labels(store)).toEqual(['Arrange 6 pieces in Big area: Salon', 'Arrange 6 pieces in Big area: Salon', 'Arrange 6 pieces in Big area: Salon']);
+    // One undo step for the first run and one for Shuffle. The plain re-run left none: the pool no longer depends on the
+    // order the app hands the pieces over in, so the same seed gives the same layout and nothing changed.
+    expect(labels(store)).toEqual(['Arrange 6 pieces in Big area: Salon', 'Arrange 6 pieces in Big area: Salon']);
     expect(selectCollisions(shuffled)).toEqual([]);
   });
 

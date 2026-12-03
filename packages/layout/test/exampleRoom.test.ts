@@ -2,27 +2,28 @@
  * The example-room harness (docs/superpowers/plans/2026-12-02-salon-arrange-quality.md, Task 1): the
  * default room, its two layout areas and the locked TV, Salon, four mixes per frame count (the fixed one and
  * three random ones), every layout of each area's pool measured (metrics.ts). Later tasks tighten the bounds
- * below as the engine improves; these are the numbers on the engine as it was at 35bcfb1, with the bounds
- * left loose on purpose.
+ * below as the engine improves; these are the numbers on the engine after Task 2 (Salon's pool no longer depends on the order the pieces
+ * arrive in; before it the table read, 12/18/24: below 40" 1.40/4.08/7.19, accidental 0.14/0.04/0.36, cut off
+ * 0.11/0.53/1.33, structure 0.75/0.38/0.43, lowest 17/13/9"), with the bounds left loose on purpose.
  *
  * Baseline (printed by the "prints the baseline" tests, whole-wall numbers; areas are "between-doors" = doors,
  * "right-of-door" = TV). The centre is measured on the frames alone, by the controller's ruling, which deviates from
  * Part 1 "Centre" of the plan (it counts the TV); the with-TV numbers are printed as well, and no assertion uses them:
  *
  *   frames                                   12       18       24
- *   mean frames centred below 40"           1.40     4.08     7.19
- *   layouts with none below 40"             0.41     0.03     0
- *   layouts with an accidental bottom run   0.14     0.04     0.36
- *   mean frames cut off from their cluster  0.11     0.53     1.33    (max 2 / 3 / 8)
- *   lowest bottom, fixed mix                17"      13"      9"
- *   structure at seed 0                     0.75     0.38     0.43
- *   banded share of the pool   doors / TV   0.04/0.66  0/0.18   0/0.49
- *   centre of frames within 1" doors / TV   0.25/0.28   0.28/0.24 0.53/0.06
- *   centre of frames within 3" doors / TV   0.63/0.48   0.67/0.58 0.81/0.32
+ *   mean frames centred below 40"           1.38     4.13     7.42
+ *   layouts with none below 40"             0.38     0.03     0
+ *   layouts with an accidental bottom run   0.14     0.11     0.34
+ *   mean frames cut off from their cluster  0.13     0.45     1.13    (max 2 / 3 / 8)
+ *   lowest bottom, fixed mix                17"      13"      10.75"
+ *   structure at seed 0                     0.75     0.38     0.60
+ *   banded share of the pool   doors / TV   0.06/0.66  0/0.13   0/0.38
+ *   centre of frames within 1" doors / TV   0.22/0.28   0.33/0.22 0.52/0.06
+ *   centre of frames within 3" doors / TV   0.58/0.48   0.66/0.63 0.77/0.21
  *   (with the TV counted, reported only)
- *   centre within 1"           doors / TV   0.25/0      0.28/0   0.53/0
- *   centre within 3"           doors / TV   0.63/0.03   0.67/0.05 0.81/0.04
- *   distinct layouts (smallest over mixes)  7 / 4     6 / 3    5 / 1   (doors / TV; pool sizes are the same)
+ *   centre within 1"           doors / TV   0.22/0      0.33/0   0.52/0
+ *   centre within 3"           doors / TV   0.58/0.03   0.66/0.06 0.77/0.06
+ *   distinct layouts (smallest over mixes)  7 / 4     8 / 4    5 / 1   (doors / TV; pool sizes are the same)
  *
  * Need against clear wall at or above 34" (centreline - 24"), square inches, "need" being the frames with
  * half a gap around each. Clear wall is 3,367 (doors) and 3,409 (TV), 6,776 together.
@@ -37,8 +38,8 @@
  */
 import { beforeAll, describe, expect, it } from 'vitest';
 import { sx } from '@salon/geometry';
-import { distributeAreas, validatePlacements, type Placement } from '../src';
-import { separation } from '../src/salon/box';
+import { distribute, distributeAreas, validatePlacements, type LayoutItem, type Placement } from '../src';
+import { separation, type Box } from '../src/salon/box';
 import { haloArea } from '../src/salon/targets';
 import { coveredArea, keepOuts } from '../src/areas/room';
 import {
@@ -113,11 +114,41 @@ describe('example room: the harness is faithful to what the app sends', () => {
   });
 
   it('a mix whose first split leaves an area without a layout is repaired as distributeAreas repairs it', { timeout: 300_000 }, () => {
-    // 24 frames from randomMix(24, 24022): the split's first try fails in one area, a piece moves to the other, and it arranges.
+    // 24 frames from randomMix(24, 24101): the split's first try fails in one area, a piece moves to the other, and it arranges.
     // (A salon area fails only when its pool is empty, so a non-empty pool in every area means distributeAreas succeeds too.)
-    const items = exampleItems(randomMix(24, 24022));
+    const items = exampleItems(randomMix(24, 24101));
     expect(repairNeeded(items)).toBe(true);
     expectPoolsEqualDistributeAreas(items);
+  });
+});
+
+describe('example room: Shuffle', () => {
+  it('walks one pool when the app re-orders the pieces between runs', { timeout: 300_000 }, () => {
+    // Each area as a single zone, as the app runs it after the first arrange: before every Shuffle the pieces are
+    // handed over in reading order of where they hang now.
+    for (const mix of EXAMPLE_MIXES[12]) {
+      for (const { id, items } of exampleRuns(exampleItems(mix))) {
+        const spec = EXAMPLE_SPECS.find((s) => s.id === id)!;
+        const run = (order: LayoutItem[], seed: number) => {
+          const r = distribute(order, EXAMPLE_OBSTACLES, spec.rect, { ...EXAMPLE_OPTS, anchorY: spec.anchorY, seed });
+          if (!r.ok) throw new Error('expected a success');
+          return r;
+        };
+        let order = items;
+        const first = run(order, 0);
+        const count = first.variants!.count;
+        const layouts: Box[][] = [];
+        for (let s = 0; s < count; s++) {
+          const r = s === 0 ? first : run(order, s);
+          expect(r.variants!.count, `${id} seed ${s}`).toBe(count);
+          const at = new Map(r.placements.map((p) => [p.id, p]));
+          layouts.push(items.map((it) => ({ x: at.get(it.id)!.x, y: at.get(it.id)!.y, w: it.w, h: it.h })));
+          order = readingOrderOf(order, r.placements);
+        }
+        expect(distinctCount(layouts), id).toBe(count);
+        for (let i = 1; i < layouts.length; i++) expect(sameLayout(layouts[i - 1]!, layouts[i]!), `${id} ${i}`).toBe(false);
+      }
+    }
   });
 });
 

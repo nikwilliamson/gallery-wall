@@ -35,10 +35,14 @@
  * A success always satisfies `validatePlacements`: every position any step
  * accepts has passed the same separation tests the validator uses.
  *
+ * The pool is a function of the set of pieces, not of the order they arrive in: `layoutSalon` first puts
+ * them in `canonicalOrder`. The app re-orders the pieces (reading order of where they hang) between runs,
+ * so without this each Shuffle would build a different pool and the seed would not walk one.
+ *
  * `pairKey`, `gapX`, `gapY` and `rowAlign` are not used by Salon.
  */
 import { sx } from '@salon/geometry';
-import type { LayoutFn, Placement } from '../types';
+import type { LayoutFn, LayoutItem, Placement } from '../types';
 import { explainFailure } from './fit';
 import { choosePlan, makeEnv } from './plan';
 import { buildPool } from './pool';
@@ -51,13 +55,23 @@ export function variantIndex(seed: number, count: number): number {
   return n < 0 ? n + count : n + 0;
 }
 
+/** The pieces largest first (area, then width, then height), ties by id: the same set always in the same order. */
+export function canonicalOrder(items: readonly LayoutItem[]): LayoutItem[] {
+  return [...items].sort((a, b) => b.w * b.h - a.w * a.h || b.w - a.w || b.h - a.h || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+}
+
 export const layoutSalon: LayoutFn = (items, obstacles, zone, opts) => {
   if (items.length === 0) return { ok: true, placements: [], warnings: [], variants: { index: 0, count: 1 } };
+  const ordered = canonicalOrder(items);
   const env = makeEnv(obstacles, zone, opts);
-  const plan = choosePlan(env, items);
-  const pool = buildPool(env, plan, items);
+  const plan = choosePlan(env, ordered);
+  const pool = buildPool(env, plan, ordered);
   const count = pool.layouts.length;
-  if (count === 0) return explainFailure(items, obstacles, zone, opts, env, pool.unplaced, pool.exhausted);
+  if (count === 0) {
+    // The failure lists the pieces in the order the caller gave them, as it always has.
+    const stuck = new Set(pool.unplaced);
+    return explainFailure(items, obstacles, zone, opts, env, items.filter((it) => stuck.has(it)), pool.exhausted);
+  }
 
   const index = variantIndex(opts.seed, count);
   const at = new Map(pool.layouts[index]!.frames.map((f) => [f.item, f]));

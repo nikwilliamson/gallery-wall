@@ -4,6 +4,7 @@ import type { LayoutFixture, LayoutItem, LayoutOptions, Obstacle, Placement } fr
 import { pieceOf, type Piece } from '../src/salon/blocks';
 import { createBoard, place, type Board } from '../src/salon/board';
 import { separation, type Box } from '../src/salon/box';
+import { canonicalOrder } from '../src/salon/layout';
 import { choosePlan, makeEnv, type Env, type Plan } from '../src/salon/plan';
 import type { Variant } from '../src/salon/variants';
 
@@ -46,7 +47,7 @@ export function envOf(
 
 export function planOf(fixture: LayoutFixture): { env: Env; plan: Plan } {
   const env = makeEnv(fixture.obstacles, fixture.zone, salonOpts());
-  return { env, plan: choosePlan(env, fixture.items) };
+  return { env, plan: choosePlan(env, canonicalOrder(fixture.items)) };
 }
 
 /** A variant with one target box and nothing fancy. */
