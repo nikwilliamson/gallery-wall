@@ -1,7 +1,7 @@
 import { errorMessage } from './handleRequest';
-import type { AreasJob, AreasResponse, LayoutJob, LayoutOutcome, LayoutRequest, LayoutResponse, WorkerResponse, ZoneJob } from './protocol';
+import type { AnyJob, AnyOutcome, AnyRequest, AnyResponse, AreasJob, AreasResponse, FillJob, FillOutcome, LayoutJob, LayoutOutcome, LayoutResponse, WorkerResponse, ZoneJob } from './protocol';
 
-type Post = (request: LayoutRequest) => void;
+type Post = (request: AnyRequest) => void;
 
 /**
  * Job bookkeeping for the layout worker, with no Worker in sight so it can be unit tested.
@@ -12,11 +12,13 @@ type Post = (request: LayoutRequest) => void;
  *
  * Superseding settles the old promise immediately, without waiting for the worker, and the old
  * job's response is dropped when it eventually arrives. Kept jobs (`runKept`) are never superseded.
+ * Arrange and fill jobs share the one latest-wins slot: a fill supersedes an arrange in flight,
+ * and an arrange a fill.
  */
 export class JobTracker {
   private nextId = 1;
   private latestId: number | null = null;
-  private readonly pending = new Map<number, (outcome: LayoutOutcome) => void>();
+  private readonly pending = new Map<number, (outcome: AnyOutcome) => void>();
 
   constructor(private readonly post: Post) {}
 
@@ -25,7 +27,9 @@ export class JobTracker {
   }
 
   /** Latest-wins: starting a new one supersedes the previous one if it is still pending. */
-  runLatest(job: LayoutJob): Promise<LayoutOutcome> {
+  runLatest(job: FillJob): Promise<FillOutcome>;
+  runLatest(job: LayoutJob): Promise<LayoutOutcome>;
+  runLatest(job: AnyJob): Promise<AnyOutcome> {
     const previous = this.latestId;
     if (previous !== null) this.settle(previous, { jobId: previous, superseded: true });
     const jobId = this.nextId++;
@@ -43,7 +47,7 @@ export class JobTracker {
   }
 
   /** Routes a worker response to its promise. Returns false when the job is unknown or superseded. */
-  handleResponse(response: WorkerResponse): boolean {
+  handleResponse(response: AnyResponse): boolean {
     return this.settle(response.jobId, response);
   }
 
@@ -52,7 +56,7 @@ export class JobTracker {
     for (const jobId of [...this.pending.keys()]) this.settle(jobId, { jobId, ok: false, error });
   }
 
-  private start(jobId: number, job: LayoutJob): Promise<LayoutOutcome> {
+  private start(jobId: number, job: AnyJob): Promise<AnyOutcome> {
     return new Promise((resolve) => {
       this.pending.set(jobId, resolve);
       try {
@@ -63,7 +67,7 @@ export class JobTracker {
     });
   }
 
-  private settle(jobId: number, outcome: LayoutOutcome): boolean {
+  private settle(jobId: number, outcome: AnyOutcome): boolean {
     const resolve = this.pending.get(jobId);
     if (resolve === undefined) return false;
     this.pending.delete(jobId);

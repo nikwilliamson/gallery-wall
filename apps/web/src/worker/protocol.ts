@@ -1,11 +1,11 @@
 import type { Rect } from '@salon/geometry';
-import type { AreasResult, LayoutAreaSpec, LayoutItem, LayoutOptions, LayoutResult, Obstacle } from '@salon/layout';
+import type { AreasResult, FillRequest, FillResult, LayoutAreaSpec, LayoutItem, LayoutOptions, LayoutResult, Obstacle } from '@salon/layout';
 
 /**
  * The engine arguments for one run. Everything here is plain data and survives structured clone.
  * Two shapes: a ZONE job arranges the items in one zone with `distribute` (this is the shape the
  * #/debug page sends); an AREAS job arranges them over several layout areas with `distributeAreas`.
- * `areas` is what tells them apart.
+ * `areas` is what tells them apart. A FILL job (`FillJob`) is the third kind: `fill` tells it apart.
  */
 export interface ZoneJob {
   readonly items: readonly LayoutItem[];
@@ -13,6 +13,7 @@ export interface ZoneJob {
   readonly zone: Rect;
   readonly opts: LayoutOptions;
   readonly areas?: undefined;
+  readonly fill?: undefined;
 }
 
 export interface AreasJob {
@@ -21,6 +22,7 @@ export interface AreasJob {
   readonly areas: readonly LayoutAreaSpec[];
   readonly opts: LayoutOptions;
   readonly zone?: undefined;
+  readonly fill?: undefined;
 }
 
 export type LayoutJob = ZoneJob | AreasJob;
@@ -72,11 +74,44 @@ export type ZoneOutcome = LayoutResponse | Superseded;
 
 export type LayoutOutcome = WorkerResponse | Superseded;
 
-export function isSuperseded(outcome: LayoutOutcome): outcome is Superseded {
+/** A Fill the wall job: the engine's `fill` on one request. */
+export interface FillJob {
+  readonly fill: FillRequest;
+  readonly items?: undefined;
+  readonly zone?: undefined;
+  readonly areas?: undefined;
+}
+
+/** A fill job's answer: `fill` holds the engine's `FillResult` (a fill that cannot be made is one whose `ok` is false). */
+export interface FillDone {
+  readonly jobId: number;
+  readonly ok: true;
+  readonly fill: FillResult;
+  readonly ms: number;
+}
+
+/** Worker -> main thread, for a fill job. */
+export type FillResponse = FillDone | LayoutError;
+
+/** What a fill job resolves to. Arrange and fill jobs share one latest-wins slot: either supersedes the other. */
+export type FillOutcome = FillResponse | Superseded;
+
+/** Any job the worker runs, and any request, response and outcome. */
+export type AnyJob = LayoutJob | FillJob;
+export type AnyRequest = AnyJob & { readonly jobId: number };
+export type AnyResponse = WorkerResponse | FillResponse;
+export type AnyOutcome = AnyResponse | Superseded;
+
+export function isSuperseded(outcome: AnyOutcome): outcome is Superseded {
   return 'superseded' in outcome;
 }
 
 /** The response is an areas job's answer. */
-export function isAreasDone(response: WorkerResponse): response is AreasDone {
+export function isAreasDone(response: AnyResponse): response is AreasDone {
   return response.ok && 'areas' in response;
+}
+
+/** The response is a fill job's answer. */
+export function isFillDone(response: AnyResponse): response is FillDone {
+  return response.ok && 'fill' in response;
 }
