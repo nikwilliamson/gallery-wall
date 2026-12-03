@@ -56,11 +56,22 @@ import { FILL_WALLS, fillRequestFor, runFill } from './fillHarness';
 import { FILL_MENU_ALL, FILL_MENU_BLACK } from './fillMenu';
 import { formatFillTable, measureFillResult, type FillMetrics } from './fillMetrics';
 import { renderFillSvg } from './fillRender';
-import type { SizePreference } from '../src';
+import { fill, gridness, type FillLook, type FillRequest, type SizePreference } from '../src';
 
 declare const console: { log(...args: unknown[]): void };
 
 const PREFS: readonly SizePreference[] = ['smaller', 'medium', 'larger'];
+const LOOSE: readonly FillLook[] = ['mixed', 'organic'];
+
+/** `req` asking for `look`. */
+const looking = (req: FillRequest, look: FillLook): FillRequest => ({ ...req, options: { ...req.options, look } });
+
+/** How much of a grid the fill of `req` is (`gridness` over the frames it adds). */
+function gridnessOf(req: FillRequest): number {
+  const result = fill(req);
+  if (!result.ok) throw new Error(result.reason);
+  return gridness(result.additions, req.options.gap);
+}
 
 describe.each(FILL_WALLS)('fill harness: $name', (wall) => {
   const rows: { label: string; m: FillMetrics; valid: boolean; ms: number }[] = [];
@@ -92,8 +103,54 @@ describe.each(FILL_WALLS)('fill harness: $name', (wall) => {
     rows.push({ label: `${wall.name} mosaic medium, held`, m: measureFillResult(run.req, run.result), valid: true, ms: run.ms });
   });
 
+  it.each(LOOSE.flatMap((look) => PREFS.map((pref) => [look, pref] as const)))('%s, %s: valid, and the wall still filled', (look, pref) => {
+    const run = runFill(looking(fillRequestFor(wall, 'mosaic', pref, FILL_MENU_BLACK), look));
+    expect(run.result.ok).toBe(true);
+    if (!run.result.ok) return;
+    expect(run.violations).toEqual([]);
+    const m = measureFillResult(run.req, run.result);
+    rows.push({ label: `${wall.name} ${look} ${pref}`, m, valid: true, ms: run.ms });
+    expect(m.additions).toBeGreaterThan(0);
+    expect(m.coverage).toBeGreaterThanOrEqual(0.4);
+    expect(m.gapSpread).toBeLessThanOrEqual(6 * 16);
+  });
+
+  it.each(LOOSE)('%s, medium, above 24" with up to 40: valid', (look) => {
+    const run = runFill(looking(fillRequestFor(wall, 'mosaic', 'medium', FILL_MENU_BLACK, 0, 'held'), look));
+    expect(run.result.ok).toBe(true);
+    if (run.result.ok) expect(run.violations).toEqual([]);
+  });
+
   it('prints its rows', () => {
     console.log(`\n${formatFillTable(rows)}`);
+  });
+});
+
+describe('fill look', () => {
+  const room = fillRequestFor(FILL_WALLS[0]!, 'mosaic', 'medium', FILL_MENU_BLACK);
+
+  it('fills as it always did when no look is asked for, which is the grid look', () => {
+    expect(fill(looking(room, 'grid'))).toEqual(fill(room));
+  });
+
+  it('is less of a grid from grid to mixed to organic on the example room', () => {
+    const grid = gridnessOf(room);
+    const mixed = gridnessOf(looking(room, 'mixed'));
+    const organic = gridnessOf(looking(room, 'organic'));
+    console.log(`\ngridness on the example room: grid ${grid.toFixed(3)}, mixed ${mixed.toFixed(3)}, organic ${organic.toFixed(3)}`);
+    expect(mixed).toBeLessThan(0.7 * grid);
+    expect(organic).toBeLessThan(0.5 * grid);
+  });
+
+  it('gives each look a pool of different fills to shuffle through', () => {
+    for (const look of LOOSE) {
+      const first = fill(looking(room, look));
+      const next = fill({ ...looking(room, look), options: { ...looking(room, look).options, seed: 1 } });
+      expect(first.ok && next.ok).toBe(true);
+      if (!first.ok || !next.ok) return;
+      expect(first.variants.count).toBeGreaterThan(1);
+      expect(next.additions).not.toEqual(first.additions);
+    }
   });
 });
 

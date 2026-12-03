@@ -121,13 +121,10 @@ export function createFillSession(deps: FillSessionDeps): FillSession {
       const replacing = shuffle && shown !== null && shown.revision === before.revision && shown.wallId === wallId && shown.scopeKey === key ? shown : null;
       const base = replacing?.baseDoc ?? before.doc;
       const seed = replacing !== null ? (replacing.seed + 1) % replacing.count : shuffle ? prefs.seed + 1 : prefs.seed;
-      // Dense salon is not built: the engine throws "not built yet" for it, so a stored 'salon'
-      // fills as mosaic. Remove this when the dense-salon generator lands in `fill`.
       // 'Mostly smaller' is not offered (its fills read as rows of tiny frames under the frame
       // cap), so a stored 'smaller' fills as 'medium'. Remove this when 'smaller' is offered again.
       const answers: FillAnswers = {
         ...prefs.answers,
-        style: prefs.answers.style === 'salon' ? 'mosaic' : prefs.answers.style,
         sizePreference: prefs.answers.sizePreference === 'smaller' ? 'medium' : prefs.answers.sizePreference,
       };
 

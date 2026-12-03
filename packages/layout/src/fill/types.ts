@@ -8,6 +8,12 @@ import type { Obstacle, Placement } from '../types';
 
 export type FillStyle = 'mosaic' | 'salon';
 export type SizePreference = 'smaller' | 'medium' | 'larger';
+/**
+ * How regular a fill looks. 'grid': rows that share lines across the wall, sizes repeating along them. 'mixed': rows
+ * still run straight, but their heights differ and no column lines up from one row to the next. 'organic': no rows
+ * across the wall at all: irregular blocks, each with its own rows, a large frame beside two short rows.
+ */
+export type FillLook = 'grid' | 'mixed' | 'organic';
 
 /** One outer size the fill may add. `w <= h`; `id` is `${w}x${h}`. `turnable`: it may hang either way up. */
 export interface MenuSize {
@@ -50,6 +56,8 @@ export interface FillOptions {
    * its home. The engine applies no default; the app passes FILL_FLOOR_DEFAULT when the person asks for it.
    */
   readonly floorY?: Sx;
+  /** Absent: 'grid'. */
+  readonly look?: FillLook;
   /** Positions are multiples of this. Default 2 (1/8"). */
   readonly quantum?: Sx;
 }

@@ -156,10 +156,10 @@ describe('the fill session', () => {
   it('Shuffle with Keep layout off: the removed frame returns on the undo and is removed again; one Undo restores the wall exactly', async () => {
     const original = withItems(smallWall(), [frameAt('P', 30, 50)]);
     const P = itemId('P');
-    const { doc, sent, session, shown } = setup({ doc: original, answers: { keepLayout: false, style: 'salon', sizePreference: 'smaller' } });
+    const { doc, sent, session, shown } = setup({ doc: original, answers: { keepLayout: false, look: 'organic', sizePreference: 'smaller' } });
     expect(await session.run(WALL)).toBe('committed');
-    // Dense salon is not built yet: it fills as mosaic. 'Mostly smaller' is not offered: it fills as medium.
-    expect([sent[0]?.fill.options.style, sent[0]?.fill.options.sizePreference]).toEqual(['mosaic', 'medium']);
+    // The look goes to the engine as answered. 'Mostly smaller' is not offered: it fills as medium.
+    expect([sent[0]?.fill.options.look, sent[0]?.fill.options.sizePreference]).toEqual(['organic', 'medium']);
     expect(doc.getState().doc.items[P]).toBeUndefined();
     expect(await session.run(WALL, { shuffle: true })).toBe('committed');
     expect(shown().removed).toBe(1);

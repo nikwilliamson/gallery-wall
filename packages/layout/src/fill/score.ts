@@ -9,6 +9,8 @@ import {
   CEILING_SPAN,
   CENTRE_REACH,
   FILL_WEIGHTS,
+  LOOK_GRID_WEIGHT,
+  LOOSE_ALIKE,
   LOW_LARGE_SIDE,
   LOW_REACH,
   OFFERS_PLENTY,
@@ -18,7 +20,7 @@ import {
   STRETCH_MAX,
   TARGET_COVERAGE,
 } from './tuning';
-import type { FillStyle, MenuSize, SizePreference } from './types';
+import type { FillLook, FillStyle, MenuSize, SizePreference } from './types';
 import type { Rect } from '@salon/geometry';
 
 export interface FillBox extends Box {
@@ -179,4 +181,44 @@ export function fillScore(terms: FillTerms, style: FillStyle): number {
   let score = 0;
   for (const k of TERMS) score += weights[k] * terms[k];
   return score;
+}
+
+/**
+ * The pairs of neighbours among `frames` (side by side or one above the other, no more than two gaps apart), and how
+ * many of them are twins in line: the same size the same way up (to within LOOSE_ALIKE, which the eye does not see),
+ * on one row line or one column line.
+ */
+export function twinPairs(frames: readonly Box[], gap: number): { readonly pairs: number; readonly twins: number } {
+  const like = (u: number, v: number): boolean => Math.abs(u - v) <= LOOSE_ALIKE;
+  let pairs = 0;
+  let twins = 0;
+  for (let i = 0; i < frames.length; i++) {
+    const a = frames[i]!;
+    for (let j = i + 1; j < frames.length; j++) {
+      const b = frames[j]!;
+      const gx = Math.max(a.x - right(b), b.x - right(a));
+      const gy = Math.max(a.y - top(b), b.y - top(a));
+      const beside = gy < 0 && gx >= 0 && gx <= 2 * gap;
+      const stacked = gx < 0 && gy >= 0 && gy <= 2 * gap;
+      if (!beside && !stacked) continue;
+      pairs++;
+      if (like(a.w, b.w) && like(a.h, b.h) && (beside ? like(a.y, b.y) : like(a.x, b.x))) twins++;
+    }
+  }
+  return { pairs, twins };
+}
+
+/** How much of a grid a hang is, 0..1: the share of its pairs of neighbours that are twins in line (`twinPairs`). A table of one size scores 1; a hang where no frame sits beside its double scores 0. */
+export function gridness(frames: readonly Box[], gap: number): number {
+  const { pairs, twins } = twinPairs(frames, gap);
+  return pairs === 0 ? 0 : twins / pairs;
+}
+
+/**
+ * What a look adds to a candidate's score. 'grid' (or none) adds nothing. The looser looks take back what shared
+ * lines earned and charge for `gridness`, so the pool leads with the hangs that read least like a table.
+ */
+export function lookScore(look: FillLook | undefined, terms: FillTerms, frames: readonly Box[], gap: number): number {
+  if (look === undefined || look === 'grid') return 0;
+  return -FILL_WEIGHTS.mosaic.lines * terms.lines - LOOK_GRID_WEIGHT[look] * gridness(frames, gap);
 }

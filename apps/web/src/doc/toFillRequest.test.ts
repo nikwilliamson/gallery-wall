@@ -40,7 +40,9 @@ describe('buildFillRequest', () => {
     const pieces = built.request.obstacles.filter((o) => o.role === 'piece').map((o) => [o.id, o.clearance]);
     expect(pieces).toEqual([[L, 32], [C, 32], [T, gapFromTv(gap)]]);
     expect(built.request.spaces).toEqual([{ id: 'wall', rect: selectLayoutArea(doc) }]);
-    expect(built.request.options).toMatchObject({ gap: 32, anchorY: doc.constraints.centerlineHeight, quantum: 2, budgetCents: null });
+    expect(built.request.options).toMatchObject({ gap: 32, anchorY: doc.constraints.centerlineHeight, quantum: 2, budgetCents: null, style: 'mosaic', look: 'mixed' });
+    const organic = buildFillRequest(doc, { kind: 'wall' }, { ...DEFAULT_FILL_ANSWERS, look: 'organic' }, catalog, EMPTY_FILTER, 0, gap);
+    expect(organic.ok && organic.request.options.look).toBe('organic');
     expect(built.request.menu.map((m) => m.id)).toHaveLength(3);
     expect(checkFillRequest(built.request)).toBeNull();
     expect(fillPlan(doc, { kind: 'wall' }, false)).toEqual({ removals: [P], mustUse: [O], staying: [L, C, T] });
