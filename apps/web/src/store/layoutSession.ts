@@ -39,8 +39,9 @@
  *    always arranged in that mode, so its seed is always repeated; an area that follows the
  *    run's mode was last arranged in the wall's `zone.lastMode` (the only whole-wall run that
  *    writes such an area's seed), so its seed is repeated when that is the mode now, else 0;
- *  - Shuffle advances every area's seed by one, wrapping on that area's own pool size from the
- *    result on show (`seedFor`);
+ *  - Shuffle steps to the next combination of the areas' layouts (`doc/shuffleCombos.ts`) when no two areas come
+ *    close enough for one's pieces to be obstacles in the other (`areasCanCombine`); otherwise it advances every area's
+ *    seed by one, wrapping on that area's own pool size from the result on show (`seedFor`);
  *  - the commit writes each area's seed back (the `variants.index` the engine used, as for a
  *    group), and the wall's `zone.lastMode` and `gridGap` as for any whole-wall run. The wall's own `zone.seed` is
  *    written as 0 and never advanced: the areas use their own, and a large one left behind by Shuffle would be what
@@ -67,7 +68,7 @@ import { areaCombo, comboCount, comboIndex, comboSeeds, type AreaShown } from '.
 import { selectLayoutArea } from '../doc/selectors';
 import { shelfOf } from '../doc/shelves';
 import { buildLayoutRequest, memberPlacements, movablePieces, recenterOnBox, type BuiltLayoutRequest, type LayoutScope, type RowAlign } from '../doc/toLayoutRequest';
-import { areaOutcomes, usableAreas, validateAreasResult, type AreaOutcome, type AreaRun } from '../doc/toAreasRequest';
+import { areaOutcomes, areasCanCombine, usableAreas, validateAreasResult, type AreaOutcome, type AreaRun } from '../doc/toAreasRequest';
 import type { AreaId, LayoutMode, LayoutZone, Sx, WallDoc } from '../doc/types';
 import { isAreasDone, isSuperseded, type LayoutJob, type LayoutOutcome } from '../worker/protocol';
 import type { DocStore } from './docStore';
@@ -221,8 +222,10 @@ export function areaSeedsFor(
 ): Record<string, number> {
   const usable = usableAreas(doc);
   // Shuffle steps to the next combination of the areas' layouts when the result on show says every usable
-  // area's pool and place (and each is following the mode Shuffle runs); otherwise each area steps by one.
-  if (shuffle && shown !== undefined) {
+  // area's pool and place (and each is following the mode Shuffle runs), and no two areas come close enough for one's
+  // pieces to be obstacles in the other (`areasCanCombine`: then an area's pool depends on its neighbour's layout, and
+  // "Layout k of N" would not be true); otherwise each area steps by one.
+  if (shuffle && shown !== undefined && areasCanCombine(doc)) {
     const entries = usable.map(({ area }) => shown.find((entry) => entry.id === area.id));
     const known = entries.every((entry) => entry !== undefined);
     const following = usable.every(({ area }) => (area.layoutMode ?? doc.zone.lastMode) === (area.layoutMode ?? mode));

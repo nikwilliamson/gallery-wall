@@ -7,11 +7,12 @@ import { selectCollisions } from '../doc/collisions';
 import { groupBounds, groupItems } from '../doc/groups';
 import { newGroupId } from '../doc/ids';
 import { createDefaultWall } from '../doc/defaultRoom';
-import { describeFailure, describeSummary, shownFor, shuffleHints } from '../doc/layoutMessages';
+import { describeFailure, describeSummary, shownFor, SHUFFLE_STEPS_AREAS, shuffleHints } from '../doc/layoutMessages';
 import { addFrames, corners, doorWall, itemId, mixedDozen, pile } from '../doc/layoutTesting';
 import { parseDoc } from '../doc/schema';
 import { comboCount, comboSeeds } from '../doc/shuffleCombos';
 import { selectArrangeArea } from '../doc/selectors';
+import { areasCanCombine } from '../doc/toAreasRequest';
 import { buildLayoutRequest, type LayoutScope } from '../doc/toLayoutRequest';
 import type { AreaId, GalleryItem, Group, GroupId, ItemId, WallDoc } from '../doc/types';
 import { retryWithGapThatFits, retryWithinWall } from './actions/layout';
@@ -1300,6 +1301,32 @@ describe('layout session: the whole wall over layout areas', () => {
     }
     expect(new Set(seen.slice(0, count)).size).toBe(count);
     expect(seen[count]).toBe(seen[0]);
+  });
+
+  it('areas close enough to affect each other: Shuffle steps each area by one, and the hint claims no count', async () => {
+    // The first area widened to end 1" short of the second: within the 2" gap, so pieces placed in one are obstacles for
+    // the other, and the second area's pool depends on the first's layout.
+    const base = room();
+    const [first, second] = base.areaOrder as [AreaId, AreaId];
+    const a = base.areas[first] as WallDoc['areas'][AreaId];
+    const b = base.areas[second] as WallDoc['areas'][AreaId];
+    const doc = { ...base, areas: { ...base.areas, [first]: { ...a, rect: { ...a.rect, w: sx(b.rect.x - a.rect.x - inches(1)) } } } };
+    expect(areasCanCombine(base)).toBe(true);
+    expect(areasCanCombine(doc)).toBe(false);
+    const { store, ui, session } = setup(doc, realEngine);
+    expect(await session.run(WALL, 'salon')).toBe('committed');
+    const shown = shownFor(ui.getState().layout, store.getState().revision, summaryOf(ui).scope);
+    expect(shuffleHints('wall', store.getState().doc.zone, shown, 'never', true, areasCanCombine(store.getState().doc)).layoutHint).toBe(SHUFFLE_STEPS_AREAS);
+    // Each Shuffle moves each area one on in its own pool (the pools of the result on show). Walked past the first
+    // area's wrap, where the next combination would instead step the second area by its own digit.
+    const steps = (summaryOf(ui).areas?.[0]?.variants?.count ?? 1) + 1;
+    for (let s = 0; s < steps; s++) {
+      const pools = (summaryOf(ui).areas ?? []).map((area) => Math.max(1, area.variants?.count ?? 1));
+      const before = areasOf(store.getState().doc).map((area) => area.layoutSeed);
+      expect(await session.run(WALL, 'salon', { shuffle: true })).toBe('committed');
+      expect(areasOf(store.getState().doc).map((area) => area.layoutSeed), `step ${s}`).toEqual(before.map((seed, i) => (seed + 1) % pools[i]!));
+      expect(selectCollisions(store.getState().doc)).toEqual([]);
+    }
   });
 
   it('another mode starts every area from its first layout again', async () => {

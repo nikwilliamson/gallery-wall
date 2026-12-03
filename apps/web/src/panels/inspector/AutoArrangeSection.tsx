@@ -5,7 +5,7 @@ import { Label } from '@/components/ui/label';
 import { layoutSession } from '../../app/layoutSession';
 import { layoutAreas } from '../../doc/areas';
 import { shownFor, shuffleHints } from '../../doc/layoutMessages';
-import { usableAreas } from '../../doc/toAreasRequest';
+import { areasCanCombine, usableAreas } from '../../doc/toAreasRequest';
 import type { LayoutScope, RowAlign } from '../../doc/toLayoutRequest';
 import { addingProblem } from '../../doc/limits';
 import { suggestAreas } from '../../doc/suggestAreas';
@@ -171,7 +171,8 @@ export function AutoArrangeSection({ collapsible }: { collapsible: boolean }) {
   // stored mode still says whether Shuffle has something to follow on from. Over layout
   // areas each area steps through its own pool, so there is no one count to give.
   const shown = shownFor(wallLayout, revision, { kind: scope.kind, key: layoutScopeKey(doc, scope) });
-  const hints = shuffleHints(scopeKind, doc.zone, shown, 'Arrange with Salon or Symmetric first, then shuffle for another layout.', areasRun);
+  const combinable = useMemo(() => areasCanCombine(doc), [doc]);
+  const hints = shuffleHints(scopeKind, doc.zone, shown, 'Arrange with Salon or Symmetric first, then shuffle for another layout.', areasRun, combinable);
   const { lastMode, shuffleMode } = hints;
   const shuffleBlocked = nothing ?? hints.shuffleBlocked;
   const Chevron = open ? ChevronDown : ChevronRight;

@@ -392,7 +392,8 @@ export interface ShuffleHints {
  * `overAreas`: the wall scope, on a wall with layout areas, where a run arranges each area
  * from its own pool. There is no one "Layout N of M" then: the hint says Shuffle steps each
  * area (`SHUFFLE_STEPS_AREAS`), or "Layout N of M" over the combinations of the areas' layouts when every
- * area's pool is known (`shuffleCombos`), whenever the stored or shown mode is one Shuffle follows, and
+ * area's pool is known (`shuffleCombos`) and `combinable` (no two areas close enough to affect each other's pool:
+ * `areasCanCombine`), whenever the stored or shown mode is one Shuffle follows, and
  * the largest pool among the areas that got pieces says whether Shuffle has more to show.
  */
 export function shuffleHints(
@@ -401,13 +402,15 @@ export function shuffleHints(
   shown: Pick<LayoutSummary, 'mode' | 'seed' | 'variants' | 'areas'> | null,
   never: string,
   overAreas = false,
+  combinable = true,
 ): ShuffleHints {
   const lastMode = shown !== null ? shown.mode : scopeKind === 'selection' ? null : (stored?.lastMode ?? null);
   const pools = (shown?.areas ?? []).flatMap((area) => (area.pieces > 0 && area.variants !== undefined ? [area.variants.count] : []));
   const variants = overAreas ? (pools.length === 0 ? undefined : { index: 0, count: Math.max(...pools) }) : shown?.variants;
   const counted = variants !== undefined && variants.count > 0;
   // Over areas Shuffle walks the combinations of the areas' layouts: counted only when every area's pool is known.
-  const combo = overAreas && shown?.areas !== undefined ? areaCombo(shown.areas, shown.mode) : null;
+  // Not when the areas can affect each other (`areasCanCombine`): then Shuffle steps each area by one.
+  const combo = overAreas && combinable && shown?.areas !== undefined ? areaCombo(shown.areas, shown.mode) : null;
   const layoutHint = overAreas
     ? lastMode === 'salon' || lastMode === 'symmetric'
       ? combo === null
