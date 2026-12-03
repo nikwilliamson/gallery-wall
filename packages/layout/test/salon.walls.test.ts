@@ -149,33 +149,30 @@ describe.each(walls)('%s: contract, seeds 0-15', (_name, fixture) => {
 });
 
 /**
- * Walls whose best-ranked layout is not banded, with fewer than two banded layouts in the top five. On the switch wall
- * the banded clusters were slid straight up or down off the switch and so sat off the line, and from Task 3 a greedy
- * cluster round the switch ranked first; since Task 8 a banded cluster that neither slide clears slides sideways beside
- * the switch, on the line, and ranks first (16x20 and 11x14 columns 18" left of the axis: the score's `clear` marks down
- * a cluster round a switch), so the switch wall left the list. The narrow wall came here from GREEDY_LEADS when Task 8
- * built this test's pool in canonical order, as the app does: there the four best are greedy (the best a centred 16x20
- * flanked by columns, fill 0.93) and the one banded layout of the top five is fifth. Same layout as GREEDY_LEADS named,
- * seen in the order the app uses. Strict like LOOSE_SEEDS: a wall listed must still not lead with a banded layout, and
- * the list may only shrink.
+ * Walls whose best-ranked layout is not banded, with fewer than two banded layouts in the top five. The narrow wall came
+ * here from GREEDY_LEADS when Task 8 built this test's pool in canonical order, as the app does: there the four best are
+ * greedy (the best a centred 16x20 flanked by columns, fill 0.93) and the one banded layout of the top five is fifth.
+ * Same layout as GREEDY_LEADS named, seen in the order the app uses. Strict like LOOSE_SEEDS: a wall listed must still
+ * not lead with a banded layout, and the list may only shrink.
  */
 const GREEDY_FIRST: readonly string[] = ['Salon: narrow wall'];
 
 /**
- * Walls whose best-ranked layout is greedy because it scores higher, with the banded layouts still in the top five (two
- * or more), unlike GREEDY_FIRST. The narrow wall was here while this test built its pool in the fixture's order (two
- * banded in the top five); in canonical order, which the app uses, it has one, and it is listed under GREEDY_FIRST.
- * Empty. Strict like the others: the list may only shrink.
+ * Walls whose best-ranked layout is greedy, with the banded layouts still in the top five (two or more), unlike
+ * GREEDY_FIRST. The switch wall: since Task 8 a banded cluster that neither vertical slide clears slides sideways beside
+ * the switch, 18" off the axis, and by the Task 8 review's ruling (centred beats lined, reversing Task 3's ruling that
+ * banded leads here) it may not rank ahead of the greedy cluster round the switch, on the axis (`centredFirst`): it is
+ * second and third. Strict like the others: the list may only shrink.
  */
-const GREEDY_LEADS: readonly string[] = [];
+const GREEDY_LEADS: readonly string[] = ['Salon: switch mid-wall'];
 
 /**
- * Walls whose seed 0 misses its S1b-8 fill floor, with the fill it must still reach. From Task 6 to Task 7 the switch
- * wall's seed 0 was the greedy cluster round the switch (fill 0.773 against 0.80); since Task 8 it is a banded cluster
- * slid beside the switch (fill 0.904), and the list is empty. Strict like LOOSE_SEEDS: an entry must still miss its
- * floor, and the list may only shrink; the lower bound keeps the fill from collapsing unnoticed.
+ * Walls whose seed 0 misses its S1b-8 fill floor, with the fill it must still reach. The switch wall's seed 0 is the
+ * greedy cluster round the switch (fill 0.773 against 0.80), back on top by the Task 8 review's ruling (a banded
+ * layout slid off the axis may not lead a centred one). Strict like LOOSE_SEEDS: an entry must still miss its floor,
+ * and the list may only shrink; the lower bound keeps the fill from collapsing unnoticed.
  */
-const FILL_SHORT: Readonly<Record<string, number>> = {};
+const FILL_SHORT: Readonly<Record<string, number>> = { 'Salon: switch mid-wall': 0.75 };
 
 describe('S1b-8: the best-ranked layout is compact, per wall', () => {
   // Measured fill of seed 0, less a small margin. A drop below the floor means the packing got looser.
@@ -247,8 +244,9 @@ describe('S1b-3: on region walls the cluster sits in its region, on the axis, it
  * four-column banded layout, its 16x20 in the second column (0.35 off), to door-at-left seed 1, above the cluster that
  * slid 1.45" low. The low penalty (Task 4) ranks the same layout third on the clear wall (seed 2), above one that hangs
  * three frames under the low line. Each must still fail, like LOOSE_SEEDS: the list may only shrink. They are banded
- * layouts, which the focal piece and gravity (Task 5, greedy packing only) do not touch. Task 8 empties it (banded column
- * order: the largest frame's column in the middle).
+ * layouts, which the focal piece and gravity (Task 5, greedy packing only) do not touch. Task 8's column order
+ * (`bandOrder`) brought the 16x20 within 0.17 of the half-width sideways, but it still sits 0.35 off vertically, under a
+ * 14x11 in a two-shelf column, which no column order moves. Owner: unassigned (see the plan's ledger).
  */
 const ANCHOR_OFF_SEEDS: Readonly<Record<string, readonly number[]>> = { 'Salon: door at left': [1], 'Salon: clear wall': [2] };
 

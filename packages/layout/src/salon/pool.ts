@@ -24,6 +24,7 @@
 import type { LayoutItem } from '../types';
 import { bandedLayouts } from './banded';
 import type { PlacedItem } from './blocks';
+import { boundsOf } from './box';
 import { canonicalKey, similarity } from './canonical';
 import { pack, packOnce, type Packed } from './pack';
 import type { Env, Plan } from './plan';
@@ -31,10 +32,12 @@ import { scoreLayout, type Score } from './score';
 import {
   BAND_EVALUATIONS,
   CALL_EVALUATIONS,
+  CENTRE_WARN,
   FALLBACK_EVALUATIONS,
   FIT_VARIANTS,
   GREEDY_HANDICAP,
   POOL_SIZE,
+  RANK_STEP,
   SAME_LOOK,
   SAME_LOOK_GAPS,
 } from './tuning';
@@ -127,7 +130,35 @@ export function rankAll(env: Env, plan: Plan, items: readonly LayoutItem[]): Poo
     if (layouts.length === 0) return { layouts, unplaced, exhausted: budget.left <= 0 || reserve.left <= 0 };
   }
   layouts.sort((a, b) => b.rank - a.rank);
-  return { layouts, unplaced: [], exhausted: false };
+  return { layouts: plan.mode === 'region' ? centredFirst(layouts, plan) : layouts, unplaced: [], exhausted: false };
+}
+
+/** How far a layout's bounding box sits off the plan's axis. */
+function axisOff(frames: readonly PlacedItem[], plan: Plan): number {
+  const bb = boundsOf(frames)!;
+  return Math.abs(bb.x + bb.w / 2 - plan.axisX);
+}
+
+/**
+ * Region plans (Task 8 review): a banded layout pushed off the axis (a cluster slid sideways past a switch) may not
+ * rank ahead of the best greedy layout when it sits more than `CENTRE_WARN` further off the axis than that one: the
+ * owner's first rule is equal edge gaps, so a centred layout leads a lined one. Each such banded layout's rank is set
+ * just under the greedy layout's, the banded layouts keeping their order among themselves; `layouts` must be sorted, and
+ * comes back sorted by rank.
+ */
+export function centredFirst(layouts: readonly Ranked[], plan: Plan): Ranked[] {
+  const lead = layouts.findIndex((l) => !l.banded);
+  if (lead <= 0) return [...layouts];
+  const greedy = layouts[lead]!;
+  const limit = axisOff(greedy.frames, plan) + CENTRE_WARN;
+  let k = 0;
+  const out = layouts.map((l, i) => {
+    if (i >= lead || axisOff(l.frames, plan) <= limit) return l;
+    k++;
+    // Just under the greedy layout, in their own order: the first capped one highest.
+    return { ...l, rank: greedy.rank * (1 - RANK_STEP * k) };
+  });
+  return out.sort((a, b) => b.rank - a.rank);
 }
 
 /**

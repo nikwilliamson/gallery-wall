@@ -21,7 +21,7 @@ import { boundsOf, grow, inside, overlapArea, right, top } from '../src/salon/bo
 import { compositionCentreY } from '../src/salon/centre';
 import { choosePlan } from '../src/salon/plan';
 import { cutApart } from '../src/salon/shape';
-import { BAND_EVALUATIONS, BAND_ORDERS_MAX, BAND_ORDERS_MIN, BANDED_UNTIL, LOW_REACH } from '../src/salon/tuning';
+import { BAND_EVALUATIONS, BAND_ORDERS_MAX, BAND_ORDERS_MIN, BAND_OVERFLOW, BANDED_UNTIL, LOW_REACH } from '../src/salon/tuning';
 import { envOf, GAP, IN, item, piece, planOf, salonOpts, voidArea } from './salon.helpers';
 
 const run = (fixture: { items: LayoutItem[] }, budget = BAND_EVALUATIONS): ReturnType<typeof bandedLayouts> => {
@@ -100,6 +100,7 @@ describe('bandedLayouts', () => {
       // Off the axis: on the line's side of the switch (not slid up over it), with no frame at knee height.
       sideways++;
       expect(bb.y).toBeLessThan(top(keepOut));
+      expect(inside(bb, grow(plan.region, BAND_OVERFLOW))).toBe(true);
       for (const f of frames) expect(f.y + f.h / 2).toBeGreaterThanOrEqual(lowLine);
     }
     expect(up).toBeGreaterThan(0);

@@ -204,7 +204,7 @@ describe('seat', () => {
     expect(Math.abs(compositionCentreY(lifted, null) - plan().anchorY)).toBeLessThanOrEqual(env.q);
   });
 
-  it('keeps it inside the region, and gives up when it is too big or there is nothing to seat', () => {
+  it('keeps it inside the region (or BAND_OVERFLOW past it), and gives up when it is too big or there is nothing to seat', () => {
     const corner = rect(0, 0, 500, 300);
     expect(boundsOf(seat(frames, envOf(), plan(corner))!)).toEqual({ x: 68, y: 100, w: 432, h: 200 });
     // Task 8: up to BAND_OVERFLOW (64) wider than the region is seated (the 400-wide region took 432 here before); 72 is too much.

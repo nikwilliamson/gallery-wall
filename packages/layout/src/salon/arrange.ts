@@ -43,7 +43,7 @@ import type { PlacedItem } from './blocks';
 import { boundsOf, ceilQ, clamp, floorQ, grow, inside, right, roundQ, separation, top, type Box } from './box';
 import { centreTarget, compositionCentreY, focalObject } from './centre';
 import type { Env, Fixture, Plan } from './plan';
-import { BAND_OVERFLOW, BAND_SLIDE_LOW, LOW_REACH } from './tuning';
+import { BAND_ORDER_SEARCH, BAND_OVERFLOW, BAND_SLIDE_LOW, LOW_REACH } from './tuning';
 
 /** A frame, by index, at a position. */
 export interface Spot {
@@ -133,8 +133,10 @@ export function bandOrder(bands: readonly Band[], gap: number, anchor: number, a
   };
   let best = plain;
   let least = imbalance(plain);
-  // Only splits with the longest of the others on the right: each other split is one of these mirrored.
-  for (let mask = 0; mask < 1 << k; mask += 2) {
+  // Only splits with the longest of the others on the right: each other split is one of these mirrored. The search is
+  // 2^(k-1) splits, so past BAND_ORDER_SEARCH bands (more than a cluster's square root plus BANDS_EXTRA ever asks for
+  // up to about 80 frames) it is skipped and middleOut's split kept, bounding the cost on very wide clusters.
+  for (let mask = 0; k + 1 <= BAND_ORDER_SEARCH && mask < 1 << k; mask += 2) {
     const d = imbalance(mask);
     if (d < least) {
       best = mask;

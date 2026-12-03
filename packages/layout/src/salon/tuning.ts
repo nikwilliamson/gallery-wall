@@ -228,6 +228,12 @@ export const BAND_OVERFLOW = 64;
  */
 export const BAND_SLIDE_LOW = 2;
 
+/**
+ * `bandOrder` searches every split of the bands either side of the anchor's band (2^(k-1) of them) up to this many
+ * bands, and above it keeps `middleOut`'s order. More balances wider clusters better, at an exponential cost.
+ */
+export const BAND_ORDER_SEARCH = 12;
+
 /** Trial moves all banded variants of one call may make between them. Bounds their cost for any input. */
 export const BAND_EVALUATIONS = 60_000;
 
@@ -530,6 +536,12 @@ export const GAPS_NEAR = 3;
  * layouts as the later shuffles and as the fallback when no banded layout fits.
  */
 export const GREEDY_HANDICAP = 0.94;
+
+/**
+ * When the pool moves a layout behind another (`centredFirst`), its rank becomes the other's times 1 less this, times
+ * its place among those moved: small enough to land right behind it, large enough that float rounding keeps the order.
+ */
+export const RANK_STEP = 1e-9;
 
 /** Distinct layouts kept, best first. Shuffle cycles through this many at most. */
 export const POOL_SIZE = 16;

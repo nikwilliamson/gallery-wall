@@ -5,12 +5,33 @@ import { canonicalKey, similarity } from '../src/salon/canonical';
 import { choosePlan } from '../src/salon/plan';
 import { canonicalOrder } from '../src/salon/layout';
 import { pack, packOnce } from '../src/salon/pack';
-import { buildPool, distinct, firstFit, type Ranked } from '../src/salon/pool';
+import { buildPool, centredFirst, distinct, firstFit, type Ranked } from '../src/salon/pool';
 import { scoreLayout } from '../src/salon/score';
 import { GREEDY_HANDICAP, POOL_SIZE, SAME_LOOK } from '../src/salon/tuning';
 import { makeVariants } from '../src/salon/variants';
 import { EXAMPLE_MIXES, exampleItems, exampleRuns } from './exampleRoom';
 import { envOf, GAP, item, planOf } from './salon.helpers';
+
+describe('centredFirst (region plans)', () => {
+  it('moves a banded layout more than CENTRE_WARN further off the axis than the best greedy one just behind it', () => {
+    const plan = { mode: 'region' as const, region: rect(0, 0, 1600, 1600), axisX: 800, anchorY: 800, center: null };
+    const at = (key: string, x: number, rank: number, banded: boolean): Ranked =>
+      ({ frames: [{ item: item(key, 200, 200), x, y: 700, w: 200, h: 200 }], score: {} as Ranked['score'], key, banded, rank }) as Ranked;
+    // Box centres: far 1100 (300 off), near 750 (50 off), greedy 740 (60 off, the limit 60 + 48 = 108), late 700.
+    const far = at('far', 1000, 0.9, true);
+    const farther = at('farther', 1100, 0.88, true);
+    const near = at('near', 650, 0.85, true);
+    const greedy = at('greedy', 640, 0.8, false);
+    const late = at('late', 600, 0.7, false);
+    const out = centredFirst([far, farther, near, greedy, late], plan);
+    expect(out.map((l) => l.key)).toEqual(['near', 'greedy', 'far', 'farther', 'late']);
+    expect(out[2]!.rank).toBeLessThan(0.8);
+    expect(out[3]!.rank).toBeGreaterThan(0.7);
+    // No greedy layout, or a greedy one first: unchanged.
+    expect(centredFirst([far, near], plan).map((l) => l.key)).toEqual(['far', 'near']);
+    expect(centredFirst([greedy, far], plan).map((l) => l.key)).toEqual(['greedy', 'far']);
+  });
+});
 
 describe('buildPool', () => {
   it.each([salonClear, salonTv, salonNarrow])('$name: distinct layouts, best first', (fixture) => {

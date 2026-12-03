@@ -459,12 +459,15 @@ describe.each([12, 18, 24] as const)('example room, %i frames', (n) => {
     }
     // Task 8: banded layouts in both areas' pools at 12 frames, and structure at seed 0. The brief's targets are a banded
     // share of 0.25 in each area and structure 0.5. Measured 0.18 between the doors (0.06 before), 0.59 right of the
-    // door, structure 0.53 (0.46 before); asserted rounded down. Between the doors the 7-frame mixes have at most one
+    // door; asserted rounded down. Between the doors the 7-frame mixes have at most one
     // banded layout that clears the switch without hanging a frame at knee height; Task 11 (pool diversity) owns the rest.
     if (n === 12) {
       expect(s.bandedShare['between-doors']).toBeGreaterThanOrEqual(0.15);
       expect(s.bandedShare['right-of-door']).toBeGreaterThanOrEqual(0.55);
-      expect(s.structureSeed0).toBeGreaterThanOrEqual(0.5);
+      // By the Task 8 review's explicit ruling (centred beats lined) structure at seed 0 is asserted at its measured 0.46,
+      // rounded down, under the brief's 0.5: a banded layout slid more than 3" further off the axis than the best greedy
+      // one no longer leads (`centredFirst`), and on random mix 1 that puts a less structured greedy layout at seed 0.
+      expect(s.structureSeed0).toBeGreaterThanOrEqual(0.45);
     }
     // Task 7: right of the door (beside the TV) a block is also tried with the frames' visual centre on the centreline,
     // and the row above the TV centred as well as bottom-aligned; the score chooses. The brief's target is within 3" in
