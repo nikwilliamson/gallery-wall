@@ -1,0 +1,115 @@
+{
+  "defaultLookId": "mid-century-modern",
+  "looks": [
+    {
+      "id": "mid-century-modern",
+      "name": "Mid-Century Modern",
+      "layout": "anchor",
+      "frames": "walnut/teak, thin",
+      "mat": "none or warm off-white",
+      "gapInches": {
+        "min": 3,
+        "max": 3
+      },
+      "signature": "Graphic abstract prints in mustard, teal and burnt orange; balanced but asymmetric"
+    },
+    {
+      "id": "minimal",
+      "name": "Minimal",
+      "layout": "grid",
+      "frames": "thin black metal or white, uniform",
+      "mat": "wide white",
+      "gapInches": {
+        "min": 3,
+        "max": 4
+      },
+      "signature": "Identical sizes, strict alignment, black-and-white photography"
+    },
+    {
+      "id": "japandi",
+      "name": "Japandi",
+      "layout": "linear",
+      "frames": "light oak",
+      "mat": "extra-wide",
+      "gapInches": {
+        "min": 4,
+        "max": 6
+      },
+      "signature": "Few pieces, lots of empty wall, ink and line art, muted neutrals"
+    },
+    {
+      "id": "organic-modern",
+      "name": "Organic Modern",
+      "layout": "anchor",
+      "frames": "oak + cream, mixed",
+      "mat": "optional",
+      "gapInches": {
+        "min": 3,
+        "max": 3
+      },
+      "signature": "Arched and round frames, a mirror, textured neutral art"
+    },
+    {
+      "id": "eclectic-salon",
+      "name": "Eclectic Salon",
+      "layout": "salon",
+      "frames": "gilt, black and wood mixed",
+      "mat": "mixed",
+      "gapInches": {
+        "min": 2,
+        "max": 2
+      },
+      "signature": "Dense, very mixed sizes, objects mixed in"
+    },
+    {
+      "id": "industrial",
+      "name": "Industrial",
+      "layout": "ledge",
+      "frames": "black metal, raw wood",
+      "mat": "none",
+      "gapInches": {
+        "min": 2,
+        "max": 2
+      },
+      "signature": "Frames leaned and layered on 1–2 shelves; B&W photography, maps, blueprints",
+      "overlap": true
+    },
+    {
+      "id": "boho",
+      "name": "Boho",
+      "layout": "salon",
+      "layoutNote": "loose",
+      "frames": "rattan, natural wood",
+      "mat": "none",
+      "gapInches": {
+        "min": 2,
+        "max": 3
+      },
+      "signature": "Baskets, round objects, macramé, earthy palette"
+    },
+    {
+      "id": "traditional-grandmillennial",
+      "name": "Traditional / Grandmillennial",
+      "layout": "symmetric",
+      "frames": "gilt, ornate",
+      "mat": "cream",
+      "gapInches": {
+        "min": 2,
+        "max": 3
+      },
+      "signature": "Botanicals and portraits, plates, mirrored pairs"
+    },
+    {
+      "id": "modern-farmhouse",
+      "name": "Modern Farmhouse",
+      "layout": "symmetric",
+      "frames": "distressed white or black, barnwood",
+      "mat": "white",
+      "gapInches": {
+        "min": 2,
+        "max": 3
+      },
+      "signature": "Centered mirror, clock or sign; monochrome family photos"
+    }
+  ]
+}

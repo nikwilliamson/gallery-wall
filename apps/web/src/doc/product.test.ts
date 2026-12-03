@@ -39,12 +39,12 @@ describe('productRefOf', () => {
   it('marks a shared listing, and only then; the note says which finish to choose on the retailer\'s page', () => {
     expect('sharedListing' in productRefOf(abel8x10)).toBe(false);
     expect(sharedListingNote(productRefOf(abel8x10))).toBeNull();
-    const walnut = entry('pottery barn|wood gallery frames|dark-walnut|6x8');
+    const walnut = entry('pottery barn|wood gallery frames|dark walnut|9x11');
     const ref = productRefOf(walnut);
     expect(ref.sharedListing).toBe(true);
     expect(sharedListingNote(ref)).toBe("Listed with other finishes. Choose dark walnut on the retailer's page; the price may differ.");
     expect(productFrameItem(doc, walnut, 'portrait', at(0, 0)).productRef?.sharedListing).toBe(true);
-    expect(productRefOf(entry('pottery barn|wood gallery frames|natural|6x8')).sharedListing).toBeUndefined();
+    expect(productRefOf(entry('pottery barn|wood gallery frames|white|9x11')).sharedListing).toBeUndefined();
   });
 
   it('holds only what a saved wall may: every entry in the catalogue gives a reference the schema accepts', () => {
@@ -206,10 +206,20 @@ describe('frameFamily', () => {
   });
 
   it('a product with no finish listed reads its name, as the catalogue does: a frame always has its entry\'s family', () => {
-    const blank = catalog.entries.filter((e) => e.row.finish.trim() === '');
-    expect(blank.length).toBeGreaterThan(10);
+    // Today's file gives every row a finish, so a row of our own stands in for the blank ones.
+    expect(catalog.entries.filter((e) => e.row.finish.trim() === '')).toHaveLength(0);
+    const blank = buildCatalog(
+      parseFrameCatalog(
+        [
+          'Retailer,Product,Finish,Size (in),Art W (no mat),Art H (no mat),Art size with included mat(s),Mat opening,Frame W,Frame H,Frame D,Price,Reg. price,URL,Notes',
+          'X,Antique Brass Rope Gallery Frame,,5x7,5,7,,,6,8,,,,u,',
+        ].join('\r\n'),
+      ),
+    ).entries;
     const brass = blank.find((e) => e.row.product.startsWith('Antique Brass'));
-    expect(brass).toBeDefined();
+    if (brass === undefined) throw new Error('no blank-finish row');
+    expect(brass.family).toBe('brass-gold');
+    expect(frameFamily(productFrameItem(doc, brass, 'portrait', at(0, 0)))).toBe('brass-gold');
     for (const e of catalog.entries) expect(frameFamily(productFrameItem(doc, e, 'portrait', at(0, 0)))).toBe(e.family);
   });
 
@@ -267,7 +277,7 @@ describe('swapOptions', () => {
   it("a finish of a product with several leads with that product's other finishes, whatever their price", () => {
     const wood = entry('pottery barn|wood gallery frames|natural|9x11');
     const options = optionsFor(wood);
-    expect(options.slice(0, 5).map((e) => e.row.finish)).toEqual(['natural', 'black', 'gray', 'white', 'dark-walnut']);
+    expect(options.slice(0, 5).map((e) => e.row.finish)).toEqual(['white', 'natural', 'gray', 'dark walnut', 'black']);
     expect(options.slice(0, 5).every((e) => e.lineKey === wood.lineKey)).toBe(true);
   });
 
@@ -308,8 +318,8 @@ describe('how a product frame says its size', () => {
 
 describe('swapLabel', () => {
   it('names the finish when the product is the same name', () => {
-    const from = productRefOf(entry('pottery barn|wood gallery frames|natural|6x8'));
-    const to = productRefOf(entry('pottery barn|wood gallery frames|dark-walnut|6x8'));
+    const from = productRefOf(entry('pottery barn|wood gallery frames|white|9x11'));
+    const to = productRefOf(entry('pottery barn|wood gallery frames|dark walnut|9x11'));
     expect(swapLabel('Frame 1', from, to)).toBe('Swap Frame 1 for Wood Gallery Frames, dark walnut');
     expect(swapLabel('Frame 1', productRefOf(abel8x10), to)).toBe('Swap Frame 1 for Wood Gallery Frames');
     expect(swapLabel('Frame 1', undefined, to)).toBe('Swap Frame 1 for Wood Gallery Frames');
@@ -322,11 +332,11 @@ describe('swapRows', () => {
   const rowsFor = (e: CatalogEntry) => swapRows(sizeOf(e), productRefOf(e), (x) => keyOfEntry.get(x.id) ?? x.lineKey);
 
   it('one row per product, each entry once, the same product first with its finishes in the list\'s order', () => {
-    const wood = entry('pottery barn|wood gallery frames|dark-walnut|9x11');
+    const wood = entry('pottery barn|wood gallery frames|dark walnut|9x11');
     const rows = rowsFor(wood);
     expect(rows.flatMap((r) => r.entries)).toHaveLength(sizeOf(wood).length);
     expect(new Set(rows.map((r) => r.key)).size).toBe(rows.length);
-    expect(rows[0]?.entries.map((e) => e.row.finish)).toEqual(['natural', 'black', 'gray', 'white', 'dark-walnut']);
+    expect(rows[0]?.entries.map((e) => e.row.finish)).toEqual(['white', 'natural', 'gray', 'dark walnut', 'black']);
     expect(rows.length).toBeLessThan(sizeOf(wood).length);
   });
 
