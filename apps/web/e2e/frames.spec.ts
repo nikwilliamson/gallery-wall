@@ -7,12 +7,12 @@ test('the frame inventory page draws the whole retailer list', async ({ page }) 
   await expect(page.getByRole('heading', { name: 'Frame inventory' })).toBeVisible();
 
   const tiles = page.getByTestId('frame-tile');
-  await expect(tiles).toHaveCount(664);
-  await expect(page.getByTestId('frame-counts')).toContainText('664 frames · 629 drawn · 35 not drawn');
+  await expect(tiles).toHaveCount(684);
+  await expect(page.getByTestId('frame-counts')).toContainText('684 frames · 646 drawn · 38 not drawn');
 
   // Every drawn tile is the planner's own frame drawing; the rest say why they are not drawn.
-  await expect(page.locator('[data-testid="frame-tile"][data-drawn="true"] [data-part="moulding"]')).toHaveCount(629);
-  await expect(page.locator('[data-testid="frame-tile"][data-drawn="false"] [data-part="placeholder"]')).toHaveCount(35);
+  await expect(page.locator('[data-testid="frame-tile"][data-drawn="true"] [data-part="moulding"]')).toHaveCount(646);
+  await expect(page.locator('[data-testid="frame-tile"][data-drawn="false"] [data-part="placeholder"]')).toHaveCount(38);
   await expect(page.getByTestId('frame-retailer')).toHaveCount(6);
 
   // A plain frame with no mat, and a matted one.
@@ -33,7 +33,7 @@ test('the filters narrow the list', async ({ page }) => {
 
   await page.getByLabel('Retailer').selectOption('all');
   await page.getByLabel('Show').selectOption('not-drawn');
-  await expect(page.getByTestId('frame-tile')).toHaveCount(35);
+  await expect(page.getByTestId('frame-tile')).toHaveCount(38);
   await expect(page.locator('[data-testid="frame-tile"][data-drawn="true"]')).toHaveCount(0);
 });
 

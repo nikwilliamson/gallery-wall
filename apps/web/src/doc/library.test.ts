@@ -191,13 +191,13 @@ describe('product pieces', () => {
   });
 
   it('a size of one finish of a row that lists several makes that finish: its colour and its name on the frame', () => {
-    const walnut = entry('pottery barn|wood gallery frames|dark-walnut|6x8');
-    const natural = entry('pottery barn|wood gallery frames|natural|6x8');
+    const walnut = entry('pottery barn|wood gallery frames|dark walnut|9x11');
+    const natural = entry('pottery barn|wood gallery frames|natural|9x11');
     const frame = createPiece(doc, productPiece(walnut), 'portrait', at);
     expect(frame.type === 'frame' && [frame.frameColor, frame.productRef?.finish, frame.productRef?.id]).toEqual([
       '#5c3d2a',
-      'dark-walnut',
-      'pottery barn|wood gallery frames|dark-walnut|6x8',
+      'dark walnut',
+      'pottery barn|wood gallery frames|dark walnut|9x11',
     ]);
     const other = createPiece(doc, productPiece(natural), 'portrait', at);
     expect(other.type === 'frame' && [other.frameColor, other.productRef?.finish]).toEqual(['#c8a36e', 'natural']);

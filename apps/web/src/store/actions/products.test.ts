@@ -135,22 +135,22 @@ describe('swapProduct', () => {
   });
 
   it('takes the shared-listing flag with the product, and drops it for one that has its own listing', () => {
-    const wood = (finish: string): CatalogEntry => entry(`pottery barn|wood gallery frames|${finish}|6x8`);
+    const wood = (finish: string): CatalogEntry => entry(`pottery barn|wood gallery frames|${finish}|9x11`);
     const store = createDocStore(createEmptyDoc());
-    const frame = productFrameItem(store.getState().doc, wood('natural'), 'portrait', at(0, 0));
+    const frame = productFrameItem(store.getState().doc, wood('white'), 'portrait', at(0, 0));
     addItem(store, frame);
-    expect(swapProduct(store, frame.id, wood('dark-walnut'))).toBe(true);
+    expect(swapProduct(store, frame.id, wood('dark walnut'))).toBe(true);
     expect((store.getState().doc.items[frame.id] as FrameItem).productRef?.sharedListing).toBe(true);
-    expect(swapProduct(store, frame.id, wood('natural'))).toBe(true);
+    expect(swapProduct(store, frame.id, wood('white'))).toBe(true);
     expect((store.getState().doc.items[frame.id] as FrameItem).productRef).not.toHaveProperty('sharedListing');
   });
 
   it('names the finish in the undo label when the product is the same name in another finish', () => {
-    const wood = (finish: string): CatalogEntry => entry(`pottery barn|wood gallery frames|${finish}|6x8`);
+    const wood = (finish: string): CatalogEntry => entry(`pottery barn|wood gallery frames|${finish}|9x11`);
     const store = createDocStore(createEmptyDoc());
-    const frame = productFrameItem(store.getState().doc, wood('natural'), 'portrait', at(0, 0));
+    const frame = productFrameItem(store.getState().doc, wood('white'), 'portrait', at(0, 0));
     addItem(store, frame);
-    swapProduct(store, frame.id, wood('dark-walnut'));
+    swapProduct(store, frame.id, wood('dark walnut'));
     expect(store.getState().undoStack.at(-1)?.label).toBe('Swap Frame 1 for Wood Gallery Frames, dark walnut');
   });
 

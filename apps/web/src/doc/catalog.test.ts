@@ -33,10 +33,10 @@ const catalog = buildCatalog(rows);
 
 describe('the catalogue', () => {
   it('gives every drawable row an entry with a unique id', () => {
-    expect(catalog.entries.length).toBe(773);
-    expect(catalog.undrawn.length).toBe(35);
-    expect(catalog.byId.size).toBe(773);
-    expect(catalog.products.length).toBe(206);
+    expect(catalog.entries.length).toBe(820);
+    expect(catalog.undrawn.length).toBe(38);
+    expect(catalog.byId.size).toBe(820);
+    expect(catalog.products.length).toBe(209);
   });
 
   it('the id survives re-ordering the file', () => {
@@ -56,10 +56,10 @@ describe('the catalogue', () => {
     expect(() => buildCatalog([row, { ...row, line: 99 }])).toThrow(`(lines ${row.line} and 99)`);
   });
 
-  it("today's file: 224 outer sizes either way up, 667 priced, 214 on sale", () => {
-    expect(new Set(catalog.entries.map((e) => sizeKey(e.item.rect.w, e.item.rect.h))).size).toBe(224);
-    expect(catalog.entries.filter((e) => e.priceCents !== null).length).toBe(667);
-    expect(applyFilter(catalog, { ...EMPTY_FILTER, onSale: true }).length).toBe(214);
+  it("today's file: 231 outer sizes either way up, 718 priced, 257 on sale", () => {
+    expect(new Set(catalog.entries.map((e) => sizeKey(e.item.rect.w, e.item.rect.h))).size).toBe(231);
+    expect(catalog.entries.filter((e) => e.priceCents !== null).length).toBe(718);
+    expect(applyFilter(catalog, { ...EMPTY_FILTER, onSale: true }).length).toBe(257);
   });
 
   it('keeps entries in file order and each finish of a product smallest first', () => {
@@ -145,9 +145,21 @@ describe('finish families', () => {
   });
 
   it('keeps a blank finish blank on the entry while giving it the name’s family', () => {
-    const blank = catalog.entries.filter((e) => e.row.finish === '');
-    expect(blank.length).toBe(65);
-    expect(blank.filter((e) => e.family !== 'other').length).toBe(18);
+    // Today's file gives every row a finish, so two rows of our own stand in for the blank ones.
+    expect(catalog.entries.filter((e) => e.row.finish === '')).toHaveLength(0);
+    const blank = buildCatalog(
+      parseFrameCatalog(
+        [
+          'Retailer,Product,Finish,Size (in),Art W (no mat),Art H (no mat),Art size with included mat(s),Mat opening,Frame W,Frame H,Frame D,Price,Reg. price,URL,Notes',
+          'X,Antique Brass Rope Gallery Frame,,5x7,5,7,,,6,8,,,,u,',
+          'X,Plain Gallery Frame,,5x7,5,7,,,6,8,,,,u,',
+        ].join('\r\n'),
+      ),
+    ).entries;
+    expect(blank.map((e) => [e.row.finish, e.family])).toEqual([
+      ['', 'brass-gold'],
+      ['', 'other'],
+    ]);
   });
 
   it('names every family', () => {
@@ -166,7 +178,7 @@ describe('finish families', () => {
   it("spreads today's file over the families", () => {
     const counts: Record<string, number> = {};
     for (const e of catalog.entries) counts[e.family] = (counts[e.family] ?? 0) + 1;
-    expect(counts).toEqual({ black: 186, white: 92, 'natural-wood': 99, 'dark-wood': 104, 'brass-gold': 137, 'silver-chrome': 48, colour: 26, other: 81 });
+    expect(counts).toEqual({ black: 202, white: 96, 'natural-wood': 106, 'dark-wood': 99, 'brass-gold': 170, 'silver-chrome': 69, colour: 29, other: 49 });
   });
 });
 
@@ -180,52 +192,60 @@ describe('a row listing several finishes', () => {
     expect(finishKey('antique-bronze')).toBe(finishKey(' Antique  Bronze'));
   });
 
-  it('is an entry for each finish: its own colour, family, id and finish (items/frameInventory.csv:322)', () => {
-    const row = catalog.entries.filter((e) => e.row.line === 322);
-    expect(row.map((e) => e.row.finish)).toEqual(['natural', 'black', 'gray', 'white', 'dark-walnut']);
-    expect(row.map((e) => e.family)).toEqual(['natural-wood', 'black', 'other', 'white', 'dark-wood']);
+  it('is an entry for each finish: its own colour, family, id and finish (items/frameInventory.csv:323)', () => {
+    const row = catalog.entries.filter((e) => e.row.line === 323);
+    expect(row.map((e) => e.row.finish)).toEqual(['white', 'natural', 'gray', 'dark walnut', 'black']);
+    expect(row.map((e) => e.family)).toEqual(['white', 'natural-wood', 'other', 'dark-wood', 'black']);
     expect(new Set(row.map((e) => e.item.frameColor)).size).toBe(5);
     expect(row.map((e) => e.id)).toEqual([
-      'pottery barn|wood gallery frames|natural|6x8',
-      'pottery barn|wood gallery frames|black|6x8',
-      'pottery barn|wood gallery frames|gray|6x8',
-      'pottery barn|wood gallery frames|white|6x8',
-      'pottery barn|wood gallery frames|dark-walnut|6x8',
+      'pottery barn|wood gallery frames|white|9x11',
+      'pottery barn|wood gallery frames|natural|9x11',
+      'pottery barn|wood gallery frames|gray|9x11',
+      'pottery barn|wood gallery frames|dark walnut|9x11',
+      'pottery barn|wood gallery frames|black|9x11',
     ]);
     // Ids stay unique over the whole file.
     expect(new Set(catalog.entries.map((e) => e.id)).size).toBe(catalog.entries.length);
   });
 
-  it('marks an entry whose price and link come from a row listing another finish first (items/frameInventory.csv:322, 354-356, 404)', () => {
-    const wood = catalog.entries.filter((e) => e.row.line === 322);
+  it('marks an entry whose price and link come from a row listing another finish first (items/frameInventory.csv:323, 360-361)', () => {
+    const wood = catalog.entries.filter((e) => e.row.line === 323);
     expect(wood.map((e) => [e.row.finish, e.sharedListing])).toEqual([
-      ['natural', false],
-      ['black', true],
+      ['white', false],
+      ['natural', true],
       ['gray', true],
-      ['white', true],
-      ['dark-walnut', true],
+      ['dark walnut', true],
+      ['black', true],
     ]);
     const hagen = catalog.entries.filter((e) => e.row.product === 'Hagen Picture Frames' && e.row.sizeLabel === '5x5');
     expect(hagen.map((e) => [e.row.finish, e.sharedListing])).toEqual([
       ['brass', false],
-      ['antique-bronze', true],
-      // Silver has a row of its own (line 404), so its price and link are its own.
-      ['Silver', false],
+      ['silver', true],
+      ['antique bronze', true],
     ]);
-    expect(catalog.entries.filter((e) => e.row.line === 355).map((e) => [e.row.finish, e.sharedListing])).toEqual([
-      ['brass', false],
-      ['antique-bronze', true],
+    expect(catalog.entries.filter((e) => e.row.line === 361).map((e) => [e.row.finish, e.sharedListing])).toEqual([
+      ['silver', false],
+      ['brass', true],
+      ['antique bronze', true],
     ]);
-    expect(catalog.entries.filter((e) => e.sharedListing)).toHaveLength(144);
+    expect(catalog.entries.filter((e) => e.sharedListing)).toHaveLength(174);
   });
 
   it('a finish a row of its own lists first keeps that row: its price and link, not another row\'s', () => {
-    // Pottery Barn's Hagen frames are listed from the brass page (lines 354-356) and from the silver page (404-406).
-    const hagen = catalog.entries.filter((e) => e.row.product === 'Hagen Picture Frames' && e.row.sizeLabel === '5x5');
-    expect(hagen.map((e) => [e.row.finish, e.row.line, e.priceCents])).toEqual([
-      ['brass', 354, 3150],
-      ['antique-bronze', 354, 3150],
-      ['Silver', 404, 3950],
+    // Today's file has no finish that one row lists after another and a row of the same size lists first, so two rows of our own do.
+    const own = buildCatalog(
+      parseFrameCatalog(
+        [
+          'Retailer,Product,Finish,Size (in),Art W (no mat),Art H (no mat),Art size with included mat(s),Mat opening,Frame W,Frame H,Frame D,Price,Reg. price,URL,Notes',
+          'X,Hagen Picture Frames,"brass, antique-bronze, Silver",5x5,5,5,,,5.25,5.25,,$31.50,,https://x/brass,',
+          'X,Hagen Picture Frames,Silver,5x5,5,5,,,5.25,5.25,,$39.50,,https://x/silver,',
+        ].join('\r\n'),
+      ),
+    );
+    expect(own.entries.map((e) => [e.row.finish, e.row.line, e.priceCents, e.row.url, e.sharedListing])).toEqual([
+      ['brass', 2, 3150, 'https://x/brass', false],
+      ['antique-bronze', 2, 3150, 'https://x/brass', true],
+      ['Silver', 3, 3950, 'https://x/silver', false],
     ]);
   });
 });
@@ -239,14 +259,14 @@ describe('products', () => {
     const wood = named('Wood Gallery Frames');
     expect(wood).toHaveLength(1);
     expect(wood[0]?.finishes.map((f) => [f.finish, f.family])).toEqual([
+      ['white', 'white'],
+      ['gray', 'other'],
       ['natural', 'natural-wood'],
       ['black', 'black'],
-      ['gray', 'other'],
-      ['white', 'white'],
-      ['dark-walnut', 'dark-wood'],
+      ['dark walnut', 'dark-wood'],
     ]);
-    expect(named('Hagen Picture Frames')[0]?.finishes.map((f) => f.finish)).toEqual(['brass', 'antique-bronze', 'Silver']);
-    expect(catalog.products.filter((p) => p.finishes.length > 1)).toHaveLength(35);
+    expect(named('Hagen Picture Frames')[0]?.finishes.map((f) => f.finish)).toEqual(['brass', 'silver', 'antique bronze']);
+    expect(catalog.products.filter((p) => p.finishes.length > 1)).toHaveLength(47);
     expect(Math.max(...catalog.products.map((p) => p.finishes.length))).toBe(10);
   });
 
@@ -421,7 +441,7 @@ describe('loading', () => {
   it('loads once', async () => {
     const a = await loadCatalog();
     expect(await loadCatalog()).toBe(a);
-    expect(a.entries.length).toBe(773);
+    expect(a.entries.length).toBe(820);
   });
 
   it('shares one attempt and tries again after a failure', async () => {

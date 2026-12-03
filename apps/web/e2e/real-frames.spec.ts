@@ -271,9 +271,9 @@ test('a product\'s finishes share a tile: the search picks dark walnut, its size
   // The wall's frames name their finish.
   const exported = await fileDownload(page, 'Export JSON');
   const json = JSON.parse(exported.bytes.toString('utf8')) as { itemOrder: string[]; items: Record<string, { productRef?: { finish: string; id: string } }> };
-  expect(json.itemOrder.map((id) => json.items[id]?.productRef?.finish).filter(Boolean)).toEqual(['dark-walnut', 'black']);
+  expect(json.itemOrder.map((id) => json.items[id]?.productRef?.finish).filter(Boolean)).toEqual(['dark walnut', 'black']);
   expect(json.itemOrder.map((id) => json.items[id]?.productRef?.id).filter(Boolean)).toEqual([
-    'pottery barn|wood gallery frames|dark-walnut|6x8',
+    'pottery barn|wood gallery frames|dark walnut|9x11',
     'pottery barn|wood gallery frames|black|6x8',
   ]);
   expect(errors).toEqual([]);
@@ -286,6 +286,10 @@ test('the finish swatches are the first row of the tile for the arrow keys; Ente
   await filtersButton(page).focus();
   await page.keyboard.press('Tab');
   await expect(page.locator(':focus')).toHaveAttribute('role', 'radio');
+  await expect(page.locator(':focus')).toHaveAccessibleName('white');
+  await page.keyboard.press('ArrowRight');
+  await expect(page.locator(':focus')).toHaveAccessibleName('gray');
+  await page.keyboard.press('ArrowRight');
   await expect(page.locator(':focus')).toHaveAccessibleName('natural');
   await page.keyboard.press('ArrowRight');
   await expect(page.locator(':focus')).toHaveAccessibleName('black');
@@ -303,6 +307,8 @@ test('the finish swatches are the first row of the tile for the arrow keys; Ente
 });
 
 test('a ticked finish family keeps the product, in that finish only; the count is of products', async ({ page }) => {
+  // Tall enough that the list renders every product the filter keeps, so the tiles can be counted.
+  await page.setViewportSize({ width: 1280, height: 1200 });
   await openRealFrames(page);
   await search(page).fill('pottery barn wood gallery frames');
   const before = Number((await count(page).textContent())?.match(/^\d+/)?.[0]);
@@ -310,7 +316,7 @@ test('a ticked finish family keeps the product, in that finish only; the count i
   await filters(page).getByRole('checkbox', { name: 'Dark wood' }).check();
   await page.keyboard.press('Escape');
   const tile = woodGallery(page);
-  await expect(tile).toHaveAttribute('data-finish', 'dark-walnut');
+  await expect(tile).toHaveAttribute('data-finish', 'dark walnut');
   await expect(tile.getByRole('radiogroup', { name: 'Finish' })).toHaveCount(0);
   const after = Number((await count(page).textContent())?.match(/^\d+/)?.[0]);
   expect(after).toBeLessThanOrEqual(before);
@@ -631,8 +637,8 @@ test('a product frame shows its product and a link; Other frames this size swaps
   const current = choices.getByRole('button', { name: /^Abel Black Picture Frame CB2 · Black/ });
   await expect(current).toHaveAttribute('aria-current', 'true');
   await expect(current).toHaveAttribute('aria-disabled', 'true');
-  // Every frame of this outside size, once: 24 frames in 14 products, a row for each product.
-  await expect(choices.locator('[data-option]')).toHaveCount(24);
+  // Every frame of this outside size, once: 28 frames in 14 products, a row for each product.
+  await expect(choices.locator('[data-option]')).toHaveCount(28);
   await expect(choices.locator(':scope > li')).toHaveCount(14);
   await expect(moulding(page, 0)).toHaveAttribute('fill', '#1f1f1f');
 
@@ -668,33 +674,34 @@ test('a product no longer in the list shows its saved details, and still offers 
   await expect(product.getByRole('link', { name: /View at CB2/ })).toBeVisible();
   await product.getByRole('button', { name: /^Other frames this size/ }).click();
   const choices = product.getByRole('list', { name: 'Other frames this size' });
-  await expect(choices.locator('[data-option]')).toHaveCount(24);
+  await expect(choices.locator('[data-option]')).toHaveCount(28);
   await expect(choices.locator('[aria-current]')).toHaveCount(0);
   expect(errors).toEqual([]);
 });
 
 test('a finish from a shared listing says so; a frame with no product, or several selected, shows no Product section', async ({ page }) => {
   const errors = await openRealFrames(page);
-  await search(page).fill('pottery barn wood gallery frames');
-  const tile = library(page).locator('[data-testid="product-tile"]').filter({ hasText: 'Wood Gallery Frames' }).first();
+  // Pottery Barn's Classic Frames: every row lists silver first, then brass and bronze from the same listing.
+  await search(page).fill('pottery barn classic frames');
+  const tile = library(page).locator('[data-testid="product-tile"]').filter({ hasText: 'Classic Frames' }).first();
   // The tile's price, for a finish whose listing is shared with other finishes, says so (and the row's own finish does not).
   await expect(tile.locator('[data-part="price"]').first()).not.toHaveAttribute('title', /.+/);
-  await tile.getByRole('radio', { name: 'dark walnut' }).click();
+  await tile.getByRole('radio', { name: 'brass' }).click();
   await expect(tile.locator('[data-part="price"]').first()).toHaveAttribute('title', 'From the shared listing');
   await expect(tile.locator('[data-part="price"]').first()).toContainText('from the shared listing');
   await tile.locator('[data-product-size]').first().click();
   const product = inspector(page).getByRole('region', { name: 'Product' });
-  await expect(product.getByTestId('shared-listing-note')).toHaveText("Listed with other finishes. Choose dark walnut on the retailer's page; the price may differ.");
+  await expect(product.getByTestId('shared-listing-note')).toHaveText("Listed with other finishes. Choose brass on the retailer's page; the price may differ.");
   await expect(product.getByRole('link', { name: /View at Pottery Barn/ })).toBeVisible();
-  // Natural is the row's own finish: no note.
+  // Silver is the row's own finish: no note.
   await product.getByRole('button', { name: /^Other frames this size/ }).click();
-  await expect(product.locator('[data-part="product-meta"]')).toHaveText('Pottery Barn · Dark walnut');
+  await expect(product.locator('[data-part="product-meta"]')).toHaveText('Pottery Barn · Brass');
   // A product with several finishes at this size is one row of swatches; choosing one swaps to that finish.
-  const finishes = product.getByRole('radiogroup', { name: 'Wood Gallery Frames, finish' });
-  await expect(finishes.getByRole('radio')).toHaveCount(5);
-  await expect(finishes.getByRole('radio', { name: /· Dark walnut ·/ })).toHaveAttribute('aria-checked', 'true');
-  await finishes.getByRole('radio', { name: /· Natural ·/ }).click();
-  await expect(product.locator('[data-part="product-meta"]')).toHaveText('Pottery Barn · Natural');
+  const finishes = product.getByRole('radiogroup', { name: 'Classic Frames, finish' });
+  await expect(finishes.getByRole('radio')).toHaveCount(3);
+  await expect(finishes.getByRole('radio', { name: /· Brass ·/ })).toHaveAttribute('aria-checked', 'true');
+  await finishes.getByRole('radio', { name: /· Silver ·/ }).click();
+  await expect(product.locator('[data-part="product-meta"]')).toHaveText('Pottery Barn · Silver');
   await expect(product.getByTestId('shared-listing-note')).toHaveCount(0);
 
   // A second, generic frame: no product; both selected: none either.
