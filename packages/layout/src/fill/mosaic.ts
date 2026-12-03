@@ -1,0 +1,671 @@
+/**
+ * The mosaic generator: a space cut into panels, each panel tiled in bands of real menu sizes.
+ *
+ * Bands are rows. A band is `h` tall and runs across its panel as a sequence of slots; a slot is a
+ * single cell `h` tall, or a stack of two or more cells of one width that closes to `h` (a cell beside a
+ * stack spans the stack's rows, so the result is not a plain grid). Every slot's top and bottom are the
+ * band's, so a band's edges are lines that run the width of the panel.
+ *
+ * Lines across panels: each candidate builds one band template for the space. The largest panel's bands
+ * are stacked around the anchor line inside it; the template then continues above and below to the
+ * space's edges. A panel without owned frames takes the template's bands that fit inside it, so panels
+ * beside a door or a TV share the largest panel's row lines. A panel no template band fits (a strip above
+ * a door) or one holding owned frames stacks its own.
+ *
+ * Widths: every band of a panel closes one common width (the longest the bands all close, gap stretch
+ * allowed), so the outline is a crisp rectangle. It is centred across the panel, or set against a kept
+ * piece the panel meets, taking its line from the piece's edge. A band that cannot share the width is
+ * dropped (the one with fewest options first).
+ *
+ * Owned frames are fixed cells: they share bands nearest the anchor line, set in the middle of them with
+ * menu slots either side. A band is as tall as its tallest frame or a menu height above that; the frames
+ * hang from its top line. An owned band that cannot share the panel's width is laid at its own,
+ * centred.
+ *
+ * Caps: a candidate over the item cap or the budget is trimmed, not discarded: the smallest panel goes
+ * first, then the band furthest from the anchor line, then the slot furthest from the middle of the last
+ * band (which is re-centred). Owned frames are never trimmed.
+ */
+import { sx, type Rect } from '@salon/geometry';
+import { keepOuts, roomOf } from '../areas/room';
+import { clearRegions } from '../regions';
+import { createRng, type Rng } from '../rng';
+import { ceilQ, clamp, floorQ, right, roundQ, top, type Box } from '../salon/box';
+import type { Obstacle, Placement } from '../types';
+import { closable, closeStack, layoutStack, sideOptions } from './bands';
+import { choosePanels } from './panels';
+import type { FillCandidate } from './pool';
+import { fillScore, measureFill, type FillBox } from './score';
+import {
+  FILL_GENERATOR_SEED,
+  MOSAIC_CANDIDATES,
+  MOSAIC_MAX_PANELS,
+  MOSAIC_PANEL_MIN_SIDE,
+  MOSAIC_SLOT_ASPECT,
+  MOSAIC_SPAN_EVERY,
+  MOSAIC_STACK_TRIES,
+  PREFERENCE_WEIGHTS,
+  SIZE_BAND_LARGE_ABOVE,
+  SIZE_BAND_SMALL_BELOW,
+  STRETCH_MAX,
+} from './tuning';
+import type { FillFrame, FillRequest, FillSpace, MenuSize } from './types';
+
+export interface Caps {
+  readonly budgetLeft: number | null;
+  readonly itemsLeft: number;
+}
+
+export type CapNote = 'items' | 'budget';
+
+/** Owned frames sharing a band; `h` is the tallest. */
+interface Group {
+  readonly h: number;
+  readonly frames: readonly FillFrame[];
+}
+
+interface Band {
+  readonly y: number;
+  readonly h: number;
+  readonly forced: readonly FillFrame[];
+}
+
+interface Cell {
+  x: number;
+  readonly y: number;
+  readonly w: number;
+  readonly h: number;
+  readonly frame: FillFrame | null;
+  readonly size: MenuSize | null;
+  /** Extra gap above or to the right, past the gap. */
+  readonly stretch: number;
+  readonly slot: number;
+}
+
+/** One band's cells in one panel. */
+interface Row {
+  readonly panel: number;
+  readonly band: Band;
+  cells: Cell[];
+}
+
+/** What every candidate of one space shares. */
+interface Setup {
+  readonly req: FillRequest;
+  readonly space: FillSpace;
+  readonly frames: readonly FillFrame[];
+  readonly gap: number;
+  readonly q: number;
+  readonly anchorY: number;
+  /** Every way a menu size may hang, by `${w}x${h}`. */
+  readonly orient: ReadonlyMap<string, MenuSize>;
+  readonly widths: readonly number[];
+  readonly heights: readonly number[];
+  /** Largest first. */
+  readonly panels: readonly Box[];
+  /** Per panel, its owned frames' bands. */
+  readonly groups: readonly (readonly Group[])[];
+  /** Keep-outs of the kept pieces. */
+  readonly pieces: readonly Box[];
+  readonly capacity: number;
+  readonly menu: ReadonlyMap<string, MenuSize>;
+  readonly memo: Map<string, Uint8Array | readonly number[] | boolean>;
+}
+
+const sum = (vs: readonly number[]): number => vs.reduce((s, v) => s + v, 0);
+const area = (b: { readonly w: number; readonly h: number }): number => b.w * b.h;
+
+/** Lengths stacked from 0 on the grid, each start at least `gap` after the previous end. */
+function chain(lengths: readonly number[], gap: number, q: number): { readonly at: number[]; readonly total: number } {
+  const at: number[] = [];
+  for (let k = 0; k < lengths.length; k++) at.push(k === 0 ? 0 : ceilQ(at[k - 1]! + lengths[k - 1]! + gap, q));
+  return { at, total: lengths.length === 0 ? 0 : at[at.length - 1]! + lengths[lengths.length - 1]! };
+}
+
+/** The most `lengths` can measure stacked on the grid, whatever their order. */
+const worst = (lengths: readonly number[], gap: number, q: number): number => sum(lengths) + Math.max(0, lengths.length - 1) * (gap + q - 1);
+
+function bandOf(longSide: number): 'small' | 'medium' | 'large' {
+  if (longSide < SIZE_BAND_SMALL_BELOW) return 'small';
+  if (longSide > SIZE_BAND_LARGE_ABOVE) return 'large';
+  return 'medium';
+}
+
+/** The option with the highest weight × (0.5 + rng), the first of equals. */
+function pickBy(options: readonly number[], weight: (v: number) => number, rng: Rng): number {
+  let best = options[0]!;
+  let bestW = -1;
+  for (const v of options) {
+    const w = weight(v) * (0.5 + rng.next());
+    if (w > bestW) {
+      best = v;
+      bestW = w;
+    }
+  }
+  return best;
+}
+
+/** The longest L with a[L] = 1, or 0. */
+function longest(a: Uint8Array): number {
+  for (let L = a.length - 1; L > 0; L--) if (a[L] === 1) return L;
+  return 0;
+}
+
+/** The longest L with a[L] = b[L] = 1, or 0; scans down and stops at the first (closable sets are dense near the top). */
+function longestBoth(a: Uint8Array, b: Uint8Array): number {
+  for (let L = Math.min(a.length, b.length) - 1; L > 0; L--) if (a[L] === 1 && b[L] === 1) return L;
+  return 0;
+}
+
+function both(a: Uint8Array, b: Uint8Array): Uint8Array {
+  const out = new Uint8Array(Math.min(a.length, b.length));
+  for (let L = 0; L < out.length; L++) out[L] = a[L]! & b[L]!;
+  return out;
+}
+
+function memo<T extends Uint8Array | readonly number[] | boolean>(s: Setup, key: string, make: () => T): T {
+  const hit = s.memo.get(key);
+  if (hit !== undefined) return hit as T;
+  const v = make();
+  s.memo.set(key, v);
+  return v;
+}
+
+/**
+ * Widths of the slots that close a band `h` tall: one cell that tall, or a stack of one width. None
+ * narrower than MOSAIC_SLOT_ASPECT of the band, so a row never ends in a thin column of tiny frames.
+ */
+const slotWidths = (s: Setup, h: number): readonly number[] =>
+  memo(s, `w${h}`, () =>
+    s.widths.filter((w) => w >= MOSAIC_SLOT_ASPECT * h && closable(sideOptions(s.req.menu, w), s.gap, h, STRETCH_MAX)[h] === 1),
+  );
+
+/** The widths up to `maxW` a band `h` tall can close. */
+const bandClosable = (s: Setup, h: number, maxW: number): Uint8Array =>
+  memo(s, `c${h}:${maxW}`, () => closable(slotWidths(s, h), s.gap, maxW, STRETCH_MAX));
+
+/** The widths a band of owned frames can close: the frames alone, or with menu slots beside them. */
+function forcedClosable(s: Setup, frames: readonly FillFrame[], h: number, maxW: number): Uint8Array {
+  const F = sum(frames.map((f) => f.w)) + s.gap * (frames.length - 1);
+  const out = new Uint8Array(maxW + 1);
+  if (F <= maxW) out[F] = 1;
+  const rest = bandClosable(s, h, maxW);
+  for (let L = F + s.gap + 1; L <= maxW; L++) out[L] = rest[L - F - s.gap]!;
+  return out;
+}
+
+const preference = (s: Setup, longSide: number): number => PREFERENCE_WEIGHTS[s.req.options.sizePreference][bandOf(longSide)];
+
+/** The panel's span on the grid. */
+function spanOf(q: number, p: Box): { readonly xlo: number; readonly maxW: number; readonly ylo: number; readonly yhi: number } {
+  const xlo = ceilQ(p.x, q);
+  const ylo = ceilQ(p.y, q);
+  return { xlo, maxW: floorQ(right(p), q) - xlo, ylo, yhi: floorQ(top(p), q) };
+}
+
+/**
+ * Owned frames, in request order, each to the largest panel that still holds every frame given to it. A
+ * frame joins an owned band with width to spare (one of its own height first; the band grows to the
+ * tallest frame in it, the others hang from its top line), else starts one. Per panel, bands of larger
+ * frames first. `unplaced`: the first frame no panel can take.
+ */
+function assignFrames(panels: readonly Box[], frames: readonly FillFrame[], gap: number, q: number): Group[][] | { readonly unplaced: string } {
+  const groups: Group[][] = panels.map(() => []);
+  for (const f of frames) {
+    let placed = false;
+    for (let pi = 0; pi < panels.length && !placed; pi++) {
+      const { maxW, ylo, yhi } = spanOf(q, panels[pi]!);
+      if (f.w > maxW || f.h > yhi - ylo) continue;
+      const own = groups[pi]!;
+      const roomy = (g: Group): boolean => worst([...g.frames.map((x) => x.w), f.w], gap, q) <= maxW;
+      const tall = (g: Group): number => worst(own.map((x) => (x === g ? Math.max(x.h, f.h) : x.h)), gap, q);
+      const join = own.find((g) => g.h === f.h && roomy(g)) ?? own.find((g) => roomy(g) && tall(g) <= yhi - ylo);
+      if (join === undefined && worst([...own.map((g) => g.h), f.h], gap, q) > yhi - ylo) continue;
+      if (join === undefined) own.push({ h: f.h, frames: [f] });
+      else own[own.indexOf(join)] = { h: Math.max(join.h, f.h), frames: [...join.frames, f] };
+      placed = true;
+    }
+    if (!placed) return { unplaced: f.id };
+  }
+  for (const own of groups) own.sort((a, b) => Math.max(...b.frames.map(area)) - Math.max(...a.frames.map(area)));
+  return groups;
+}
+
+function setup(space: FillSpace, frames: readonly FillFrame[], req: FillRequest, obstacles: readonly Obstacle[]): Setup | { readonly unplaced: string } {
+  const gap = req.options.gap;
+  const q = req.options.quantum ?? 2;
+  const orient = new Map<string, MenuSize>();
+  for (const m of req.menu) {
+    if (!orient.has(`${m.w}x${m.h}`)) orient.set(`${m.w}x${m.h}`, m);
+    if (m.turnable && !orient.has(`${m.h}x${m.w}`)) orient.set(`${m.h}x${m.w}`, m);
+  }
+  const ways = [...orient.keys()].map((k) => k.split('x').map(Number) as [number, number]);
+  const widths = [...new Set(ways.map(([w]) => w))].sort((a, b) => a - b);
+  const heights = [...new Set(ways.map(([, h]) => h))].sort((a, b) => a - b);
+  const smallest = Math.min(...req.menu.map((m) => m.w));
+
+  // The largest panel needs room for the smallest size and a gap either side. Every other panel needs
+  // MOSAIC_PANEL_MIN_SIDE as well: a thinner one beside the main group holds one stranded column.
+  const lead = choosePanels(space.rect, obstacles, smallest + 2 * gap, gap)[0] ?? choosePanels(space.rect, obstacles, smallest, gap)[0];
+  const around = (first: Rect | undefined): Box[] => {
+    if (first === undefined) return [];
+    const blocked = [...obstacles, { id: 'panel-0', rect: first, clearance: sx(gap) }];
+    const others = choosePanels(space.rect, blocked, Math.max(MOSAIC_PANEL_MIN_SIDE, smallest + 2 * gap), gap);
+    return [first, ...others.slice(0, MOSAIC_MAX_PANELS - 1)]
+      .map((p, i) => ({ p, i }))
+      .sort((a, b) => area(b.p) - area(a.p) || a.i - b.i)
+      .map(({ p }) => p);
+  };
+  let panels = around(lead);
+  let groups = assignFrames(panels, frames, gap, q);
+  if ('unplaced' in groups) {
+    // Lead instead with the largest clear rectangle that holds the frame that did not fit, and try once more.
+    const missing = frames.find((f) => f.id === (groups as { unplaced: string }).unplaced)!;
+    const holder = clearRegions(space.rect, obstacles).find((r) => r.w >= missing.w && r.h >= missing.h);
+    if (holder === undefined) return groups;
+    panels = around(holder);
+    groups = assignFrames(panels, frames, gap, q);
+    if ('unplaced' in groups) return groups;
+  }
+
+  const pieces = keepOuts(obstacles.filter((o) => o.role === 'piece'));
+  return {
+    req,
+    space,
+    frames,
+    gap,
+    q,
+    anchorY: req.options.anchorY,
+    orient,
+    widths,
+    heights,
+    panels,
+    groups,
+    pieces,
+    capacity: roomOf(space.rect, keepOuts(obstacles)).capacity,
+    menu: new Map(req.menu.map((m) => [m.id, m])),
+    memo: new Map(),
+  };
+}
+
+/**
+ * Bands for panel `p`, bottom to top: its owned frames' bands first, then heights picked while they fit,
+ * each weighted by the size preference and by how wide it closes together with the bands already chosen.
+ * MOSAIC_STACK_TRIES such stacks are drawn and the one with the largest outline (common width × height)
+ * times its preference fit is kept. The largest band sits nearest the anchor line, the others alternate
+ * above and below; the stack slides to put its centre nearest the anchor line inside the panel.
+ */
+function stackBands(s: Setup, p: Box, groups: readonly Group[], rng: Rng): Band[] {
+  const { maxW, ylo, yhi } = spanOf(s.q, p);
+  // An owned band is as tall as its frames or a menu height above it (the frames hang from its top line),
+  // weighed by how wide it closes against how much of it the frames leave empty.
+  const forced: { h: number; forced: readonly FillFrame[] }[] = [];
+  groups.forEach((g, gi) => {
+    const later = groups.slice(gi + 1).map((x) => x.h);
+    const fits = (h: number): boolean => worst([...forced.map((b) => b.h), h, ...later], s.gap, s.q) <= yhi - ylo;
+    const options = [g.h, ...s.heights.filter((h) => h > g.h && fits(h))];
+    const h = pickBy(options, (v) => longest(forcedClosable(s, g.frames, v, maxW)) * (g.h / v) ** 2, rng);
+    forced.push({ h, forced: g.frames });
+  });
+  let start: Uint8Array | null = null;
+  for (const g of forced) {
+    const c = forcedClosable(s, g.forced, g.h, maxW);
+    start = start === null ? c : both(start, c);
+  }
+  let picked: { h: number; forced: readonly FillFrame[] }[] = [];
+  let bestValue = -1;
+  for (let attempt = 0; attempt < MOSAIC_STACK_TRIES; attempt++) {
+    const mine: { h: number; forced: readonly FillFrame[] }[] = [];
+    let common = start;
+    for (;;) {
+      const used = [...forced, ...mine].map((b) => b.h);
+      const reach = new Map<number, number>();
+      for (const h of s.heights) {
+        // No band much shorter than the tallest: a strip of tiny frames under large ones reads as a ruler.
+        if (worst([...used, h], s.gap, s.q) > yhi - ylo || h < MOSAIC_SLOT_ASPECT * Math.max(0, ...used, h)) continue;
+        // Once menu bands share widths, a new band must share one too, or the panel loses its outline. The
+        // first menu band may start its own when it cannot share the owned frames' widths (they then sit centred).
+        const c = bandClosable(s, h, maxW);
+        const shared = common === null ? 0 : longestBoth(common, c);
+        const w = shared > 0 ? shared : mine.length === 0 ? longest(c) / 2 : 0;
+        if (w > 0) reach.set(h, w);
+      }
+      const options = s.heights.filter((h) => reach.has(h));
+      if (options.length === 0) break;
+      const h = pickBy(options, (v) => preference(s, v) * (reach.get(v)! / maxW) ** 2, rng);
+      mine.push({ h, forced: [] });
+      const c = bandClosable(s, h, maxW);
+      common = common === null || longestBoth(common, c) === 0 ? c : both(common, c);
+    }
+    const heights = [...forced, ...mine].map((b) => b.h);
+    const tall = sum(heights) + s.gap * Math.max(0, heights.length - 1);
+    const fit = mine.length === 0 ? 1 : sum(mine.map((b) => b.h * preference(s, b.h))) / sum(mine.map((b) => b.h));
+    // Jittered, so candidates differ: the largest outline usually wins, not always.
+    const value = (common === null ? 0 : longest(common)) * tall * fit * (0.75 + 0.5 * rng.next());
+    if (value > bestValue) {
+      bestValue = value;
+      picked = mine;
+    }
+  }
+  // Outward from the anchor line: owned bands, then the rest tallest first.
+  const outward = [...forced, ...picked.map((b, i) => ({ b, i })).sort((a, b) => b.b.h - a.b.h || a.i - b.i).map(({ b }) => b)];
+  let seq: { h: number; forced: readonly FillFrame[] }[] = [];
+  let at: number[] = [];
+  let total = 0;
+  for (let n = outward.length; n >= 0; n--) {
+    seq = [];
+    outward.slice(0, n).forEach((b, k) => (k % 2 === 1 ? seq.push(b) : seq.unshift(b)));
+    ({ at, total } = chain(seq.map((b) => b.h), s.gap, s.q));
+    if (total <= yhi - ylo) break;
+  }
+  const base = clamp(roundQ(s.anchorY - total / 2, s.q), ylo, floorQ(yhi - total, s.q));
+  return seq.map((b, k) => ({ y: base + at[k]!, h: b.h, forced: b.forced }));
+}
+
+/** The template past the largest panel's bands, up to the space's edges, for the other panels. */
+function extend(s: Setup, main: readonly Band[], rng: Rng): Band[] {
+  const space = s.space.rect;
+  const { maxW, ylo, yhi } = spanOf(s.q, space);
+  const tallest = Math.max(0, ...main.map((b) => b.h));
+  const fits = (h: number): boolean => h >= MOSAIC_SLOT_ASPECT * tallest && longest(bandClosable(s, h, maxW)) > 0;
+  const out: Band[] = [];
+  let up = main.length === 0 ? ylo - s.gap : Math.max(...main.map((b) => b.y + b.h));
+  let down = main.length === 0 ? ylo : Math.min(...main.map((b) => b.y));
+  for (let more = true; more; ) {
+    more = false;
+    const y = ceilQ(up + s.gap, s.q);
+    const above = s.heights.filter((h) => y + h <= yhi && fits(h));
+    if (above.length > 0) {
+      const h = pickBy(above, (v) => preference(s, v), rng);
+      out.push({ y, h, forced: [] });
+      up = y + h;
+      more = true;
+    }
+    const below = s.heights.filter((h) => floorQ(down - s.gap - h, s.q) >= ylo && fits(h));
+    if (below.length > 0) {
+      const h = pickBy(below, (v) => preference(s, v), rng);
+      const yb = floorQ(down - s.gap - h, s.q);
+      out.push({ y: yb, h, forced: [] });
+      down = yb;
+      more = true;
+    }
+  }
+  return out;
+}
+
+/** Where an outline `w` wide starts in its panel: against a kept piece the panel meets, else centred. */
+function startFor(s: Setup, p: Box, w: number): number {
+  const { xlo, maxW } = spanOf(s.q, p);
+  const slack = maxW - w;
+  const beside = (k: Box): boolean => k.y < top(p) && top(k) > p.y;
+  const onLeft = s.pieces.some((k) => right(k) === p.x && beside(k));
+  const onRight = s.pieces.some((k) => k.x === right(p) && beside(k));
+  if (onLeft && !onRight) return xlo;
+  if (onRight && !onLeft) return xlo + floorQ(slack, s.q);
+  return xlo + floorQ(slack / 2, s.q);
+}
+
+/** Items in priority order, laid out from the middle: the first in the middle, then right, left, right... */
+function fromMiddle<T>(items: readonly T[]): T[] {
+  const out: T[] = [];
+  items.forEach((it, k) => (k % 2 === 1 ? out.push(it) : out.unshift(it)));
+  return out;
+}
+
+/** One band's cells across width `w` from `x0`, or null when the band does not close there. */
+function realise(s: Setup, band: Band, w: number, x0: number, rng: Rng, span: boolean): Cell[] | null {
+  const { gap, q } = s;
+  const h = band.h;
+  const forced = [...band.forced].sort((a, b) => area(b) - area(a));
+  const F = forced.length === 0 ? 0 : sum(forced.map((f) => f.w)) + gap * (forced.length - 1);
+  const single = (v: number): number => (s.orient.has(`${v}x${h}`) ? (span ? 1 : 3) : span ? 3 : 1);
+  const pickW = (o: readonly number[]): number => pickBy(o, (v) => preference(s, Math.max(v, h)) * single(v), rng);
+  const options = slotWidths(s, h).filter((v) => v <= w);
+  for (let attempt = 0; attempt < 4; attempt++) {
+    // A retry closes a little short, leaving slack to put odd sizes on the grid.
+    const short = attempt * 2 * q;
+    let rest: readonly number[] = [];
+    if (forced.length === 0 || w > F) {
+      const target = (forced.length === 0 ? w : w - F - gap) - short;
+      const st = target > 0 ? closeStack(options, gap, target, STRETCH_MAX, pickW) : null;
+      if (st === null) {
+        if (attempt === 0) return null;
+        continue;
+      }
+      rest = [...st.cells].sort((a, b) => b - a);
+    }
+    type Slot = { readonly frame: FillFrame } | { readonly w: number };
+    const slots = fromMiddle<Slot>([...forced.map((frame) => ({ frame })), ...rest.map((v) => ({ w: v }))]);
+    const widthOf = (sl: Slot): number => ('frame' in sl ? sl.frame.w : sl.w);
+    const xs = layoutStack(slots.map(widthOf), x0, w, gap, q);
+    if (xs.length === 0) continue;
+    const cells: Cell[] = [];
+    let closed = true;
+    for (let k = 0; k < slots.length && closed; k++) {
+      const sl = slots[k]!;
+      const sideways = k + 1 < slots.length ? xs[k + 1]! - xs[k]! - widthOf(sl) - gap : 0;
+      if ('frame' in sl) {
+        cells.push({ x: xs[k]!, y: hung(s, band, sl.frame), w: sl.frame.w, h: sl.frame.h, frame: sl.frame, size: null, stretch: sideways, slot: k });
+        continue;
+      }
+      const tall = (v: number): number => (v === h ? (span ? 1 : 3) : 1);
+      const st = closeStack(sideOptions(s.req.menu, sl.w), gap, h - short, STRETCH_MAX, (o) => pickBy(o, (v) => preference(s, Math.max(v, sl.w)) * tall(v), rng));
+      // The largest cell nearest the anchor line.
+      const below = band.y + h / 2 < s.anchorY;
+      const stack = st === null ? [] : [...st.cells].sort((a, b) => (below ? a - b : b - a));
+      const ys = layoutStack(stack, band.y, h, gap, q);
+      if (ys.length === 0) {
+        closed = false;
+        break;
+      }
+      stack.forEach((ch, j) => {
+        const upward = j + 1 < stack.length ? ys[j + 1]! - ys[j]! - ch - gap : 0;
+        cells.push({ x: xs[k]!, y: ys[j]!, w: sl.w, h: ch, frame: null, size: s.orient.get(`${sl.w}x${ch}`)!, stretch: Math.max(sideways, upward), slot: k });
+      });
+    }
+    if (closed) return cells;
+  }
+  return null;
+}
+
+/** Where an owned frame hangs in its band: from the band's top line, on the grid. */
+const hung = (s: Setup, band: Band, f: FillFrame): number => floorQ(band.y + band.h - f.h, s.q);
+
+/** Owned frames alone, as tight as the grid allows, centred in the panel. */
+function forcedOnly(s: Setup, p: Box, band: Band): Cell[] {
+  const frames = fromMiddle([...band.forced].sort((a, b) => area(b) - area(a)));
+  const { at, total } = chain(frames.map((f) => f.w), s.gap, s.q);
+  const x0 = startFor(s, p, total);
+  return frames.map((f, k) => ({ x: x0 + at[k]!, y: hung(s, band, f), w: f.w, h: f.h, frame: f, size: null, stretch: 0, slot: k }));
+}
+
+/**
+ * A panel's rows: its bands closed to one common width. When they have none, an owned frames' band stops
+ * counting toward it first (it is laid at its own width, centred), then the menu band with the fewest
+ * widths it can close is dropped, until the rest share one.
+ */
+function rowsOf(s: Setup, pi: number, bands: readonly Band[], rng: Rng, span: boolean): Row[] {
+  const p = s.panels[pi]!;
+  const { maxW } = spanOf(s.q, p);
+  const reach = bands.map((b) => (b.forced.length > 0 ? forcedClosable(s, b.forced, b.h, maxW) : bandClosable(s, b.h, maxW)));
+  const options = reach.map((r) => r.reduce((n, v) => n + v, 0));
+  const live = bands.map(() => true);
+  const shares = bands.map(() => true);
+  let width = 0;
+  for (;;) {
+    const sharing = reach.filter((_, k) => live[k] && shares[k]);
+    let any = 0;
+    width = 0;
+    for (let L = maxW; L > 0 && width === 0; L--) {
+      if (!sharing.every((r) => r[L] === 1)) continue;
+      if (any === 0) any = L;
+      if (L % s.q === 0) width = L;
+    }
+    width ||= any;
+    if (width > 0) break;
+    const weakest = (owned: boolean): number => {
+      let w = -1;
+      bands.forEach((b, k) => {
+        if (live[k] && shares[k] && b.forced.length > 0 === owned && (w < 0 || options[k]! < options[w]!)) w = k;
+      });
+      return w;
+    };
+    const owned = weakest(true);
+    if (owned >= 0) shares[owned] = false;
+    else {
+      const plain = weakest(false);
+      if (plain < 0) break;
+      live[plain] = false;
+    }
+  }
+  const rows: Row[] = [];
+  bands.forEach((band, k) => {
+    if (!live[k]) return;
+    const w = shares[k] && width > 0 ? width : longest(reach[k]!);
+    const cells = w > 0 ? realise(s, band, w, startFor(s, p, w), rng, span) : null;
+    if (cells !== null) rows.push({ panel: pi, band, cells });
+    else if (band.forced.length > 0) rows.push({ panel: pi, band, cells: forcedOnly(s, p, band) });
+  });
+  return rows;
+}
+
+const additionsIn = (rows: readonly Row[]): Cell[] => rows.flatMap((r) => r.cells.filter((c) => c.size !== null));
+
+/** Trims rows to the caps (see the module comment); returns the caps that bit. */
+function trim(s: Setup, rows: Row[], caps: Caps): CapNote[] {
+  const notes = new Set<CapNote>();
+  const over = (): boolean => {
+    const adds = additionsIn(rows);
+    const items = adds.length > caps.itemsLeft;
+    const budget = caps.budgetLeft !== null && sum(adds.map((c) => c.size!.priceCents ?? 0)) > caps.budgetLeft;
+    if (items) notes.add('items');
+    if (budget) notes.add('budget');
+    return items || budget;
+  };
+  const withAdds = (r: Row): boolean => r.cells.some((c) => c.size !== null);
+  const strip = (r: Row): void => {
+    r.cells = r.cells.filter((c) => c.frame !== null);
+  };
+  while (over()) {
+    const panels = [...new Set(rows.filter(withAdds).map((r) => r.panel))].sort((a, b) => a - b);
+    if (panels.length > 1) {
+      rows.filter((r) => r.panel === panels[panels.length - 1]).forEach(strip);
+      continue;
+    }
+    const live = rows.filter(withAdds);
+    const plain = live.filter((r) => r.band.forced.length === 0);
+    if (live.length > 1 && plain.length > 0) {
+      const off = (r: Row): number => Math.abs(r.band.y + r.band.h / 2 - s.anchorY);
+      strip(plain.reduce((a, b) => (off(b) > off(a) ? b : a)));
+      continue;
+    }
+    // One row left: drop its slot furthest from the middle, then re-centre what is left.
+    const row = live[0]!;
+    const x0 = Math.min(...row.cells.map((c) => c.x));
+    const x1 = Math.max(...row.cells.map((c) => c.x + c.w));
+    const mid = (x0 + x1) / 2;
+    const slots = [...new Set(row.cells.filter((c) => c.size !== null).map((c) => c.slot))].sort((a, b) => a - b);
+    const off = (k: number): number => {
+      const c = row.cells.find((x) => x.slot === k)!;
+      return Math.abs(c.x + c.w / 2 - mid);
+    };
+    const far = slots.reduce((a, b) => (off(b) >= off(a) ? b : a));
+    row.cells = row.cells.filter((c) => c.slot !== far);
+    if (row.cells.length === 0) continue;
+    const l = Math.min(...row.cells.map((c) => c.x));
+    const shift = startFor(s, s.panels[row.panel]!, Math.max(...row.cells.map((c) => c.x + c.w)) - l) - l;
+    for (const c of row.cells) c.x += shift;
+  }
+  return (['items', 'budget'] as const).filter((n) => notes.has(n));
+}
+
+function candidate(s: Setup, i: number, caps: Caps): { readonly candidate: FillCandidate; readonly notes: CapNote[] } | null {
+  const rng = createRng(FILL_GENERATOR_SEED + i);
+  const span = i % MOSAIC_SPAN_EVERY === MOSAIC_SPAN_EVERY - 1;
+  const main = stackBands(s, s.panels[0]!, s.groups[0]!, rng);
+  // Other panels share the largest panel's row lines, as plain bands: owned frames stay in their own panel.
+  const template = [...main.map((b) => ({ ...b, forced: [] })), ...extend(s, main, rng)];
+  const rows: Row[] = [];
+  const covered = (rs: readonly Row[]): number => sum(rs.flatMap((r) => r.cells.map(area)));
+  s.panels.forEach((p, pi) => {
+    if (pi === 0) rows.push(...rowsOf(s, pi, main, rng, span));
+    else if (s.groups[pi]!.length > 0) rows.push(...rowsOf(s, pi, stackBands(s, p, s.groups[pi]!, rng), rng, span));
+    else {
+      // The shared row lines, unless they leave a hole (a band that cannot close here): then the panel's own.
+      const shared = template.filter((b) => b.y >= p.y && b.y + b.h <= top(p));
+      const own = shared.length === 0 ? [] : rowsOf(s, pi, shared, rng, span);
+      if (shared.length > 0 && own.length === shared.length) rows.push(...own);
+      else {
+        const alone = rowsOf(s, pi, stackBands(s, p, [], rng), rng, span);
+        rows.push(...(covered(alone) > covered(own) ? alone : own));
+      }
+    }
+  });
+  const notes = trim(s, rows, caps);
+
+  const cells = rows.flatMap((r) => r.cells);
+  const owned = new Map(cells.filter((c) => c.frame !== null).map((c) => [c.frame!.id, c]));
+  if (s.frames.some((f) => !owned.has(f.id))) return null;
+  const placements: Placement[] = s.frames.map((f) => ({ id: f.id, x: sx(owned.get(f.id)!.x), y: sx(owned.get(f.id)!.y) }));
+  const adds = cells.filter((c) => c.size !== null).sort((a, b) => top(b) - top(a) || a.x - b.x || a.y - b.y);
+  const frames: FillBox[] = [
+    ...s.frames.map((f) => ({ x: owned.get(f.id)!.x, y: owned.get(f.id)!.y, w: f.w, h: f.h, added: false, sizeId: null, stretch: 0 })),
+    ...adds.map((c) => ({ x: c.x, y: c.y, w: c.w, h: c.h, added: true, sizeId: c.size!.id, stretch: c.stretch })),
+  ];
+  const costCents = sum(adds.map((c) => c.size!.priceCents ?? 0));
+  const terms = measureFill(frames, {
+    space: s.space.rect,
+    capacity: s.capacity,
+    anchorY: s.anchorY,
+    gap: s.gap,
+    quantum: s.q,
+    style: 'mosaic',
+    preference: s.req.options.sizePreference,
+    budgetCents: caps.budgetLeft,
+    costCents,
+    menu: s.menu,
+  });
+  return {
+    candidate: {
+      frames,
+      placements,
+      additions: adds.map((c) => ({ sizeId: c.size!.id, w: sx(c.w), h: sx(c.h), x: sx(c.x), y: sx(c.y) })),
+      costCents,
+      unpriced: adds.filter((c) => c.size!.priceCents === null).length,
+      terms,
+      score: fillScore(terms, 'mosaic'),
+    },
+    notes,
+  };
+}
+
+/**
+ * MOSAIC_CANDIDATES mosaics of one space, from FILL_GENERATOR_SEED + i. `unplaced` names the first owned
+ * frame (request order) the panels cannot hold together with the ones before it; there are then no candidates.
+ */
+export function mosaicCandidates(
+  space: FillSpace,
+  frames: readonly FillFrame[],
+  req: FillRequest,
+  obstacles: readonly Obstacle[],
+  caps: Caps,
+): { readonly candidates: FillCandidate[]; readonly limitedBy: readonly CapNote[]; readonly unplaced?: string } {
+  const s = setup(space, frames, req, obstacles);
+  if ('unplaced' in s) return { candidates: [], limitedBy: [], unplaced: s.unplaced };
+  if (s.panels.length === 0) return { candidates: [], limitedBy: [] };
+  const all: FillCandidate[] = [];
+  const notes = new Set<CapNote>();
+  for (let i = 0; i < MOSAIC_CANDIDATES; i++) {
+    const c = candidate(s, i, caps);
+    if (c === null) continue;
+    all.push(c.candidate);
+    for (const n of c.notes) notes.add(n);
+  }
+  // A candidate that adds nothing is no choice to offer while another adds something.
+  const adding = all.filter((c) => c.additions.length > 0);
+  return { candidates: adding.length > 0 ? adding : all, limitedBy: (['items', 'budget'] as const).filter((n) => notes.has(n)) };
+}
+
+/** Area covered by a candidate's frames, for a space's summary. */
+export const coveredArea = (c: FillCandidate): number => sum(c.frames.map(area));
+

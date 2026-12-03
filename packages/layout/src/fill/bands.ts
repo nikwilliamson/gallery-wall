@@ -10,12 +10,18 @@
  */
 import type { MenuSize } from './types';
 
-/** The other side of every menu size with a side exactly `side`, ascending and unique. As listed, a size's width is `w`; turned, `h` (only when turnable). */
-export function sideOptions(menu: readonly MenuSize[], side: number): number[] {
+/**
+ * The other side of every menu size with a side exactly `side`, ascending and unique. `along` says which
+ * side `side` is: 'width' (a column of cells that wide; the result is their heights) or 'height' (a row
+ * of cells that tall; the result is their widths). As listed a size is `w` wide and `h` tall; it is read
+ * turned (`h` wide, `w` tall) only when it is turnable.
+ */
+export function sideOptions(menu: readonly MenuSize[], side: number, along: 'width' | 'height' = 'width'): number[] {
   const out = new Set<number>();
   for (const s of menu) {
-    if (s.w === side) out.add(s.h);
-    if (s.h === side && s.turnable) out.add(s.w);
+    const [mine, other] = along === 'width' ? [s.w, s.h] : [s.h, s.w];
+    if (mine === side) out.add(other);
+    if (s.turnable && other === side) out.add(mine);
   }
   return [...out].sort((a, b) => a - b);
 }
@@ -87,20 +93,29 @@ export function closeStack(
   return { cells: out, length: L };
 }
 
+/** c[L] = 1 when a stack of cells from `lengths` closes to L (as closeStack would find one), 0 <= L <= max. */
+export function closable(lengths: readonly number[], gap: number, max: number, stretchMax: number): Uint8Array {
+  const limit = Math.max(0, max);
+  const t = cellTable(cellsOf(lengths), gap, limit);
+  const c = new Uint8Array(limit + 1);
+  // A stack of L' with n cells covers [L', L' + stretchMax × (n − 1)]; sweep up keeping the furthest cover.
+  let cover = 0;
+  for (let L = 1; L <= limit; L++) {
+    const n = t[L]!;
+    if (n >= 2) cover = Math.max(cover, L + stretchMax * (n - 1));
+    if (n > 0 || cover >= L) c[L] = 1;
+  }
+  return c;
+}
+
 /** The longest L <= max that every column (a set of cell lengths) can close, as closeStack would; null when there is none. */
 export function commonLength(columns: readonly (readonly number[])[], gap: number, max: number, stretchMax: number): number | null {
   const ok = new Uint8Array(Math.max(0, max) + 1).fill(1);
   for (const column of columns) {
-    const t = cellTable(cellsOf(column), gap, max);
-    // A stack of L' cells covers [L', L' + stretchMax × (cells − 1)]; sweep up keeping the furthest cover.
-    let cover = 0;
-    for (let L = 1; L <= max; L++) {
-      const n = t[L]!;
-      if (n >= 2) cover = Math.max(cover, L + stretchMax * (n - 1));
-      if (n === 0 && cover < L) ok[L] = 0;
-    }
+    const c = closable(column, gap, max, stretchMax);
+    for (let L = 1; L < ok.length; L++) if (c[L] === 0) ok[L] = 0;
   }
-  for (let L = max; L > 0; L--) if (ok[L] === 1) return L;
+  for (let L = ok.length - 1; L > 0; L--) if (ok[L] === 1) return L;
   return null;
 }
 

@@ -43,6 +43,12 @@ export const MOSAIC_CANDIDATES = 96;
 export const MOSAIC_MAX_PANELS = 6;
 /** Every how many columns a large cell may span two: lower breaks the grid more often. */
 export const MOSAIC_SPAN_EVERY = 3;
+/** Narrowest slot in a mosaic band as a share of its height, and shortest band as a share of the tallest: higher drops thin fillers, narrows more outlines. */
+export const MOSAIC_SLOT_ASPECT = 0.35;
+/** Shortest side of a mosaic panel other than the largest (14"): a thinner one holds one stranded column, so it stays empty. */
+export const MOSAIC_PANEL_MIN_SIDE = 224;
+/** Band stacks drawn per panel per candidate, the largest outline kept: more covers better, slower. */
+export const MOSAIC_STACK_TRIES = 6;
 /** Anchor pieces a dense salon starts from, per preference: more anchors, fewer small frames. */
 export const SALON_ANCHORS = { smaller: 1, medium: 1, larger: 2 } as const;
 /** Share of the target coverage the anchors take: higher gives bolder anchors and fewer frames. */

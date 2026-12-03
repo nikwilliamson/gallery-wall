@@ -13,8 +13,11 @@ import { MOSAIC_MAX_PANELS } from './tuning';
 
 /**
  * The panels of `space` a mosaic tiles, largest first. Each round takes the largest clear region whose
- * shorter side is at least `minSide` (a thinner region cannot hold the smallest cell); the fill stops
- * when no region qualifies or MOSAIC_MAX_PANELS are chosen. Panels are at least `gap` apart.
+ * shorter side is at least `minSide`; the search stops when no region qualifies or MOSAIC_MAX_PANELS are
+ * chosen. Panels are at least `gap` apart.
+ *
+ * A thin region is skipped, not a reason to stop: a long sliver under the ceiling can be larger by area
+ * than a squarer panel beside a door, and stopping at it would lose that panel.
  */
 export function choosePanels(space: Rect, obstacles: readonly Obstacle[], minSide: number, gap: number): Rect[] {
   const panels: Rect[] = [];

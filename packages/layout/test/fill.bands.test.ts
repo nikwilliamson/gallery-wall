@@ -11,6 +11,9 @@ describe('sideOptions', () => {
     const menu = [m(144, 176, true), m(176, 224, true), m(144, 144, false)];
     expect(sideOptions(menu, 176)).toEqual([144, 224]);
     expect(sideOptions(menu, 144)).toEqual([144, 176]);
+    // A row reads heights: 144x176 as listed is 176 tall; turned only if it may turn.
+    expect(sideOptions([m(144, 176, false)], 176, 'height')).toEqual([144]);
+    expect(sideOptions([m(144, 176, false)], 144, 'height')).toEqual([]);
   });
 });
 
