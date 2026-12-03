@@ -7,9 +7,10 @@
  *    shelves (with what is on them) and objects always stay and are obstacles. An area fill
  *    touches only the frames in that area (`itemsInArea`).
  *  - Keep layout, yes: nothing moves and nothing goes. Every piece is an obstacle.
- *  - Keep layout, no: of the frames a fill may touch, a locked one stays (an obstacle), an
- *    owned one ("already on the wall") must be used and may move, and any other is removed
- *    and replaced by the fill. Everything else on the wall is an obstacle.
+ *  - Keep layout, no: of the frames a fill may touch, a locked one, or one marked "already on
+ *    the wall" (`mountFixed`, even if since unlocked), stays (an obstacle); an owned one ("I
+ *    have this") must be used and may move; any other is removed and replaced by the fill.
+ *    Everything else on the wall is an obstacle.
  *  - Obstacles are held `gap` away (a TV `gapFromTv(gap)`), and the keep-outs and keep-clear
  *    areas are carried as every arrange run carries them (`wallObstacles`).
  *
@@ -21,7 +22,7 @@
  * size, and the menu leaves out unpriced sizes under a budget (`buildFillMenu`).
  */
 import type { FillFrame, FillRequest, FillStyle, Obstacle, SizePreference } from '@salon/layout';
-import { areaOf, itemsInArea } from './areas';
+import { areaOf, areaOfItem, itemsInArea, layoutAreas } from './areas';
 import { applyFilter, type Catalog, type CatalogEntry, type CatalogFilter, type FinishFamily } from './catalog';
 import { buildFillMenu, chooseFillFamily } from './fillMenu';
 import { isEffectivelyLocked, parentGroupId } from './groups';
@@ -57,27 +58,45 @@ export interface FillPlan {
   readonly mustUse: readonly ItemId[];
   /** Everything else: it stays where it is, as an obstacle. */
   readonly staying: readonly ItemId[];
+  /**
+   * Of `removals`, the frames a whole-wall fill over layout areas takes off although they hang
+   * outside every area it fills, so the setup step can say so. Empty for an area fill, and
+   * when the fill covers the whole arrange area.
+   */
+  readonly outsideAreas: readonly ItemId[];
 }
 
-/** A frame a fill may move or remove: a frame at the top level of the wall, in no group and on no shelf. */
+/**
+ * A frame a fill may move or remove: a frame at the top level of the wall (in no group, on no
+ * shelf), not locked (`isEffectivelyLocked`) and not marked "already on the wall" (`mountFixed`).
+ */
 export function fillMayTouch(doc: WallDoc, id: ItemId): boolean {
   const item = doc.items[id];
-  return item !== undefined && item.type === 'frame' && item.parentId === null && parentGroupId(doc, id) === null;
+  return item !== undefined && item.type === 'frame' && item.parentId === null && parentGroupId(doc, id) === null && !isEffectivelyLocked(doc, id) && !item.mountFixed;
 }
+
+/** A frame a fill (with "Keep layout" off) must use and may move: one it may touch that is owned. */
+export const fillMustUse = (doc: WallDoc, id: ItemId): boolean => fillMayTouch(doc, id) && doc.items[id]?.owned === true;
+
+/** A frame a fill (with "Keep layout" off) takes off the wall: one it may touch that is not owned. */
+export const fillRemoves = (doc: WallDoc, id: ItemId): boolean => fillMayTouch(doc, id) && doc.items[id]?.owned !== true;
 
 export function fillPlan(doc: WallDoc, scope: FillScope, keepLayout: boolean): FillPlan {
   const all = itemList(doc).map((item) => item.id);
-  if (keepLayout) return { removals: [], mustUse: [], staying: all };
+  if (keepLayout) return { removals: [], mustUse: [], staying: all, outsideAreas: [] };
   const inScope = new Set<ItemId>(scope.kind === 'wall' ? all : itemsInArea(doc, scope.id));
   const removals: ItemId[] = [];
   const mustUse: ItemId[] = [];
   const staying: ItemId[] = [];
   for (const id of all) {
-    if (!inScope.has(id) || !fillMayTouch(doc, id) || isEffectivelyLocked(doc, id)) staying.push(id);
-    else if (doc.items[id]?.owned === true) mustUse.push(id);
-    else removals.push(id);
+    if (inScope.has(id) && fillMustUse(doc, id)) mustUse.push(id);
+    else if (inScope.has(id) && fillRemoves(doc, id)) removals.push(id);
+    else staying.push(id);
   }
-  return { removals, mustUse, staying };
+  // The areas a whole-wall fill fills; none when it fills the arrange area.
+  const filled = new Set<string>(scope.kind === 'wall' ? usableAreas(doc).map(({ area }) => area.id) : []);
+  const outsideAreas = filled.size === 0 ? [] : removals.filter((id) => !filled.has(areaOfItem(doc, id) ?? ''));
+  return { removals, mustUse, staying, outsideAreas };
 }
 
 export interface BuiltFillRequest {
@@ -90,6 +109,8 @@ export interface BuiltFillRequest {
   readonly family: FinishFamily | 'mixed';
   /** The entries the additions may be matched to: the filter's, in `family` (all of them when mixed). */
   readonly entries: readonly CatalogEntry[];
+  /** A whole-wall fill on a wall with layout areas, none of them usable (overlapping, or above the ceiling margin): it fills the whole arrange area instead. */
+  readonly usedWholeWall: boolean;
 }
 
 export type FillRequestProblem = {
@@ -103,7 +124,7 @@ export type FillRequestProblem = {
 };
 
 /** The spaces to fill and the gap to fill them at, or why there are none. */
-function spacesOf(doc: WallDoc, scope: FillScope, gap: Sx): { spaces: { id: string; rect: Rect }[]; gap: Sx } | FillRequestProblem {
+function spacesOf(doc: WallDoc, scope: FillScope, gap: Sx): { spaces: { id: string; rect: Rect }[]; gap: Sx; usedWholeWall: boolean } | FillRequestProblem {
   const arrange = selectArrangeArea(doc);
   if (scope.kind === 'area') {
     const area = areaOf(doc, scope.id);
@@ -111,12 +132,12 @@ function spacesOf(doc: WallDoc, scope: FillScope, gap: Sx): { spaces: { id: stri
     if (aboveCeilingMargin(doc, area.rect)) return { ok: false, reason: 'area-above-ceiling' };
     const rect = arrange === null ? null : intersection(area.rect, arrange);
     if (rect === null) return { ok: false, reason: 'no-layout-area' };
-    return { spaces: [{ id: area.id, rect }], gap: area.gap ?? gap };
+    return { spaces: [{ id: area.id, rect }], gap: area.gap ?? gap, usedWholeWall: false };
   }
   if (arrange === null) return { ok: false, reason: 'no-layout-area' };
   const usable = usableAreas(doc);
   const spaces = usable.length === 0 ? [{ id: 'wall', rect: arrange }] : usable.map(({ area, rect }) => ({ id: area.id as string, rect }));
-  return { spaces, gap };
+  return { spaces, gap, usedWholeWall: usable.length === 0 && layoutAreas(doc).length > 0 };
 }
 
 /**
@@ -170,6 +191,6 @@ export function buildFillRequest(
       quantum: LAYOUT_QUANTUM,
     },
   };
-  return { ok: true, request, scope, removals: plan.removals, family, entries };
+  return { ok: true, request, scope, removals: plan.removals, family, entries, usedWholeWall: where.usedWholeWall };
 }
 

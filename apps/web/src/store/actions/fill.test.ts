@@ -11,7 +11,8 @@ import { turnedMat } from '../../doc/productEdit';
 import { expectValid, frameAt, shelfAt, withItems } from '../../doc/shelfTesting';
 import { buildFillRequest, DEFAULT_FILL_ANSWERS, type BuiltFillRequest } from '../../doc/toFillRequest';
 import type { FrameItem, GalleryItem, WallDoc } from '../../doc/types';
-import { createDocStore } from '../docStore';
+import { createDocStore, type DocStore } from '../docStore';
+import { moveItem } from './items';
 import { applyFill, fillApplication, fillCommitLabel, fillGrowthProblem, type FillApplication } from './fill';
 
 function listed(line: number, finish: string, w: number, h: number): CatalogFrame {
@@ -43,7 +44,8 @@ function wall(): WallDoc {
 
 const addition = (k: number, w: number, h: number, x: number, y: number): FillAddition => ({ id: `add-wall-${k}`, sizeId: `${Math.min(w, h)}x${Math.max(w, h)}`, w: sx(w), h: sx(h), x: sx(x), y: sx(y), spaceId: 'wall' });
 
-function filled(doc: WallDoc): { built: BuiltFillRequest; application: FillApplication } {
+function filled(store: DocStore): { built: BuiltFillRequest; application: FillApplication } {
+  const { doc, revision } = store.getState();
   const built = buildFillRequest(doc, { kind: 'wall' }, { ...DEFAULT_FILL_ANSWERS, keepLayout: false }, catalog, EMPTY_FILTER, 0, sx(32));
   if (!built.ok) throw new Error(built.reason);
   // A landscape 11 x 9 and a portrait 11 x 14, and O moved up.
@@ -59,25 +61,27 @@ function filled(doc: WallDoc): { built: BuiltFillRequest; application: FillAppli
     limitedBy: [],
   };
   const matches = matchProducts(additions, built.entries, built.family, 0, null) as ProductMatch[];
-  return { built, application: fillApplication(doc, built, result, matches) };
+  return { built, application: fillApplication(doc, built, result, matches, revision) };
 }
 
 describe('applying a fill', () => {
   it('lands as one undo step: frames moved, removed and added; undo restores the wall and redo reapplies it', () => {
     const doc = wall();
     const store = createDocStore(doc);
-    const { application } = filled(doc);
+    const { application } = filled(store);
     expect(application.removals).toEqual([P]);
     expect(application.moves).toEqual([{ id: O, x: inches(30), y: inches(52) }]);
 
-    const ids = applyFill(store, application, fillCommitLabel(2));
+    const applied = applyFill(store, application, fillCommitLabel(2));
+    if (!applied.ok) throw new Error(applied.reason);
+    const ids = applied.added;
     expect(store.getState().undoStack.map((e) => e.label)).toEqual(['Fill the wall with 2 frames']);
     const after = store.getState().doc;
     expectValid(after);
     expect(after.items[P]).toBeUndefined();
     expect(after.items[O]?.rect).toMatchObject({ x: inches(30), y: inches(52) });
     expect(after.itemOrder.slice(-2)).toEqual(ids);
-    const [wide, tall] = ids!.map((id) => after.items[id] as FrameItem);
+    const [wide, tall] = ids.map((id) => after.items[id] as FrameItem);
     expect([wide, tall].map((f) => [f!.label, f!.rect.w, f!.rect.h, f!.owned === true, f!.locked])).toEqual([
       ['Frame 1', inches(11), inches(9), false, false],
       ['Frame 2', inches(11), inches(14), false, false],
@@ -97,26 +101,42 @@ describe('applying a fill', () => {
     expect(store.getState().doc).toEqual({ ...after, updatedAt: expect.any(String) });
   });
 
-  it('never removes or moves a locked, grouped, shelved or non-frame piece, even when asked', () => {
+  it('refuses the whole fill when any part would remove or move a piece it may not, leaving the wall untouched', () => {
     const doc = wall();
     const store = createDocStore(doc);
-    const asked: FillApplication = { removals: [L, G1, onShelf, S], moves: [L, G2, onShelf].map((id) => ({ id, x: sx(0), y: sx(0) })), additions: [] };
-    expect(applyFill(store, asked, fillCommitLabel(0))).toEqual([]);
+    const { application } = filled(store);
+    const asked: FillApplication[] = [
+      ...[L, G1, onShelf, S, O].map((id) => ({ ...application, removals: [...application.removals, id] })),
+      ...[L, G2, onShelf, P].map((id) => ({ ...application, moves: [...application.moves, { id, x: sx(0), y: sx(0) }] })),
+      { ...application, additions: [...application.additions, { ...application.additions[0]!, id: L }] },
+      { ...application, removals: [itemId('gone')] },
+    ];
+    for (const a of asked) expect(applyFill(store, a, fillCommitLabel(2))).toEqual({ ok: false, reason: 'changed' });
     expect(store.getState().doc).toBe(doc);
+  });
+
+  it('refuses a fill worked out before the wall changed', () => {
+    const store = createDocStore(wall());
+    const { application } = filled(store);
+    moveItem(store, P, { x: inches(52), y: inches(40) });
+    const moved = store.getState().doc;
+    expect(applyFill(store, application, fillCommitLabel(2))).toEqual({ ok: false, reason: 'changed' });
+    expect(applyFill(store, { ...application, revision: store.getState().revision, wallId: 'another' }, fillCommitLabel(2))).toEqual({ ok: false, reason: 'changed' });
+    expect(store.getState().doc).toBe(moved);
   });
 
   it('commits nothing past the piece limit, and says why', () => {
     const many: GalleryItem[] = Array.from({ length: 492 }, (_, i) => ({ ...frameAt(`f${i}`, 1 + (i % 20) * 6, 10 + Math.floor(i / 20) * 3, 1, 1), locked: true }));
     const doc = withItems(wall(), many);
     const store = createDocStore(doc);
-    const { application } = filled(doc);
+    const { application } = filled(store);
     // 499 pieces, one removed, two added: 500.
     expect(fillGrowthProblem(doc, application)).toBeNull();
     const over: FillApplication = { ...application, removals: [] };
     expect(fillGrowthProblem(doc, over)).toBe('A wall can hold up to 500 pieces. Remove some before adding more.');
-    expect(applyFill(store, over, fillCommitLabel(2))).toBeNull();
+    expect(applyFill(store, over, fillCommitLabel(2))).toEqual({ ok: false, reason: 'limit' });
     expect(store.getState().undoStack).toHaveLength(0);
-    expect(applyFill(store, application, fillCommitLabel(2))).toHaveLength(2);
+    expect(applyFill(store, application, fillCommitLabel(2))).toMatchObject({ ok: true, added: [expect.any(String), expect.any(String)] });
     expect(Object.keys(store.getState().doc.items)).toHaveLength(500);
   });
 

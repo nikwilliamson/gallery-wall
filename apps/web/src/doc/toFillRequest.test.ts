@@ -43,7 +43,8 @@ describe('buildFillRequest', () => {
     expect(built.request.options).toMatchObject({ gap: 32, anchorY: doc.constraints.centerlineHeight, maxAdditions: 500 - (5 - 1), quantum: 2, budgetCents: null });
     expect(built.request.menu.map((m) => m.id)).toHaveLength(3);
     expect(checkFillRequest(built.request)).toBeNull();
-    expect(fillPlan(doc, { kind: 'wall' }, false)).toEqual({ removals: [P], mustUse: [O], staying: [L, C, T] });
+    expect(fillPlan(doc, { kind: 'wall' }, false)).toEqual({ removals: [P], mustUse: [O], staying: [L, C, T], outsideAreas: [] });
+    expect(built.usedWholeWall).toBe(false);
   });
 
   it('keep layout yes: nothing removed or used, every piece an obstacle; a budget leaves unpriced sizes off the menu', () => {
@@ -56,8 +57,8 @@ describe('buildFillRequest', () => {
     expect(checkFillRequest(built.request)).toBeNull();
   });
 
-  it('a frame in a group or on a shelf stays put whatever the answers', () => {
-    const base = withItems(wall(), [shelfAt('S', 10, 70), frameAt('onShelf', 12, 70), createFrame(rect(inches(110), inches(70), inches(5), inches(7)), { id: itemId('G1') }), createFrame(rect(inches(120), inches(70), inches(5), inches(7)), { id: itemId('G2'), owned: true })]);
+  it('a frame in a group, on a shelf or marked already on the wall stays put whatever the answers', () => {
+    const base = withItems(wall(), [{ ...frameAt('H', 90, 40), owned: true, mountFixed: true }, shelfAt('S', 10, 70), frameAt('onShelf', 12, 70), createFrame(rect(inches(110), inches(70), inches(5), inches(7)), { id: itemId('G1') }), createFrame(rect(inches(120), inches(70), inches(5), inches(7)), { id: itemId('G2'), owned: true })]);
     const group = newGroupId(() => 'grp');
     const doc: WallDoc = {
       ...base,
@@ -68,7 +69,7 @@ describe('buildFillRequest', () => {
     const plan = fillPlan(doc, { kind: 'wall' }, false);
     expect(plan.removals).toEqual([P]);
     expect(plan.mustUse).toEqual([O]);
-    expect(plan.staying).toEqual(expect.arrayContaining([itemId('S'), itemId('onShelf'), itemId('G1'), itemId('G2')]));
+    expect(plan.staying).toEqual(expect.arrayContaining([itemId('H'), itemId('S'), itemId('onShelf'), itemId('G1'), itemId('G2')]));
   });
 
   it('two usable areas are two spaces in areaOrder; an area fill touches only its frames and uses its own gap', () => {
@@ -81,6 +82,7 @@ describe('buildFillRequest', () => {
     const whole = buildFillRequest(doc, { kind: 'wall' }, no, catalog, EMPTY_FILTER, 0, gap);
     if (!whole.ok) throw new Error(whole.reason);
     expect(whole.request.spaces.map((s) => s.id)).toEqual(['right', 'left']);
+    expect(fillPlan(withItems(doc, [frameAt('X', 75, 40)]), { kind: 'wall' }, false).outsideAreas).toEqual([itemId('X')]);
     expect(checkFillRequest(whole.request)).toBeNull();
 
     const one = buildFillRequest(doc, { kind: 'area', id: 'left' as AreaId }, no, catalog, EMPTY_FILTER, 0, gap);
@@ -106,7 +108,7 @@ describe('buildFillRequest', () => {
     expect(at('high')).toEqual({ ok: false, reason: 'area-above-ceiling' });
     // The area above the ceiling margin is left out of a whole-wall fill, which falls back to the arrange area.
     const whole = buildFillRequest(doc, { kind: 'wall' }, no, catalog, EMPTY_FILTER, 0, gap);
-    expect(whole.ok && whole.request.spaces.map((s) => s.id)).toEqual(['wall']);
+    expect(whole.ok && [whole.request.spaces.map((s) => s.id), whole.usedWholeWall]).toEqual([['wall'], true]);
   });
 
   it('a wall at 500 pieces with keep layout asks for 0 additions', () => {

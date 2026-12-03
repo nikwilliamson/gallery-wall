@@ -5,25 +5,29 @@
  * ONE commit, so one Undo takes the whole fill back (removed frames return with their ids,
  * z-order and references) and one Redo puts it on again.
  *
- * What a fill may do to the wall is decided in `doc/toFillRequest.ts`; `applyFill` holds to
- * it again against the wall as it is when the fill lands: it never removes a piece that is
- * locked, owned, grouped, on a shelf or not a frame, and never moves one that is locked,
- * grouped, on a shelf or not a frame, whatever it is handed.
+ * All or nothing. What a fill may do to the wall is decided in `doc/toFillRequest.ts`;
+ * `applyFill` checks it again against the wall as it is when the fill lands, and commits
+ * nothing when the wall has changed since the fill was worked out (another wall, or any
+ * edit since: `revision`), or when any part of it no longer holds (a removal now locked,
+ * owned, marked "already on the wall", grouped or on a shelf; a move whose frame is no
+ * longer one a fill must use; an addition whose id is in use; an id that no longer exists).
  */
 import { sx } from '@salon/geometry';
 import type { FillSuccess } from '@salon/layout';
 import { castDraft } from 'immer';
 import type { ProductMatch } from '../../doc/fillMatch';
-import { isEffectivelyLocked } from '../../doc/groups';
 import { growthProblem } from '../../doc/limits';
 import { productFrameItem } from '../../doc/product';
-import { fillMayTouch, type BuiltFillRequest } from '../../doc/toFillRequest';
+import { fillMustUse, fillRemoves, type BuiltFillRequest } from '../../doc/toFillRequest';
 import type { FrameItem, ItemId, Sx, WallDoc } from '../../doc/types';
 import type { DocStore } from '../docStore';
 import { settleDraft } from './commitDoc';
 import { removeItemFromDraft } from './items';
 
 export interface FillApplication {
+  /** The wall the fill was worked out for, and the doc store's `revision` then. */
+  readonly wallId: string;
+  readonly revision: number;
   /** Frames to take off the wall, back to front. */
   readonly removals: readonly ItemId[];
   /** Owned frames the fill moved: each one's new left/bottom corner. Frames it left where they were are not listed. */
@@ -33,14 +37,18 @@ export interface FillApplication {
 }
 
 /**
- * The fill as edits to `doc` (the wall the request was built from). Each addition becomes the
- * product frame matched to it, at the engine's corner, landscape when it hangs wider than
- * tall (the mat turned with it), labelled with the next free numbers in the additions' order.
- * Numbers are counted against the wall before anything is removed, so a new frame never takes
- * the label of one the fill took off. Throws when an addition has no match: the caller matches
- * every addition first (`matchProducts`) and shows its failure instead.
+ * The fill as edits to `doc` (the wall the request was built from, at the doc store's
+ * `revision`). Each addition becomes the product frame matched to it, at the engine's corner,
+ * landscape when it hangs wider than tall (the mat turned with it), labelled with the next
+ * free numbers in the additions' order. Numbers are counted against the wall before anything
+ * is removed, so a new frame never takes the label of one the fill took off. Throws when an
+ * addition has no match: the caller matches every addition first (`matchProducts`) and shows
+ * its failure instead.
+ *
+ * The brief's signature had no `revision`: the doc does not carry one (the store does), so the
+ * caller passes it.
  */
-export function fillApplication(doc: WallDoc, built: BuiltFillRequest, result: FillSuccess, matches: readonly ProductMatch[]): FillApplication {
+export function fillApplication(doc: WallDoc, built: BuiltFillRequest, result: FillSuccess, matches: readonly ProductMatch[], revision: number): FillApplication {
   const mustUse = new Set<string>(built.request.mustUse.map((f) => f.id));
   const moves = result.placements.flatMap((p) => {
     const item = doc.items[p.id as ItemId];
@@ -57,48 +65,53 @@ export function fillApplication(doc: WallDoc, built: BuiltFillRequest, result: F
     labelled.items[frame.id] = frame;
     return frame;
   });
-  return { removals: [...built.removals], moves, additions };
+  return { wallId: doc.id, revision, removals: [...built.removals], moves, additions };
 }
 
-/** The removals `applyFill` will make on `doc`: frames a fill may touch that are neither locked nor owned. */
-function allowedRemovals(doc: WallDoc, ids: readonly ItemId[]): ItemId[] {
-  return [...new Set(ids)].filter((id) => fillMayTouch(doc, id) && !isEffectivelyLocked(doc, id) && doc.items[id]?.owned !== true);
-}
-
-/** The additions `applyFill` will make on `doc`: those whose id is not in use, once each. */
-function freshAdditions(doc: WallDoc, additions: readonly FrameItem[]): FrameItem[] {
-  const seen = new Set<string>();
-  return additions.filter((item) => {
-    if (doc.items[item.id] !== undefined || seen.has(item.id)) return false;
-    seen.add(item.id);
-    return true;
-  });
+/** Whether every part of the fill still holds on `doc`: see the module comment. */
+function stillHolds(doc: WallDoc, application: FillApplication): boolean {
+  const { removals, moves, additions } = application;
+  const removed = new Set<string>(removals);
+  const moved = new Set<string>(moves.map((m) => m.id));
+  const added = new Set<string>(additions.map((a) => a.id));
+  return (
+    removed.size === removals.length &&
+    moved.size === moves.length &&
+    added.size === additions.length &&
+    removals.every((id) => fillRemoves(doc, id)) &&
+    moves.every(({ id }) => !removed.has(id) && fillMustUse(doc, id)) &&
+    additions.every((item) => doc.items[item.id] === undefined)
+  );
 }
 
 /**
  * What to tell the person when the fill would take the wall past its piece limit (counting the
- * frames it removes), or null when it fits. `applyFill` refuses exactly when this is a sentence.
+ * frames it removes), or null when it fits. `applyFill` refuses with `'limit'` exactly when this is a sentence.
  */
 export function fillGrowthProblem(doc: WallDoc, application: FillApplication): string | null {
   const items: Record<string, unknown> = { ...doc.items };
-  for (const id of allowedRemovals(doc, application.removals)) delete items[id];
-  for (const item of freshAdditions(doc, application.additions)) items[item.id] = item;
+  for (const id of application.removals) delete items[id];
+  for (const item of application.additions) items[item.id] = item;
   return growthProblem(doc, { ...doc, items });
 }
 
 /**
+ * The outcome of `applyFill`: the ids added, in order; or nothing committed because the wall
+ * changed since the fill was worked out (`'changed'`: run it again) or the result would hold
+ * more pieces than a wall may (`'limit'`: `fillGrowthProblem` says why).
+ */
+export type FillApplied = { readonly ok: true; readonly added: ItemId[] } | { readonly ok: false; readonly reason: 'limit' | 'changed' };
+
+/**
  * Puts the fill on the wall as one undo step under `label`: removals (with everything that
  * refers to them), moves, then the additions at the front of the z-order, and the shelf rule
- * applied. Returns the ids added, in order. Null, and nothing committed, when the result would
- * hold more pieces than a wall may (`fillGrowthProblem` says why).
+ * applied. All or nothing. (The brief had `ItemId[] | null`; a refusal now says which kind.)
  */
-export function applyFill(store: DocStore, application: FillApplication, label: string): ItemId[] | null {
-  const { doc } = store.getState();
-  if (fillGrowthProblem(doc, application) !== null) return null;
-  const removals = allowedRemovals(doc, application.removals);
-  const gone = new Set<string>(removals);
-  const moves = application.moves.filter(({ id }) => !gone.has(id) && fillMayTouch(doc, id) && !isEffectivelyLocked(doc, id));
-  const additions = freshAdditions(doc, application.additions);
+export function applyFill(store: DocStore, application: FillApplication, label: string): FillApplied {
+  const { doc, revision } = store.getState();
+  if (doc.id !== application.wallId || revision !== application.revision || !stillHolds(doc, application)) return { ok: false, reason: 'changed' };
+  if (fillGrowthProblem(doc, application) !== null) return { ok: false, reason: 'limit' };
+  const { removals, moves, additions } = application;
   store.getState().commit(label, (draft) => {
     for (const id of removals) removeItemFromDraft(draft, id);
     for (const { id, x, y } of moves) {
@@ -113,7 +126,7 @@ export function applyFill(store: DocStore, application: FillApplication, label: 
     }
     settleDraft(draft);
   });
-  return additions.map((item) => item.id);
+  return { ok: true, added: additions.map((item) => item.id) };
 }
 
 /** The undo step's name: `Fill the wall with 14 frames`, `Fill Above the sofa with 1 frame`. */
