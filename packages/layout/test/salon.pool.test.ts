@@ -5,7 +5,7 @@ import { canonicalKey, similarity } from '../src/salon/canonical';
 import { choosePlan } from '../src/salon/plan';
 import { canonicalOrder } from '../src/salon/layout';
 import { pack, packOnce } from '../src/salon/pack';
-import { buildPool, centredFirst, clearOfPiece, distinct, firstFit, type Ranked } from '../src/salon/pool';
+import { buildPool, centredFirst, clearOfPiece, distinct, firstFit, heldTogether, type Ranked } from '../src/salon/pool';
 import { scoreLayout } from '../src/salon/score';
 import { BAND_EVALUATIONS, GREEDY_HANDICAP, POOL_SIZE, SAME_LOOK } from '../src/salon/tuning';
 import { bandedLayouts } from '../src/salon/banded';
@@ -50,6 +50,35 @@ describe('clearOfPiece (beside or around a staying piece)', () => {
   it('keeps them all when every layout has one, and leaves a plan without a staying piece alone', () => {
     expect(clearOfPiece([under, alsoUnder], beside).map((l) => l.key)).toEqual(['under', 'alsoUnder']);
     expect(clearOfPiece([under, clear], { ...beside, center: { ...tv, piece: false } }).map((l) => l.key)).toEqual(['under', 'clear']);
+  });
+});
+
+describe('heldTogether (beside or around a staying object)', () => {
+  const tv = { id: 'tv', box: rect(0, 400, 800, 400), clearance: 96, large: true, void: false, piece: true };
+  const beside = { mode: 'beside' as const, region: rect(900, 0, 700, 1600), axisX: 400, anchorY: 928, center: tv, side: 1 as const };
+  const around = { mode: 'centerpiece' as const, region: rect(0, 0, 1600, 1600), axisX: 400, anchorY: 928, center: tv };
+  const env = envOf();
+  const at = (key: string, boxes: ReadonlyArray<readonly [number, number, number, number]>): Ranked =>
+    ({ frames: boxes.map(([x, y, w, h], i) => ({ item: item(`${key}${i}`, w, h), x, y, w, h })), score: {} as Ranked['score'], key, banded: false, rank: 1 }) as Ranked;
+  // Two frames a gap apart, side by side, stacked, or of two sizes: three looks that hold together.
+  const row = at('row', [[1000, 600, 160, 160], [1192, 600, 160, 160]]);
+  const stack = at('stack', [[1000, 600, 160, 160], [1000, 792, 160, 160]]);
+  const pair = at('pair', [[1000, 600, 160, 160], [1192, 600, 200, 200]]);
+  // Frames either side of the TV, each 32 off its keep-out: apart, unless the piece joins them.
+  const flanks = at('flanks', [[-288, 600, 160, 160], [928, 600, 160, 160]]);
+
+  it('drops the layouts with a frame apart when POOL_KEEP looks hold together; beside a piece the piece joins nothing', () => {
+    expect(heldTogether([flanks, row, stack, pair], env, beside).map((l) => l.key)).toEqual(['row', 'stack', 'pair']);
+  });
+
+  it('with fewer looks that hold together, keeps the others behind them; with none, keeps the order', () => {
+    expect(heldTogether([flanks, row], env, beside).map((l) => l.key)).toEqual(['row', 'flanks']);
+    expect(heldTogether([flanks], env, beside).map((l) => l.key)).toEqual(['flanks']);
+  });
+
+  it('around a centerpiece the piece joins the blocks either side', () => {
+    const apart = at('apart', [[1000, 600, 160, 160], [1400, 600, 160, 160]]);
+    expect(heldTogether([apart, flanks], env, around).map((l) => l.key)).toEqual(['flanks', 'apart']);
   });
 });
 

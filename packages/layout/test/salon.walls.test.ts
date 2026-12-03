@@ -513,3 +513,24 @@ describe('Task 7 hardening: nothing under the TV, and the top five hold together
     for (const seed of TOP_SEEDS) expect(together(layout(fixture, seed).frames, 2 * GAP + 2) === 1, `seed ${seed}`).toBe(!split.includes(seed));
   });
 });
+
+describe('Task 11: a layout with a frame standing apart is offered only when there is no other', () => {
+  /** How far apart two boxes face each other (overlapping on one axis), or Infinity when they do not face. */
+  const facingGap = (a: Box, b: Box): number => {
+    const gx = Math.max(a.x - right(b), b.x - right(a));
+    const gy = Math.max(a.y - top(b), b.y - top(a));
+    return gy < 0 && gx >= 0 ? gx : gx < 0 && gy >= 0 ? gy : Infinity;
+  };
+
+  it('TV and 8 frames: no layout in the whole pool has a frame without another frame facing it within 3 gaps', () => {
+    // Task 4's review: the pool held a greedy layout with a lone 16x20 beside the TV, apart from the frames above it
+    // (held by the piece alone, ranked out of the top five only by GREEDY_HANDICAP); Task 10 found two such, entries 10
+    // and 11. The piece does not join groups beside it.
+    const { env, plan } = planOf(salonRoomTvEight);
+    const pool = buildPool(env, plan, canonicalOrder(salonRoomTvEight.items)).layouts;
+    pool.forEach((l, k) => {
+      const lone = l.frames.filter((a) => !l.frames.some((b) => b !== a && facingGap(a, b) <= 3 * GAP));
+      expect(lone, `pool entry ${k}`).toEqual([]);
+    });
+  });
+});

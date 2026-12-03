@@ -2,7 +2,12 @@
  * The example-room harness (docs/superpowers/plans/2026-12-02-salon-arrange-quality.md, Task 1): the
  * default room, its two layout areas and the locked TV, Salon, four mixes per frame count (the fixed one and
  * three random ones), every layout of each area's pool measured (metrics.ts). Later tasks tighten the bounds
- * below as the engine improves; these are the numbers on the engine after Task 11's pool extension (a pool with fewer
+ * below as the engine improves; these are the numbers on the engine after Task 11 step 2 (beside or around a staying
+ * object, a layout with a frame standing apart is dropped while three looks that hold together are left: right of the
+ * door 12 mix 0 6 -> 5, mix 3 10 -> 8, 18 mix 0 9 -> 8, 24 mix 1 16 -> 7). Before it, after step 1, the table read as
+ * below except: at 12 frames below 40" 0.62, none below 40" 0.71, banded TV 0.63, TV within 1" 0.66, TV within 3" 0.70;
+ * at 18 none below 40" 0.18, banded TV 0.21, TV within 1" 0.19, TV within 3" 0.73; at 24 below 40" 5.18, accidental
+ * 0.04, TV within 1" 0.10, TV within 3" 0.50. Step 1 was Task 11's pool extension (a pool with fewer
  * than 8 looks packs as many variants again, ranked behind the first: four random-mix pools gain one or two layouts,
  * 18 mix 1, 2 and 3 right of the door and 24 mix 1 between the doors; no first layout moves). Before it, after Task 9,
  * the table read as below except, at 18 frames, below 40" 1.80, none below 40" 0.19, banded TV 0.24, TV within 1"
@@ -52,18 +57,18 @@
  * Part 1 "Centre" of the plan (it counts the TV); the with-TV numbers are printed as well, and no assertion uses them:
  *
  *   frames                                   12       18       24
- *   mean frames centred below 40"           0.62     1.84     5.18
- *   layouts with none below 40"             0.71     0.18     0.01
- *   layouts with an accidental bottom run   0.06     0.10     0.04
+ *   mean frames centred below 40"           0.66     1.84     4.88
+ *   layouts with none below 40"             0.72     0.20     0.01
+ *   layouts with an accidental bottom run   0.06     0.10     0.05
  *   mean frames cut off from their cluster  0.02     0.39     0.60    (max 1 / 3 / 5)
  *   lowest bottom, fixed mix                17"      13"      11"
  *   structure at seed 0                     0.46     0.35     0.28
- *   banded share of the pool   doors / TV   0.18/0.63  0/0.21   0/0.33
- *   centre of frames within 1" doors / TV   0.59/0.66   0.59/0.19 0.61/0.10
- *   centre of frames within 3" doors / TV   0.76/0.70   0.85/0.73 0.67/0.50
+ *   banded share of the pool   doors / TV   0.18/0.71  0/0.22   0/0.33
+ *   centre of frames within 1" doors / TV   0.59/0.65   0.59/0.16 0.61/0.19
+ *   centre of frames within 3" doors / TV   0.76/0.68   0.85/0.71 0.67/0.52
  *   (with the TV counted, reported only)
  *   centre within 1"           doors / TV   0.59/0.03   0.59/0.04 0.61/0
- *   centre within 3"           doors / TV   0.76/0.05   0.85/0.11 0.67/0.06
+ *   centre within 3"           doors / TV   0.76/0.06   0.85/0.11 0.67/0.05
  *   distinct layouts (smallest over mixes)  10 / 3    6 / 4    3 / 1   (doors / TV; pool sizes are the same)
  *
  * Need against clear wall at or above 34" (centreline - 24"), square inches, "need" being the frames with
@@ -444,7 +449,9 @@ describe.each([12, 18, 24] as const)('example room, %i frames', (n) => {
     // These are the values measured (13" and 5.16, rounded). The 24-frame target is accepted as unreachable in this room
     // (see the header); the split by eye-level wall stays out.
     if (n === 18) expect(s.lowestBottomFixed).toBeGreaterThanOrEqual(13 * IN);
-    if (n === 24) expect(s.meanCentreBelow40).toBeLessThanOrEqual(5.2);
+    // Task 11 measured 4.88 (beside the TV, layouts with a frame standing apart are dropped when three looks hold
+    // together: random mix 1 right of the door 16 -> 7), asserted at 4.9.
+    if (n === 24) expect(s.meanCentreBelow40).toBeLessThanOrEqual(4.9);
     // Task 4, then Task 5, then Task 7: the brief's target is no frame centred below 40" in 90% of wall layouts at 12
     // frames; this is the floor measured after Task 7 (0.63, rounded down to 0.60; 0.51 after Task 6, 0.53 after Task 5's
     // fix round, 0.44 after Task 4). Right of the door the low layouts left are greedy ones and blocks too tall to

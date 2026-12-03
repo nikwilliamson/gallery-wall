@@ -110,17 +110,21 @@ function weighted(parts: Omit<Score, 'total'>, mode: Plan['mode'] = 'region'): S
 
 /**
  * The share of frame area in the largest group of frames that hold together: two frames are in one
- * group when they are no further apart than `reach`. 1 for a single cluster.
+ * group when they are no further apart than `reach`. 1 for a single cluster. A `connector` (a staying
+ * piece's keep-out, so its clearance is counted in) has no area of its own: it joins every group with a
+ * frame no further than `reach` from it, so it can join groups but never be the largest.
  */
-export function together(frames: readonly Box[], reach: number): number {
+export function together(frames: readonly Box[], reach: number, connector?: Box): number {
   const n = frames.length;
-  const group = frames.map((_, i) => i);
+  // Node n is the connector.
+  const group = Array.from({ length: n + 1 }, (_, i) => i);
   const root = (i: number): number => {
     while (group[i] !== i) i = group[i] = group[group[i]!]!;
     return i;
   };
   for (let i = 0; i < n; i++) {
     for (let j = i + 1; j < n; j++) if (separation(frames[i]!, frames[j]!) <= reach) group[root(i)] = root(j);
+    if (connector !== undefined && separation(frames[i]!, connector) <= reach) group[root(i)] = root(n);
   }
   const area = new Map<number, number>();
   let total = 0;

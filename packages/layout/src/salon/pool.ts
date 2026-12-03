@@ -9,7 +9,8 @@
  *    greedy layout's multiplied by `GREEDY_HANDICAP`. The sort is stable, so
  *    equal ranks keep the order the layouts were made in.
  *    Beside or around a staying piece, layouts with a frame under the piece are
- *    then dropped, unless every layout has one (`clearOfPiece`).
+ *    then dropped, unless every layout has one (`clearOfPiece`), and so are
+ *    layouts with a frame standing apart from the rest (`heldTogether`).
  *    A thin pool (fewer than `POOL_MIN_DISTINCT` looks, up to `EXTEND_UNTIL`
  *    frames) packs as many variants again (`extensionCount`); their layouts are
  *    ranked the same way but behind the first ones, so an extension never
@@ -30,11 +31,11 @@
 import type { LayoutItem } from '../types';
 import { bandedLayouts } from './banded';
 import type { PlacedItem } from './blocks';
-import { boundsOf, right, top, type Box } from './box';
+import { boundsOf, grow, right, top, type Box } from './box';
 import { canonicalKey, similarity } from './canonical';
 import { pack, packOnce, type Packed } from './pack';
 import type { Env, Plan } from './plan';
-import { scoreLayout, type Score } from './score';
+import { scoreLayout, together, type Score } from './score';
 import {
   BAND_EVALUATIONS,
   CALL_EVALUATIONS,
@@ -42,6 +43,8 @@ import {
   FALLBACK_EVALUATIONS,
   FIT_VARIANTS,
   GREEDY_HANDICAP,
+  HELD_SLACK,
+  POOL_KEEP,
   POOL_MIN_DISTINCT,
   POOL_SIZE,
   RANK_STEP,
@@ -141,12 +144,12 @@ export function rankAll(env: Env, plan: Plan, items: readonly LayoutItem[]): Poo
     if (layouts.length === 0) return { layouts, unplaced, exhausted: budget.left <= 0 || reserve.left <= 0 };
   }
   const made = layouts.length;
-  let ranked = rankRules(layouts, made, plan);
+  let ranked = rankRules(layouts, made, env, plan);
   const more = extensionCount(items.length);
   if (more > 0 && distinct(ranked, lookTolerance(env)).length < POOL_MIN_DISTINCT) {
     // A thin pool: pack the next variants of the same fixed sequence. Their layouts rank behind the first ones.
     packEach(env, plan, makeVariants(env, plan, items, k + more).slice(k), budget, collect);
-    ranked = rankRules(layouts, made, plan);
+    ranked = rankRules(layouts, made, env, plan);
   }
   return { layouts: ranked, unplaced: [], exhausted: false };
 }
@@ -162,16 +165,52 @@ const byRank = (layouts: readonly Ranked[]): Ranked[] => [...layouts].sort((a, b
  * The pool's order: the layouts made first (`layouts[0..made)`), sorted by rank (stable: equal ranks keep the order
  * made), then the extension's (`layouts[made..]`), sorted the same way, and the plan's rules applied over both.
  */
-function rankRules(layouts: readonly Ranked[], made: number, plan: Plan): Ranked[] {
+function rankRules(layouts: readonly Ranked[], made: number, env: Env, plan: Plan): Ranked[] {
   const head = byRank(layouts.slice(0, made));
   const first = plan.mode === 'region' ? centredFirst(head, plan) : head;
-  // An extension layout's rank is held under the last first layout's, so the pool stays sorted by rank.
-  const floor = first[first.length - 1]!.rank;
-  const tail = byRank(layouts.slice(made)).map((l, j) => {
-    const cap = floor * (1 - RANK_STEP * (j + 1));
-    return l.rank <= cap ? l : { ...l, rank: cap };
-  });
-  return plan.mode === 'region' ? [...first, ...tail] : clearOfPiece([...first, ...tail], plan);
+  const all = behind(first, byRank(layouts.slice(made)));
+  return plan.mode === 'region' ? all : heldTogether(clearOfPiece(all, plan), env, plan);
+}
+
+/**
+ * `head` then `tail`, each layout of `tail` with its rank held just under the last of `head` (`RANK_STEP` apart, in
+ * their own order) when it is higher, so the pool stays sorted by rank. Both must be sorted; `head` must not be empty.
+ */
+function behind(head: readonly Ranked[], tail: readonly Ranked[]): Ranked[] {
+  const floor = head[head.length - 1]!.rank;
+  return [
+    ...head,
+    ...tail.map((l, j) => {
+      const cap = floor * (1 - RANK_STEP * (j + 1));
+      return l.rank <= cap ? l : { ...l, rank: cap };
+    }),
+  ];
+}
+
+/**
+ * Whether a layout's frames make one group: every frame within the gap plus `HELD_SLACK` gaps of another in its group
+ * (`together`). Around a centerpiece the piece's keep-out joins the groups it reaches, as the blocks either side are one
+ * composition through it; beside a piece it does not, since frames above the piece and frames beside it that do not meet
+ * read as two groups.
+ */
+function inOneGroup(frames: readonly PlacedItem[], env: Env, plan: Plan): boolean {
+  const reach = env.gap + HELD_SLACK * env.gap + env.q;
+  const c = plan.mode === 'centerpiece' ? plan.center : null;
+  return together(frames, reach, c === null ? undefined : grow(c.box, c.clearance)) === 1;
+}
+
+/**
+ * Beside or around a staying object (Task 11), a layout with a frame, or a small group of frames, standing apart from the
+ * rest is offered only when there is no other: when at least `POOL_KEEP` distinct layouts are one group, those that are
+ * not are dropped, the rest keeping their order. With fewer, the others are kept behind them (a crowded wall: a pool of
+ * one or two would make Shuffle useless); with none, all are kept as they were. Region plans are left alone: on the
+ * example room dropping them there cost the centring floors between the doors (within 1" 0.59 to 0.54 at 12 frames).
+ */
+export function heldTogether(layouts: readonly Ranked[], env: Env, plan: Plan): Ranked[] {
+  const whole = layouts.filter((l) => inOneGroup(l.frames, env, plan));
+  if (whole.length === 0) return [...layouts];
+  if (distinct(whole, lookTolerance(env)).length >= POOL_KEEP) return whole;
+  return behind(whole, layouts.filter((l) => !whole.includes(l)));
 }
 
 /** Frames lying under the box: within its width and below its top. */

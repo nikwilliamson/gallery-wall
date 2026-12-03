@@ -562,6 +562,13 @@ export const RANK_STEP = 1e-9;
 export const POOL_SIZE = 16;
 
 /**
+ * The pool drops layouts with a frame standing apart (pool.ts `heldTogether`) only while this many distinct layouts
+ * that hold together are left; with fewer, the others are kept behind them. Higher keeps more Shuffles on a crowded
+ * wall, some with a stray frame; lower hides every stray frame at the cost of a pool of one or two.
+ */
+export const POOL_KEEP = 3;
+
+/**
  * Two layouts that keep this share of their frame area in place (same size,
  * within `SAME_LOOK_GAPS` gaps of the same spot) are one look, and only the
  * better is kept. Lower gives fewer, more different layouts.
