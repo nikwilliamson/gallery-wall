@@ -16,6 +16,8 @@ export interface FillCandidate {
   readonly unpriced: number;
   readonly terms: FillTerms;
   readonly score: number;
+  /** The caps that trimmed this candidate. */
+  readonly limitedBy: readonly ('items' | 'budget')[];
 }
 
 /**

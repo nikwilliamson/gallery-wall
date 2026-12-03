@@ -22,9 +22,10 @@
  * hang from its top line. An owned band that cannot share the panel's width is laid at its own,
  * centred.
  *
- * Caps: a candidate over the item cap or the budget is trimmed, not discarded: the smallest panel goes
- * first, then the band furthest from the anchor line, then the slot furthest from the middle of the last
- * band (which is re-centred). Owned frames are never trimmed.
+ * Caps: the mosaics are made once, untrimmed (`mosaicLayouts`); `mosaicPool` trims copies to a space's
+ * share of the item cap and the budget. Whole bands go first, the one furthest from the anchor line first
+ * across every panel, and what is left moves back round the anchor line; then the slot furthest from the
+ * middle of the last band (which is re-centred). Owned frames are never trimmed.
  */
 import { sx, type Rect } from '@salon/geometry';
 import { keepOuts, roomOf } from '../areas/room';
@@ -72,7 +73,7 @@ interface Band {
 
 interface Cell {
   x: number;
-  readonly y: number;
+  y: number;
   readonly w: number;
   readonly h: number;
   readonly frame: FillFrame | null;
@@ -533,7 +534,37 @@ function rowsOf(s: Setup, pi: number, bands: readonly Band[], rng: Rng, span: bo
 
 const additionsIn = (rows: readonly Row[]): Cell[] => rows.flatMap((r) => r.cells.filter((c) => c.size !== null));
 
-/** Trims rows to the caps (see the module comment); returns the caps that bit. */
+/**
+ * Moves every row up or down by one amount, so the outline's middle comes as near the anchor line as every
+ * row's panel allows. One amount for all, so rows that share lines across panels still share them.
+ */
+function recentre(s: Setup, rows: readonly Row[]): void {
+  const live = rows.filter((r) => r.cells.length > 0);
+  if (live.length === 0) return;
+  let lo = Infinity;
+  let hi = -Infinity;
+  let down = -Infinity;
+  let up = Infinity;
+  for (const r of live) {
+    const { ylo, yhi } = spanOf(s.q, s.panels[r.panel]!);
+    const rlo = Math.min(...r.cells.map((c) => c.y));
+    const rhi = Math.max(...r.cells.map((c) => c.y + c.h));
+    lo = Math.min(lo, rlo);
+    hi = Math.max(hi, rhi);
+    down = Math.max(down, ylo - rlo);
+    up = Math.min(up, yhi - rhi);
+  }
+  const dy = clamp(roundQ(s.anchorY - (lo + hi) / 2, s.q), ceilQ(down, s.q), floorQ(up, s.q));
+  if (dy === 0 || down > up) return;
+  for (const r of live) for (const c of r.cells) c.y += dy;
+}
+
+/**
+ * Trims rows to the caps; returns the caps that bit. Whole menu rows go first, the one furthest from the anchor
+ * line first across every panel (of equals, the later panel's), and what is left is moved back round the anchor
+ * line. With one row of additions left (or only owned frames' rows), the slot furthest from that row's middle
+ * goes, and the row is re-centred. Owned frames are never trimmed.
+ */
 function trim(s: Setup, rows: Row[], caps: Caps): CapNote[] {
   const notes = new Set<CapNote>();
   const over = (): boolean => {
@@ -545,43 +576,40 @@ function trim(s: Setup, rows: Row[], caps: Caps): CapNote[] {
     return items || budget;
   };
   const withAdds = (r: Row): boolean => r.cells.some((c) => c.size !== null);
-  const strip = (r: Row): void => {
-    r.cells = r.cells.filter((c) => c.frame !== null);
-  };
+  const off = (r: Row): number => Math.abs(r.band.y + r.band.h / 2 - s.anchorY);
+  let stripped = false;
   while (over()) {
-    const panels = [...new Set(rows.filter(withAdds).map((r) => r.panel))].sort((a, b) => a - b);
-    if (panels.length > 1) {
-      rows.filter((r) => r.panel === panels[panels.length - 1]).forEach(strip);
-      continue;
-    }
     const live = rows.filter(withAdds);
     const plain = live.filter((r) => r.band.forced.length === 0);
     if (live.length > 1 && plain.length > 0) {
-      const off = (r: Row): number => Math.abs(r.band.y + r.band.h / 2 - s.anchorY);
-      strip(plain.reduce((a, b) => (off(b) > off(a) ? b : a)));
+      const far = plain.reduce((a, b) => (off(b) > off(a) || (off(b) === off(a) && b.panel > a.panel) ? b : a));
+      far.cells = far.cells.filter((c) => c.frame !== null);
+      stripped = true;
       continue;
     }
-    // One row left: drop its slot furthest from the middle, then re-centre what is left.
-    const row = live[0]!;
+    // One row of additions left: drop its slot furthest from the middle, then re-centre what is left.
+    const row = live.reduce((a, b) => (off(b) > off(a) ? b : a));
     const x0 = Math.min(...row.cells.map((c) => c.x));
     const x1 = Math.max(...row.cells.map((c) => c.x + c.w));
     const mid = (x0 + x1) / 2;
     const slots = [...new Set(row.cells.filter((c) => c.size !== null).map((c) => c.slot))].sort((a, b) => a - b);
-    const off = (k: number): number => {
+    const offSlot = (k: number): number => {
       const c = row.cells.find((x) => x.slot === k)!;
       return Math.abs(c.x + c.w / 2 - mid);
     };
-    const far = slots.reduce((a, b) => (off(b) >= off(a) ? b : a));
+    const far = slots.reduce((a, b) => (offSlot(b) >= offSlot(a) ? b : a));
     row.cells = row.cells.filter((c) => c.slot !== far);
     if (row.cells.length === 0) continue;
     const l = Math.min(...row.cells.map((c) => c.x));
     const shift = startFor(s, s.panels[row.panel]!, Math.max(...row.cells.map((c) => c.x + c.w)) - l) - l;
     for (const c of row.cells) c.x += shift;
   }
+  if (stripped) recentre(s, rows);
   return (['items', 'budget'] as const).filter((n) => notes.has(n));
 }
 
-function candidate(s: Setup, i: number, caps: Caps): { readonly candidate: FillCandidate; readonly notes: CapNote[] } | null {
+/** Candidate `i`'s rows, untrimmed; null when an owned frame found no place. */
+function layout(s: Setup, i: number): Row[] | null {
   const rng = createRng(FILL_GENERATOR_SEED + i);
   const span = i % MOSAIC_SPAN_EVERY === MOSAIC_SPAN_EVERY - 1;
   const main = stackBands(s, s.panels[0]!, s.groups[0]!, rng);
@@ -603,11 +631,16 @@ function candidate(s: Setup, i: number, caps: Caps): { readonly candidate: FillC
       }
     }
   });
-  const notes = trim(s, rows, caps);
+  const owned = new Set(rows.flatMap((r) => r.cells.filter((c) => c.frame !== null).map((c) => c.frame!.id)));
+  return s.frames.every((f) => owned.has(f.id)) ? rows : null;
+}
 
+/** `rows` trimmed to `caps` (on a copy) and scored. */
+function finish(s: Setup, untrimmed: readonly Row[], caps: Caps): FillCandidate {
+  const rows: Row[] = untrimmed.map((r) => ({ ...r, cells: r.cells.map((c) => ({ ...c })) }));
+  const limitedBy = trim(s, rows, caps);
   const cells = rows.flatMap((r) => r.cells);
   const owned = new Map(cells.filter((c) => c.frame !== null).map((c) => [c.frame!.id, c]));
-  if (s.frames.some((f) => !owned.has(f.id))) return null;
   const placements: Placement[] = s.frames.map((f) => ({ id: f.id, x: sx(owned.get(f.id)!.x), y: sx(owned.get(f.id)!.y) }));
   const adds = cells.filter((c) => c.size !== null).sort((a, b) => top(b) - top(a) || a.x - b.x || a.y - b.y);
   const frames: FillBox[] = [
@@ -628,43 +661,43 @@ function candidate(s: Setup, i: number, caps: Caps): { readonly candidate: FillC
     menu: s.menu,
   });
   return {
-    candidate: {
-      frames,
-      placements,
-      additions: adds.map((c) => ({ sizeId: c.size!.id, w: sx(c.w), h: sx(c.h), x: sx(c.x), y: sx(c.y) })),
-      costCents,
-      unpriced: adds.filter((c) => c.size!.priceCents === null).length,
-      terms,
-      score: fillScore(terms, 'mosaic'),
-    },
-    notes,
+    frames,
+    placements,
+    additions: adds.map((c) => ({ sizeId: c.size!.id, w: sx(c.w), h: sx(c.h), x: sx(c.x), y: sx(c.y) })),
+    costCents,
+    unpriced: adds.filter((c) => c.size!.priceCents === null).length,
+    terms,
+    score: fillScore(terms, 'mosaic'),
+    limitedBy,
   };
 }
 
-/**
- * MOSAIC_CANDIDATES mosaics of one space, from FILL_GENERATOR_SEED + i. `unplaced` names the first owned
- * frame (request order) the panels cannot hold together with the ones before it; there are then no candidates.
- */
-export function mosaicCandidates(
-  space: FillSpace,
-  frames: readonly FillFrame[],
-  req: FillRequest,
-  obstacles: readonly Obstacle[],
-  caps: Caps,
-): { readonly candidates: FillCandidate[]; readonly limitedBy: readonly CapNote[]; readonly unplaced?: string } {
-  const s = setup(space, frames, req, obstacles);
-  if ('unplaced' in s) return { candidates: [], limitedBy: [], unplaced: s.unplaced };
-  if (s.panels.length === 0) return { candidates: [], limitedBy: [] };
-  const all: FillCandidate[] = [];
-  const notes = new Set<CapNote>();
-  for (let i = 0; i < MOSAIC_CANDIDATES; i++) {
-    const c = candidate(s, i, caps);
-    if (c === null) continue;
-    all.push(c.candidate);
-    for (const n of c.notes) notes.add(n);
-  }
-  // A candidate that adds nothing is no choice to offer while another adds something.
-  const adding = all.filter((c) => c.additions.length > 0);
-  return { candidates: adding.length > 0 ? adding : all, limitedBy: (['items', 'budget'] as const).filter((n) => notes.has(n)) };
+/** One space's mosaics before any cap: made once, trimmed to whatever caps the space is given by `mosaicPool`. */
+export interface MosaicLayouts {
+  readonly setup: Setup;
+  readonly rows: readonly (readonly Row[])[];
 }
 
+/**
+ * MOSAIC_CANDIDATES mosaics of one space, from FILL_GENERATOR_SEED + i, untrimmed. `unplaced` names the first owned
+ * frame (request order) the panels cannot hold together with the ones before it.
+ */
+export function mosaicLayouts(space: FillSpace, frames: readonly FillFrame[], req: FillRequest, obstacles: readonly Obstacle[]): MosaicLayouts | { readonly unplaced: string } {
+  const s = setup(space, frames, req, obstacles);
+  if ('unplaced' in s) return { unplaced: s.unplaced };
+  const rows: Row[][] = [];
+  if (s.panels.length > 0) {
+    for (let i = 0; i < MOSAIC_CANDIDATES; i++) {
+      const r = layout(s, i);
+      if (r !== null) rows.push(r);
+    }
+  }
+  return { setup: s, rows };
+}
+
+/** The space's candidates trimmed to `caps`. One that adds nothing is no choice to offer while another adds something. */
+export function mosaicPool(m: MosaicLayouts, caps: Caps): FillCandidate[] {
+  const all = m.rows.map((rows) => finish(m.setup, rows, caps));
+  const adding = all.filter((c) => c.additions.length > 0);
+  return adding.length > 0 ? adding : all;
+}

@@ -4,9 +4,12 @@
  *
  * Pools are independent of each other: a space that comes within the gap of an earlier one treats that
  * earlier space's whole rectangle as an obstacle kept the gap away. (Taking the earlier space's chosen
- * frames instead would make a later pool depend on the index, and the index on every pool's size.) The
- * item cap and the budget carry over in space order: a chosen entry over what is left is rebuilt from a
- * pool generated under what is left.
+ * frames instead would make a later pool depend on the index, and the index on every pool's size.)
+ *
+ * The item cap and the budget are shared before anything is trimmed: each space that can take frames gets a
+ * share of both in proportion to its capacity (whole items and cents, the remainders to the larger spaces),
+ * and what a space leaves of its share is offered to the next one in order. A space's mosaics are made once;
+ * when a carried-over share changes its caps, the same mosaics are trimmed again, not regenerated.
  *
  * The floor line (`floorY`): each space is cut at it before it is tiled, so no addition hangs lower, and its
  * coverage is measured against what is left; a space wholly below it takes nothing. An owned frame whose home
@@ -20,7 +23,7 @@ import { separation, top } from '../salon/box';
 import { variantIndex } from '../salon/layout';
 import type { Obstacle, Placement } from '../types';
 import { validatePlacements } from '../validate';
-import { mosaicCandidates, type CapNote, type Caps } from './mosaic';
+import { mosaicLayouts, mosaicPool, type CapNote, type Caps, type MosaicLayouts } from './mosaic';
 import { rankPool, type FillCandidate } from './pool';
 import { assignSpaces, checkFillRequest } from './request';
 import type { FillAddition, FillFailure, FillFrame, FillRequest, FillResult, FillSpace, FillSpaceSummary, FillSuccess, MenuSize } from './types';
@@ -68,6 +71,20 @@ function pinnedFrames(req: FillRequest, space: FillSpace, frames: readonly FillF
   return pinned;
 }
 
+/**
+ * `total` split in proportion to `weights`, in whole units: each its floor, then one more to each in turn from
+ * the largest weight (of equals, the earlier) until the total is reached. All to the first when no weight is positive.
+ */
+function shareOut(total: number, weights: readonly number[]): number[] {
+  const whole = weights.reduce((a, w) => a + w, 0);
+  if (whole <= 0) return weights.map((_, i) => (i === 0 ? total : 0));
+  const out = weights.map((w) => Math.floor((total * w) / whole));
+  let rest = total - out.reduce((a, v) => a + v, 0);
+  const order = weights.map((w, i) => ({ w, i })).sort((a, b) => b.w - a.w || a.i - b.i);
+  for (let k = 0; rest > 0; k = (k + 1) % order.length, rest--) out[order[k]!.i]!++;
+  return out;
+}
+
 interface SpaceRun {
   /** Cut at the floor line. */
   readonly space: FillSpace;
@@ -75,11 +92,9 @@ interface SpaceRun {
   readonly frames: readonly FillFrame[];
   /** The owned frames that keep their homes. */
   readonly pinned: readonly FillFrame[];
-  readonly obstacles: readonly Obstacle[];
   readonly capacity: number;
   /** Null for a space that contributes nothing. */
-  readonly pool: readonly FillCandidate[] | null;
-  readonly limitedBy: readonly CapNote[];
+  readonly layouts: MosaicLayouts | null;
 }
 
 export function fill(req: FillRequest): FillResult {
@@ -90,7 +105,6 @@ export function fill(req: FillRequest): FillResult {
   if (req.options.style === 'salon') throw new Error('Dense salon is not built yet');
 
   const { gap, budgetCents, maxAdditions, floorY } = req.options;
-  const full: Caps = { budgetLeft: budgetCents, itemsLeft: maxAdditions };
   const runs: SpaceRun[] = [];
   const cut: FillSpace[] = [];
   for (const [i, whole] of req.spaces.entries()) {
@@ -103,56 +117,62 @@ export function fill(req: FillRequest): FillResult {
     const space = aboveFloor(whole, floorY);
     if (space === null) {
       if (frames.length > 0) return { ok: false, reason: 'no-room-for-frame', spaceId: whole.id, frameId: frames[0]!.id };
-      runs.push({ space: whole, frames, pinned, obstacles, capacity: 0, pool: null, limitedBy: [] });
+      runs.push({ space: whole, frames, pinned, capacity: 0, layouts: null });
       continue;
     }
     cut.push(space);
     const capacity = roomOf(space.rect, keepOuts(around)).capacity;
     if (frames.length === 0 && !takesASize(space, obstacles, req.menu)) {
-      runs.push({ space, frames, pinned, obstacles, capacity, pool: null, limitedBy: [] });
+      runs.push({ space, frames, pinned, capacity, layouts: null });
       continue;
     }
-    const made = mosaicCandidates(space, frames, req, obstacles, full);
-    if (made.unplaced !== undefined) return { ok: false, reason: 'no-room-for-frame', spaceId: space.id, frameId: made.unplaced };
-    const pool = rankPool(made.candidates);
-    runs.push({ space, frames, pinned, obstacles, capacity, pool: pool.length > 0 ? pool : null, limitedBy: made.limitedBy });
+    const made = mosaicLayouts(space, frames, req, obstacles);
+    if ('unplaced' in made) return { ok: false, reason: 'no-room-for-frame', spaceId: space.id, frameId: made.unplaced };
+    if (made.rows.length === 0 && frames.length > 0) return { ok: false, reason: 'no-room-for-frame', spaceId: space.id, frameId: frames[0]!.id };
+    runs.push({ space, frames, pinned, capacity, layouts: made.rows.length > 0 ? made : null });
   }
-  if (runs.every((r) => r.pool === null)) return nothingFits(req, cut);
+  if (runs.every((r) => r.layouts === null)) return nothingFits(req, cut);
 
-  const count = Math.max(...runs.map((r) => r.pool?.length ?? 1));
+  // Each space's share of the cap and the budget, by capacity, among the spaces that can take frames.
+  const weights = runs.map((r) => (r.layouts === null ? 0 : r.capacity));
+  const items = shareOut(maxAdditions, weights);
+  const cents = budgetCents === null ? null : shareOut(budgetCents, weights);
+  const pools = runs.map((r, k): readonly FillCandidate[] | null => {
+    if (r.layouts === null) return null;
+    const pool = rankPool(mosaicPool(r.layouts, { itemsLeft: items[k]!, budgetLeft: cents === null ? null : cents[k]! }));
+    return pool.length > 0 ? pool : null;
+  });
+
+  const count = Math.max(...pools.map((p) => p?.length ?? 1));
   const index = variantIndex(req.options.seed, count);
-  let budgetLeft = budgetCents;
-  let itemsLeft = maxAdditions;
+  let itemsOver = 0;
+  let centsOver = 0;
   const notes = new Set<CapNote>();
   const placements: Placement[] = [];
   const additions: FillAddition[] = [];
   const spaces: FillSpaceSummary[] = [];
   let costCents = 0;
   let unpriced = 0;
-  for (const run of runs) {
-    const pinnedAt = run.pinned.map((f) => ({ id: f.id, x: f.home.x, y: f.home.y }));
-    placements.push(...pinnedAt);
+  runs.forEach((run, k) => {
+    placements.push(...run.pinned.map((f) => ({ id: f.id, x: f.home.x, y: f.home.y })));
     const mustUse = [...run.pinned, ...run.frames].map((f) => f.id);
-    if (run.pool === null) {
+    let pool = pools[k] ?? null;
+    if (run.layouts === null || pool === null) {
       const covered = coveredArea(run.space.rect, run.pinned.map((f) => f.home));
       spaces.push({ id: run.space.id, variants: { index: 0, count: 1 }, coverage: run.capacity > 0 ? covered / run.capacity : 0, mustUse });
-      continue;
+      return;
     }
-    let pool = run.pool;
-    let pick = pool[index % pool.length]!;
-    for (const n of run.limitedBy) notes.add(n);
-    if (pick.additions.length > itemsLeft || (budgetLeft !== null && pick.costCents > budgetLeft)) {
-      const made = mosaicCandidates(run.space, run.frames, req, run.obstacles, { budgetLeft, itemsLeft });
-      for (const n of made.limitedBy) notes.add(n);
-      pool = rankPool(made.candidates);
-      pick = pool[index % pool.length]!;
-    }
+    // This space's share, plus what the spaces before it left of theirs.
+    const caps: Caps = { itemsLeft: items[k]! + itemsOver, budgetLeft: cents === null ? null : cents[k]! + centsOver };
+    if (itemsOver > 0 || centsOver > 0) pool = rankPool(mosaicPool(run.layouts, caps));
+    const pick = pool[index % pool.length]!;
+    for (const n of pick.limitedBy) notes.add(n);
     placements.push(...pick.placements);
-    pick.additions.forEach((a, k) => additions.push({ ...a, id: `add-${run.space.id}-${k}`, spaceId: run.space.id }));
+    pick.additions.forEach((a, j) => additions.push({ ...a, id: `add-${run.space.id}-${j}`, spaceId: run.space.id }));
     costCents += pick.costCents;
     unpriced += pick.unpriced;
-    itemsLeft -= pick.additions.length;
-    if (budgetLeft !== null) budgetLeft -= pick.costCents;
+    itemsOver = caps.itemsLeft - pick.additions.length;
+    centsOver = caps.budgetLeft === null ? 0 : caps.budgetLeft - pick.costCents;
     const covered = coveredArea(run.space.rect, [...pick.frames, ...run.pinned.map((f) => f.home)]);
     spaces.push({
       id: run.space.id,
@@ -160,7 +180,7 @@ export function fill(req: FillRequest): FillResult {
       coverage: run.capacity > 0 ? covered / run.capacity : 0,
       mustUse,
     });
-  }
+  });
 
   const result: FillSuccess = {
     ok: true,

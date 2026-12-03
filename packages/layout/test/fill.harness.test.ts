@@ -72,6 +72,14 @@ describe.each(FILL_WALLS)('fill harness: $name', (wall) => {
     expect(run.ms).toBeLessThan(20_000); // a sanity bound for a slow runner; the time budget is in fill.timing.test.ts
   });
 
+  it('mosaic, medium, floor to ceiling with no cap: valid (printed so the limits stay visible)', () => {
+    const run = runFill(fillRequestFor(wall, 'mosaic', 'medium', FILL_MENU_BLACK, 0, 'none'));
+    expect(run.result.ok).toBe(true);
+    if (!run.result.ok) return;
+    expect(run.violations).toEqual([]);
+    rows.push({ label: `${wall.name} mosaic medium, no limits`, m: measureFillResult(run.req, run.result), valid: true, ms: run.ms });
+  });
+
   it('prints its rows', () => {
     console.log(`\n${formatFillTable(rows)}`);
   });

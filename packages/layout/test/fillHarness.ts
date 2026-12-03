@@ -35,11 +35,11 @@ export const FILL_WALLS: readonly FillWall[] = [
 ];
 
 /**
- * The request for `wall`: a 2" gap, the centreline at 58", no budget. `limits` 'app' is what the app sends: the
- * floor line FILL_FLOOR_DEFAULT and at most FILL_ADDITIONS_DEFAULT additions; 'none' (the default) fills floor to
+ * The request for `wall`: a 2" gap, the centreline at 58", no budget. `limits` 'app' (the default) is what the app
+ * sends: the floor line FILL_FLOOR_DEFAULT and at most FILL_ADDITIONS_DEFAULT additions; 'none' fills floor to
  * ceiling with up to 500.
  */
-export function fillRequestFor(wall: FillWall, style: FillStyle, pref: SizePreference, menu: readonly MenuSize[], seed = 0, limits: 'app' | 'none' = 'none'): FillRequest {
+export function fillRequestFor(wall: FillWall, style: FillStyle, pref: SizePreference, menu: readonly MenuSize[], seed = 0, limits: 'app' | 'none' = 'app'): FillRequest {
   const bounds = limits === 'app' ? { maxAdditions: FILL_ADDITIONS_DEFAULT, floorY: FILL_FLOOR_DEFAULT } : { maxAdditions: 500 };
   return {
     spaces: wall.spaces,

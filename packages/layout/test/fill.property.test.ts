@@ -45,14 +45,21 @@ const scenarioArb = fc
   });
 
 describe('fill: properties', () => {
-  it('every mosaic fill of a random space, obstacles and menu validates', () => {
+  it('every mosaic fill of a random space, obstacles and menu validates, and at least half of them succeed', () => {
+    let runs = 0;
+    let succeeded = 0;
     fc.assert(
       fc.property(scenarioArb, (q) => {
         const r = fill(q);
-        if (r.ok) expect(validateFill(q, r)).toEqual([]);
-        else expect(['nothing-fits', 'no-room-for-frame', 'over-budget']).toContain(r.reason);
+        runs++;
+        if (r.ok) {
+          succeeded++;
+          expect(validateFill(q, r)).toEqual([]);
+        } else expect(['nothing-fits', 'no-room-for-frame', 'over-budget']).toContain(r.reason);
       }),
       { numRuns: 50, seed: 9 },
     );
+    // A generator that always failed must not pass.
+    expect(succeeded * 2).toBeGreaterThanOrEqual(runs);
   }, 60000);
 });

@@ -71,6 +71,15 @@ describe('fill: mosaic', () => {
     expect(r.limitedBy).toContain('items');
   });
 
+  it('two spaces share a cap and a budget by size: both get frames, and the total keeps to both', () => {
+    const q = req({ menu: MENU, budgetCents: 30000, maxAdditions: 8 });
+    const r = ok(fill(q));
+    expect(validateFill(q, r)).toEqual([]);
+    expect(new Set(r.additions.map((a) => a.spaceId))).toEqual(new Set(['A', 'B']));
+    expect(r.costCents).toBeLessThanOrEqual(30000);
+    expect(r.additions.length).toBeLessThanOrEqual(8);
+  });
+
   it('is deterministic and the seed picks seed mod count', () => {
     const r = ok(fill(CLEAR));
     expect(fill(CLEAR)).toEqual(r);
