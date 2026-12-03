@@ -245,6 +245,7 @@ export function createFillSession(deps: FillSessionDeps): FillSession {
         added: applied.added.length,
         costCents: matches.reduce((sum, m) => sum + (m.entry.priceCents ?? 0), 0),
         unpriced: matches.filter((m) => m.entry.priceCents === null).length,
+        shared: matches.filter((m) => m.entry.sharedListing).length,
         moved: application.moves.length,
         removed: application.removals.length,
         variants: result.variants,

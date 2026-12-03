@@ -8,6 +8,7 @@ const summary = (over: Partial<FillSummary> = {}): FillSummary => ({
   added: 14,
   costCents: 81200,
   unpriced: 0,
+  shared: 0,
   moved: 0,
   removed: 0,
   variants: { index: 0, count: 1 },
@@ -35,7 +36,8 @@ describe('the fill summary', () => {
       'Kept under your $800 budget.',
       'Fill 1 of 9.',
     ]);
-    expect(describeFillSummary(summary({ added: 40, limitedBy: ['items'], frameCap: 40 })).slice(1)).toEqual(['More would fit: you chose up to 40 frames.']);
+    expect(describeFillSummary(summary({ added: 40, limitedBy: ['items'], frameCap: 40 })).slice(1)).toEqual(['More would fit with a higher limit than 40 frames.']);
+    expect(describeFillSummary(summary({ shared: 2 }))[0]).toBe('Added 14 frames, about $812.');
     expect(describeFillSummary(summary({ unpriced: 1, moved: 1, removed: 1 })).slice(1)).toEqual(['1 of them has no price.', '1 of your frames moved.', 'Removed 1 frame.']);
   });
 });

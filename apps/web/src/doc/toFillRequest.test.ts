@@ -60,6 +60,17 @@ describe('buildFillRequest', () => {
     expect(open.ok && [open.request.options.maxAdditions, 'floorY' in open.request.options]).toEqual([495, false]);
   });
 
+  it('without a budget the menu keeps to priced sizes when the family has enough, and never offers a tabletop frame', () => {
+    const named = (line: number, product: string, w: number, h: number, price: number | null): CatalogFrame => ({ ...listed(line, w, h, price), product });
+    const rows = [5, 7, 8, 9, 11, 12].map((s, i) => named(2 + i, 'Gallery', s, s + 2, 20 + i));
+    const many = buildCatalog([...rows, named(20, 'Gallery', 13, 15, null), named(21, 'Wood Gallery Tabletop Frames', 14, 16, 30), named(22, 'Double Matted Table Frame', 15, 17, 30)]);
+    const built = buildFillRequest(wall(), { kind: 'wall' }, DEFAULT_FILL_ANSWERS, many, EMPTY_FILTER, 0, gap);
+    if (!built.ok) throw new Error(built.reason);
+    // Six priced sizes: the unpriced 13 x 15 and both tabletop frames are left out.
+    expect(built.request.menu.map((m) => [m.w / 16, m.h / 16])).toEqual([[5, 7], [7, 9], [8, 10], [9, 11], [11, 13], [12, 14]]);
+    expect(built.entries.some((e) => /table/i.test(e.row.product))).toBe(false);
+  });
+
   it('a frame in a group, on a shelf or marked already on the wall stays put whatever the answers', () => {
     const base = withItems(wall(), [{ ...frameAt('H', 90, 40), owned: true, mountFixed: true }, shelfAt('S', 10, 70), frameAt('onShelf', 12, 70), createFrame(rect(inches(110), inches(70), inches(5), inches(7)), { id: itemId('G1') }), createFrame(rect(inches(120), inches(70), inches(5), inches(7)), { id: itemId('G2'), owned: true })]);
     const group = newGroupId(() => 'grp');

@@ -7,7 +7,7 @@ import { safeLocalStorage } from '../../app/platform';
 import { openShoppingList } from '../../app/ShoppingListDialog';
 import { areaOf } from '../../doc/areas';
 import { describeFillSummary, fillScopeKey, type FillRunState } from '../../doc/fillMessages';
-import type { FillScope } from '../../doc/toFillRequest';
+import { fillPlan, type FillScope } from '../../doc/toFillRequest';
 import type { AreaId } from '../../doc/types';
 import { readFillPrefs } from '../../store/fillPrefs';
 import { useDocStore } from '../../store/useDocStore';
@@ -49,6 +49,12 @@ export function FillControls({ scope }: { scope: FillScope }) {
 
   const run = (target: FillScope, shuffle = false): void => {
     if (running) return;
+    // A remembered "Keep layout: No" takes frames off: ask again, so the live count is seen first.
+    const stored = readFillPrefs(safeLocalStorage(), doc.id);
+    if (!shuffle && stored !== null && !stored.answers.keepLayout && fillPlan(doc, target, false).removals.length > 0) {
+      openFillSetup(target);
+      return;
+    }
     if (target.kind === 'wall') uiStore.getState().setEnteredGroup(null);
     void fillSession.run(target, { shuffle });
   };

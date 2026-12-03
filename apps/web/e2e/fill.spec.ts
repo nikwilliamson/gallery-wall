@@ -58,7 +58,7 @@ test('Fill the wall on the example room: the setup step, frames that hang on the
   const frames = await added(page, before);
   expect(frames.length).toBeGreaterThan(5);
   expect(frames.length).toBeLessThanOrEqual(40);
-  await expect(summary(page)).toContainText(new RegExp(`^Added ${frames.length} frames, \\$[\\d,]+(\\.\\d\\d)?\\.`));
+  await expect(summary(page)).toContainText(new RegExp(`^Added ${frames.length} frames, (about )?\\$[\\d,]+(\\.\\d\\d)?\\.`));
   for (const f of frames) {
     expect(f.x, f.id).toBeGreaterThanOrEqual(-EPS);
     expect(f.x + f.w, f.id).toBeLessThanOrEqual(WALL.w + EPS);
@@ -76,6 +76,14 @@ test('Fill the wall on the example room: the setup step, frames that hang on the
   await expect(summary(page)).toBeVisible({ timeout: 20_000 });
   await expect(setup(page)).toHaveCount(0);
   expect((await added(page, before)).length).toBe(frames.length);
+
+  // A remembered "Keep layout: No" asks again before taking frames off, with the live count.
+  await inspector(page).getByRole('button', { name: 'Change answers' }).click();
+  await setup(page).getByRole('radio', { name: 'No', exact: true }).click();
+  await setup(page).getByRole('button', { name: 'Fill', exact: true }).click();
+  await expect(summary(page)).toContainText('Removed', { timeout: 20_000 });
+  await inspector(page).getByTestId('fill-wall').click();
+  await expect(setup(page).getByTestId('fill-removals')).toHaveText(/^\d+ frames that are neither locked nor yours will be removed and replaced\.$/);
 });
 
 test('Shuffle shows another fill in place of the one on show, and one undo still returns to the wall before the fill', async ({ page }) => {

@@ -111,6 +111,12 @@ describe('the fill session', () => {
       const item = doc.getState().doc.items[id as ItemId];
       expect(item?.type === 'frame' && item.productRef !== undefined).toBe(true);
     }
+    // The summary's cost is what the added frames' products cost.
+    const prices = summary.addedIds.map((id) => {
+      const item = doc.getState().doc.items[id as ItemId];
+      return item?.type === 'frame' ? (item.productRef?.priceCents ?? 0) : 0;
+    });
+    expect(summary.costCents).toBe(prices.reduce((sum, cents) => sum + cents, 0));
     doc.getState().undo();
     expect(doc.getState().doc.items).toEqual(before.items);
     expect(doc.getState().doc.itemOrder).toEqual(before.itemOrder);

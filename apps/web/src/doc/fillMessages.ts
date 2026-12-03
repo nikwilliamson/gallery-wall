@@ -17,6 +17,8 @@ export interface FillSummary {
   readonly costCents: number;
   /** How many of the added frames have no price. */
   readonly unpriced: number;
+  /** How many of the added frames are a finish of a listing shared with other finishes, whose price may differ. */
+  readonly shared: number;
   /** Owned frames the fill moved. */
   readonly moved: number;
   /** Frames the fill took off the wall. */
@@ -66,16 +68,17 @@ export function fillOverBudgetMessage(totalCents: number, budgetCents: number): 
 
 /** The summary's lines, in order, each only when it applies. */
 export function describeFillSummary(summary: FillSummary): string[] {
-  const { added, costCents, unpriced, moved, removed, variants, limitedBy, budgetCents, frameCap } = summary;
+  const { added, costCents, unpriced, shared, moved, removed, variants, limitedBy, budgetCents, frameCap } = summary;
   const lines: string[] = [];
   const frames = plural(added, 'frame', 'frames');
   if (added === 0) lines.push('No frames were added.');
-  else lines.push(unpriced >= added ? `Added ${frames}.` : `Added ${frames}, ${formatPrice(costCents)}.`);
+  // A shared listing's price is another finish's, so the total is hedged as the shopping list hedges it.
+  else lines.push(unpriced >= added ? `Added ${frames}.` : `Added ${frames}, ${shared > 0 ? 'about ' : ''}${formatPrice(costCents)}.`);
   if (unpriced > 0) lines.push(unpriced === 1 ? '1 of them has no price.' : `${unpriced} of them have no price.`);
   if (moved > 0) lines.push(`${moved} of your frames moved.`);
   if (removed > 0) lines.push(`Removed ${plural(removed, 'frame', 'frames')}.`);
   if (limitedBy.includes('items'))
-    lines.push(frameCap !== null ? `More would fit: you chose up to ${frameCap} frames.` : `Fewer frames were added than would fit: a wall holds at most ${MAX_ITEMS} pieces.`);
+    lines.push(frameCap !== null ? `More would fit with a higher limit than ${frameCap} frames.` : `Fewer frames were added than would fit: a wall holds at most ${MAX_ITEMS} pieces.`);
   if (budgetCents !== null) lines.push(`Kept under your ${formatPrice(budgetCents)} budget.`);
   if (variants.count > 1) lines.push(`Fill ${variants.index + 1} of ${variants.count}.`);
   return lines;

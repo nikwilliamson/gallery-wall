@@ -17,6 +17,16 @@ import type { WallDoc } from './types';
  */
 export const FILL_FAMILY_MIN_SIZES = 6;
 
+/**
+ * Whether a fill may hang this entry on a wall. A tabletop frame (named "…Tabletop…" or
+ * "…Table Frame…", e.g. "Wood Gallery Tabletop Frames", "Double Matted Table Frame") is made to
+ * stand on a table, so it is left out of every fill's menu and matching; the Library still lists it.
+ */
+export function hangsOnWall(entry: CatalogEntry): boolean {
+  const name = entry.row.product.toLowerCase();
+  return !name.includes('tabletop') && !name.includes('table frame');
+}
+
 /** FNV-1a over the text's UTF-16 code units, 32-bit, unsigned. */
 export function hashString(text: string): number {
   let hash = 0x811c9dc5;

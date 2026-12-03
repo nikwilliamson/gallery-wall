@@ -24,7 +24,7 @@
 import { FILL_ADDITIONS_DEFAULT, FILL_FLOOR_DEFAULT, type FillFrame, type FillRequest, type FillStyle, type Obstacle, type SizePreference } from '@salon/layout';
 import { areaOf, areaOfItem, itemsInArea, layoutAreas } from './areas';
 import { applyFilter, type Catalog, type CatalogEntry, type CatalogFilter, type FinishFamily } from './catalog';
-import { buildFillMenu, chooseFillFamily } from './fillMenu';
+import { buildFillMenu, chooseFillFamily, FILL_FAMILY_MIN_SIZES, hangsOnWall } from './fillMenu';
 import { isEffectivelyLocked, parentGroupId } from './groups';
 import { itemList } from './items';
 import { MAX_ITEMS } from './limits';
@@ -181,9 +181,12 @@ export function buildFillRequest(
   });
 
   const budgetSet = answers.budgetCents !== null;
-  const filtered = applyFilter(catalog, filter);
+  const filtered = applyFilter(catalog, filter).filter(hangsOnWall);
   const family = chooseFillFamily(doc, filtered, answers.mixedFinishes, budgetSet);
-  const menu = buildFillMenu(filtered, family, budgetSet);
+  // Priced sizes first, budget or not, so the summary and the shopping list can total the
+  // fill; unpriced sizes come in only when the family has too few priced ones to vary.
+  const priced = buildFillMenu(filtered, family, true);
+  const menu = budgetSet || priced.length >= FILL_FAMILY_MIN_SIZES ? priced : buildFillMenu(filtered, family, false);
   const entries = family === 'mixed' ? filtered : filtered.filter((e) => e.family === family);
   const count = Object.keys(doc.items).length - plan.removals.length;
   const room = Math.max(0, MAX_ITEMS - count);

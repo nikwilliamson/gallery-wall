@@ -102,22 +102,18 @@ function parseBudget(text: string): number | null | undefined {
   if (t === '') return null;
   if (!/^\d+(\.\d{1,2})?$/.test(t)) return undefined;
   const cents = Math.round(Number(t) * 100);
-  return cents > 0 ? cents : undefined;
+  return cents > 0 && Number.isSafeInteger(cents) ? cents : undefined;
 }
 
 const budgetText = (cents: number | null): string => (cents === null ? '' : cents % 100 === 0 ? String(cents / 100) : (cents / 100).toFixed(2));
 
 /** What "No" would take off the wall, said for the step. */
 function removalSentence(removed: number, outside: number): string {
-  const what =
-    removed === 0
-      ? 'Nothing will be removed: every frame is locked or yours.'
-      : removed === 1
-        ? '1 frame that is neither locked nor yours will be removed and replaced.'
-        : `${removed} frames that are neither locked nor yours will be removed and replaced.`;
-  if (outside === 0) return what;
+  if (removed === 0) return 'Nothing will be removed: every frame is locked or yours.';
+  const what = removed === 1 ? '1 frame that is neither locked nor yours will be removed' : `${removed} frames that are neither locked nor yours will be removed`;
+  if (outside === 0) return `${what} and replaced.`;
   const where = removed === 1 ? 'It hangs' : outside === 1 ? '1 of them hangs' : `${outside} of them hang`;
-  return `${what} ${where} outside the layout areas, where the fill adds nothing.`;
+  return `${what}. ${where} outside the layout areas and ${outside === 1 ? 'is' : 'are'} not replaced.`;
 }
 
 /** The frames the checklist lists: every frame on the wall, or in the area. */
