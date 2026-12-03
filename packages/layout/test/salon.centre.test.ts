@@ -4,7 +4,6 @@ import { describe, expect, it } from 'vitest';
 import type { Box } from '../src/salon/box';
 import { centreTarget, compositionCentreY, focalObject } from '../src/salon/centre';
 import { choosePlan, type Fixture, type Plan } from '../src/salon/plan';
-import { FOCAL_PIECE_WEIGHT } from '../src/salon/tuning';
 import { envOf, IN, item, obstacle, piece, SQUARE } from './salon.helpers';
 
 const box = (x: number, y: number, w: number, h: number): Box => ({ x, y, w, h });
@@ -13,25 +12,11 @@ const tvFixture = (b: Box): Fixture => ({ id: 'tv', box: b, clearance: 96, large
 
 describe('compositionCentreY', () => {
   it('is the area-weighted centre of the frames', () => {
-    expect(compositionCentreY([box(0, 0, 160, 160), box(0, 320, 160, 480)], null)).toBe((25600 * 80 + 76800 * 560) / 102400); // 440
-  });
-
-  it('leaves the focal staying piece out: FOCAL_PIECE_WEIGHT is 0 by the owner-level ruling', () => {
-    expect(FOCAL_PIECE_WEIGHT).toBe(0);
-    const focal = { ...tvFixture(box(320, 640, 160, 320)), piece: true };
-    expect(compositionCentreY([box(0, 0, 160, 160)], focal)).toBe(80);
-    expect(compositionCentreY([box(0, 0, 160, 160)], focal)).toBe(compositionCentreY([box(0, 0, 160, 160)], null));
-  });
-
-  it('counts the focal piece at `weight` times its own area when a weight is given', () => {
-    const focal = { ...tvFixture(box(320, 640, 160, 320)), piece: true };
-    expect(compositionCentreY([box(0, 0, 160, 160)], focal, 1)).toBe((25600 * 80 + 51200 * 800) / 76800); // 560
-    expect(compositionCentreY([box(0, 0, 160, 160)], focal, 0.5)).toBe((25600 * 80 + 25600 * 800) / 51200); // 440
-    expect(compositionCentreY([box(0, 0, 160, 160)], null, 1)).toBe(80);
+    expect(compositionCentreY([box(0, 0, 160, 160), box(0, 320, 160, 480)])).toBe((25600 * 80 + 76800 * 560) / 102400); // 440
   });
 
   it('falls back to the plain mean of the centres when the frames have no area', () => {
-    expect(compositionCentreY([box(0, 100, 0, 40), box(0, 300, 50, 0)], null)).toBe((120 + 300) / 2);
+    expect(compositionCentreY([box(0, 100, 0, 40), box(0, 300, 50, 0)])).toBe((120 + 300) / 2);
   });
 });
 

@@ -8,7 +8,7 @@
  */
 import { rect, sx } from '@salon/geometry';
 import { describe, expect, it } from 'vitest';
-import { defaultRoomAreas, distributeAreas, salonThirty, type AreasResult, type LayoutAreaSpec, type Obstacle } from '../src';
+import { clearSalonPoolCache, defaultRoomAreas, distributeAreas, salonThirty, type AreasResult, type LayoutAreaSpec, type Obstacle } from '../src';
 
 declare const performance: { now(): number };
 declare const console: { log(...args: unknown[]): void };
@@ -26,6 +26,7 @@ function time(fn: () => AreasResult, runs = RUNS): { times: number[]; result: Ar
   let result = fn(); // warm-up, so the JIT is not what gets timed
   const times: number[] = [];
   for (let i = 0; i < runs; i++) {
+    clearSalonPoolCache(); // each run repeats one request: without this every run after the first would be a memo hit
     const t0 = performance.now();
     result = fn();
     times.push(performance.now() - t0);

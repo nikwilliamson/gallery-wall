@@ -35,7 +35,7 @@
 import type { LayoutItem } from '../types';
 import { bandedLayouts } from './banded';
 import type { PlacedItem } from './blocks';
-import { boundsOf, grow, right, top, type Box } from './box';
+import { boundsOf, grow, underPiece } from './box';
 import { canonicalKey, similarity } from './canonical';
 import { pack, packOnce, type Packed } from './pack';
 import { compositionCentreY } from './centre';
@@ -72,6 +72,8 @@ export interface Ranked {
    * another layout's when a pool rule moves it behind that one (`centredFirst`, the extension in `rankAll`).
    */
   readonly rank: number;
+  /** Set when a pool rule lowered `rank` to move the layout behind another (`behind`, `centredFirst`, `cleanFirst`). */
+  readonly moved?: boolean;
 }
 
 export interface Pool {
@@ -135,7 +137,8 @@ export function rankAll(env: Env, plan: Plan, items: readonly LayoutItem[]): Poo
     const key = canonicalKey(packed.frames);
     if (!seen.has(key)) {
       seen.add(key);
-      const score = scoreLayout(packed.frames, env, plan);
+      // `pack` has scored a region plan's greedy layout already (its re-pack compares scores): that score is carried.
+      const score = packed.score ?? scoreLayout(packed.frames, env, plan);
       const rank = score.total * (banded ? 1 : GREEDY_HANDICAP);
       layouts.push(extension ? { frames: packed.frames, score, key, banded, rank, extension } : { frames: packed.frames, score, key, banded, rank });
     }
@@ -197,7 +200,7 @@ function behind(head: readonly Ranked[], tail: readonly Ranked[]): Ranked[] {
     ...head,
     ...tail.map((l, j) => {
       const cap = floor * (1 - RANK_STEP * (j + 1));
-      return l.rank <= cap ? l : { ...l, rank: cap };
+      return l.rank <= cap ? l : { ...l, rank: cap, moved: true };
     }),
   ];
 }
@@ -235,7 +238,7 @@ function hasLow(frames: readonly PlacedItem[], env: Env): boolean {
 
 /** Whether the frames' visual centre is within `CENTRE_WARN` of the anchor height (the off-centerline warning's test). */
 function onLine(frames: readonly PlacedItem[], env: Env): boolean {
-  return Math.abs(compositionCentreY(frames, null) - env.anchorY) <= CENTRE_WARN;
+  return Math.abs(compositionCentreY(frames) - env.anchorY) <= CENTRE_WARN;
 }
 
 /**
@@ -250,7 +253,7 @@ export function cleanFirst(layouts: readonly Ranked[], env: Env): Ranked[] {
   const clean = (l: Ranked): boolean => onLine(l.frames, env) && !hasLow(l.frames, env);
   const lowCentred = (l: Ranked): boolean => onLine(l.frames, env) && hasLow(l.frames, env);
   // An anchor is a first-batch layout no pool rule moved, so this cannot undo `centredFirst` or promote the extension.
-  const unmoved = (l: Ranked): boolean => l.extension !== true && l.rank === l.score.total * (l.banded ? 1 : GREEDY_HANDICAP);
+  const unmoved = (l: Ranked): boolean => l.extension !== true && l.moved !== true;
   let last = -1;
   for (let i = 1; i < layouts.length; i++) if (clean(layouts[i]!) && unmoved(layouts[i]!)) last = i;
   if (last < 0) return [...layouts];
@@ -259,16 +262,9 @@ export function cleanFirst(layouts: readonly Ranked[], env: Env): Ranked[] {
   const out = layouts.map((l, i) => {
     if (i === 0 || i >= last || !lowCentred(l)) return l;
     k++;
-    return { ...l, rank: anchor.rank * (1 - RANK_STEP * k) };
+    return { ...l, rank: anchor.rank * (1 - RANK_STEP * k), moved: true };
   });
   return out.sort((a, b) => b.rank - a.rank || byKey(a, b));
-}
-
-/** Frames lying under the box: within its width and below its top. */
-function underCount(frames: readonly PlacedItem[], p: Box): number {
-  let n = 0;
-  for (const f of frames) if (f.x < right(p) && right(f) > p.x && f.y < top(p)) n++;
-  return n;
 }
 
 /**
@@ -280,7 +276,7 @@ function underCount(frames: readonly PlacedItem[], p: Box): number {
 export function clearOfPiece(layouts: readonly Ranked[], plan: Plan): Ranked[] {
   const c = plan.center;
   if (plan.mode === 'region' || c === null || c.piece !== true) return [...layouts];
-  const clear = layouts.filter((l) => underCount(l.frames, c.box) === 0);
+  const clear = layouts.filter((l) => !l.frames.some((f) => underPiece(f, c.box)));
   return clear.length > 0 ? clear : [...layouts];
 }
 
@@ -307,9 +303,9 @@ export function centredFirst(layouts: readonly Ranked[], plan: Plan): Ranked[] {
     if (i >= lead || axisOff(l.frames, plan) <= limit) return l;
     k++;
     // Just under the greedy layout, in their own order: the first capped one highest.
-    return { ...l, rank: greedy.rank * (1 - RANK_STEP * k) };
+    return { ...l, rank: greedy.rank * (1 - RANK_STEP * k), moved: true };
   });
-  return out.sort((a, b) => b.rank - a.rank);
+  return out.sort((a, b) => b.rank - a.rank || byKey(a, b));
 }
 
 /**

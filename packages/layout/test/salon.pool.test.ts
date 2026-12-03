@@ -95,8 +95,8 @@ describe('cleanFirst (low frames)', () => {
     const high = at('high', [1312, 1312], 0.75); // off the line: neither clean nor moved
     const clean1 = at('clean1', [912], 0.7);
     const clean2 = at('clean2', [952, 872], 0.6);
-    // Clean too, but not anchors: one a pool rule already moved (its rank under its score), and an extension layout.
-    const moved = { ...at('moved', [912, 912], 0.55), score: { total: 0.9 } as Ranked['score'] };
+    // Clean too, but not anchors: one a pool rule already moved, and an extension layout.
+    const moved = { ...at('moved', [912, 912], 0.55), moved: true };
     const tail = { ...at('tail', [912], 0.5), extension: true };
     const out = cleanFirst([low0, low1, high, clean1, clean2, moved, tail], env);
     expect(out.map((l) => l.key)).toEqual(['low0', 'high', 'clean1', 'clean2', 'low1', 'moved', 'tail']);
@@ -127,7 +127,7 @@ describe('buildPool', () => {
     const greedy = pool.layouts.find((l) => !l.banded);
     for (const l of pool.layouts.filter((m) => m.rank !== own(m))) {
       expect(l.rank).toBeLessThan(own(l));
-      const onLine = Math.abs(compositionCentreY(l.frames, null) - env.anchorY) <= CENTRE_WARN;
+      const onLine = Math.abs(compositionCentreY(l.frames) - env.anchorY) <= CENTRE_WARN;
       const low = l.frames.some((f) => f.y + f.h / 2 < env.anchorY - LOW_REACH);
       const offAxis = plan.mode === 'region' && l.banded && greedy !== undefined && axisOff(l) > axisOff(greedy) + CENTRE_WARN;
       expect((onLine && low) || offAxis, `moved layout ${l.key}`).toBe(true);

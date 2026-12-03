@@ -200,7 +200,7 @@ describe('distributeAreas: the default room', () => {
         Math.abs(block.y - tv.rect.y),
         Math.abs(2 * block.y + block.h - 2 * tv.rect.y - tv.rect.h) / 2,
         Math.abs(block.y + block.h - tv.rect.y - tv.rect.h),
-        Math.abs(compositionCentreY(right, null) - room.anchorY),
+        Math.abs(compositionCentreY(right) - room.anchorY),
       );
       expect(lineOff).toBeLessThanOrEqual(q);
     }

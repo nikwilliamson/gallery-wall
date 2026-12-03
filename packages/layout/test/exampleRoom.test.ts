@@ -58,7 +58,8 @@
  * Task 13 re-measured the tree: the table below agrees with it (accidental at 18 frames is 0.098, shown as 0.10), and every
  * assertion in "prints the baseline" is now within 0.01 of the measured value, except two with no headroom (accidental at
  * 24 frames at most 0.05, measured 0.0476; below 40" at 18 frames at most 1.85, measured 1.84). The plan's final targets,
- * met or not, are in docs/spikes/salon-arrange-quality.md.
+ * met or not, are in docs/spikes/salon-arrange-quality.md. The final review's clean-up (tie-breaks, one helper for "under
+ * the piece", the pool memo, the focal-piece weight removed) changed no layout: every pool and every number is the same.
  *
  * Baseline (printed by the "prints the baseline" tests, whole-wall numbers; areas are "between-doors" = doors,
  * "right-of-door" = TV). The centre is measured on the frames alone, by the controller's ruling, which deviates from
@@ -80,6 +81,12 @@
  *   distinct layouts (smallest over mixes)  10 / 3    6 / 4    3 / 1   (doors / TV; pool sizes are the same)
  *   right of the door, 18 frames only: within 3" over the first three of each pool 0.67 (8 of 12); layouts within 1"
  *   over the four mixes 3
+ *   (between the doors, the box off the plan's axis, horizontally; printed only, added after the final review)
+ *   seed 0 per mix                          13.1/3.3/0.3/13.6"  3.8/3.1/1.0/0.1"  0.0/0.8/0.0"
+ *   pool mean                               4.5"     1.7"     0.4"
+ *   pool within 3"                          0.40     0.76     1.00
+ *   (the plan's base, between the doors at 12: seed 0 3.6/0.0/0.0/0.1", mean 2.2", within 3" 0.57. Right of the door the
+ *   axis is the TV's centre line, which the frames stand beside: printed, but no centring measure.)
  *
  * Need against clear wall at or above 34" (centreline - 24"), square inches, "need" being the frames with
  * half a gap around each. Clear wall is 3,367 (doors) and 3,409 (TV), 6,776 together.
@@ -99,7 +106,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { sx } from '@salon/geometry';
 import { distribute, distributeAreas, validatePlacements, type LayoutItem, type Placement } from '../src';
-import { separation, type Box } from '../src/salon/box';
+import { boundsOf, separation, type Box } from '../src/salon/box';
 import { compositionCentreY } from '../src/salon/centre';
 import { lines } from '../src/salon/shape';
 import { CENTRE_WARN } from '../src/salon/tuning';
@@ -441,6 +448,20 @@ describe.each([12, 18, 24] as const)('example room, %i frames', (n) => {
         );
       }
     });
+    // The owner's "edge gaps the same": how far each layout's box sits off the plan's axis, printed, not asserted. Right
+    // of the door the axis is the TV's centre line (the frames stand beside it), so there it is no centring measure.
+    for (const id of EXAMPLE_SPECS.map((s) => s.id)) {
+      const areaRuns = runsPerMix.map((runs) => runs.find((r) => r.id === id)).filter((r) => r !== undefined);
+      const offOf = (run: AreaRun, l: AreaRun['pool']['layouts'][number]): number => {
+        const bb = boundsOf(l.frames)!;
+        return Math.abs(bb.x + bb.w / 2 - run.plan.axisX) / IN;
+      };
+      const seed0 = areaRuns.map((run) => offOf(run, run.pool.layouts[0]!).toFixed(1));
+      const all = areaRuns.flatMap((run) => run.pool.layouts.map((l) => offOf(run, l)));
+      const meanOff = all.reduce((a, b) => a + b, 0) / all.length;
+      const within3 = all.filter((o) => o <= 3).length / all.length;
+      lines.push(`  ${id}, box off the plan's axis: seed 0 per mix ${seed0.join(' / ')}"; pool mean ${meanOff.toFixed(1)}", within 3" ${within3.toFixed(2)}`);
+    }
     console.log(lines.join('\n'));
 
     // Task 13: every bound below is the value measured, rounded to 0.01 (ceilings up, floors down), unless a comment
@@ -540,7 +561,7 @@ describe.each([12, 18, 24] as const)('example room, %i frames', (n) => {
     // share of 12), and layouts within 1" counted over the four mixes. Floors at the values measured after Task 11.
     if (n === 18) {
       const tvRuns = runsPerMix.map((runs) => runs.find((r) => r.id === 'right-of-door')).filter((r) => r !== undefined);
-      const off = (run: AreaRun, l: AreaRun['pool']['layouts'][number]): number => Math.abs(compositionCentreY(boxesOf(l), null) - run.env.anchorY);
+      const off = (run: AreaRun, l: AreaRun['pool']['layouts'][number]): number => Math.abs(compositionCentreY(boxesOf(l)) - run.env.anchorY);
       const firstThree = tvRuns.flatMap((run) => run.pool.layouts.slice(0, 3).map((l) => off(run, l)));
       const all = tvRuns.flatMap((run) => run.pool.layouts.map((l) => off(run, l)));
       const firstThreeWithin3 = firstThree.filter((o) => o <= 3 * IN).length / 12;
@@ -560,7 +581,7 @@ describe.each([12, 18, 24] as const)('example room, %i frames', (n) => {
       const tv = runs.find((r) => r.id === 'right-of-door');
       if (tv === undefined) return;
       expect(tv.plan.mode).toBe('beside');
-      const offsets = tv.pool.layouts.map((l) => compositionCentreY(boxesOf(l), null) - tv.env.anchorY);
+      const offsets = tv.pool.layouts.map((l) => compositionCentreY(boxesOf(l)) - tv.env.anchorY);
       const centred = offsets.some((o) => Math.abs(o) <= CENTRE_WARN);
       const items = exampleItems(EXAMPLE_MIXES[n][mixOf[k]!]!);
       const count = tv.pool.layouts.length;

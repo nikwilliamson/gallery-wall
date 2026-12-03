@@ -218,7 +218,7 @@ describe('S1b-3: on region walls the cluster sits in its region, on the axis, it
       // salon-r3: a cluster too tall to center on the anchor height sits on the region's edge instead (sofa wall, a column layout).
       const clamped = bb.y - plan.region.y <= 2 || top(plan.region) - top(bb) <= 2;
       // Task 3: the frames' area-weighted centre, not the box's middle, is what goes on the line.
-      expect(clamped || Math.abs(compositionCentreY(frames, null) - plan.anchorY) <= IN, `seed ${seed}`).toBe(!slid.includes(seed));
+      expect(clamped || Math.abs(compositionCentreY(frames) - plan.anchorY) <= IN, `seed ${seed}`).toBe(!slid.includes(seed));
     }
   });
 
@@ -427,7 +427,7 @@ describe.each([salonLockedFrame, ...salonPieceWalls].map((f) => [f.name, f] as c
       const p = piece.box;
       // Task 7: a block beside the piece is also tried with the frames' visual centre on the centerline (BESIDE_LEVELS 2).
       const { env } = planOf(fixture);
-      const centred = Math.abs(compositionCentreY(frames, null) - env.anchorY) <= env.q;
+      const centred = Math.abs(compositionCentreY(frames) - env.anchorY) <= env.q;
       // Task 8: under a row standing on the keep-out (the capped shape), the block may end a gap under that row instead.
       const underRow = top(bb) === top(keepOut) - GAP && frames.some((f) => f.x < right(p) && right(f) > p.x && f.y === top(keepOut));
       expect(bb.y === p.y || top(bb) === top(p) || 2 * bb.y + bb.h === 2 * p.y + p.h || centred || underRow).toBe(true);

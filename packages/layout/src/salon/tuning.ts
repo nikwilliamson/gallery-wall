@@ -83,15 +83,6 @@ export const REPACKS = 2;
  */
 export const REPACK_FILL_SLACK = 0.05;
 
-/**
- * The focal staying object (a staying gallery piece, or a TV-like short centerpiece; never a door) counts
- * toward the visual centre at this multiple of its own area. 0 by owner-level ruling: "58 on centre" is
- * measured on the frames alone. Raising it lets frames stay beside a low TV, because the TV's own low
- * centre then counts as part of the group's, but a 28"-tall TV centred at 43" counted at 1 puts the line
- * out of reach unless frames are jammed under the ceiling.
- */
-export const FOCAL_PIECE_WEIGHT = 0;
-
 // --- Low frames ---------------------------------------------------------------
 
 /**
