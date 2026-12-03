@@ -6,10 +6,12 @@ import { EMPTY_FILTER } from '../doc/catalog';
 import { CATALOG } from '../doc/catalogData';
 import { createEmptyDoc } from '../doc/defaults';
 import { describeFillSummary, FILL_CATALOG_FAILED, FILL_CHANGED, FILL_INVALID } from '../doc/fillMessages';
+import { itemId } from '../doc/layoutTesting';
 import { frameAt, withItems } from '../doc/shelfTesting';
 import { DEFAULT_FILL_ANSWERS, type FillAnswers, type FillScope } from '../doc/toFillRequest';
 import type { ItemId, WallDoc } from '../doc/types';
 import type { FillJob, FillOutcome } from '../worker/protocol';
+import type * as FillActions from './actions/fill';
 import { createDocStore } from './docStore';
 import { createFillSession } from './fillSession';
 import { readFillPrefs, writeFillPrefs } from './fillPrefs';
@@ -17,6 +19,20 @@ import type { PrefsStorage } from './scaleCuePrefs';
 import { createUiStore } from './uiStore';
 
 const WALL: FillScope = { kind: 'wall' };
+
+/** Set `refuse.next` to have the next `applyFill` refuse ('changed'), as it does when the wall no longer holds the fill. */
+const refuse = vi.hoisted(() => ({ next: false }));
+vi.mock('./actions/fill', async (importOriginal) => {
+  const actual = await importOriginal<typeof FillActions>();
+  return {
+    ...actual,
+    applyFill: (...args: Parameters<typeof actual.applyFill>): ReturnType<typeof actual.applyFill> => {
+      if (!refuse.next) return actual.applyFill(...args);
+      refuse.next = false;
+      return { ok: false, reason: 'changed' };
+    },
+  };
+});
 
 function memoryStorage(): PrefsStorage {
   const values = new Map<string, string>();
@@ -114,6 +130,54 @@ describe('the fill session', () => {
     expect(readFillPrefs(storage, wallId)?.seed).toBe(1);
     doc.getState().undo();
     expect(doc.getState().doc.items).toEqual(before.items);
+  });
+
+  it('a Shuffle refused after the undo keeps the fill on show: one undo step, the same frames, the panel as it was with a notice', async () => {
+    const { doc, ui, session, shown } = setup();
+    await session.run(WALL);
+    const items = doc.getState().doc.items;
+    const summary = shown();
+    refuse.next = true;
+    expect(await session.run(WALL, { shuffle: true })).toBe('stale');
+    expect(doc.getState().undoStack).toHaveLength(1);
+    expect(doc.getState().doc.items).toEqual(items);
+    expect(ui.getState().fill).toEqual({ status: 'done', revision: doc.getState().revision, summary });
+    expect(ui.getState().notice).toBe(FILL_CHANGED);
+  });
+
+  it('Shuffle with Keep layout off: the removed frame returns on the undo and is removed again; one Undo restores the wall exactly', async () => {
+    const original = withItems(smallWall(), [frameAt('P', 30, 50)]);
+    const P = itemId('P');
+    const { doc, sent, session, shown } = setup({ doc: original, answers: { keepLayout: false, style: 'salon' } });
+    expect(await session.run(WALL)).toBe('committed');
+    // Dense salon is not built yet: it fills as mosaic.
+    expect(sent[0]?.fill.options.style).toBe('mosaic');
+    expect(doc.getState().doc.items[P]).toBeUndefined();
+    expect(await session.run(WALL, { shuffle: true })).toBe('committed');
+    expect(shown().removed).toBe(1);
+    expect(doc.getState().doc.items[P]).toBeUndefined();
+    expect(doc.getState().undoStack).toHaveLength(1);
+    doc.getState().undo();
+    expect(doc.getState().doc.items).toEqual(original.items);
+    expect(doc.getState().doc.itemOrder).toEqual(original.itemOrder);
+  });
+
+  it('two runs overlapping: the older is superseded and leaves the state to the newer', async () => {
+    let release = (): void => undefined;
+    const t = setup({
+      runFill: (job) => {
+        const answer: FillOutcome = { jobId: t.sent.length, ok: true, fill: fill(job.fill), ms: 0 };
+        return t.sent.length > 1 ? Promise.resolve(answer) : new Promise((resolve) => (release = () => resolve(answer)));
+      },
+    });
+    const older = t.session.run(WALL);
+    await vi.waitFor(() => expect(t.sent).toHaveLength(1));
+    expect(await t.session.run(WALL)).toBe('committed');
+    const newer = t.ui.getState().fill;
+    release();
+    expect(await older).toBe('superseded');
+    expect(t.ui.getState().fill).toBe(newer);
+    expect(t.doc.getState().undoStack).toHaveLength(1);
   });
 
   it('Shuffle after the person moved a piece keeps the move and undoes nothing', async () => {

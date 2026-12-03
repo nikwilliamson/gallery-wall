@@ -42,15 +42,15 @@ import {
   describeFillProblem,
   FILL_CATALOG_FAILED,
   FILL_CHANGED,
+  FILL_ERROR,
   FILL_IDLE,
   FILL_INVALID,
-  fillErrorMessage,
   fillOverBudgetMessage,
   fillScopeKey,
   type FillSummary,
 } from '../doc/fillMessages';
 import { itemName } from '../doc/items';
-import { buildFillRequest, type FillScope } from '../doc/toFillRequest';
+import { buildFillRequest, type FillAnswers, type FillScope } from '../doc/toFillRequest';
 import type { ItemId, WallDoc } from '../doc/types';
 import { isFillDone, isSuperseded, type FillJob, type FillOutcome } from '../worker/protocol';
 import { applyFill, fillApplication, fillCommitLabel, fillGrowthProblem } from './actions/fill';
@@ -94,6 +94,8 @@ interface Shown {
   readonly baseDoc: WallDoc;
   readonly seed: number;
   readonly count: number;
+  /** What the panel says about it, to show again when a Shuffle is refused and the fill comes back. */
+  readonly summary: FillSummary;
 }
 
 export function createFillSession(deps: FillSessionDeps): FillSession {
@@ -119,13 +121,19 @@ export function createFillSession(deps: FillSessionDeps): FillSession {
       const replacing = shuffle && shown !== null && shown.revision === before.revision && shown.wallId === wallId && shown.scopeKey === key ? shown : null;
       const base = replacing?.baseDoc ?? before.doc;
       const seed = replacing !== null ? (replacing.seed + 1) % replacing.count : shuffle ? prefs.seed + 1 : prefs.seed;
-      const { answers } = prefs;
+      // Dense salon is not built: the engine throws "not built yet" for it, so a stored 'salon'
+      // fills as mosaic. Remove this when the dense-salon generator lands in `fill`.
+      const answers: FillAnswers = prefs.answers.style === 'salon' ? { ...prefs.answers, style: 'mosaic' } : prefs.answers;
 
-      const fail = (message: string): void => ui.getState().setFill({ status: 'failed', revision: doc.getState().revision, scopeKey: key, message });
-      /** The wall moved on while this run was out: nothing lands, and the person is told. */
+      const fail = (message: string, detail?: string): void =>
+        ui.getState().setFill({ status: 'failed', revision: doc.getState().revision, scopeKey: key, message, ...(detail === undefined ? {} : { detail }) });
+      /**
+       * The wall moved on while this run was out: nothing lands. An edit of the same wall is
+       * worth a word; a result for a wall that is no longer open is dropped quietly.
+       */
       const drop = (): 'stale' => {
         ui.getState().setFill(FILL_IDLE);
-        ui.getState().setNotice(FILL_CHANGED);
+        if (doc.getState().doc.id === wallId) ui.getState().setNotice(FILL_CHANGED);
         return 'stale';
       };
       const moved = (): boolean => doc.getState().revision !== before.revision || deps.gestureInFlight?.() === true;
@@ -136,6 +144,7 @@ export function createFillSession(deps: FillSessionDeps): FillSession {
         catalog = await deps.loadCatalog();
       } catch {
         if (mine !== current) return 'superseded';
+        if (moved()) return drop();
         fail(FILL_CATALOG_FAILED);
         return 'failed';
       }
@@ -162,11 +171,11 @@ export function createFillSession(deps: FillSessionDeps): FillSession {
       }
       if (moved()) return drop();
       if (!outcome.ok) {
-        fail(fillErrorMessage(outcome.error));
+        fail(FILL_ERROR, outcome.error);
         return 'failed';
       }
       if (!isFillDone(outcome)) {
-        fail(fillErrorMessage('the layout worker answered a different kind of job'));
+        fail(FILL_ERROR, 'the layout worker answered a different kind of job');
         return 'failed';
       }
       const result = outcome.fill;
@@ -212,18 +221,23 @@ export function createFillSession(deps: FillSessionDeps): FillSession {
       if (!applied.ok) {
         const limit = applied.reason === 'limit' ? fillGrowthProblem(target.doc, application) : null;
         if (replacing !== null) {
-          // Nothing landed: the fill that was on show goes back, and is on show again.
+          // Nothing landed: the fill that was on show goes back, is on show again, and the panel
+          // says so as it did, with the refusal as a notice.
           doc.getState().redo();
-          shown = { ...replacing, revision: doc.getState().revision };
+          const revision = doc.getState().revision;
+          shown = { ...replacing, revision };
+          ui.getState().setFill({ status: 'done', revision, summary: replacing.summary });
+          ui.getState().setNotice(limit ?? FILL_CHANGED);
+          return limit === null ? 'stale' : 'failed';
         }
         if (limit === null) return drop();
         fail(limit);
         return 'failed';
       }
 
-      writeFillPrefs(storage, wallId, { answers, seed: index });
+      // The person's answers are kept as given (a 'salon' included), not as coerced above.
+      writeFillPrefs(storage, wallId, { answers: prefs.answers, seed: index });
       const after = doc.getState();
-      shown = { revision: after.revision, wallId, scopeKey: key, baseDoc: base, seed: index, count: result.variants.count };
       const summary: FillSummary = {
         added: applied.added.length,
         costCents: matches.reduce((sum, m) => sum + (m.entry.priceCents ?? 0), 0),
@@ -236,6 +250,7 @@ export function createFillSession(deps: FillSessionDeps): FillSession {
         scopeKey: key,
         addedIds: applied.added,
       };
+      shown = { revision: after.revision, wallId, scopeKey: key, baseDoc: base, seed: index, count: result.variants.count, summary };
       ui.getState().setSelection(applied.added);
       ui.getState().setFill({ status: 'done', revision: after.revision, summary });
       return 'committed';

@@ -37,7 +37,7 @@ export type FillRunState =
   | { readonly status: 'idle' }
   | { readonly status: 'running'; readonly since: number; readonly scopeKey: string }
   | { readonly status: 'done'; readonly revision: number; readonly summary: FillSummary }
-  | { readonly status: 'failed'; readonly revision: number; readonly scopeKey: string; readonly message: string };
+  | { readonly status: 'failed'; readonly revision: number; readonly scopeKey: string; readonly message: string; readonly detail?: string };
 
 export const FILL_IDLE: FillRunState = { status: 'idle' };
 
@@ -56,10 +56,8 @@ export const FILL_NEEDS_ANSWERS = 'Fill the wall needs a few answers first.';
 
 const plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
 
-/** The engine threw, or the worker failed: the error's own words, and what to do. */
-export function fillErrorMessage(error: string): string {
-  return `The fill could not be worked out (${error.replace(/\.+$/, '')}), so nothing was changed. Please report this.`;
-}
+/** The engine threw, or the worker failed. The error's own words go in the failed state's `detail`, for a details line. */
+export const FILL_ERROR = 'The fill could not be worked out, so nothing was changed.';
 
 /** Under a budget, the products matched to the fill came to more than it: cannot happen when the menu was costed in the same family. */
 export function fillOverBudgetMessage(totalCents: number, budgetCents: number): string {
@@ -98,12 +96,12 @@ export function describeFillFailure(
     case 'nothing-fits': {
       const { largestClear: a, smallestSize: b } = failure;
       if (a === undefined || b === undefined) return 'No frame in your pool fits here. Widen the filter in the Library, or make the area bigger.';
-      return `No frame in your pool fits here: the largest clear space is ${formatDocSize(a.w, a.h, ctx.unit)}, and the smallest frame is ${formatDocSize(b.w, b.h, ctx.unit)}.`;
+      return `No frame in your pool fits here: the largest clear space is ${formatDocSize(a.w, a.h, ctx.unit)}, and the smallest frame is ${formatDocSize(b.w, b.h, ctx.unit)}. Widen the filter in the Library, or make the area bigger.`;
     }
     case 'no-room-for-frame':
       return `${ctx.frameName ?? 'A frame'} is one of your frames, and no layout area has room for it. Move it into an area, make an area bigger, or untick "I already have this".`;
     case 'over-budget':
-      return `Nothing fits a ${formatPrice(ctx.budgetCents ?? 0)} budget: the cheapest frame in your pool is ${formatPrice(failure.cheapestCents ?? 0)}.`;
+      return `Nothing fits a ${formatPrice(ctx.budgetCents ?? 0)} budget: the cheapest frame in your pool is ${formatPrice(failure.cheapestCents ?? 0)}. Raise the budget, or widen the filter in the Library.`;
     case 'no-items-left':
       return `This wall already holds ${MAX_ITEMS} pieces, the most a wall can.`;
   }

@@ -47,11 +47,11 @@ describe('fill failures', () => {
     expect(describeFillFailure(failure({ reason: 'no-menu' }), ctx)).toBe('No frames match the pool you are choosing from (black, under $80: 41 products). Widen the filter in the Library.');
     expect(
       describeFillFailure(failure({ reason: 'nothing-fits', largestClear: { w: inches(6), h: sx(130) }, smallestSize: { w: inches(8), h: inches(10) } }), ctx),
-    ).toBe('No frame in your pool fits here: the largest clear space is 6" × 8 1/8", and the smallest frame is 8" × 10".');
+    ).toBe('No frame in your pool fits here: the largest clear space is 6" × 8 1/8", and the smallest frame is 8" × 10". Widen the filter in the Library, or make the area bigger.');
     expect(describeFillFailure(failure({ reason: 'no-room-for-frame', frameId: 'item1' }), { ...ctx, frameName: 'Frame 3' })).toBe(
       'Frame 3 is one of your frames, and no layout area has room for it. Move it into an area, make an area bigger, or untick "I already have this".',
     );
-    expect(describeFillFailure(failure({ reason: 'over-budget', cheapestCents: 4250 }), { ...ctx, budgetCents: 4000 })).toBe('Nothing fits a $40 budget: the cheapest frame in your pool is $42.50.');
+    expect(describeFillFailure(failure({ reason: 'over-budget', cheapestCents: 4250 }), { ...ctx, budgetCents: 4000 })).toBe('Nothing fits a $40 budget: the cheapest frame in your pool is $42.50. Raise the budget, or widen the filter in the Library.');
     expect(describeFillFailure(failure({ reason: 'no-items-left' }), ctx)).toBe('This wall already holds 500 pieces, the most a wall can.');
     expect(describeFillProblem('area-above-ceiling')).toBe(AREA_ABOVE_CEILING_MARGIN);
     expect(describeFillProblem('no-layout-area')).toBe(NO_LAYOUT_AREA);
