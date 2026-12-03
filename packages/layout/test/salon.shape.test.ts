@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { boundsOf, type Box } from '../src/salon/box';
-import { cutApart, evenness, mirror, structure, tidiness } from '../src/salon/shape';
+import { cutApart, evenness, lines, mirror, structure, tidiness } from '../src/salon/shape';
 import { OUTLINE_DEPTH } from '../src/salon/tuning';
 
 const box = (x: number, y: number, w: number, h: number): Box => ({ x, y, w, h });
@@ -118,6 +118,69 @@ describe('tidiness', () => {
     expect(tidiness([box(0, 0, 100, 100), box(40, 132, 100, 100)], GAP, 2)).toBe(0);
     // Side by side, levels 30 apart.
     expect(tidiness([box(0, 0, 100, 100), box(132, 30, 100, 100)], GAP, 2)).toBe(0);
+  });
+});
+
+describe('lines', () => {
+  const b = box;
+
+  it('gives a row on one line full credit, takes an accidental bottom run below zero, and counts a centre through-line', () => {
+    expect(lines([b(0, 0, 160, 160), b(192, 0, 160, 160), b(384, 0, 160, 160)], 32, 2)).toBe(1);
+    // Three heights on one bottom line, 544 of the cluster's 736 wide (under 0.8), sharing nothing else.
+    expect(lines([b(0, 96, 160, 160), b(192, 96, 160, 224), b(384, 96, 160, 320), b(576, 0, 160, 480)], 32, 2)).toBe(0);
+    // The same heights centred on one line that runs the cluster's width.
+    expect(lines([b(0, 176, 160, 160), b(192, 144, 160, 224), b(384, 96, 160, 320), b(576, 16, 160, 480)], 32, 2)).toBe(1);
+  });
+
+  it('gives a short run span squared, and an outer edge full credit', () => {
+    // A tall frame far off (no neighbour, so not counted itself) makes the cluster 1100 wide; the pair spans 352.
+    const far = b(1000, 0, 100, 1000);
+    expect(lines([b(0, 500, 160, 160), b(192, 500, 160, 160), far], 32, 2)).toBeCloseTo((352 / 1100) ** 2, 12);
+    // A pair of heights 160 and 320 on the cluster's bottom edge: an outer edge.
+    expect(lines([b(0, 0, 160, 160), b(192, 0, 160, 320), far], 32, 2)).toBe(1);
+    expect(lines([b(0, 16, 160, 160), b(192, 16, 160, 320), far], 32, 2)).toBeCloseTo((352 / 1100) ** 2, 12);
+  });
+
+  it('counts vertical lines for stacked frames, horizontal ones for frames side by side, and nothing for a loner', () => {
+    expect(lines([b(0, 0, 160, 160), b(0, 192, 160, 160)], 32, 2)).toBe(1);
+    // A narrower frame centred on the one below it: the centre line runs the column.
+    expect(lines([b(0, 0, 160, 160), b(40, 192, 80, 160)], 32, 2)).toBe(1);
+    // Stacked off every line: a stacked neighbour, no shared line.
+    expect(lines([b(0, 0, 160, 160), b(30, 192, 160, 160)], 32, 2)).toBe(0);
+    // More than three gaps apart: not neighbours, nothing counted.
+    expect(lines([b(0, 0, 160, 160), b(30, 500, 160, 160)], 32, 2)).toBe(1);
+  });
+
+  it('does not call a mixed bottom run resting on the given line, or a symmetric one, an accident', () => {
+    const run = [b(0, 96, 160, 160), b(192, 96, 160, 224), b(384, 96, 160, 320), b(576, 0, 160, 480)];
+    const partial = (3 * (544 / 736) ** 2) / 4;
+    expect(lines(run, 32, 2, 96)).toBeCloseTo(partial, 12);
+    expect(lines(run, 32, 2, 100)).toBe(0);
+    const symmetric = [b(0, 96, 160, 160), b(192, 96, 160, 224), b(384, 96, 160, 160), b(576, 0, 160, 480)];
+    expect(lines(symmetric, 32, 2)).toBeCloseTo(partial, 12);
+  });
+
+  it("counts the owner's complaint as accidental: 5x7, 5x7, 11x14, 11x14 on one bottom line, though each shares its top with its twin", () => {
+    // In sixteenths: 80 x 112 and 176 x 224, the gap apart, standing on an 800-wide frame (the run spans 608, under 0.8).
+    const base = b(0, 0, 800, 300);
+    const row = [b(0, 332, 80, 112), b(112, 332, 80, 112), b(224, 332, 176, 224), b(432, 332, 176, 224)];
+    // Every frame of the run scores -1 across; up and down only the first 5x7 and the base share a line (their left edge).
+    expect(lines([base, ...row], 32, 2)).toBe(0);
+    // Hung from one top line instead, the same four frames make a line, not an accident: the cluster's top edge, 1 each
+    // across; up and down the base and the two 11x14s on it share nothing (the 5x7s, 4 gaps up, are not stacked on it).
+    const hung = [b(0, 444, 80, 112), b(112, 444, 80, 112), b(224, 332, 176, 224), b(432, 332, 176, 224)];
+    expect(lines([base, ...hung], 32, 2)).toBe(4 / 7);
+  });
+
+  it('puts edges within a quantum on one line', () => {
+    expect(lines([b(0, 0, 160, 160), b(192, 2, 160, 160), b(384, 0, 160, 160)], 32, 2)).toBe(1);
+    expect(lines([b(0, 0, 160, 160), b(192, 4, 160, 160)], 32, 2)).toBe(0);
+  });
+
+  it('is 1 with nothing to judge, and never NaN', () => {
+    expect(lines([], 32, 2)).toBe(1);
+    expect(lines([b(0, 0, 160, 160)], 32, 2)).toBe(1);
+    expect(lines([b(0, 0, 0, 0), b(32, 0, 0, 0)], 32, 2)).not.toBeNaN();
   });
 });
 

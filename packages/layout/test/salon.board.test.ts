@@ -59,6 +59,18 @@ describe('createBoard', () => {
     expect(board.area).toBe(320 * 320);
     expect(board.mx / board.area).toBe(50 * IN);
   });
+
+  it('modalH is the most common piece height, ties going to the larger', () => {
+    const modal = (heights: readonly number[]): number =>
+      createBoard(env, plan, variantOf(heights.map((h, i) => pieceOf(item(`m${i}`, 100, h))), target), 100).modalH;
+    expect(modal([120, 160, 160, 200])).toBe(160);
+    expect(modal([200, 120, 120, 200, 160])).toBe(200);
+    expect(modal([120])).toBe(120);
+    // A block counts as one piece of its own height.
+    const pair = join(pieceOf(item('a', 100, 100)), pieceOf(item('b', 100, 100)), 'column', GAP, 2);
+    const board = createBoard(env, plan, variantOf([pair, pieceOf(item('c', 100, 232)), pieceOf(item('d', 100, 100))], target), 100);
+    expect(board.modalH).toBe(232);
+  });
 });
 
 describe('startPoint', () => {
@@ -244,6 +256,42 @@ describe('probe', () => {
     expect(board.touch).toEqual([0, 0, 0, 0]);
     expect(probe(board, 200, 200, 100, 100, 0)).toBe(true);
     expect(board.touch).toEqual([0, 100, 0, 0]);
+  });
+
+  it('counts a shared centre line as aligned, where no edge on that axis lines up', () => {
+    const board = boardWith(env, [
+      [200, 200, 160, 320],
+      [600, 600, 320, 160],
+    ]);
+    // A 160 x 160 piece beside the 160 x 320 one, centres level.
+    expect(probe(board, 392, 280, 160, 160, -1)).toBe(true);
+    expect(board.aligned).toBe(1);
+    // Off by a quantum: not level.
+    expect(probe(board, 392, 282, 160, 160, -1)).toBe(true);
+    expect(board.aligned).toBe(0);
+    // Stacked on the 320 x 160 one, centred on it.
+    expect(probe(board, 680, 792, 160, 160, -1)).toBe(true);
+    expect(board.aligned).toBe(1);
+    // Same size and level: the two edges, the centre line adding nothing to them.
+    expect(probe(board, 600, 792, 320, 160, -1)).toBe(true);
+    expect(board.aligned).toBe(2);
+  });
+
+  it('counts a centre line level with the centerpiece\'s, within a quantum', () => {
+    const tv = obstacle('tv', rect(40 * IN, 40 * IN, 20 * IN, 20 * IN), 40);
+    const tvEnv = envOf([tv], SQUARE, { anchorY: 50 * IN });
+    const frames = [item('a', 160, 160)];
+    const board = createBoard(tvEnv, choosePlan(tvEnv, frames), variantOf(frames.map(pieceOf), tvEnv.zone), 100);
+    // Right of the TV (640..960 high), centred on it at 800, and a sixteenth off.
+    expect(probe(board, 960 + 40, 720, 160, 160, -1)).toBe(true);
+    expect(board.aligned).toBe(1);
+    expect(probe(board, 960 + 40, 721, 160, 160, -1)).toBe(true);
+    expect(board.aligned).toBe(1);
+    expect(probe(board, 960 + 40, 722, 160, 160, -1)).toBe(true);
+    expect(board.aligned).toBe(0);
+    // Above it, centred on it.
+    expect(probe(board, 720, 960 + 40, 160, 160, -1)).toBe(true);
+    expect(board.aligned).toBe(1);
   });
 
   it('lets the centerpiece hold a piece at its clearance, on every side', () => {

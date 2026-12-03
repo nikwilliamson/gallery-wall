@@ -53,11 +53,11 @@ describe('pack: re-packs for a region cluster left off the line', () => {
   });
 
   it('keeps the first packing when the re-pack scores higher but is less compact (fill lower by more than the slack)', () => {
-    // Variant 13 ends 4.77" high; its re-pack (targets and focal point lowered) is nearer the line and scores higher, but
-    // its fill is 0.06 lower, more than REPACK_FILL_SLACK, so it is not kept.
-    const variant = variants[13]!;
+    // Variant 15 ends 3.66" high; its re-pack (targets and focal point lowered) is nearer the line and scores higher, but
+    // its fill is 0.10 lower, more than REPACK_FILL_SLACK, so it is not kept.
+    const variant = variants[15]!;
     const once = packOnce(env, plan, variant, 1e9);
-    expect(off(once.frames)).toBeGreaterThan(4 * IN);
+    expect(off(once.frames)).toBeGreaterThan(3 * IN);
     const dy = roundQ(off(once.frames), env.q);
     const lowered = { ...variant, targets: variant.targets.map((t) => ({ ...t, y: t.y - dy })), lift: variant.lift - dy };
     const again = packOnce(env, plan, lowered, 1e9);
@@ -69,9 +69,9 @@ describe('pack: re-packs for a region cluster left off the line', () => {
   });
 
   it('a kept re-pack left more than 1" off is re-packed once more, from where it ended', () => {
-    // Variant 0 ends 4.37" high on the switch; under gravity its re-pack grows upward again and ends 2.30" high (kept: it
+    // Variant 30 ends 4.37" high on the switch; under gravity its re-pack grows upward again and ends 2.30" high (kept: it
     // scores higher); the second re-pack, lowered by those 2.30" more, ends 0.61" high and scores higher still.
-    const variant = variants[0]!;
+    const variant = variants[30]!;
     const once = packOnce(env, plan, variant, 1e9);
     const lower = (v: typeof variant, dy: number) => ({ ...v, targets: v.targets.map((t) => ({ ...t, y: t.y - dy })), lift: v.lift - dy });
     const v1 = lower(variant, roundQ(off(once.frames), env.q));

@@ -2,7 +2,7 @@ import { rect } from '@salon/geometry';
 import { describe, expect, it } from 'vitest';
 import { join, pieceOf } from '../src/salon/blocks';
 import { createBoard, place, probe } from '../src/salon/board';
-import { contactBonus, lowCost, norm, outside, positionCost, reach, reachParts } from '../src/salon/cost';
+import { contactBonus, flushCredit, lowCost, norm, outside, positionCost, reach, reachParts } from '../src/salon/cost';
 import { choosePlan, type Plan } from '../src/salon/plan';
 import { COST_FOCAL_ALIGNED, GRAVITY_BELOW } from '../src/salon/tuning';
 import { boardWith, envOf, IN, item, obstacle, SQUARE, variantOf } from './salon.helpers';
@@ -166,10 +166,15 @@ describe('positionCost', () => {
   });
 
   it('rewards an edge on the target and an edge on the cluster box', () => {
-    const board = boardWith(envOf(), [[700, 700, 200, 200]], { target });
+    // The pieces are 200 high, so a 100 x 200 piece is of the modal height and its bottom and top count too.
+    const board = boardWith(envOf(), [
+      [700, 700, 200, 200],
+      [700, 932, 200, 200],
+    ], { target });
+    expect(board.modalH).toBe(200);
     // Same spot one sixteenth apart: on the cluster's bottom edge line or just off it.
-    const on = positionCost(board, 932, 700, 100, 100);
-    const off = positionCost(board, 932, 702, 100, 100);
+    const on = positionCost(board, 932, 700, 100, 200);
+    const off = positionCost(board, 932, 702, 100, 200);
     expect(off - on).toBeGreaterThan(90);
     expect(off - on).toBeLessThan(100);
     // On the target's left edge: 0.5 per sixteenth of the piece's height.
@@ -177,6 +182,16 @@ describe('positionCost', () => {
     const near = positionCost(board, 402, 760, 100, 100);
     expect(near - flush).toBeGreaterThan(45);
     expect(near - flush).toBeLessThan(55);
+  });
+
+  it('rewards bottom and top edges on the target and the cluster box only for a piece of the modal height', () => {
+    const board = boardWith(envOf(), [[700, 700, 200, 200]], { target });
+    // A 100 x 100 piece on the cluster's bottom line, or a sixteenth off it: no shelf credit either way.
+    const on = positionCost(board, 932, 700, 100, 100);
+    const off = positionCost(board, 932, 702, 100, 100);
+    expect(Math.abs(off - on)).toBeLessThan(10);
+    // Its bottom on the target's bottom edge earns nothing; its left edge on the target's left edge still does.
+    expect(Math.abs(positionCost(board, 932, 400, 100, 100) - positionCost(board, 932, 402, 100, 100))).toBeLessThan(10);
   });
 
   it('charges for pulling the center of mass off the axis', () => {
@@ -235,6 +250,21 @@ describe('positionCost', () => {
   it('copes with pieces of no area', () => {
     const board = boardWith(envOf(), [[700, 700, 0, 0]], { target });
     expect(Number.isFinite(positionCost(board, 732, 700, 0, 0))).toBe(true);
+  });
+});
+
+describe('flushCredit', () => {
+  it('is the length of edge on a target edge, bottom and top only for a piece of the modal height', () => {
+    const env = envOf();
+    const pieces = [item('a', 100, 160), item('b', 120, 160), item('c', 100, 120)].map(pieceOf);
+    const board = createBoard(env, choosePlan(env, [item('a', 100, 160)]), variantOf(pieces, { x: 0, y: 0, w: 400, h: 400 }), 10);
+    expect(board.modalH).toBe(160);
+    expect(flushCredit(board, 0, 0, 100, 120)).toBe(120);
+    expect(flushCredit(board, 0, 0, 100, 160)).toBe(260);
+    // Top right corner: right edge and, at the modal height, the top.
+    expect(flushCredit(board, 300, 240, 100, 160)).toBe(260);
+    expect(flushCredit(board, 300, 280, 100, 120)).toBe(120);
+    expect(flushCredit(board, 100, 100, 100, 160)).toBe(0);
   });
 });
 

@@ -140,11 +140,13 @@ export function rankAll(env: Env, plan: Plan, items: readonly LayoutItem[]): Poo
  * Each variant is packed once (`packOnce`), never re-packed: whether the frames
  * fit does not depend on where the cluster's centre ends, and `pack` starts
  * with this same packing, so a fit here is a fit there. A re-pack would only
- * spend the failure report's budgets on a layout it throws away. The promise
- * relies on `CALL_EVALUATIONS` being at least three times the largest fit
- * budget: in the real call `pack` may re-pack a variant (up to `REPACKS`
- * times, each about as costly as its first packing) before the next
- * variant's first packing runs.
+ * spend the failure report's budgets on a layout it throws away. In the real
+ * call a variant may cost up to `REPACKS` + 1 packings (three, with two
+ * re-packs), but a re-pack follows only a packing that placed every frame, and
+ * that packing is already a layout: so a variant that fits here fits there on
+ * its first packing, and one that does not fit is packed once there as here.
+ * The promise therefore needs only `CALL_EVALUATIONS` at least the largest fit
+ * budget (tuning.ts), not a multiple of it.
  */
 export function firstFit(env: Env, plan: Plan, items: readonly LayoutItem[], budget: { left: number }): boolean {
   const placedAll = (packed: Packed): boolean => packed.unplaced.length === 0;

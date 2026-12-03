@@ -12,14 +12,18 @@
  *
  * `probe` also records how the piece would sit: the length of each of its four
  * sides that faces a neighbour at exactly the gap ("touching"), and how many
- * of its edges continue a touching neighbour's edge line. `hold` turns the
+ * of its edges continue a touching neighbour's edge line, or, where neither
+ * edge on that axis does, whether its centre line continues the neighbour's
+ * (a small frame centred on a tall one beside it is aligned with it too). `hold` turns the
  * first into "sides covered", 0 to 4, the measure of how well a piece is
  * attached to the cluster. The record lives on the board and is overwritten by
  * the next probe: the hot loop makes no garbage.
  *
  * In a region plan it also counts the lines the piece shares with the focal frame
  * (focal.ts) when it touches it: `board.alignedFocal`, which cost.ts rewards on top
- * of `aligned`.
+ * of `aligned`. The two add up: a frame centred on the focal frame beside it earns
+ * `COST_ALIGNED` for the centre line in `aligned` and `COST_FOCAL_ALIGNED` for it
+ * in `alignedFocal`, as an edge shared with the focal frame does.
  *
  * Besides placed pieces, a piece can line up with "friends": the centerpiece
  * (which also holds a piece, at its clearance) and small obstacles whose
@@ -77,6 +81,12 @@ export interface Board {
   readonly focalFirst: boolean;
   /** Area of the largest piece, at least 1. */
   readonly maxArea: number;
+  /**
+   * The most common piece height (a block counts as one piece of its own height), ties going to the larger. Only a
+   * piece this tall earns the shelf credits for a bottom or top edge on the target or the cluster box (cost.ts): a
+   * row of frames of one height is a line, frames of three heights on one bottom line are an accident.
+   */
+  readonly modalH: number;
   /** Running mass of the cluster and its moments, for the balance term. A centerpiece counts as mass on the axis. */
   area: number;
   mx: number;
@@ -117,6 +127,7 @@ export function createBoard(env: Env, plan: Plan, variant: Variant, evaluations:
     startY: start.y,
     focalFirst: plan.center === null,
     maxArea: variant.order.reduce((m, p) => Math.max(m, p.w * p.h), 1),
+    modalH: modalHeight(variant.order),
     area: centerArea,
     mx: centerArea * plan.axisX,
     my: 0,
@@ -148,8 +159,8 @@ export function createBoard(env: Env, plan: Plan, variant: Variant, evaluations:
  *  - Otherwise a swing variant's focal point, off the axis (`variant.swing`).
  *  - Otherwise the plan's axis, clamped into the target.
  *
- * With `env` given, the preferred x is kept if the first piece centred there at the anchor height (without a
- * re-pack's lift) is inside the zone and clear of every fixture's keep-out; if not, the axis, then the swing
+ * With `env` given, the preferred x is kept if the first piece centred there at the focal point's height (the
+ * anchor height plus a re-pack's lift) is inside the zone and clear of every fixture's keep-out; if not, the axis, then the swing
  * mirrored to the other side; if none of them is clear, the preferred x, and the packer puts the piece at the
  * nearest valid spot: beside the fixture or over it, whichever is nearer (sliding it sideways at the same height
  * instead pushed the focal frame off the axis on the switch wall, where it belongs just above the switch). The target's edge is not a fallback: on a roomy wall with a switch beside the axis (the
@@ -175,6 +186,21 @@ export function startPoint(variant: Variant, gap: number, plan: Plan, env: Env |
     for (const x of order) if (clearAt(env, x, focal.y, first.w, first.h)) return { x, y: focal.y };
   }
   return { x: order[0]!, y: focal.y };
+}
+
+/** The most common height among `pieces`, ties going to the larger; 0 for none. */
+function modalHeight(pieces: readonly Piece[]): number {
+  const count = new Map<number, number>();
+  for (const p of pieces) count.set(p.h, (count.get(p.h) ?? 0) + 1);
+  let best = 0;
+  let most = 0;
+  for (const [h, c] of count) {
+    if (c > most || (c === most && h > best)) {
+      best = h;
+      most = c;
+    }
+  }
+  return best;
 }
 
 /** Whether a `w` x `h` piece centred at (cx, cy), on the grid as the packer would put it, is inside the zone and clear of every keep-out. */
@@ -209,7 +235,9 @@ export function place(board: Board, piece: Piece, x: number, y: number): void {
  *
  * A neighbour "touches" when it faces the piece at its required distance, or
  * within a quantum more (for gaps that are not on the grid). An edge is
- * "aligned" when it continues a touching neighbour's edge line. The loop over
+ * "aligned" when it continues a touching neighbour's edge line; where neither
+ * edge across that side does, a centre line that continues the neighbour's
+ * counts as one (the centerpiece's lines within a quantum). The loop over
  * the placed pieces is the hottest code in Salon, hence the local variables.
  */
 export function probe(board: Board, x: number, y: number, w: number, h: number, skip: number): boolean {
@@ -239,14 +267,14 @@ export function probe(board: Board, x: number, y: number, w: number, h: number, 
       const length = Math.min(y1, top(p)) - Math.max(y, p.y);
       if (p.x > x) rightSide += length;
       else left += length;
-      if (Math.abs(y - p.y) < q) aligned++;
-      if (Math.abs(y1 - top(p)) < q) aligned++;
+      const lines = (Math.abs(y - p.y) < q ? 1 : 0) + (Math.abs(y1 - top(p)) < q ? 1 : 0);
+      aligned += lines > 0 ? lines : Math.abs(2 * y + h - 2 * p.y - p.h) < 2 * q ? 1 : 0;
     } else if (gx < 0 && gy < c.need + q) {
       const length = Math.min(x1, right(p)) - Math.max(x, p.x);
       if (p.y > y) topSide += length;
       else bottom += length;
-      if (Math.abs(x - p.x) < q) aligned++;
-      if (Math.abs(x1 - right(p)) < q) aligned++;
+      const lines = (Math.abs(x - p.x) < q ? 1 : 0) + (Math.abs(x1 - right(p)) < q ? 1 : 0);
+      aligned += lines > 0 ? lines : Math.abs(2 * x + w - 2 * p.x - p.w) < 2 * q ? 1 : 0;
     }
   }
 
@@ -268,6 +296,7 @@ export function probe(board: Board, x: number, y: number, w: number, h: number, 
       else left += length;
       if (y === p.y) aligned++;
       if (y1 === py1) aligned++;
+      else if (y !== p.y && 2 * y + h === p.y + py1) aligned++;
       if (i === 0 && focalFirst) focal = sharedLines(p, x, y, w, h, true);
     } else if (gx < 0 && gy < near) {
       const length = Math.min(x1, px1) - Math.max(x, p.x);
@@ -275,6 +304,7 @@ export function probe(board: Board, x: number, y: number, w: number, h: number, 
       else bottom += length;
       if (x === p.x) aligned++;
       if (x1 === px1) aligned++;
+      else if (x !== p.x && 2 * x + w === p.x + px1) aligned++;
       if (i === 0 && focalFirst) focal = sharedLines(p, x, y, w, h, false);
     }
   }

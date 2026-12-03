@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { Box } from '../src/salon/box';
 import { choosePlan, type Plan } from '../src/salon/plan';
 import { relation, SCORE_TERMS, scoreLayout, together } from '../src/salon/score';
+import { lines } from '../src/salon/shape';
 import { BESIDE_WEIGHTS, CENTERPIECE_WEIGHTS, CENTRE_REACH, RELATION_REACH, SCORE_WEIGHTS, STRAGGLER_SIDES } from '../src/salon/tuning';
 import { envOf, IN, item, obstacle, piece, SQUARE, voidArea } from './salon.helpers';
 
@@ -28,7 +29,7 @@ describe('scoreLayout', () => {
 
   it('scores a tight, centered grid of equal frames at the top of most terms', () => {
     const s = scoreLayout(grid, env, plan);
-    expect(s).toMatchObject({ attached: 1, straggler: 1, height: 1, center: 1, aspect: 1, balance: 1, alignment: 1, gaps: 1 });
+    expect(s).toMatchObject({ attached: 1, straggler: 1, height: 1, center: 1, aspect: 1, balance: 1, lines: 1, gaps: 1 });
     // Every side of the outline is frame edge except the gap in its middle.
     expect(s.edge).toBeCloseTo(400 / 432, 10);
     // Fill counts half a gap around each frame, so a gapped grid is exactly full.
@@ -54,12 +55,26 @@ describe('scoreLayout', () => {
   it('marks down wide gaps and misaligned edges', () => {
     const loose = scoreLayout([grid[0]!, box(826, 590, 200, 200), grid[2]!, grid[3]!], env, plan);
     expect(loose.gaps).toBeLessThan(1);
-    expect(loose.alignment).toBeLessThan(1);
+    expect(loose.lines).toBeLessThan(1);
     expect(loose.attached).toBeLessThan(1);
     // A neighbour more than three gaps away is not counted as a neighbour at all.
     const apart = scoreLayout([box(0, 0, 100, 100), box(300, 0, 100, 100)], env, plan);
     expect(apart.gaps).toBe(1);
     expect(apart.straggler).toBe(0);
+  });
+
+  it('lines: shape.ts `lines` of the frames; a mixed row resting on a focal piece\'s keep-out is no accident', () => {
+    // Three heights on one bottom line, and a tall frame beside them making the cluster 736 wide.
+    const run = [box(500, 992, 160, 160), box(692, 992, 160, 224), box(884, 992, 160, 320), box(1076, 896, 160, 480)];
+    expect(scoreLayout(run, env, plan).lines).toBe(lines(run, env.gap, env.q));
+    expect(scoreLayout(run, env, plan).lines).toBe(0);
+    // A TV (a short centerpiece, the focal piece) whose keep-out top is at 960 + 32: the same row rests on it.
+    const tv = obstacle('tv', rect(40 * IN, 40 * IN, 20 * IN, 20 * IN), 32);
+    const tvEnv = envOf([tv], SQUARE, { anchorY: 50 * IN });
+    const tvPlan = choosePlan(tvEnv, [item('a', 160, 160)]);
+    expect(tvPlan.center?.id).toBe('tv');
+    expect(scoreLayout(run, tvEnv, tvPlan).lines).toBe(lines(run, env.gap, env.q, 992));
+    expect(scoreLayout(run, tvEnv, tvPlan).lines).toBeCloseTo((3 * (544 / 736) ** 2) / 4, 12);
   });
 
   it('marks down a cluster off the anchor height or off the axis', () => {

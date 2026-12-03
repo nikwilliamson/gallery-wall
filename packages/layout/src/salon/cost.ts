@@ -27,14 +27,19 @@
  *    (and, in a region plan, off the plan's anchor height: the centerline, not
  *    the target's mid-height, which is the line only when the target is
  *    centred on it);
- *  - 0.5 per sixteenth of the piece's edge on a target edge;
+ *  - 0.5 per sixteenth of the piece's edge on a target edge (`flushCredit`);
  *  - 96 per edge on the bounding box of the pieces placed so far. This one is
  *    what gives the cluster a straight outline.
+ *  Both count a bottom or top edge only for a piece of the most common height
+ *  (`board.modalH`): pieces of one height on one line are a row, but a bottom
+ *  line rewarded for every height is a shelf that frames of three heights end
+ *  up sitting on by accident. Left and right edges count for every piece.
  *
  * `contactBonus` is what the neighbours take off, from the last probe:
  *
  *  - 0.25 per sixteenth of edge facing a neighbour at exactly the gap;
- *  - 24 per edge that continues a touching neighbour's edge line;
+ *  - 24 per edge that continues a touching neighbour's edge line, or centre
+ *    line where no edge on that axis does (board.ts `probe`);
  *  - 48 more per edge or centre line shared with the focal frame it touches
  *    (region plans);
  *  - 32 per side that has a neighbour.
@@ -173,21 +178,32 @@ export function positionCost(
     COST_BALANCE * Math.sqrt(offX * offX + offY * offY) +
     low;
 
-  let flush = 0;
-  for (const b of variant.targets) {
-    if (x === b.x) flush += h;
-    if (x + w === right(b)) flush += h;
-    if (y === b.y) flush += w;
-    if (y + h === top(b)) flush += w;
-  }
-  cost -= COST_TARGET_FLUSH * flush;
+  cost -= COST_TARGET_FLUSH * flushCredit(board, x, y, w, h);
 
+  // A shelf is credited only to a piece of the modal height, as in `flushCredit`.
+  const shelf = h === board.modalH;
   let edges = 0;
   if (x === board.x0) edges++;
   if (x + w === board.x1) edges++;
-  if (y === board.y0) edges++;
-  if (y + h === board.y1) edges++;
+  if (shelf && y === board.y0) edges++;
+  if (shelf && y + h === board.y1) edges++;
   return cost - COST_BOX_FLUSH * edges;
+}
+
+/**
+ * Length of a `w` x `h` piece's edges at (x, y) that lie on an edge of a target box: its height for a left or right
+ * edge, its width for a bottom or top edge, the latter only when the piece is of the modal height (`board.modalH`).
+ */
+export function flushCredit(board: Board, x: number, y: number, w: number, h: number): number {
+  const shelf = h === board.modalH;
+  let flush = 0;
+  for (const b of board.variant.targets) {
+    if (x === b.x) flush += h;
+    if (x + w === right(b)) flush += h;
+    if (shelf && y === b.y) flush += w;
+    if (shelf && y + h === top(b)) flush += w;
+  }
+  return flush;
 }
 
 /** What contact and alignment take off the cost, from the last probe. */

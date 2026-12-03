@@ -370,8 +370,16 @@ export const SCORE_WEIGHTS = {
   aspect: 4,
   /** Left/right mass about the axis. */
   balance: 0.5,
-  /** Share of frames lined up with another frame: both edges, or the center line, per axis. */
-  alignment: 2,
+  /**
+   * Lines that run through (shape.ts `lines`): per frame and axis, a through-line or an outer edge scores 1, a
+   * short run its span squared, a frame on an accidental bottom run of mixed heights -1. More than twice the
+   * weight `alignment` had (2), which rewarded any shared edge, accidents included: the owner wants straight lines
+   * where they run through and none by accident. Measured on the example room, 5 against the planned 4 keeps the
+   * between-the-doors centring at 12 frames (within 3" 0.73 against 0.69) and 'no frame below 40"' at its floor.
+   * Around a centerpiece and beside a staying piece the same weight (the objects below spread this one). Higher
+   * ranks lined (banded) layouts further up, at the cost of the organic ones.
+   */
+  lines: 5,
   /** Share of facing neighbours at exactly the gap. */
   gaps: 2,
   /**
@@ -431,6 +439,15 @@ export const RELATION_REACH = 2;
 
 /** `outline`: a notch deeper than this share of the cluster's size counts no more than one this deep. */
 export const OUTLINE_DEPTH = 0.2;
+
+/**
+ * `lines`: a run of frames on one line that spans at least this share of the cluster's extent is a through-line and
+ * earns full credit; a shorter run earns its span squared, and 3 or more frames of mixed heights on a short bottom
+ * line count against (shape.ts). The same share is the example-room harness's line between a designed bottom line
+ * and an accident. Lower credits shorter runs as designed (a shelf under half the cluster passes); higher asks rows
+ * to run the full width before they count.
+ */
+export const LINE_THROUGH = 0.8;
 
 /** `structure`: rounds of straight cuts allowed: 3 takes apart rows of little stacks, 2 only plain rows of frames. */
 export const STRUCTURE_CUTS = 3;
