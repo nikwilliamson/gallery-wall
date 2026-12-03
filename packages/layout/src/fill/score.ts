@@ -4,6 +4,7 @@
  */
 import { boundsOf, right, separation, top, type Box } from '../salon/box';
 import { lines } from '../salon/shape';
+import { GAPS_NEAR } from '../salon/tuning';
 import {
   CEILING_SPAN,
   CENTRE_REACH,
@@ -114,7 +115,7 @@ function gapEvenness(frames: readonly FillBox[], ctx: FillContext): number {
     const added = frames.filter((f) => f.added);
     return added.length === 0 ? 1 : clamp01(1 - mean(added.map((f) => f.stretch)) / STRETCH_MAX);
   }
-  const near = 3 * ctx.gap;
+  const near = GAPS_NEAR * ctx.gap;
   let pairs = 0;
   let even = 0;
   for (let i = 0; i < frames.length; i++) {

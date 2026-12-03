@@ -14,6 +14,8 @@ export type FillViolation =
   | { readonly kind: 'not-on-menu'; readonly id: string }
   | { readonly kind: 'over-budget'; readonly costCents: number }
   | { readonly kind: 'too-many'; readonly count: number }
+  /** The result's `costCents` is not the sum of its additions' menu prices (`costCents` here is that sum). */
+  | { readonly kind: 'cost-mismatch'; readonly costCents: number; readonly reported: number }
   | { readonly kind: 'off-grid'; readonly id: string };
 
 /** Every frame the fill hangs, as layout items: the must-use frames, then the additions. */
@@ -67,14 +69,20 @@ export function validateFill(req: FillRequest, result: FillSuccess): FillViolati
     }
   }
 
+  // The cost is recomputed from the menu, never taken from the result. Under a budget only priced sizes are
+  // on the menu (checkFillRequest refuses a request with any other), so an unpriced addition is 'not-on-menu'.
   const menu = new Map(req.menu.map((m) => [m.id, m]));
+  let costCents = 0;
   for (const a of result.additions) {
     const size = menu.get(a.sizeId);
     const upright = size !== undefined && a.w === size.w && a.h === size.h;
     const turned = size !== undefined && size.turnable && a.w === size.h && a.h === size.w;
-    if (!upright && !turned) violations.push({ kind: 'not-on-menu', id: a.id });
+    const unpricedUnderBudget = size !== undefined && budgetCents !== null && size.priceCents === null;
+    if ((!upright && !turned) || unpricedUnderBudget) violations.push({ kind: 'not-on-menu', id: a.id });
+    costCents += size?.priceCents ?? 0;
   }
-  if (budgetCents !== null && result.costCents > budgetCents) violations.push({ kind: 'over-budget', costCents: result.costCents });
+  if (costCents !== result.costCents) violations.push({ kind: 'cost-mismatch', costCents, reported: result.costCents });
+  if (budgetCents !== null && costCents > budgetCents) violations.push({ kind: 'over-budget', costCents });
   if (result.additions.length > maxAdditions) violations.push({ kind: 'too-many', count: result.additions.length });
   for (const p of placements) {
     if (p.x % quantum !== 0 || p.y % quantum !== 0) violations.push({ kind: 'off-grid', id: p.id });

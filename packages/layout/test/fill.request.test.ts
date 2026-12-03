@@ -27,7 +27,15 @@ describe('assignSpaces', () => {
     expect(assignSpaces(req({ mustUse: [frame('f3', 900, 900, at(300, 300))] }))).toEqual({ ok: false, reason: 'no-room-for-frame', frameId: 'f3' });
   });
 
-  it('passes over a space an obstacle fills', () => {
-    expect(assignSpaces(req({ mustUse: [f2], obstacles: [obstacle('wardrobe', rect(0, 0, 800, 800))] }))).toEqual({ bySpace: { A: [], B: [f2] } });
+  it('passes over a space an obstacle fills, even the one a frame hangs in', () => {
+    expect(assignSpaces(req({ mustUse: [f1, f2], obstacles: [obstacle('wardrobe', rect(0, 0, 800, 800))] }))).toEqual({ bySpace: { A: [], B: [f1, f2] } });
+  });
+
+  it('measures a home outside every space to the nearest edge, ties going to the earlier space', () => {
+    // Centre (1580, 1000): 20 across and 200 above B, 780 across from A.
+    const above = frame('f4', 160, 200, at(1500, 900));
+    // Centre x 1200: 400 from A's right edge and from B's left edge.
+    const between = frame('f5', 160, 200, at(1120, 300));
+    expect(assignSpaces(req({ mustUse: [above, between] }))).toEqual({ bySpace: { A: [between], B: [above] } });
   });
 });
