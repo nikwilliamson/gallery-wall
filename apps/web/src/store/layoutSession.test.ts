@@ -10,7 +10,7 @@ import { createDefaultWall } from '../doc/defaultRoom';
 import { describeFailure, describeSummary, shownFor, shuffleHints } from '../doc/layoutMessages';
 import { addFrames, corners, doorWall, itemId, mixedDozen, pile } from '../doc/layoutTesting';
 import { parseDoc } from '../doc/schema';
-import { comboCount } from '../doc/shuffleCombos';
+import { comboCount, comboSeeds } from '../doc/shuffleCombos';
 import { selectArrangeArea } from '../doc/selectors';
 import { buildLayoutRequest, type LayoutScope } from '../doc/toLayoutRequest';
 import type { AreaId, GalleryItem, Group, GroupId, ItemId, WallDoc } from '../doc/types';
@@ -1262,7 +1262,7 @@ describe('layout session: the whole wall over layout areas', () => {
     expect(summary.areas?.reduce((n, area) => n + area.pieces, 0)).toBe(12);
   });
 
-  it('a plain re-run repeats each area’s layout; Shuffle changes at least one placement and moves every area’s seed on', async () => {
+  it('a plain re-run repeats each area’s layout; Shuffle changes at least one placement and sets the seeds of the next combination', async () => {
     const { store, ui, session } = setup(room(), realEngine);
     expect(await session.run(WALL, 'salon')).toBe('committed');
     const first = layoutOf(store.getState().doc);
@@ -1276,10 +1276,11 @@ describe('layout session: the whole wall over layout areas', () => {
 
     expect(await session.run(WALL, 'salon', { shuffle: true })).toBe('committed');
     expect(layoutOf(store.getState().doc)).not.toEqual(first);
-    // Shuffle steps to the next combination of the two areas' layouts (the first area's seed moves on by one).
-    const shuffled = areasOf(store.getState().doc);
-    shuffled.forEach((area) => expect(pools[area.id] ?? 0).toBeGreaterThan(1));
-    expect(seeds()).not.toEqual(seeded);
+    // Shuffle steps to the next combination of the two areas' layouts.
+    const poolList = areasOf(store.getState().doc).map((area) => pools[area.id] ?? 0);
+    poolList.forEach((pool) => expect(pool).toBeGreaterThan(1));
+    expect(seeded).toEqual(comboSeeds(0, poolList));
+    expect(seeds()).toEqual(comboSeeds(1, poolList));
     // One undo step for the first run and one for Shuffle; the repeat changed nothing, so it left none.
     expect(labels(store)).toEqual(['Arrange 12 pieces: Salon', 'Arrange 12 pieces: Salon']);
     expect(store.getState().doc.zone.lastMode).toBe('salon');

@@ -412,7 +412,9 @@ export function shuffleHints(
     ? lastMode === 'salon' || lastMode === 'symmetric'
       ? combo === null
         ? SHUFFLE_STEPS_AREAS
-        : `Layout ${comboIndex(combo.indices, combo.pools) + 1} of ${comboCount(combo.pools)}`
+        : comboCount(combo.pools) === 1
+          ? null
+          : `Layout ${comboIndex(combo.indices, combo.pools) + 1} of ${comboCount(combo.pools)}`
       : null
     : shown === null
       ? null
