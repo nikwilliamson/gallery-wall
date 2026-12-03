@@ -1,10 +1,12 @@
 import { RotateCw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { collisionsForItem, describeCollision, selectCollisions } from '../../doc/collisions';
+import { formatDocSize } from '../../doc/display';
+import { framePrint } from '../../doc/framing';
 import { isEffectivelyLocked, lockedChild, lockingGroup, lockingShelf } from '../../doc/groups';
 import { canRotate, itemName, ITEM_TYPE_NAMES } from '../../doc/items';
 import { parentShelf } from '../../doc/shelves';
-import type { GalleryItem, ItemId } from '../../doc/types';
+import type { FrameItem, GalleryItem, ItemId, UnitSystem } from '../../doc/types';
 import { removeItem, setOwned, updateItem, type ItemChange } from '../../store/actions/items';
 import { rotatePieces, setItemsLocked, setMountFixed } from '../../store/actions/selection';
 import { docStore, useDocStore } from '../../store/useDocStore';
@@ -92,6 +94,7 @@ export function ItemInspector({ item }: { item: GalleryItem }) {
             )}
           </span>
         </div>
+        {item.type === 'frame' && item.holds !== undefined && <HoldsNote item={item} unit={unit} />}
         <Warnings id={item.id} />
         <TextField label="Label" value={item.label} onCommit={(label) => change({ label })} />
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
@@ -166,5 +169,16 @@ export function ItemInspector({ item }: { item: GalleryItem }) {
         </Button>
       </div>
     </div>
+  );
+}
+
+/** What a frame Fill the wall added is for, and the print it takes: `For a photograph · 8" × 10" print`. */
+function HoldsNote({ item, unit }: { item: FrameItem; unit: UnitSystem }) {
+  const print = framePrint(item);
+  return (
+    <p data-testid="frame-holds" data-holds={item.holds} className="text-xs text-muted-foreground">
+      {item.holds === 'photo' ? 'For a photograph' : 'For artwork'}
+      {print !== null && ` · ${formatDocSize(print.w, print.h, unit)} print`}
+    </p>
   );
 }

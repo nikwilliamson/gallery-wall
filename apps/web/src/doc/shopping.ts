@@ -14,17 +14,21 @@
  * price and its link. Prices are the ones the frame saved, in whole cents; the lines that have
  * one add up to a total, which is only approximate while a piece has no price or is a finish
  * of a listing shared with other finishes (`shoppingPriceTotal`, `shoppingPriceNote`).
+ *
+ * Frames that say what they are for (`holds`: Fill the wall's photo and art frames) also give
+ * the list its prints: how many photographs and how many pieces of art to have printed, at
+ * which sizes (`ShoppingList.prints`).
  */
 import { formatPrice } from './catalog';
 import { formatDocLength, formatDocSize } from './display';
-import { colorName, frameOpening, normalizeHex, type Size } from './framing';
+import { colorName, frameOpening, framePrint, normalizeHex, type Size } from './framing';
 import { ITEM_TYPE_NAMES, itemList, itemName } from './items';
 import { OBJECT_SHAPE_NAMES, polygonSides } from './objects';
 import { productLink, sharedListingNote } from './product';
 import { chipLabel, finishLabel } from './productPicker';
 import { bracketSpec } from './shelves';
 import { tvDiagonalName } from './tv';
-import type { CanvasItem, FrameItem, GalleryItem, ItemId, ItemType, MirrorItem, ObjectItem, ProductRef, ShelfItem, Sx, TvItem, UnitSystem, WallDoc } from './types';
+import type { CanvasItem, FrameHolds, FrameItem, GalleryItem, ItemId, ItemType, MirrorItem, ObjectItem, ProductRef, ShelfItem, Sx, TvItem, UnitSystem, WallDoc } from './types';
 
 /** The retailer's product a line is, as it reads: finish and size in the picker's words, the link only when it is a safe one. */
 export interface ShoppingProduct {
@@ -66,8 +70,23 @@ export interface ShoppingLine {
   readonly lineTotalCents: number | null;
 }
 
+/** One size of print to have made, for the frames that say what they hold. */
+export interface ShoppingPrint {
+  readonly key: string;
+  readonly holds: FrameHolds;
+  readonly quantity: number;
+  /** The print's size, short side first, in the doc's display unit: `8" × 10"`. */
+  readonly size: string;
+  /** `Photo print, 8" × 10"`, `Art print, 16" × 20"`. */
+  readonly description: string;
+  /** The frames it is for, by name. */
+  readonly labels: readonly string[];
+}
+
 export interface ShoppingList {
   readonly lines: readonly ShoppingLine[];
+  /** The prints for the frames still to buy that say what they hold: photographs first, then the bigger print first. Empty on a wall no fill has added to. */
+  readonly prints: readonly ShoppingPrint[];
   /** Pieces still to buy: the sum of the lines' quantities. */
   readonly toBuy: number;
   /** Pieces marked "I already have this". */
@@ -239,6 +258,12 @@ function identify(item: GalleryItem, unit: UnitSystem): Identity {
   }
 }
 
+/** What a print is called, by what its frame holds. */
+export const PRINT_NAMES: Readonly<Record<FrameHolds, string>> = { photo: 'Photo print', art: 'Art print' };
+
+/** The heading over the prints, in the dialog and in the text. */
+export const SHOPPING_PRINTS_TITLE = 'Prints for the frames';
+
 /** `Frame 2` before `Frame 10`, whatever the locale of the machine. */
 const byLabel = new Intl.Collator('en', { numeric: true, sensitivity: 'base' });
 
@@ -270,6 +295,30 @@ export function shoppingList(doc: WallDoc): ShoppingList {
     if (line === undefined) found.set(key, { type: item.type, identity, area: item.rect.w * item.rect.h, items: [item] });
     else line.items.push(item);
   }
+
+  const printsFound = new Map<string, { holds: FrameHolds; size: Size; items: FrameItem[] }>();
+  for (const item of itemList(doc)) {
+    if (item.type !== 'frame' || item.owned === true || item.holds === undefined) continue;
+    const size = framePrint(item);
+    if (size === null) continue;
+    const key = `${item.holds}:${size.w}x${size.h}`;
+    const print = printsFound.get(key);
+    if (print === undefined) printsFound.set(key, { holds: item.holds, size, items: [item] });
+    else print.items.push(item);
+  }
+  const prints = [...printsFound.entries()]
+    .sort(([, a], [, b]) => Number(b.holds === 'photo') - Number(a.holds === 'photo') || b.size.w * b.size.h - a.size.w * a.size.h || a.size.w - b.size.w)
+    .map(([key, { holds, size, items }]): ShoppingPrint => {
+      const said = formatDocSize(size.w, size.h, unit);
+      return {
+        key,
+        holds,
+        quantity: items.length,
+        size: said,
+        description: `${PRINT_NAMES[holds]}, ${said}`,
+        labels: items.map(itemName).sort(byLabel.compare),
+      };
+    });
 
   const lines = [...found.entries()].map(([key, { type, identity, area, items }]) => {
     // By name, so the list reads "Frame 2, Frame 5, Frame 7"; pieces of one name keep their z-order.
@@ -317,6 +366,7 @@ export function shoppingList(doc: WallDoc): ShoppingList {
   const piecesOf = (of: readonly ShoppingLine[]): number => of.reduce((sum, line) => sum + line.quantity, 0);
   return {
     lines: sorted,
+    prints,
     toBuy,
     owned,
     byType,
@@ -397,7 +447,8 @@ export function shoppingLineText(line: ShoppingLine): string {
 
 /**
  * The list as plain text, for the clipboard: one line per thing to buy, then what the priced
- * ones come to (and why that is approximate), then the totals. With nothing to buy it is the
+ * ones come to (and why that is approximate), then the totals, then the prints for the frames
+ * when there are any (`6 × Photo print, 8" × 10"`). With nothing to buy it is the
  * sentence that says so. Lines end with `\n`, the last included.
  */
 export function shoppingListText(list: ShoppingList): string {
@@ -405,7 +456,8 @@ export function shoppingListText(list: ShoppingList): string {
   if (empty !== null) return `${empty}\n`;
   const price = shoppingPriceTotal(list);
   const note = shoppingPriceNote(list);
-  return [...list.lines.map(shoppingLineText), ...(price === null ? [] : [price]), ...(note === null ? [] : [note]), shoppingTotals(list)].map((line) => `${line}\n`).join('');
+  const prints = list.prints.length === 0 ? [] : ['', `${SHOPPING_PRINTS_TITLE}:`, ...list.prints.map((p) => `${p.quantity} × ${p.description}`)];
+  return [...list.lines.map(shoppingLineText), ...(price === null ? [] : [price]), ...(note === null ? [] : [note]), shoppingTotals(list), ...prints].map((line) => `${line}\n`).join('');
 }
 
 export const SHOPPING_CSV_COLUMNS = ['Quantity', 'Type', 'Size', 'Details', 'Retailer', 'Product', 'Finish', 'Size label', 'Unit price', 'Line total', 'Link', 'Pieces', 'Note'] as const;
@@ -426,8 +478,9 @@ function csvField(value: string): string {
 /**
  * The list as CSV (RFC 4180: comma-separated, CRLF line ends, the last line included): a
  * header row, then one row per thing to buy (a generic piece leaves the product columns
- * blank), then, when something is priced, a last row that says what it comes to. With
- * nothing to buy it is the header alone.
+ * blank), then a row per print for the frames (its type `Photo print` or `Art print`), then,
+ * when something is priced, a last row that says what it comes to. With nothing to buy it is
+ * the header alone.
  */
 export function shoppingListCsv(list: ShoppingList): string {
   const blank = (n: number): string[] => Array.from({ length: n }, () => '');
@@ -449,6 +502,7 @@ export function shoppingListCsv(list: ShoppingList): string {
         p?.note ?? '',
       ];
     }),
+    ...list.prints.map((p) => [String(p.quantity), PRINT_NAMES[p.holds], p.size, '', ...blank(7), p.labels.join(', '), '']),
     // The wording and its note in Details, the number in Line total, so a spreadsheet can read it.
     ...(total === null ? [] : [['', '', '', note === null ? total : `${total}. ${note}`, '', '', '', '', '', centsField(list.totalCents), '', '', '']]),
   ];
