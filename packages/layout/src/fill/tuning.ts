@@ -55,6 +55,10 @@ export const MOSAIC_SPAN_EVERY = 3;
 export const MOSAIC_SLOT_ASPECT = 0.35;
 /** Shortest side of a mosaic panel other than the largest (14"): a thinner one holds one stranded column, so it stays empty. */
 export const MOSAIC_PANEL_MIN_SIDE = 224;
+/** Shortest the menu slots beside owned frames may be, as a share of their band (they hang from its top line): lower closes more bands beside owned frames, with more bare wall under the slots. */
+export const MOSAIC_SIDE_SHORTEST = 0.6;
+/** Narrowest the row of menu slots under a shorter owned frame may be, as a share of the frame's width: lower fills more such holes, with narrower rows. */
+export const MOSAIC_UNDER_NARROWEST = 0.75;
 /** Band stacks drawn per panel per candidate, the largest outline kept: more covers better, slower. */
 export const MOSAIC_STACK_TRIES = 6;
 /** Anchor pieces a dense salon starts from, per preference: more anchors, fewer small frames. */

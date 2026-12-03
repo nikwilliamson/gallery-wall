@@ -103,6 +103,12 @@ describe('fill: mosaic', () => {
     });
   });
 
+  it('names the first owned frame that does not fit with the ones before it', () => {
+    // Each 50" x 30" frame fits the 60" x 40" space alone; no two fit together.
+    const big = ['a', 'b', 'c'].map((id) => frame(id, 800, 480, at(0, 0)));
+    expect(fill({ ...CLEAR, mustUse: big })).toEqual({ ok: false, reason: 'no-room-for-frame', spaceId: 'A', frameId: 'b' });
+  });
+
   it('an owned frame outside every area goes to the nearest area with room', () => {
     // Between A (0..800) and B (1600..2400), nearer A.
     const q = req({ menu: MENU, mustUse: [frame('f1', 160, 200, at(1000, 300))] });

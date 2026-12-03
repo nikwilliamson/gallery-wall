@@ -42,9 +42,11 @@ import {
   MOSAIC_CANDIDATES,
   MOSAIC_MAX_PANELS,
   MOSAIC_PANEL_MIN_SIDE,
+  MOSAIC_SIDE_SHORTEST,
   MOSAIC_SLOT_ASPECT,
   MOSAIC_SPAN_EVERY,
   MOSAIC_STACK_TRIES,
+  MOSAIC_UNDER_NARROWEST,
   PREFERENCE_WEIGHTS,
   SIZE_BAND_LARGE_ABOVE,
   SIZE_BAND_SMALL_BELOW,
@@ -185,13 +187,22 @@ const slotWidths = (s: Setup, h: number): readonly number[] =>
 const bandClosable = (s: Setup, h: number, maxW: number): Uint8Array =>
   memo(s, `c${h}:${maxW}`, () => closable(slotWidths(s, h), s.gap, maxW, STRETCH_MAX));
 
-/** The widths a band of owned frames can close: the frames alone, or with menu slots beside them. */
+/**
+ * Heights the menu slots beside owned frames in a band `h` tall may have, tallest first: `h`, then shorter ones
+ * down to MOSAIC_SIDE_SHORTEST of it. A shorter slot hangs from the band's top line, as the frames do.
+ */
+const sideHeights = (s: Setup, h: number): readonly number[] =>
+  memo(s, `s${h}`, () => [h, ...s.heights.filter((v) => v < h && v >= MOSAIC_SIDE_SHORTEST * h).reverse()]);
+
+/** The widths a band of owned frames can close: the frames alone, or with menu slots beside them (any side height). */
 function forcedClosable(s: Setup, frames: readonly FillFrame[], h: number, maxW: number): Uint8Array {
   const F = sum(frames.map((f) => f.w)) + s.gap * (frames.length - 1);
   const out = new Uint8Array(maxW + 1);
   if (F <= maxW) out[F] = 1;
-  const rest = bandClosable(s, h, maxW);
-  for (let L = F + s.gap + 1; L <= maxW; L++) out[L] = rest[L - F - s.gap]!;
+  for (const hs of sideHeights(s, h)) {
+    const rest = bandClosable(s, hs, maxW);
+    for (let L = F + s.gap + 1; L <= maxW; L++) out[L] = out[L]! | rest[L - F - s.gap]!;
+  }
   return out;
 }
 
@@ -363,33 +374,79 @@ function stackBands(s: Setup, p: Box, groups: readonly Group[], rng: Rng): Band[
   return seq.map((b, k) => ({ y: base + at[k]!, h: b.h, forced: b.forced }));
 }
 
-/** The template past the largest panel's bands, up to the space's edges, for the other panels. */
+/**
+ * The template past the largest panel's bands, up to the space's edges, for the other panels. It runs in
+ * segments that end at the other panels' edges: a segment's bands close the distance from the last band to
+ * the next edge (closeStack over heights, gaps stretched), so no band straddles the end of a panel beside a
+ * door or a TV and those panels fill to their edges. A segment no heights close takes whole bands as far as
+ * they go, from the side nearest the largest panel.
+ */
 function extend(s: Setup, main: readonly Band[], rng: Rng): Band[] {
-  const space = s.space.rect;
-  const { maxW, ylo, yhi } = spanOf(s.q, space);
+  const { gap, q } = s;
+  const { maxW, ylo, yhi } = spanOf(q, s.space.rect);
   const tallest = Math.max(0, ...main.map((b) => b.h));
-  const fits = (h: number): boolean => h >= MOSAIC_SLOT_ASPECT * tallest && longest(bandClosable(s, h, maxW)) > 0;
+  const heights = s.heights.filter((h) => h >= MOSAIC_SLOT_ASPECT * tallest && longest(bandClosable(s, h, maxW)) > 0);
   const out: Band[] = [];
-  let up = main.length === 0 ? ylo - s.gap : Math.max(...main.map((b) => b.y + b.h));
-  let down = main.length === 0 ? ylo : Math.min(...main.map((b) => b.y));
-  for (let more = true; more; ) {
-    more = false;
-    const y = ceilQ(up + s.gap, s.q);
-    const above = s.heights.filter((h) => y + h <= yhi && fits(h));
-    if (above.length > 0) {
-      const h = pickBy(above, (v) => preference(s, v), rng);
-      out.push({ y, h, forced: [] });
-      up = y + h;
-      more = true;
+  if (heights.length === 0) return out;
+  const others = s.panels.slice(1).map((p) => spanOf(q, p));
+  const pick = (o: readonly number[]): number => pickBy(o, (v) => preference(s, v), rng);
+
+  /** Bands filling [lo, lo + D]; `fromTop` says which end is nearest the largest panel. */
+  const segment = (lo: number, D: number, fromTop: boolean): Band[] => {
+    if (D < heights[0]!) return [];
+    const st = closeStack(heights, gap, D, STRETCH_MAX, pick);
+    if (st !== null) {
+      const ys = layoutStack(st.cells, lo, D, gap, q);
+      if (ys.length > 0) return st.cells.map((h, k) => ({ y: ys[k]!, h, forced: [] }));
     }
-    const below = s.heights.filter((h) => floorQ(down - s.gap - h, s.q) >= ylo && fits(h));
-    if (below.length > 0) {
-      const h = pickBy(below, (v) => preference(s, v), rng);
-      const yb = floorQ(down - s.gap - h, s.q);
-      out.push({ y: yb, h, forced: [] });
-      down = yb;
-      more = true;
+    const picked: number[] = [];
+    for (;;) {
+      const room = D - worst(picked, gap, q) - (picked.length > 0 ? gap + q - 1 : 0);
+      const fit = heights.filter((h) => h <= room);
+      if (fit.length === 0) break;
+      picked.push(pick(fit));
     }
+    const seq = fromTop ? [...picked].reverse() : picked;
+    const { at, total } = chain(seq, gap, q);
+    const base = fromTop ? floorQ(lo + D - total, q) : ceilQ(lo, q);
+    return seq.map((h, k) => ({ y: base + at[k]!, h, forced: [] }));
+  };
+
+  if (main.length > 0) {
+    // Downward from the lowest main band: each segment ends at an inside panel's bottom or a gap above a lower panel's top.
+    let topAt = Math.min(...main.map((b) => b.y)) - gap;
+    while (topAt > ylo) {
+      const inside = others.filter((p) => p.ylo < topAt && topAt <= p.yhi);
+      if (inside.length === 0) {
+        const next = Math.max(-Infinity, ...others.filter((p) => p.yhi < topAt).map((p) => p.yhi));
+        if (next === -Infinity) break;
+        topAt = next;
+        continue;
+      }
+      const ends = [ylo, ...inside.map((p) => p.ylo), ...others.filter((p) => !inside.includes(p) && p.yhi + gap < topAt).map((p) => p.yhi + gap)];
+      const b = Math.max(...ends.filter((e) => e < topAt));
+      out.push(...segment(b, topAt - b, true));
+      topAt = b - gap;
+    }
+  }
+  // Upward from the highest main band (from the space's foot when there is none).
+  let botAt = main.length > 0 ? Math.max(...main.map((b) => b.y + b.h)) + gap : ylo;
+  while (botAt < yhi) {
+    const inside = others.filter((p) => p.ylo <= botAt && botAt < p.yhi);
+    if (main.length === 0 && inside.length === 0 && others.length === 0) {
+      out.push(...segment(botAt, yhi - botAt, false));
+      break;
+    }
+    if (inside.length === 0) {
+      const next = Math.min(Infinity, ...others.filter((p) => p.ylo > botAt).map((p) => p.ylo));
+      if (next === Infinity) break;
+      botAt = next;
+      continue;
+    }
+    const ends = [yhi, ...inside.map((p) => p.yhi), ...others.filter((p) => !inside.includes(p) && p.ylo - gap > botAt).map((p) => p.ylo - gap)];
+    const t = Math.min(...ends.filter((e) => e > botAt));
+    out.push(...segment(botAt, t - botAt, false));
+    botAt = t + gap;
   }
   return out;
 }
@@ -413,28 +470,72 @@ function fromMiddle<T>(items: readonly T[]): T[] {
   return out;
 }
 
+/**
+ * A menu slot `sw` wide whose stack closes `sh` from `y0` (the band's foot, or lower than its top line by `sh`),
+ * as cells of slot `k`; null when it does not close on the grid.
+ */
+function slotCells(s: Setup, band: Band, sw: number, sh: number, y0: number, x: number, sideways: number, k: number, rng: Rng, span: boolean): Cell[] | null {
+  const tall = (v: number): number => (v === sh ? (span ? 1 : 3) : 1);
+  const st = closeStack(sideOptions(s.req.menu, sw), s.gap, sh, STRETCH_MAX, (o) => pickBy(o, (v) => preference(s, Math.max(v, sw)) * tall(v), rng));
+  if (st === null) return null;
+  // The largest cell nearest the anchor line.
+  const below = band.y + band.h / 2 < s.anchorY;
+  const stack = [...st.cells].sort((a, b) => (below ? a - b : b - a));
+  const ys = layoutStack(stack, y0, sh, s.gap, s.q);
+  if (ys.length === 0) return null;
+  return stack.map((ch, j) => {
+    const upward = j + 1 < stack.length ? ys[j + 1]! - ys[j]! - ch - s.gap : 0;
+    return { x, y: ys[j]!, w: sw, h: ch, frame: null, size: s.orient.get(`${sw}x${ch}`)!, stretch: Math.max(sideways, upward), slot: k };
+  });
+}
+
+/**
+ * An owned frame's slot: the frame from the band's top line, and under a shorter frame a row of menu slots no
+ * wider than the frame (centred under it) closing the rest of the band. When nothing closes there the frame is
+ * centred in its band instead, so no hole sits on one side of it.
+ */
+function ownedCells(s: Setup, band: Band, f: FillFrame, x: number, sideways: number, k: number, rng: Rng, span: boolean): Cell[] {
+  const y = hung(s, band, f);
+  const cell: Cell = { x, y, w: f.w, h: f.h, frame: f, size: null, stretch: sideways, slot: k };
+  if (y <= band.y) return [cell];
+  const under = y - s.gap - band.y;
+  if (under > 0) {
+    const w = longest(bandClosable(s, under, f.w));
+    if (w >= MOSAIC_UNDER_NARROWEST * f.w) {
+      const cells = realise(s, { y: band.y, h: under, forced: [] }, w, x + floorQ((f.w - w) / 2, s.q), rng, span);
+      if (cells !== null) return [cell, ...cells.map((c) => ({ ...c, slot: k }))];
+    }
+  }
+  return [{ ...cell, y: band.y + floorQ((band.h - f.h) / 2, s.q) }];
+}
+
 /** One band's cells across width `w` from `x0`, or null when the band does not close there. */
 function realise(s: Setup, band: Band, w: number, x0: number, rng: Rng, span: boolean): Cell[] | null {
   const { gap, q } = s;
   const h = band.h;
   const forced = [...band.forced].sort((a, b) => area(b) - area(a));
   const F = forced.length === 0 ? 0 : sum(forced.map((f) => f.w)) + gap * (forced.length - 1);
-  const single = (v: number): number => (s.orient.has(`${v}x${h}`) ? (span ? 1 : 3) : span ? 3 : 1);
-  const pickW = (o: readonly number[]): number => pickBy(o, (v) => preference(s, Math.max(v, h)) * single(v), rng);
-  const options = slotWidths(s, h).filter((v) => v <= w);
+  const sides = forced.length === 0 ? [h] : sideHeights(s, h);
   for (let attempt = 0; attempt < 4; attempt++) {
     // A retry closes the row a little short, leaving slack to put odd sizes on the grid. The slots are laid
     // over the length they closed to, centred in `w`, so no gap stretches past STRETCH_MAX. Each slot's own
-    // stack still closes to the band's full height `h` (a single cell of height h can close nothing shorter).
+    // stack still closes to the slot's full height (a single cell can close nothing shorter than itself).
     const short = attempt * 2 * q;
     let rest: readonly number[] = [];
+    // Beside owned frames, the tallest side height whose slots close what the frames leave.
+    let hs = h;
     if (forced.length === 0 || w > F) {
       const target = (forced.length === 0 ? w : w - F - gap) - short;
-      const st = target > 0 ? closeStack(options, gap, target, STRETCH_MAX, pickW) : null;
-      if (st === null) {
+      const found = target > 0 ? sides.find((v) => bandClosable(s, v, w)[target] === 1) : undefined;
+      if (found === undefined) {
         if (attempt === 0) return null;
         continue;
       }
+      hs = found;
+      const single = (v: number): number => (s.orient.has(`${v}x${hs}`) ? (span ? 1 : 3) : span ? 3 : 1);
+      const options = slotWidths(s, hs).filter((v) => v <= w);
+      const st = closeStack(options, gap, target, STRETCH_MAX, (o) => pickBy(o, (v) => preference(s, Math.max(v, hs)) * single(v), rng));
+      if (st === null) continue;
       rest = [...st.cells].sort((a, b) => b - a);
     }
     type Slot = { readonly frame: FillFrame } | { readonly w: number };
@@ -442,29 +543,20 @@ function realise(s: Setup, band: Band, w: number, x0: number, rng: Rng, span: bo
     const widthOf = (sl: Slot): number => ('frame' in sl ? sl.frame.w : sl.w);
     const xs = layoutStack(slots.map(widthOf), x0 + short / 2, w - short, gap, q);
     if (xs.length === 0) continue;
+    // Slots shorter than the band hang from its top line.
+    const y0 = hs === h ? band.y : floorQ(band.y + h - hs, q);
     const cells: Cell[] = [];
     let closed = true;
     for (let k = 0; k < slots.length && closed; k++) {
       const sl = slots[k]!;
       const sideways = k + 1 < slots.length ? xs[k + 1]! - xs[k]! - widthOf(sl) - gap : 0;
       if ('frame' in sl) {
-        cells.push({ x: xs[k]!, y: hung(s, band, sl.frame), w: sl.frame.w, h: sl.frame.h, frame: sl.frame, size: null, stretch: sideways, slot: k });
+        cells.push(...ownedCells(s, band, sl.frame, xs[k]!, sideways, k, rng, span));
         continue;
       }
-      const tall = (v: number): number => (v === h ? (span ? 1 : 3) : 1);
-      const st = closeStack(sideOptions(s.req.menu, sl.w), gap, h, STRETCH_MAX, (o) => pickBy(o, (v) => preference(s, Math.max(v, sl.w)) * tall(v), rng));
-      // The largest cell nearest the anchor line.
-      const below = band.y + h / 2 < s.anchorY;
-      const stack = st === null ? [] : [...st.cells].sort((a, b) => (below ? a - b : b - a));
-      const ys = layoutStack(stack, band.y, h, gap, q);
-      if (ys.length === 0) {
-        closed = false;
-        break;
-      }
-      stack.forEach((ch, j) => {
-        const upward = j + 1 < stack.length ? ys[j + 1]! - ys[j]! - ch - gap : 0;
-        cells.push({ x: xs[k]!, y: ys[j]!, w: sl.w, h: ch, frame: null, size: s.orient.get(`${sl.w}x${ch}`)!, stretch: Math.max(sideways, upward), slot: k });
-      });
+      const made = slotCells(s, band, sl.w, hs, y0, xs[k]!, sideways, k, rng, span);
+      if (made === null) closed = false;
+      else cells.push(...made);
     }
     if (closed) return cells;
   }
@@ -475,17 +567,32 @@ function realise(s: Setup, band: Band, w: number, x0: number, rng: Rng, span: bo
 const hung = (s: Setup, band: Band, f: FillFrame): number => floorQ(band.y + band.h - f.h, s.q);
 
 /** Owned frames alone, as tight as the grid allows, centred in the panel. */
-function forcedOnly(s: Setup, p: Box, band: Band): Cell[] {
+function forcedOnly(s: Setup, p: Box, band: Band, rng: Rng, span: boolean): Cell[] {
   const frames = fromMiddle([...band.forced].sort((a, b) => area(b) - area(a)));
   const { at, total } = chain(frames.map((f) => f.w), s.gap, s.q);
   const x0 = startFor(s, p, total);
-  return frames.map((f, k) => ({ x: x0 + at[k]!, y: hung(s, band, f), w: f.w, h: f.h, frame: f, size: null, stretch: 0, slot: k }));
+  return frames.flatMap((f, k) => ownedCells(s, band, f, x0 + at[k]!, 0, k, rng, span));
+}
+
+/** A panel's rows closed up, in their order, and centred on the anchor line as far as the panel allows. */
+function restack(s: Setup, rows: readonly Row[]): Row[] {
+  if (rows.length === 0) return [];
+  const { ylo, yhi } = spanOf(s.q, s.panels[rows[0]!.panel]!);
+  const sorted = [...rows].sort((a, b) => a.band.y - b.band.y);
+  const { at, total } = chain(sorted.map((r) => r.band.h), s.gap, s.q);
+  if (total > yhi - ylo) return sorted;
+  const base = clamp(roundQ(s.anchorY - total / 2, s.q), ylo, floorQ(yhi - total, s.q));
+  return sorted.map((r, k) => {
+    const dy = base + at[k]! - r.band.y;
+    return { panel: r.panel, band: { ...r.band, y: r.band.y + dy }, cells: r.cells.map((c) => ({ ...c, y: c.y + dy })) };
+  });
 }
 
 /**
  * A panel's rows: its bands closed to one common width. When they have none, an owned frames' band stops
  * counting toward it first (it is laid at its own width, centred), then the menu band with the fewest
- * widths it can close is dropped, until the rest share one.
+ * widths it can close is dropped, until the rest share one. A band dropped here would leave its place empty,
+ * so the rows that remain are closed up round the anchor line.
  */
 function rowsOf(s: Setup, pi: number, bands: readonly Band[], rng: Rng, span: boolean): Row[] {
   const p = s.panels[pi]!;
@@ -527,9 +634,9 @@ function rowsOf(s: Setup, pi: number, bands: readonly Band[], rng: Rng, span: bo
     const w = shares[k] && width > 0 ? width : longest(reach[k]!);
     const cells = w > 0 ? realise(s, band, w, startFor(s, p, w), rng, span) : null;
     if (cells !== null) rows.push({ panel: pi, band, cells });
-    else if (band.forced.length > 0) rows.push({ panel: pi, band, cells: forcedOnly(s, p, band) });
+    else if (band.forced.length > 0) rows.push({ panel: pi, band, cells: forcedOnly(s, p, band, rng, span) });
   });
-  return rows;
+  return rows.length < bands.length ? restack(s, rows) : rows;
 }
 
 const additionsIn = (rows: readonly Row[]): Cell[] => rows.flatMap((r) => r.cells.filter((c) => c.size !== null));
@@ -598,7 +705,7 @@ function trim(s: Setup, rows: Row[], caps: Caps): CapNote[] {
       return Math.abs(c.x + c.w / 2 - mid);
     };
     const far = slots.reduce((a, b) => (offSlot(b) >= offSlot(a) ? b : a));
-    row.cells = row.cells.filter((c) => c.slot !== far);
+    row.cells = row.cells.filter((c) => c.slot !== far || c.frame !== null);
     if (row.cells.length === 0) continue;
     const l = Math.min(...row.cells.map((c) => c.x));
     const shift = startFor(s, s.panels[row.panel]!, Math.max(...row.cells.map((c) => c.x + c.w)) - l) - l;
@@ -612,14 +719,16 @@ function trim(s: Setup, rows: Row[], caps: Caps): CapNote[] {
 function layout(s: Setup, i: number): Row[] | null {
   const rng = createRng(FILL_GENERATOR_SEED + i);
   const span = i % MOSAIC_SPAN_EVERY === MOSAIC_SPAN_EVERY - 1;
-  const main = stackBands(s, s.panels[0]!, s.groups[0]!, rng);
+  // The largest panel first: its rows as realised (closed up if a band was dropped) give the template's lines.
+  const mainRows = rowsOf(s, 0, stackBands(s, s.panels[0]!, s.groups[0]!, rng), rng, span);
+  const main = mainRows.map((r) => r.band);
   // Other panels share the largest panel's row lines, as plain bands: owned frames stay in their own panel.
   const template = [...main.map((b) => ({ ...b, forced: [] })), ...extend(s, main, rng)];
-  const rows: Row[] = [];
+  const rows: Row[] = [...mainRows];
   const covered = (rs: readonly Row[]): number => sum(rs.flatMap((r) => r.cells.map(area)));
   s.panels.forEach((p, pi) => {
-    if (pi === 0) rows.push(...rowsOf(s, pi, main, rng, span));
-    else if (s.groups[pi]!.length > 0) rows.push(...rowsOf(s, pi, stackBands(s, p, s.groups[pi]!, rng), rng, span));
+    if (pi === 0) return;
+    if (s.groups[pi]!.length > 0) rows.push(...rowsOf(s, pi, stackBands(s, p, s.groups[pi]!, rng), rng, span));
     else {
       // The shared row lines, unless they leave a hole (a band that cannot close here): then the panel's own.
       const shared = template.filter((b) => b.y >= p.y && b.y + b.h <= top(p));
