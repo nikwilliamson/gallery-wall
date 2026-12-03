@@ -5,6 +5,7 @@
  */
 import type { LayoutWarning } from '@salon/layout';
 import { formatDocLength } from './display';
+import { areaCombo, comboCount, comboIndex } from './shuffleCombos';
 import type { LayoutScope, RowAlign } from './toLayoutRequest';
 import type { AreaId, GroupId, LayoutMode, Sx, UnitSystem } from './types';
 
@@ -390,7 +391,8 @@ export interface ShuffleHints {
  *
  * `overAreas`: the wall scope, on a wall with layout areas, where a run arranges each area
  * from its own pool. There is no one "Layout N of M" then: the hint says Shuffle steps each
- * area (`SHUFFLE_STEPS_AREAS`) whenever the stored or shown mode is one Shuffle follows, and
+ * area (`SHUFFLE_STEPS_AREAS`), or "Layout N of M" over the combinations of the areas' layouts when every
+ * area's pool is known (`shuffleCombos`), whenever the stored or shown mode is one Shuffle follows, and
  * the largest pool among the areas that got pieces says whether Shuffle has more to show.
  */
 export function shuffleHints(
@@ -404,9 +406,13 @@ export function shuffleHints(
   const pools = (shown?.areas ?? []).flatMap((area) => (area.pieces > 0 && area.variants !== undefined ? [area.variants.count] : []));
   const variants = overAreas ? (pools.length === 0 ? undefined : { index: 0, count: Math.max(...pools) }) : shown?.variants;
   const counted = variants !== undefined && variants.count > 0;
+  // Over areas Shuffle walks the combinations of the areas' layouts: counted only when every area's pool is known.
+  const combo = overAreas && shown?.areas !== undefined ? areaCombo(shown.areas, shown.mode) : null;
   const layoutHint = overAreas
     ? lastMode === 'salon' || lastMode === 'symmetric'
-      ? SHUFFLE_STEPS_AREAS
+      ? combo === null
+        ? SHUFFLE_STEPS_AREAS
+        : `Layout ${comboIndex(combo.indices, combo.pools) + 1} of ${comboCount(combo.pools)}`
       : null
     : shown === null
       ? null

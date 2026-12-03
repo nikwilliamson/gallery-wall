@@ -194,6 +194,38 @@ test('a new wall arranged from onboarding puts the frames in both default areas,
   expect(errors).toEqual([]);
 });
 
+test('Shuffle over the example room’s two areas counts and walks their combinations, one undo step each', async ({ page }) => {
+  const errors = await collectErrors(page);
+  await page.goto('./#/');
+  const panel = onboardingPanel(page);
+  await panel.getByRole('button', { name: 'Next: choose your frames' }).click();
+  await panel.getByRole('tab', { name: /^Any size/ }).click();
+  const eight = panel.getByRole('group', { name: '8 × 10 frame', exact: true });
+  for (let i = 0; i < 12; i++) await eight.getByRole('button', { name: 'More' }).click();
+  await panel.getByRole('button', { name: 'Add to wall' }).click();
+  await expect(frames(page)).toHaveCount(12);
+  await canvasSettled(page);
+
+  const hint = inspector(page).getByTestId('layout-hint');
+  await expect(hint).toHaveText(/^Layout 1 of \d+$/);
+  const total = Number(/of (\d+)$/.exec((await hint.textContent()) ?? '')?.[1]);
+  expect(total).toBeGreaterThan(1);
+  const shuffle = inspector(page).getByRole('button', { name: 'Shuffle' });
+  const seen = [JSON.stringify(await frameRects(page))];
+  const steps = Math.min(6, total - 1);
+  for (let k = 2; k <= steps + 1; k++) {
+    await shuffle.click();
+    await expect(hint).toHaveText(`Layout ${k} of ${total}`);
+    await canvasSettled(page);
+    seen.push(JSON.stringify(await frameRects(page)));
+  }
+  expect(new Set(seen).size).toBe(seen.length);
+  // Each Shuffle is one undo step.
+  await undo(page).click();
+  await expect.poll(async () => JSON.stringify(await frameRects(page))).toBe(seen[seen.length - 2]);
+  expect(errors).toEqual([]);
+});
+
 test('an area is added from the Arrange panel, selected by its tab, moved, resized, renamed, nudged and removed, each one undo step', async ({ page }) => {
   const errors = await blankPlanner(page);
   const added = await addArea(page);
