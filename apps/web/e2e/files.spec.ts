@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { pngDimensions } from '../src/app/exportImage';
-import { canvasSettled, clearSavedWalls, fileButton, fileCommand, fileDownload, importJsonFile, closeEditWall, openFileMenu, openRecent, pieceRects, onboardingPanel, gotoBlankWall, startFromBlankWall } from './helpers';
+import { canvasSettled, clearSavedWalls, fileButton, fileCommand, fileDownload, importJsonFile, closeEditWall, openFileMenu, openRecent, pieceRects, onboardingPanel, gotoBlankWall, startFromBlankWall, showAnySizes } from './helpers';
 
 test.beforeEach(async ({ page }) => {
   await clearSavedWalls(page);
@@ -27,6 +27,7 @@ async function openPlanner(page: Page): Promise<string[]> {
 
 async function addFrames(page: Page, ...sizes: string[]): Promise<void> {
   const before = await items(page).count();
+  await showAnySizes(page);
   for (const size of sizes) await library(page).locator(`[data-piece="frame:${size}"]`).click();
   await expect(items(page)).toHaveCount(before + sizes.length);
 }

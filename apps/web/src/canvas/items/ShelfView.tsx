@@ -22,9 +22,9 @@ export function ShelfView({ item, ...view }: ItemViewProps & { item: ShelfItem }
           <rect key={bracket.x} data-part="bracket" {...rectToSvg(bracket, wallHeight)} fill={theme.shelfBracketFill} />
         ))}
       </g>
+      <rect data-part="board" {...rectToSvg(board, wallHeight)} fill={theme.shelfFill} {...hairline(view)} />
       {/* A board 3/4" thick is a few pixels at most: a clear strip under it makes it easy to pick up. */}
       <rect data-part="grip" {...rectToSvg({ x: board.x, y: board.y - GRIP_PX / pxPerUnit, w: board.w, h: GRIP_PX / pxPerUnit }, wallHeight)} fill="transparent" />
-      <rect data-part="board" {...rectToSvg(board, wallHeight)} fill={theme.shelfFill} {...hairline(view)} />
       <ItemLabel label={item.label} box={labelBox} {...view} />
     </>
   );

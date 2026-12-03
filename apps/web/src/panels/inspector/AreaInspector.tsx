@@ -2,7 +2,6 @@ import { overlaps, wallBounds } from '@salon/geometry';
 import { Shuffle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
-import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { layoutSession } from '../../app/layoutSession';
 import { itemsInArea, layoutAreas, type AreaKind } from '../../doc/areas';
 import { formatDocLength } from '../../doc/display';
@@ -14,6 +13,10 @@ import { moveArea, removeAreaAndDeselect, resizeArea, updateArea } from '../../s
 import { runAutoLayout } from '../../store/actions/layout';
 import { docStore, useDocStore } from '../../store/useDocStore';
 import { uiStore, useUiStore } from '../../store/useUiStore';
+import { Callout } from '../../ui/Callout';
+import { SECTION, SECTION_TITLE } from '../../ui/headings';
+import { Segmented, SegmentedItem } from '../../ui/Segmented';
+import { LAST_USED } from '../../ui/states';
 import { Section, TextField } from './fields';
 import { LAYOUT_MODES, LayoutRunStatus } from './LayoutRunStatus';
 import { FIELD_LABEL, FIELD_ROW, LengthField } from './LengthField';
@@ -86,26 +89,26 @@ function AreaLayout({ area }: { area: LayoutAreaDoc }) {
             {area.gap === null ? 'Empty: the gap set under Arrange automatically.' : 'This area’s own gap.'}
           </p>
           {area.gap !== null && (
-            <Button variant="outline" size="xs" className="col-start-2 justify-self-start" onClick={() => updateArea(docStore, area.id, { gap: null })}>
+            <Button variant="outline" size="sm" className="col-start-2 justify-self-start" onClick={() => updateArea(docStore, area.id, { gap: null })}>
               Use the panel’s gap
             </Button>
           )}
         </div>
       </div>
       {aboveCeiling && (
-        <p data-testid="area-ceiling" role="note" className="rounded-md bg-amber-50 px-2 py-1.5 text-xs text-amber-950">
+        <Callout data-testid="area-ceiling" role="note" className="rounded-md px-2 py-1.5 text-xs">
           This area is above the ceiling margin, so arranging skips it. Move it down or make the ceiling margin smaller.
-        </p>
+        </Callout>
       )}
       <div role="group" aria-label="Area layout" className="grid grid-cols-2 gap-1">
         {LAYOUT_MODES.map(({ mode, name, Icon, title }) => (
-          <span key={mode} title={blocked ?? title} className="contents">
+          <span key={mode} title={blocked ?? title} className="flex">
             <Button
               variant="outline"
               size="sm"
               // The mode this area was last arranged with.
               data-last={area.layoutMode === mode ? 'true' : undefined}
-              className="px-1.5 data-[last=true]:border-primary/40 data-[last=true]:bg-primary/5 data-[last=true]:text-primary"
+              className={`w-full px-1.5 ${LAST_USED}`}
               disabled={blocked !== null}
               onClick={() => run(mode)}
             >
@@ -118,7 +121,7 @@ function AreaLayout({ area }: { area: LayoutAreaDoc }) {
         <Button
           variant="outline"
           size="sm"
-          className="col-span-2 px-1.5 data-[last=true]:border-primary/40 data-[last=true]:bg-primary/5 data-[last=true]:text-primary"
+          className={`col-span-2 px-1.5 ${LAST_USED}`}
           aria-pressed={area.layoutMode === null}
           data-last={area.layoutMode === null ? 'true' : undefined}
           title={area.layoutMode === null ? 'This area is arranged in the mode chosen for the whole wall' : 'Arrange this area in the mode chosen for the whole wall, not its own'}
@@ -166,9 +169,9 @@ export function AreaInspector({ area }: { area: LayoutAreaDoc }) {
   return (
     // Keyed so a draft typed for one area never lands on the next one selected.
     <div key={area.id} data-inspector-for={area.id} data-testid="area-inspector" data-area-kind={area.kind}>
-      <section aria-labelledby="area-heading" className="flex flex-col gap-2.5 p-3">
+      <section aria-labelledby="area-heading" className={SECTION}>
         <div className="flex items-baseline justify-between gap-2">
-          <h3 id="area-heading" className="min-w-0 truncate text-sm font-medium">
+          <h3 id="area-heading" className={`min-w-0 truncate ${SECTION_TITLE}`}>
             {area.name}
           </h3>
           <span data-part="kind" className="shrink-0 text-xs text-muted-foreground">
@@ -178,11 +181,8 @@ export function AreaInspector({ area }: { area: LayoutAreaDoc }) {
         <TextField label="Name" value={area.name} onCommit={(name) => updateArea(docStore, area.id, { name })} />
         <div className="flex flex-col gap-1">
           <Label className={FIELD_LABEL}>Kind</Label>
-          <ToggleGroup
+          <Segmented
             type="single"
-            size="sm"
-            variant="outline"
-            spacing={0}
             className="w-full"
             aria-label="Kind"
             value={area.kind}
@@ -193,16 +193,11 @@ export function AreaInspector({ area }: { area: LayoutAreaDoc }) {
             }}
           >
             {KINDS.map((k) => (
-              <ToggleGroupItem
-                key={k.value}
-                value={k.value}
-                title={k.title}
-                className="min-w-0 flex-1 px-1.5 text-xs data-[state=on]:bg-primary/10 data-[state=on]:text-primary"
-              >
+              <SegmentedItem key={k.value} value={k.value} title={k.title}>
                 {k.text}
-              </ToggleGroupItem>
+              </SegmentedItem>
             ))}
-          </ToggleGroup>
+          </Segmented>
         </div>
         <PositionFields id={area.id} rect={area.rect} onMove={(to) => moveArea(docStore, area.id, { x: to.x, y: to.y })} />
         <LengthField
@@ -226,9 +221,9 @@ export function AreaInspector({ area }: { area: LayoutAreaDoc }) {
               {count(pieces, 'piece', 'pieces')} in this area
             </p>
             {overlapped.length > 0 && (
-              <p data-testid="area-overlap" role="note" className="rounded-md bg-amber-50 px-2 py-1.5 text-xs text-amber-950">
+              <Callout data-testid="area-overlap" role="note" className="rounded-md px-2 py-1.5 text-xs">
                 Overlaps {listNames(overlapped.map((other) => other.name))}: arranging the whole wall skips overlapping areas.
-              </p>
+              </Callout>
             )}
           </>
         ) : (

@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { fileURLToPath } from 'node:url';
-import { canvasSettled, clearSavedWalls, pressAndDrag, type ScreenPoint, gotoBlankWall } from './helpers';
+import { canvasSettled, clearSavedWalls, pressAndDrag, type ScreenPoint, gotoBlankWall, showAnySizes } from './helpers';
 
 /** Each test starts with no saved walls. */
 test.beforeEach(async ({ page }) => {
@@ -141,6 +141,7 @@ async function openPlanner(page: Page): Promise<string[]> {
 /** Adds a library piece and types its left and bottom edges, in inches. It ends up selected. */
 async function addPiece(page: Page, pieceId: string, xIn: number, yIn: number): Promise<void> {
   const before = await items(page).count();
+  await showAnySizes(page);
   await library(page).locator(`[data-piece="${pieceId}"]`).click();
   await expect(items(page)).toHaveCount(before + 1);
   await type(fromLeft(page), String(xIn));
@@ -163,6 +164,7 @@ async function listedOn(page: Page, shelf: string): Promise<string[]> {
 
 test('the library offers three shelves; a 36" one is a slim board with its brackets, depth and gap', async ({ page }) => {
   const errors = await openPlanner(page);
+  await showAnySizes(page);
   const entries = library(page).getByRole('list', { name: 'Shelves' }).getByRole('button');
   await expect(entries).toHaveCount(3);
   await expect(library(page).locator('[data-piece="shelf:36"] [data-part="size"]')).toHaveText('36" × 3/4"');
@@ -204,6 +206,7 @@ test('the library offers three shelves; a 36" one is a slim board with its brack
   await type(field(panel, 'Length'), '72');
   await expect(field(panel, 'End inset')).toHaveValue('12"');
   // A 48" shelf starts with three.
+  await showAnySizes(page);
   await library(page).locator('[data-piece="shelf:48"]').click();
   await expect(page.locator('svg [data-type="shelf"]')).toHaveCount(2);
   await expect(panel.getByRole('combobox', { name: 'Brackets' })).toHaveValue('3');

@@ -12,7 +12,6 @@ import {
 import type { ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
-import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { selectionUnits } from '../../doc/groups';
 import { alignPlan, alignReference, distributePlan, type AlignEdge, type AlignTarget, type DistributeBy } from '../../interaction/arrange';
@@ -21,6 +20,7 @@ import { docStore, useDocStore } from '../../store/useDocStore';
 import { uiStore, useUiStore } from '../../store/useUiStore';
 import { Section } from './fields';
 import { FIELD_LABEL, FIELD_ROW } from './LengthField';
+import { Segmented, SegmentedItem } from '../../ui/Segmented';
 
 const isMac = typeof navigator !== 'undefined' && /mac|iphone|ipad/i.test(navigator.platform);
 /** The align shortcut for a letter, as this platform writes it. */
@@ -64,7 +64,7 @@ function IconAction({
       <TooltipTrigger asChild>
         <Button
           variant="outline"
-          size="icon-sm"
+          size="icon"
           aria-label={name}
           aria-disabled={blocked !== null || undefined}
           aria-description={blocked ?? undefined}
@@ -99,11 +99,8 @@ function Choice<T extends string>({
   return (
     <div className={FIELD_ROW}>
       <Label className={FIELD_LABEL}>{label}</Label>
-      <ToggleGroup
+      <Segmented
         type="single"
-        size="sm"
-        variant="outline"
-        spacing={0}
         aria-label={label}
         value={value}
         // Radix reports '' when the pressed item is pressed again; one choice is always on.
@@ -113,11 +110,11 @@ function Choice<T extends string>({
         }}
       >
         {options.map((o) => (
-          <ToggleGroupItem key={o.value} value={o.value} className="px-2 text-xs data-[state=on]:bg-primary/10 data-[state=on]:text-primary">
+          <SegmentedItem key={o.value} value={o.value}>
             {o.text}
-          </ToggleGroupItem>
+          </SegmentedItem>
         ))}
-      </ToggleGroup>
+      </Segmented>
     </div>
   );
 }

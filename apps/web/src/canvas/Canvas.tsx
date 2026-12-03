@@ -2,7 +2,6 @@ import { fixtureRect, wallBounds } from '@salon/geometry';
 import { Minus, PersonStanding, Plus, Sofa } from 'lucide-react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { Button } from '@/components/ui/button';
-import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { selectCollisions, severityByItem } from '../doc/collisions';
 import { describeWall, formatDocSize } from '../doc/display';
@@ -25,9 +24,12 @@ import { usePanZoom } from './usePanZoom';
 import { useScaleCueDrag } from './useScaleCueDrag';
 import { fitToView, visibleSvgBox, zoomAt, type Size, type ZoomLimits } from './viewport';
 import { WallSvg } from './WallSvg';
+import { Segmented, SegmentedItem } from '../ui/Segmented';
+import { CHIP_SEGMENT_ON, CHIP_SEGMENTS } from '../ui/states';
+import { CanvasChip } from '../ui/CanvasChip';
 
 /** Clear space around the wall at fit-to-view, in screen pixels. */
-const FIT_PADDING_PX = 56;
+const FIT_PADDING_PX = 32;
 /** Zoom range, as multiples of the fit-to-view zoom (25% to 3200%). */
 const MIN_ZOOM_OF_FIT = 0.25;
 const MAX_ZOOM_OF_FIT = 32;
@@ -46,12 +48,11 @@ const CUE_BUTTONS: Record<ScaleCueKind, { label: string; tip: string; Icon: type
 function ScaleCueToggle() {
   const kind = useUiStore((s) => s.scaleCue.kind);
   return (
-    <ToggleGroup
+    <Segmented
       type="single"
-      size="sm"
-      spacing={0}
+      variant="default"
       aria-label="Scale cue"
-      className="rounded-lg border bg-background p-0.5 shadow-xs"
+      className={CHIP_SEGMENTS}
       value={kind ?? ''}
       onValueChange={(value) => {
         const ui = uiStore.getState();
@@ -64,15 +65,15 @@ function ScaleCueToggle() {
           <Tooltip key={k}>
             <TooltipTrigger asChild>
               {/* The tooltip writes its own data-state on this button, so the pressed look is keyed on aria-checked. */}
-              <ToggleGroupItem value={k} aria-label={label} className="size-7 min-w-0 px-0 aria-checked:bg-primary/10 aria-checked:text-primary">
+              <SegmentedItem value={k} aria-label={label} className={`size-7 min-w-0 px-0 ${CHIP_SEGMENT_ON}`}>
                 <Icon />
-              </ToggleGroupItem>
+              </SegmentedItem>
             </TooltipTrigger>
             <TooltipContent>{kind === k ? 'Hide the scale cue' : tip}</TooltipContent>
           </Tooltip>
         );
       })}
-    </ToggleGroup>
+    </Segmented>
   );
 }
 
@@ -203,7 +204,7 @@ export function Canvas() {
   const showHint = ready && pieces === 0 && !fixturesEditable && notice === null;
 
   return (
-    <div className="relative h-full min-h-0 overflow-hidden bg-neutral-200">
+    <div className="relative h-full min-h-0 overflow-hidden bg-canvas">
       <div
         ref={surface}
         role="group"
@@ -263,40 +264,40 @@ export function Canvas() {
       </p>
 
       {showHint && (
-        <p
+        <CanvasChip
           data-testid="empty-hint"
-          className="pointer-events-none absolute top-3 left-1/2 max-w-[min(32rem,calc(100%-1.5rem))] -translate-x-1/2 rounded-md border bg-background/95 px-3 py-1.5 text-center text-xs shadow-xs"
+          className="pointer-events-none absolute top-3 left-1/2 max-w-[min(32rem,calc(100%-1.5rem))] -translate-x-1/2 px-3 py-1.5 text-center"
         >
           Click a size to add a frame, or drag it onto the wall.
-        </p>
+        </CanvasChip>
       )}
 
       {/* Why the last command was refused. It goes when the selection next changes. */}
       {notice !== null && (
-        <p
+        <CanvasChip
           role="status"
           data-testid="canvas-notice"
-          className="pointer-events-none absolute top-3 left-1/2 max-w-[min(32rem,calc(100%-1.5rem))] -translate-x-1/2 rounded-md border bg-background/95 px-3 py-1.5 text-center text-xs shadow-xs"
+          className="pointer-events-none absolute top-3 left-1/2 max-w-[min(32rem,calc(100%-1.5rem))] -translate-x-1/2 px-3 py-1.5 text-center text-foreground"
         >
           {notice}
-        </p>
+        </CanvasChip>
       )}
 
       <div className="pointer-events-none absolute bottom-3 left-3 flex items-center gap-1.5 text-xs">
-        <p data-testid="wall-size" className="rounded-md bg-background/90 px-2 py-1 text-muted-foreground tabular-nums">
+        <CanvasChip data-testid="wall-size" className="tabular-nums">
           {formatDocSize(wallW, wallH, doc.displayUnit)}
-        </p>
+        </CanvasChip>
         {/* A quiet reminder of the state: wall features can be changed now. */}
         {fixturesEditable && (
-          <p data-testid="wall-edit-tag" className="rounded-md bg-primary/10 px-2 py-1 font-medium text-primary">
+          <CanvasChip tone="accent" data-testid="wall-edit-tag">
             Editing wall
-          </p>
+          </CanvasChip>
         )}
         {/* A quiet reminder that clicks now pick this group's pieces one at a time. */}
         {enteredName !== null && (
-          <p data-testid="entered-group-tag" className="rounded-md bg-background/90 px-2 py-1 text-muted-foreground">
+          <CanvasChip data-testid="entered-group-tag">
             In <span className="text-foreground">{enteredName}</span> · Esc to leave
-          </p>
+          </CanvasChip>
         )}
       </div>
 
@@ -343,7 +344,7 @@ export function Canvas() {
           </TooltipTrigger>
           <TooltipContent>Zoom in</TooltipContent>
         </Tooltip>
-        <Button variant="ghost" size="sm" aria-label="Fit wall to view" onClick={fitNow}>
+        <Button variant="ghost" size="sm" aria-label="Fit wall to view" className="h-7" onClick={fitNow}>
           Fit
         </Button>
       </div>

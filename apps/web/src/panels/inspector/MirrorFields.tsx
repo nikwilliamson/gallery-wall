@@ -1,5 +1,4 @@
 import { sx } from '@salon/geometry';
-import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { FRAME_COLORS } from '../../doc/framing';
 import { resizedAboutCenter } from '../../doc/items';
 import type { MirrorItem, Sx } from '../../doc/types';
@@ -8,6 +7,7 @@ import { Section } from './fields';
 import { FieldRow, PlacementFields, type ItemFieldsProps } from './itemFields';
 import { LengthField } from './LengthField';
 import { PaletteField } from './PaletteField';
+import { Segmented, SegmentedItem } from '../../ui/Segmented';
 
 const SHAPES = [
   { value: 'rect', text: 'Rect', name: 'Rectangle' },
@@ -50,11 +50,8 @@ export function MirrorStyle({ item, unit, change }: ItemFieldsProps<MirrorItem>)
     <Section title="Mirror">
       <FieldRow label="Shape">
         {(labelId) => (
-          <ToggleGroup
+          <Segmented
             type="single"
-            size="sm"
-            variant="outline"
-            spacing={0}
             aria-labelledby={labelId}
             value={item.shape}
             // Radix reports '' when the pressed item is pressed again; one shape is always on.
@@ -64,18 +61,17 @@ export function MirrorStyle({ item, unit, change }: ItemFieldsProps<MirrorItem>)
             }}
           >
             {SHAPES.map((s) => (
-              <ToggleGroupItem
+              <SegmentedItem
                 key={s.value}
                 value={s.value}
                 // Going round means resizing to a square, which a locked mirror can't do.
                 disabled={s.value === 'round' && item.locked && rect.w !== rect.h}
                 aria-label={s.name}
-                className="px-2 data-[state=on]:bg-primary/10 data-[state=on]:text-primary"
               >
                 {s.text}
-              </ToggleGroupItem>
+              </SegmentedItem>
             ))}
-          </ToggleGroup>
+          </Segmented>
         )}
       </FieldRow>
       <LengthField

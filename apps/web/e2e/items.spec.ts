@@ -2,7 +2,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import { fileURLToPath } from 'node:url';
 import { FRAME_SIZES } from '../src/doc/framing';
 import { CANVAS_PIECES, MIRROR_PIECES } from '../src/doc/library';
-import { addWallFeature, canvasSettled, openEditWall, closeEditWall, gotoBlankWall, editWallPanel, onboardingPanel } from './helpers';
+import { addWallFeature, canvasSettled, openEditWall, closeEditWall, gotoBlankWall, editWallPanel, onboardingPanel, showAnySizes } from './helpers';
 
 /** Each test starts with no saved walls. The debug route never opens IndexedDB, so nothing blocks the delete. */
 test.beforeEach(async ({ page }) => {
@@ -95,6 +95,7 @@ async function openPlanner(page: Page): Promise<string[]> {
   await page.getByRole('button', { name: 'Skip setup' }).click();
   await expect(inspector(page)).toBeVisible();
   await canvasSettled(page);
+  await showAnySizes(page);
   return errors;
 }
 
@@ -292,6 +293,12 @@ test('a round mirror renders a circle, an oval an ellipse, and a canvas takes a 
   await piece(page, 'mirror:round').click();
   const mirror = page.locator('svg [data-kind="item"][data-type="mirror"]');
   await expect(mirror).toHaveAttribute('data-shape', 'round');
+  // It casts the piece shadow, as every gallery piece does: round, like the mirror.
+  const id = await mirror.getAttribute('data-id');
+  const shadow = page.locator(`svg [data-layer="items"] > [data-part="shadows"] > [data-shadow-for="${id}"]`);
+  await expect(shadow.locator('ellipse')).not.toHaveCount(0);
+  await expect(shadow.locator('text')).toHaveCount(0);
+  await expect(page.locator('svg filter')).toHaveCount(0);
   await expect(mirror.locator('circle[data-part="frame"]')).toHaveAttribute('r', String(12 * SX_PER_INCH));
   await expect(mirror.locator('circle[data-part="glass"]')).toHaveAttribute('r', String(11 * SX_PER_INCH));
   await expect(mirror.locator('rect')).toHaveCount(0);

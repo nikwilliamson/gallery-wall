@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { clearSavedWalls, openPlanner, pieceRects, type ScreenPoint } from './helpers';
+import { clearSavedWalls, openPlanner, pieceRects, type ScreenPoint, showAnySizes } from './helpers';
 
 /**
  * G2: Space + drag pans wherever keyboard focus is. Space is followed at the window, so a
@@ -36,6 +36,7 @@ async function openWithFrame(page: Page): Promise<string[]> {
   page.on('pageerror', (err) => errors.push(err.message));
   await page.setViewportSize({ width: 1280, height: 800 });
   await openPlanner(page);
+  await showAnySizes(page);
   await library(page).locator('[data-piece="frame:16x20"]').click();
   await expect(items(page)).toHaveCount(1);
   return errors;

@@ -1,6 +1,4 @@
 import { RectangleHorizontal, RectangleVertical } from 'lucide-react';
-import type { ReactNode } from 'react';
-import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { formatDocLength, formatDocSize } from '../../doc/display';
 import type { Orientation } from '../../doc/framing';
 import {
@@ -18,6 +16,14 @@ import type { UnitSystem } from '../../doc/types';
 import { useDocStore } from '../../store/useDocStore';
 import { uiStore, useUiStore } from '../../store/useUiStore';
 import { useLibraryDrag, type LibraryDragHandlers } from './useLibraryDrag';
+import { ENTRY } from './entryStyle';
+import { Segmented, SegmentedItem } from '../../ui/Segmented';
+import { SubHeading } from '../../ui/headings';
+import { PieceThumb, type ThumbLook } from '../../ui/PieceThumb';
+import { LIBRARY_SCALE, thumbSize } from '../../ui/thumb';
+import { artTint } from '../../canvas/items/artTint';
+import { canvasTheme } from '../../canvas/theme';
+import { DEFAULT_MAT_COLOR, resolveColor } from '../../doc/framing';
 
 const KIND_NOUN = { frame: 'frame', canvas: 'canvas', mirror: 'mirror', tv: 'TV', object: 'object', shelf: 'shelf' } as const;
 
@@ -25,14 +31,6 @@ const KIND_NOUN = { frame: 'frame', canvas: 'canvas', mirror: 'mirror', tv: 'TV'
 function sizeText(piece: LibraryPiece, orientation: Orientation, unit: UnitSystem): string {
   const { w, h } = pieceSize(piece, orientation);
   return piece.shape === 'round' || piece.objectShape === 'circle' ? `${formatDocLength(w, unit)} dia.` : formatDocSize(w, h, unit);
-}
-
-const ENTRY =
-  // `touch-pan-y`: a vertical swipe still scrolls the library; a sideways one (towards the wall) drags.
-  'touch-pan-y select-none outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset';
-
-function SubHeading({ children }: { children: ReactNode }) {
-  return <h4 className="px-3 pt-1.5 pb-1 text-xs text-muted-foreground">{children}</h4>;
 }
 
 interface PieceListProps {
@@ -44,22 +42,37 @@ interface PieceListProps {
   handlersFor: (piece: LibraryPiece) => LibraryDragHandlers;
 }
 
-/** Sizes as a grid of chips: fifteen frame sizes take five short rows instead of fifteen long ones. */
+/** A size's picture, to scale: a frame as a new one hangs (black, with a white mat), a canvas as its face. */
+function TileThumb({ piece, orientation }: { piece: LibraryPiece; orientation: Orientation }) {
+  const { w, h } = pieceSize(piece, orientation);
+  const size = thumbSize(w, h, LIBRARY_SCALE);
+  const look: ThumbLook =
+    piece.kind === 'canvas'
+      ? { kind: 'canvas', face: canvasTheme.canvasFill }
+      : { kind: 'frame', frame: resolveColor('black'), mat: resolveColor(DEFAULT_MAT_COLOR), art: artTint(piece.id, canvasTheme.artTints) };
+  return <PieceThumb w={size.w} h={size.h} look={look} />;
+}
+
+/** Sizes as a grid of tiles: fifteen frame sizes take five short rows instead of fifteen long ones. */
 function SizeChips({ label, pieces, orientation, unit, dragging, handlersFor }: PieceListProps) {
   return (
-    <ul aria-label={label} className="grid grid-cols-3 gap-1 px-3 pb-1">
+    <ul aria-label={label} className="grid grid-cols-4 gap-1.5 px-3 pb-1">
       {pieces.map((piece) => (
         <li key={piece.id}>
           <button
             type="button"
             data-piece={piece.id}
             title={`${piece.label} ${KIND_NOUN[piece.kind]}, ${sizeText(piece, orientation, unit)}`}
-            className={`h-6 w-full rounded-md border bg-background px-1 text-xs tabular-nums ${ENTRY} ${
-              dragging === piece.id ? 'cursor-grabbing bg-muted' : 'cursor-grab'
+            className={`flex h-[84px] w-full flex-col items-center gap-1 rounded-md px-1 pt-1 pb-1.5 text-[11px] text-muted-foreground tabular-nums hover:text-foreground active:bg-muted ${ENTRY} ${
+              dragging === piece.id ? 'cursor-grabbing bg-muted' : 'cursor-grab bg-muted/50'
             }`}
             {...handlersFor(piece)}
           >
-            {pieceName(piece, orientation)}
+            {/* The picture is centred in the room above the label, to scale with the others. */}
+            <span className="flex min-h-0 w-full flex-1 items-center justify-center">
+              <TileThumb piece={piece} orientation={orientation} />
+            </span>
+            <span>{pieceName(piece, orientation)}</span>
           </button>
         </li>
       ))}
@@ -97,11 +110,8 @@ function NamedPieces({ label, pieces, orientation, unit, dragging, handlersFor }
 export function OrientationToggle() {
   const orientation = useUiStore((s) => s.libraryOrientation);
   return (
-    <ToggleGroup
+    <Segmented
       type="single"
-      size="sm"
-      variant="outline"
-      spacing={0}
       aria-label="Orientation of new pieces"
       value={orientation}
       // Radix reports '' when the pressed item is pressed again; one orientation is always on.
@@ -109,23 +119,21 @@ export function OrientationToggle() {
         if (value === 'portrait' || value === 'landscape') uiStore.getState().setLibraryOrientation(value);
       }}
     >
-      <ToggleGroupItem
+      <SegmentedItem
         value="portrait"
         aria-label="Portrait"
         title="Portrait"
-        className="h-6 data-[state=on]:bg-primary/10 data-[state=on]:text-primary"
       >
         <RectangleVertical />
-      </ToggleGroupItem>
-      <ToggleGroupItem
+      </SegmentedItem>
+      <SegmentedItem
         value="landscape"
         aria-label="Landscape"
         title="Landscape"
-        className="h-6 data-[state=on]:bg-primary/10 data-[state=on]:text-primary"
       >
         <RectangleHorizontal />
-      </ToggleGroupItem>
-    </ToggleGroup>
+      </SegmentedItem>
+    </Segmented>
   );
 }
 
@@ -133,7 +141,8 @@ export function OrientationToggle() {
  * The gallery pieces in the library: every standard frame size, a few canvases, three
  * mirrors, the TV presets (always landscape, whichever way the toggle is), the object
  * shapes and three shelves (which come as listed too). Click one to add it at the centerline, or drag it onto the wall. The group's
- * heading and its orientation toggle are drawn by the panel (`OrientationToggle`).
+ * heading and its orientation toggle are drawn by the panel (`OrientationToggle`). The
+ * retailers' frames are the library's other tab (`RealFrames`).
  */
 export function GalleryPieces() {
   const unit = useDocStore((s) => s.doc.displayUnit);
@@ -145,7 +154,7 @@ export function GalleryPieces() {
     <div data-part="gallery-pieces" className="pb-1">
       <p className="px-3 text-xs text-muted-foreground">Click to add, or drag onto the wall.</p>
 
-      <SubHeading>Frames</SubHeading>
+      <SubHeading>Frames, any size</SubHeading>
       <SizeChips label="Frame sizes" pieces={FRAME_PIECES} {...shared} />
 
       <SubHeading>Canvases</SubHeading>

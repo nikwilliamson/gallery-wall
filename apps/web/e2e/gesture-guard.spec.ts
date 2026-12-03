@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { canvasSettled, clearSavedWalls, gotoBlankWall, pieceRects, pressAndDrag, seedWall, type ScreenPoint, type SeedFrame } from './helpers';
+import { canvasSettled, clearSavedWalls, gotoBlankWall, pieceRects, pressAndDrag, seedWall, type ScreenPoint, type SeedFrame, showAnySizes } from './helpers';
 
 /**
  * G1: a pointer gesture works from the wall as it was when the pointer went down. Nothing
@@ -47,6 +47,7 @@ async function openWall(page: Page, frames: readonly SeedFrame[]): Promise<strin
   await gotoBlankWall(page);
   await page.getByRole('button', { name: 'Skip setup' }).click();
   await expect(inspector(page)).toBeVisible();
+  await showAnySizes(page);
   await library(page).locator('[data-piece="frame:8x10"]').click();
   await expect(items(page)).toHaveCount(1);
   await expect(page.getByTestId('save-status')).toHaveText('Saved');

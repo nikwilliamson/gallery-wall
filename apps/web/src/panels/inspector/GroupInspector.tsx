@@ -12,11 +12,13 @@ import { runAutoLayout } from '../../store/actions/layout';
 import { setItemsLocked } from '../../store/actions/selection';
 import { docStore, useDocStore } from '../../store/useDocStore';
 import { uiStore, useUiStore } from '../../store/useUiStore';
+import { LAST_USED } from '../../ui/states';
 import { ArrangeSection } from './ArrangeSection';
 import { BulkFields } from './BulkFields';
 import { CheckField, Section, TextField } from './fields';
 import { LAYOUT_MODES, LayoutRunStatus } from './LayoutRunStatus';
 import { PositionFields } from './PositionFields';
+import { SECTION, SECTION_TITLE } from '../../ui/headings';
 
 const count = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
 
@@ -50,13 +52,13 @@ function GroupLayout({ group, pinned }: { group: Group; pinned: string | null })
       <p className="text-xs text-muted-foreground">Arranges this group’s {count(members.length, 'member', 'members')} where the group is now. The rest of the wall stays put.</p>
       <div role="group" aria-label="Group layout" className="grid grid-cols-2 gap-1">
         {LAYOUT_MODES.map(({ mode, name, Icon, title }) => (
-          <span key={mode} title={blocked ?? title} className="contents">
+          <span key={mode} title={blocked ?? title} className="flex">
             <Button
               variant="outline"
               size="sm"
               // The mode this group was last arranged with.
               data-last={group.layoutMode === mode ? 'true' : undefined}
-              className="px-1.5 data-[last=true]:border-primary/40 data-[last=true]:bg-primary/5 data-[last=true]:text-primary"
+              className={`w-full px-1.5 ${LAST_USED}`}
               disabled={blocked !== null}
               onClick={() => run(mode)}
             >
@@ -113,9 +115,9 @@ export function GroupInspector({ group }: { group: Group }) {
   return (
     // Keyed so a draft typed for one group never lands on the next one selected.
     <div key={group.id} data-inspector-for={group.id} data-testid="group-inspector">
-      <section aria-labelledby="group-heading" className="flex flex-col gap-2.5 p-3">
+      <section aria-labelledby="group-heading" className={SECTION}>
         <div className="flex items-baseline justify-between gap-2">
-          <h3 id="group-heading" className="min-w-0 truncate text-sm font-medium">
+          <h3 id="group-heading" className={`min-w-0 truncate ${SECTION_TITLE}`}>
             {group.name}
           </h3>
           <span className="shrink-0 text-xs text-muted-foreground">Group</span>

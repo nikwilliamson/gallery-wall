@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { fileURLToPath } from 'node:url';
-import { canvasSettled, clearSavedWalls, openEditWall, gotoBlankWall } from './helpers';
+import { canvasSettled, clearSavedWalls, openEditWall, gotoBlankWall, showAnySizes } from './helpers';
 
 /** Each test starts with no saved walls. */
 test.beforeEach(async ({ page }) => {
@@ -57,6 +57,7 @@ async function openPlanner(page: Page): Promise<string[]> {
 /** Adds a 16" × 20" frame with its left and bottom edges at the given inches. It ends up selected. */
 async function addFrame(page: Page, xIn: number, yIn: number): Promise<void> {
   const before = await items(page).count();
+  await showAnySizes(page);
   await library(page).locator('[data-piece="frame:16x20"]').click();
   await expect(items(page)).toHaveCount(before + 1);
   const panel = inspector(page);

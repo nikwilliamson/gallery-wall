@@ -2,10 +2,13 @@ import { memo, useId } from 'react';
 import type { LayoutAreaDoc } from '../../doc/types';
 import type { CanvasTheme } from '../theme';
 import { rectToSvg } from '../viewport';
+import { CHAR_WIDTH } from '../items/itemGeometry';
 import { areaTabTop } from './areaTab';
 
-/** A rough width for a line of the tab's text, in screen pixels: there is no measuring SVG text before it is drawn. */
-const textWidthPx = (text: string, fontPx: number): number => text.length * fontPx * 0.56;
+const NO_IDS: ReadonlySet<string> = new Set();
+
+/** A rough width for a line of the tab's text, in screen pixels: there is no measuring SVG text before it is drawn, so it is the item labels' estimate of a character's width. */
+const textWidthPx = (text: string, fontPx: number): number => text.length * fontPx * CHAR_WIDTH;
 
 /** What the tab says: the area's name, after a warning sign when it overlaps another layout area. */
 export function areaTabText(area: Pick<LayoutAreaDoc, 'name'>, overlaps: boolean): string {
@@ -23,6 +26,7 @@ interface Shared {
 function AreaShape({
   area,
   overlaps,
+  selected,
   hatchId,
   wallHeight,
   theme,
@@ -32,6 +36,8 @@ function AreaShape({
   area: LayoutAreaDoc;
   /** A layout area that overlaps another: drawn in amber, with a warning sign on its tab. */
   overlaps: boolean;
+  /** Selected: its tab takes the selection blue (the selection outline and handles are drawn over it, as for a piece). */
+  selected: boolean;
   /** The keep-clear hatch pattern, for a keep-clear area. */
   hatchId: string;
 }) {
@@ -39,13 +45,18 @@ function AreaShape({
   const px = 1 / pxPerUnit;
   const clear = area.kind === 'clear';
   const stroke = overlaps ? theme.collisionAmber : clear ? theme.clearAreaStroke : theme.areaStroke;
+  const tabStroke = selected ? theme.selectionStroke : stroke;
+  const tabText = overlaps ? theme.collisionAmber : selected ? theme.sizeTagText : clear ? theme.clearAreaTabText : theme.areaTabText;
   const text = areaTabText(area, overlaps);
   const font = theme.areaTabFontPx * px;
   const pad = theme.areaTabPadPx * px;
   const tabW = textWidthPx(text, theme.areaTabFontPx) * px + 2 * pad;
-  const tabH = (theme.areaTabFontPx + 7) * px;
-  // Above the outline, where the frames inside cannot cover it; just inside it when that would leave the wall.
-  const tab = areaTabTop(box.y, tabH);
+  const tabH = (theme.areaTabFontPx + 6) * px;
+  // Above the outline, where the frames inside cannot cover it, with a gap that keeps it
+  // clear of the selection outline; just inside it when that would leave the wall.
+  const gap = theme.areaTabGapPx * px;
+  const above = areaTabTop(box.y, tabH + gap);
+  const tab = { y: above.outside ? above.y : box.y + gap, outside: above.outside };
   const kindName = clear ? 'Keep-clear area' : 'Layout area';
   return (
     <g
@@ -88,10 +99,11 @@ function AreaShape({
           y={tab.y}
           width={tabW}
           height={tabH}
+          rx={theme.areaTabRadiusPx * px}
           fill={theme.areaTabFill}
           fillOpacity={theme.areaTabFillOpacity}
-          stroke={stroke}
-          strokeWidth={theme.areaStrokePx * px}
+          stroke={tabStroke}
+          strokeWidth={theme.areaTabStrokePx * px}
         />
         <text
           x={box.x + pad}
@@ -100,7 +112,7 @@ function AreaShape({
           fontSize={font}
           fontFamily={theme.labelFontFamily}
           fontWeight={500}
-          fill={overlaps ? theme.collisionAmber : clear ? theme.clearAreaTabText : theme.areaTabText}
+          fill={tabText}
         >
           {text}
         </text>
@@ -116,7 +128,7 @@ function AreaShape({
  * `data-id` and `data-area-kind` for hit-testing; only its outline and its name tab take
  * the pointer, so everything inside it is pressed and marquee-selected as before. The tab
  * sits just above the outline, left-aligned with it (`areaTabTop`), so frames inside the
- * area do not cover it; next to the ceiling it goes just inside.
+ * area do not cover it, with a small gap; next to the ceiling it goes just inside.
  *
  * `part` names the group instead of `data-layer` when these are drawn inside another
  * layer: the moving layer, while an area is dragged.
@@ -124,6 +136,7 @@ function AreaShape({
 export const AreasLayer = memo(function AreasLayer({
   areas,
   overlapping,
+  selected = NO_IDS,
   part,
   ...shared
 }: Shared & {
@@ -131,6 +144,8 @@ export const AreasLayer = memo(function AreasLayer({
   areas: readonly LayoutAreaDoc[];
   /** Ids of the layout areas that overlap another (`overlappingAreas`). */
   overlapping: ReadonlySet<string>;
+  /** Ids of the selected areas. */
+  selected?: ReadonlySet<string>;
   part?: string;
 }) {
   // An id safe to use in `url(#…)`.
@@ -155,7 +170,7 @@ export const AreasLayer = memo(function AreasLayer({
         </defs>
       )}
       {areas.map((area) => (
-        <AreaShape key={area.id} area={area} overlaps={overlapping.has(area.id)} hatchId={hatchId} {...shared} />
+        <AreaShape key={area.id} area={area} overlaps={overlapping.has(area.id)} selected={selected.has(area.id)} hatchId={hatchId} {...shared} />
       ))}
     </g>
   );

@@ -3,7 +3,8 @@ import { describe, expect, it } from 'vitest';
 import type { Box } from '../src/salon/box';
 import { choosePlan, type Plan } from '../src/salon/plan';
 import { relation, SCORE_TERMS, scoreLayout, together } from '../src/salon/score';
-import { BESIDE_WEIGHTS, HEIGHT_REACH, RELATION_REACH, SCORE_WEIGHTS, STRAGGLER_SIDES } from '../src/salon/tuning';
+import { lines } from '../src/salon/shape';
+import { BESIDE_HEIGHT_REACH, BESIDE_WEIGHTS, CENTERPIECE_WEIGHTS, CENTRE_REACH, RELATION_REACH, SCORE_WEIGHTS, STRAGGLER_SIDES } from '../src/salon/tuning';
 import { envOf, IN, item, obstacle, piece, SQUARE, voidArea } from './salon.helpers';
 
 const box = (x: number, y: number, w: number, h: number): Box => ({ x, y, w, h });
@@ -15,7 +16,7 @@ const grid = [box(584, 584, 200, 200), box(816, 584, 200, 200), box(584, 816, 20
 
 describe('scoreLayout', () => {
   it('has a weight for every term', () => {
-    expect(SCORE_TERMS).toHaveLength(16);
+    expect(SCORE_TERMS).toHaveLength(17);
     for (const term of SCORE_TERMS) expect(SCORE_WEIGHTS[term]).toBeGreaterThan(0);
   });
 
@@ -28,7 +29,7 @@ describe('scoreLayout', () => {
 
   it('scores a tight, centered grid of equal frames at the top of most terms', () => {
     const s = scoreLayout(grid, env, plan);
-    expect(s).toMatchObject({ attached: 1, straggler: 1, height: 1, center: 1, aspect: 1, balance: 1, alignment: 1, gaps: 1 });
+    expect(s).toMatchObject({ attached: 1, straggler: 1, height: 1, center: 1, aspect: 1, balance: 1, lines: 1, gaps: 1 });
     // Every side of the outline is frame edge except the gap in its middle.
     expect(s.edge).toBeCloseTo(400 / 432, 10);
     // Fill counts half a gap around each frame, so a gapped grid is exactly full.
@@ -54,7 +55,7 @@ describe('scoreLayout', () => {
   it('marks down wide gaps and misaligned edges', () => {
     const loose = scoreLayout([grid[0]!, box(826, 590, 200, 200), grid[2]!, grid[3]!], env, plan);
     expect(loose.gaps).toBeLessThan(1);
-    expect(loose.alignment).toBeLessThan(1);
+    expect(loose.lines).toBeLessThan(1);
     expect(loose.attached).toBeLessThan(1);
     // A neighbour more than three gaps away is not counted as a neighbour at all.
     const apart = scoreLayout([box(0, 0, 100, 100), box(300, 0, 100, 100)], env, plan);
@@ -62,13 +63,60 @@ describe('scoreLayout', () => {
     expect(apart.straggler).toBe(0);
   });
 
+  it('lines: shape.ts `lines` of the frames; a mixed row resting on a focal piece\'s keep-out is no accident', () => {
+    // Three heights on one bottom line, and a tall frame beside them making the cluster 736 wide.
+    const run = [box(500, 992, 160, 160), box(692, 992, 160, 224), box(884, 992, 160, 320), box(1076, 896, 160, 480)];
+    expect(scoreLayout(run, env, plan).lines).toBe(lines(run, env.gap, env.q));
+    expect(scoreLayout(run, env, plan).lines).toBe(0);
+    // A TV (a short centerpiece, the focal piece) whose keep-out top is at 960 + 32: the same row rests on it.
+    const tv = obstacle('tv', rect(40 * IN, 40 * IN, 20 * IN, 20 * IN), 32);
+    const tvEnv = envOf([tv], SQUARE, { anchorY: 50 * IN });
+    const tvPlan = choosePlan(tvEnv, [item('a', 160, 160)]);
+    expect(tvPlan.center?.id).toBe('tv');
+    expect(scoreLayout(run, tvEnv, tvPlan).lines).toBe(lines(run, env.gap, env.q, 992));
+    expect(scoreLayout(run, tvEnv, tvPlan).lines).toBeCloseTo((3 * (544 / 736) ** 2) / 4, 12);
+  });
+
   it('marks down a cluster off the anchor height or off the axis', () => {
     const shift = (dx: number, dy: number): Box[] => grid.map((b) => box(b.x + dx, b.y + dy, b.w, b.h));
-    expect(scoreLayout(shift(0, 200), env, plan).height).toBeCloseTo(1 - 200 / (1600 * HEIGHT_REACH), 10);
+    expect(scoreLayout(shift(0, 24), env, plan).height).toBeCloseTo(1 - 24 / CENTRE_REACH, 10);
     expect(scoreLayout(shift(0, -400), env, plan).height).toBe(0);
     expect(scoreLayout(shift(200, 0), env, plan).center).toBeCloseTo(0.5, 10);
     expect(scoreLayout(shift(200, 0), env, plan).balance).toBe(0);
     expect(scoreLayout(shift(200, 0), env, plan).height).toBe(1);
+  });
+
+  it('height is the visual centre against the centerline, 6" reach', () => {
+    const at58 = envOf([], SQUARE, { anchorY: 928 });
+    const on58: Plan = { ...plan, anchorY: 928 };
+    // A large frame centred on the line and a small one well below it: the box's centre is 6 1/2" low, the visual centre is not.
+    const heavy = scoreLayout([box(560, 688, 480, 480), box(784, 480, 32, 32)], at58, on58);
+    expect(heavy.height).toBeGreaterThan(0.97);
+    // Two frames side by side centred at 61": 3" off, half of the 6" reach.
+    const s = scoreLayout([box(624, 896, 160, 160), box(816, 896, 160, 160)], at58, on58);
+    expect(s.height).toBeCloseTo(0.5, 9);
+  });
+
+  it('low: 1 less twice the share of frames centred under the low line', () => {
+    // Anchor 58": the low line is at 40" (640).
+    const at58 = envOf([], SQUARE, { anchorY: 928 });
+    const on58: Plan = { ...plan, anchorY: 928 };
+    const fourFramesOneLow = [box(600, 900, 160, 160), box(792, 900, 160, 160), box(600, 708, 160, 160), box(792, 400, 160, 160)];
+    expect(scoreLayout(fourFramesOneLow, at58, on58).low).toBe(0.5);
+    // A frame centred exactly on the line is not low; half the frames low scores nothing, and more cannot go below 0.
+    const onLine = fourFramesOneLow.map((b, i) => (i === 3 ? box(b.x, 560, b.w, b.h) : b));
+    expect(scoreLayout(onLine, at58, on58).low).toBe(1);
+    const twoLow = [box(600, 900, 160, 160), box(792, 900, 160, 160), box(600, 400, 160, 160), box(792, 400, 160, 160)];
+    expect(scoreLayout(twoLow, at58, on58).low).toBe(0);
+    expect(scoreLayout(twoLow.map((b) => box(b.x, 300, b.w, b.h)), at58, on58).low).toBe(0);
+  });
+
+  it('low has the same weight in every plan kind: region, around a centerpiece, and beside a piece', () => {
+    // Task 7 restored the full weight beside a piece (it was half, a stopgap from Task 4): the levels a block is tried
+    // at include one with the frames' centre on the line, so a block standing low on a TV's bottom line now pays for it.
+    expect(SCORE_WEIGHTS.low).toBeGreaterThan(0);
+    expect(CENTERPIECE_WEIGHTS.low).toBe(SCORE_WEIGHTS.low);
+    expect(BESIDE_WEIGHTS.low).toBe(SCORE_WEIGHTS.low);
   });
 
   it('wants the largest frame in the middle', () => {
@@ -212,6 +260,31 @@ describe('scoreLayout beside a staying piece (docs/spikes/salon-locked.md)', () 
     expect(r.total).toBe(base);
   });
 
+  it('height: the frames\' visual centre against the centerline, nothing at BESIDE_HEIGHT_REACH of the zone\'s height', () => {
+    // The block's frames are centred on 800, the anchor: full marks. Raised 100 the piece and block's box would be
+    // centred 50 off; what counts is the frames' own centre, 100 off, against a sixth of the 1600 zone.
+    expect(scoreLayout(block, besideEnv, besidePlan).height).toBe(1);
+    const up = (d: number) => block.map((b) => box(b.x, b.y + d, b.w, b.h));
+    expect(scoreLayout(up(100), besideEnv, besidePlan).height).toBeCloseTo(1 - 100 / (1600 * BESIDE_HEIGHT_REACH), 10);
+    expect(scoreLayout(up(-100), besideEnv, besidePlan).height).toBeCloseTo(1 - 100 / (1600 * BESIDE_HEIGHT_REACH), 10);
+    expect(scoreLayout(up(300), besideEnv, besidePlan).height).toBe(0);
+  });
+
+  it('height: a frame under the piece is left out of the centre and scored as off by the full reach', () => {
+    // The block raised 60 is 60 off the line. A fifth frame of the same size under the piece (within its width, below its
+    // top) would pull the five's centre down to 800 + 60 - (800 + 60 - 467) / 5 = 781.4, nearer the line; instead it is
+    // left out and its fifth of the area scores nothing.
+    const raised = block.map((b) => box(b.x, b.y + 60, b.w, b.h));
+    const withUnder = [...raised, box(200, 400, 134, 134)];
+    const alone = scoreLayout(raised, besideEnv, besidePlan).height;
+    expect(alone).toBeCloseTo(1 - 60 / (1600 * BESIDE_HEIGHT_REACH), 10);
+    expect(scoreLayout(withUnder, besideEnv, besidePlan).height).toBeCloseTo((4 / 5) * alone, 10);
+    // A frame beside the piece, below its top but outside its width, still counts.
+    expect(scoreLayout([...block, box(k, 400, 134, 134)], besideEnv, besidePlan).height).toBeLessThan(1);
+    // All frames under the piece: nothing.
+    expect(scoreLayout([box(150, 300, 134, 134), box(320, 300, 134, 134)], besideEnv, besidePlan).height).toBe(0);
+  });
+
   it('judges the piece and the frames as one shape: the piece is filled wall, and its keep-out covers the rim', () => {
     const s = scoreLayout(block, besideEnv, besidePlan);
     // Without the piece in the box the same block is a perfect little grid; with it, the outline is the piece's and the block's.
@@ -255,6 +328,10 @@ describe('relation and together', () => {
     expect(relation([box(100, 1000, 100, 100)], art, 1, gap)).toBe(0);
     // On the left: the frames' right edge at the clearance.
     expect(relation([box(100 - 64 - 100, 650, 100, 100)], art, -1, gap)).toBe(1);
+    // Task 8: under a row standing on the keep-out (top 950 + 64), a block ending a gap under the row shares its line.
+    const block = box(k, 700, 100, 1014 - gap - 700);
+    expect(relation([block], art, 1, gap)).toBe(0.5); // its top a gap over the piece's, nothing under it shares it
+    expect(relation([block, box(150, 1014, 100, 100)], art, 1, gap)).toBe(1);
   });
 
   it('together: the share of frame area in the largest group of frames within reach of each other', () => {

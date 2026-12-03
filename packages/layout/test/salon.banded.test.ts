@@ -18,9 +18,10 @@ import {
 import { isValid } from '../src/salon/arrange';
 import { bandedLayouts, bandOrders, bandShapes } from '../src/salon/banded';
 import { boundsOf, grow, inside, overlapArea, right, top } from '../src/salon/box';
+import { compositionCentreY } from '../src/salon/centre';
 import { choosePlan } from '../src/salon/plan';
 import { cutApart } from '../src/salon/shape';
-import { BAND_EVALUATIONS, BAND_ORDERS_MAX, BAND_ORDERS_MIN, BANDED_UNTIL } from '../src/salon/tuning';
+import { BAND_EVALUATIONS, BAND_ORDERS_MAX, BAND_ORDERS_MIN, BAND_OVERFLOW, BANDED_UNTIL, LOW_REACH } from '../src/salon/tuning';
 import { envOf, GAP, IN, item, piece, planOf, salonOpts, voidArea } from './salon.helpers';
 
 const run = (fixture: { items: LayoutItem[] }, budget = BAND_EVALUATIONS): ReturnType<typeof bandedLayouts> => {
@@ -77,25 +78,33 @@ describe('bandedLayouts', () => {
       const bb = boundsOf(frames)!;
       expect(inside(bb, plan.region)).toBe(true);
       expect(Math.abs(bb.x + bb.w / 2 - plan.axisX)).toBeLessThanOrEqual(2);
-      // At the anchor height, unless it is too tall for that and sits on the region's edge.
+      // Its visual centre (Task 3) at the anchor height, unless it is too tall for that and sits on the region's edge.
       const onEdge = bb.y - plan.region.y <= 2 || top(plan.region) - top(bb) <= 2;
-      expect(onEdge || Math.abs(bb.y + bb.h / 2 - plan.anchorY) <= 2).toBe(true);
+      expect(onEdge || Math.abs(compositionCentreY(frames, null) - plan.anchorY) <= 2).toBe(true);
       // Straight cuts one way or the other separate the bands.
       expect(Math.max(cutApart(frames, true).length, cutApart(frames, false).length)).toBeGreaterThan(1);
     }
   });
 
-  it('switch wall: a cluster that lands on the switch is slid clear of it, up or down, never sideways', () => {
+  it('switch wall: a cluster that lands on the switch is slid clear of it, up or down, or sideways when neither is clear', () => {
+    // Task 8: sideways only when neither vertical slide is clear, and never to leave a frame centred under the low line.
     const { env, plan } = planOf(salonSwitch);
     const keepOut = grow(env.fixtures[0]!.box, env.fixtures[0]!.clearance);
-    const layouts = run(salonSwitch);
-    let slid = 0;
-    for (const frames of layouts) {
+    const lowLine = env.anchorY - LOW_REACH;
+    let up = 0;
+    let sideways = 0;
+    for (const frames of run(salonSwitch)) {
       const bb = boundsOf(frames)!;
-      expect(Math.abs(bb.x + bb.w / 2 - plan.axisX)).toBeLessThanOrEqual(2);
-      if (bb.y >= top(keepOut)) slid++;
+      if (bb.y >= top(keepOut)) up++;
+      if (Math.abs(bb.x + bb.w / 2 - plan.axisX) <= 2) continue;
+      // Off the axis: on the line's side of the switch (not slid up over it), with no frame at knee height.
+      sideways++;
+      expect(bb.y).toBeLessThan(top(keepOut));
+      expect(inside(bb, grow(plan.region, BAND_OVERFLOW))).toBe(true);
+      for (const f of frames) expect(f.y + f.h / 2).toBeGreaterThanOrEqual(lowLine);
     }
-    expect(slid).toBeGreaterThan(0);
+    expect(up).toBeGreaterThan(0);
+    expect(sideways).toBeGreaterThan(0);
   });
 
   it('TV wall: columns either side at the keep-out, a row above, nothing below', () => {
@@ -227,15 +236,29 @@ describe('bandedLayouts beside a staying piece', () => {
   });
 
   it('a row above only a piece that hangs low, and never floating over a hole above it', () => {
-    const above = (fixture: typeof salonRoomTvEight): number[] => {
+    const above = (fixture: typeof salonRoomTvEight) => {
       const { plan } = planOf(fixture);
       const p = plan.center!.box;
-      return run(fixture).flatMap((frames) => frames.filter((f) => f.x < right(p) && right(f) > p.x).map((f) => f.y - top(p)));
+      return run(fixture)
+        .map((frames) => frames.filter((f) => f.x < right(p) && right(f) > p.x))
+        .filter((row) => row.length > 0)
+        .map((row) => ({ row, top: top(p) }));
     };
-    // The TV hangs low: rows above it, each at most two gaps above its keep-out.
+    // The TV hangs low: rows above it, each standing at most two gaps above its keep-out. Task 7: a row is laid either with
+    // every frame's bottom on that line, or centred on one middle line with its tallest frame standing on it.
     const tv = above(salonRoomTvEight);
     expect(tv.length).toBeGreaterThan(0);
-    for (const dy of tv) expect(dy).toBeLessThanOrEqual(6 * IN + 2 * GAP);
+    let centred = 0;
+    for (const { row, top: pieceTop } of tv) {
+      const base = Math.min(...row.map((f) => f.y));
+      expect(base - pieceTop).toBeLessThanOrEqual(6 * IN + 2 * GAP);
+      const tallest = Math.max(...row.map((f) => f.h));
+      const onBottom = row.every((f) => f.y === base);
+      const onMiddle = row.every((f) => Math.abs(2 * f.y + f.h - (2 * base + tallest)) <= 4);
+      expect(onBottom || onMiddle).toBe(true);
+      if (!onBottom) centred++;
+    }
+    expect(centred).toBeGreaterThan(0);
     // The locked 30x40 is at eye level: nothing above it.
     expect(above(salonLockedFrame)).toEqual([]);
   });

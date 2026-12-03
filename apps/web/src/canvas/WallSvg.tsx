@@ -16,6 +16,7 @@ import { FixturesLayer } from './layers/FixturesLayer';
 import { GuidesLayer, type SelectionOutline } from './layers/GuidesLayer';
 import { ItemsLayer } from './layers/ItemsLayer';
 import { MovingLayer } from './layers/MovingLayer';
+import { RoomLayer } from './layers/RoomLayer';
 import { ScaleCueLayer } from './layers/ScaleCueLayer';
 import { TrimLayer } from './layers/TrimLayer';
 import { WallLayer } from './layers/WallLayer';
@@ -84,8 +85,10 @@ export interface WallSvgProps {
 
 /**
  * The wall drawn to scale: one viewBox unit is one sixteenth of an inch. Layers are in PRD
- * order, back to front: wall, trim, fixtures, the areas, the centerline, gallery items, guides; and,
- * only while something is being dragged, the moving layer between the last two.
+ * order, back to front: wall, trim, fixtures, the areas, the centerline, gallery items, guides;
+ * and, only while something is being dragged, the moving layer between the last two. On the
+ * canvas, the room (its floor) is drawn behind them all; the clean picture leaves it and the
+ * areas out. Both forms draw the shadow each gallery piece casts, so the picture carries it too.
  * Everything is styled with presentation attributes from the theme, never CSS classes (A-29).
  */
 const NO_COLLISIONS: ReadonlyMap<string, Severity> = new Map();
@@ -219,6 +222,9 @@ export const WallSvg = memo(function WallSvg({
     };
   }, [doc, allItems, allFixtures, allAreas, lifted, moving, selection, keyObjectId, enteredGroupId, hoverLockedId, mode]);
 
+  // The selected areas, whose tabs take the selection blue.
+  const selectedAreas = useMemo(() => new Set<string>(allAreas.filter((area) => selection?.includes(area.id) === true).map((area) => area.id)), [allAreas, selection]);
+
   // Resize handles: on the one selected gallery item, unless a lock holds it or it is being
   // dragged. A group has none: it does not resize. An area has them, whenever it is selected.
   const only = mode === 'edit' && selection?.length === 1 && moving === null ? allItems.find((item) => item.id === selection[0]) : undefined;
@@ -249,10 +255,11 @@ export const WallSvg = memo(function WallSvg({
       width={width}
       height={height}
     >
+      {!clean && <RoomLayer bounds={bounds} theme={theme} pxPerUnit={scale} />}
       <WallLayer bounds={bounds} color={doc.wall.color} theme={theme} />
       <TrimLayer wall={doc.wall} wallHeight={bounds.h} theme={theme} pxPerUnit={scale} />
       <FixturesLayer fixtures={fixtures} interactive={interactive} halos={!clean} {...fixtureLayer} />
-      {!clean && <AreasLayer areas={areas} overlapping={overlapping} interactive={interactive} wallHeight={bounds.h} theme={theme} pxPerUnit={scale} />}
+      {!clean && <AreasLayer areas={areas} overlapping={overlapping} selected={selectedAreas} interactive={interactive} wallHeight={bounds.h} theme={theme} pxPerUnit={scale} />}
       {!clean && <CenterlineLayer bounds={bounds} centerlineHeight={doc.constraints.centerlineHeight} theme={theme} />}
       {!clean && scaleCue !== null && (
         <ScaleCueLayer kind={scaleCue.kind} x={scaleCue.x} wallHeight={bounds.h} interactive={interactive} theme={theme} pxPerUnit={scale} />

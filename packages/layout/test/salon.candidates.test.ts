@@ -13,8 +13,9 @@ describe('candidates', () => {
   it('offers the start point and the zone corners for the first piece', () => {
     const board = boardWith(envOf(), [], { target: { x: 400, y: 400, w: 800, h: 600 } });
     const list = pairs(candidates(board, 100, 60, -1, false));
-    // Start point is the target's center (800, 700): the piece centered on it.
-    expect(list).toContain('750,670');
+    // Start point is the focal point, the plan's axis at its anchor height (800, 800) inside the target: the piece
+    // centered on it. (Task 5: it was the target's center, (800, 700).)
+    expect(list).toContain('750,770');
     expect(list).toContain('0,0');
     expect(list).toContain('1500,1540');
     // Flush with the target's edges.

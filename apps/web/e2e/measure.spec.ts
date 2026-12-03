@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { canvasSettled, clearSavedWalls, gotoBlankWall, pressAndDrag, screenshot, seedWall, type ScreenPoint, type SeedFrame } from './helpers';
+import { canvasSettled, clearSavedWalls, gotoBlankWall, pressAndDrag, screenshot, seedWall, type ScreenPoint, type SeedFrame, showAnySizes } from './helpers';
 
 /**
  * Hover-to-measure (G9): with something selected, hovering another object shows the
@@ -68,6 +68,7 @@ async function openWall(page: Page): Promise<string[]> {
   await expect(page.locator('svg [data-kind="fixture"]')).toHaveCount(2);
   await page.getByRole('button', { name: 'Skip setup' }).click();
   await expect(inspector(page)).toBeVisible();
+  await showAnySizes(page);
   await library(page).locator('[data-piece="frame:8x10"]').click();
   await expect(items(page)).toHaveCount(1);
   await expect(page.getByTestId('save-status')).toHaveText('Saved');

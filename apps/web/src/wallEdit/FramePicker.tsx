@@ -27,6 +27,7 @@ import { CheckField } from '../panels/inspector/fields';
 import { LengthField } from '../panels/inspector/LengthField';
 import { useDocStore } from '../store/useDocStore';
 import { useWallEditStore, wallEditStore } from './useWallEditStore';
+import { SEGMENT_ON } from '../ui/states';
 
 const STEP_BUTTON =
   'flex size-6 shrink-0 items-center justify-center rounded-md border bg-background text-foreground outline-none hover:bg-muted focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/70 disabled:pointer-events-none disabled:opacity-40';
@@ -60,13 +61,13 @@ function Stepper({ value, onChange }: { value: number; onChange: (value: number)
   );
 }
 
-const TURN_BUTTON =
-  'flex h-6 w-6 items-center justify-center border outline-none first:rounded-l-md last:-ml-px last:rounded-r-md focus-visible:z-10 focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/70 aria-pressed:bg-muted aria-pressed:text-foreground';
+// The segmented look (`ui/Segmented`), compact for a list row, on two pressed-state buttons.
+const TURN_BUTTON = `flex h-5 w-6 items-center justify-center rounded-[5px] outline-none hover:text-foreground focus-visible:z-10 focus-visible:ring-3 focus-visible:ring-ring/70 ${SEGMENT_ON}`;
 
 /** Which way up this row's frames hang. */
 function Turn({ value, onChange }: { value: Orientation; onChange: (value: Orientation) => void }) {
   return (
-    <div role="group" aria-label="Orientation" className="flex shrink-0 text-muted-foreground/70">
+    <div role="group" aria-label="Orientation" className="flex shrink-0 gap-0.5 rounded-md bg-muted p-0.5 text-muted-foreground">
       <button type="button" aria-label="Portrait" title="Portrait" aria-pressed={value === 'portrait'} className={TURN_BUTTON} onClick={() => onChange('portrait')}>
         <RectangleVertical className="size-3.5" aria-hidden />
       </button>

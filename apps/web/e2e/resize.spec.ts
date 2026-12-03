@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { fileURLToPath } from 'node:url';
-import { canvasSettled, clearSavedWalls, pressAndDrag, type ScreenPoint, addWallFeature, gotoBlankWall } from './helpers';
+import { canvasSettled, clearSavedWalls, pressAndDrag, type ScreenPoint, addWallFeature, gotoBlankWall, showAnySizes } from './helpers';
 
 test.beforeEach(async ({ page }) => {
   await clearSavedWalls(page);
@@ -99,6 +99,7 @@ async function openPlanner(page: Page): Promise<string[]> {
 /** Adds a library piece with its left/bottom corner at the given inches. It ends up selected. */
 async function addPiece(page: Page, pieceId: string, xIn: number, yIn: number): Promise<void> {
   const before = await items(page).count();
+  await showAnySizes(page);
   await library(page).locator(`[data-piece="${pieceId}"]`).click();
   await expect(items(page)).toHaveCount(before + 1);
   await type(fromLeft(page), String(xIn));
@@ -236,6 +237,7 @@ test('a locked piece and a multi-selection show no handles', async ({ page }) =>
 test('a resize is one undo step, and Escape mid-drag changes nothing', async ({ page }) => {
   const errors = await openPlanner(page);
   // Added by a click and left where it lands, so "Add" is the only step so far.
+  await showAnySizes(page);
   await library(page).locator('[data-piece="frame:16x20"]').click();
   await expect(items(page)).toHaveCount(1);
   const before = await placement(page);

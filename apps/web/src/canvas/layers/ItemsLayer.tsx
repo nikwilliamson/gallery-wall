@@ -6,6 +6,7 @@ import { CanvasView } from '../items/CanvasView';
 import { FrameView } from '../items/FrameView';
 import { MirrorView } from '../items/MirrorView';
 import { ObjectView } from '../items/ObjectView';
+import { ItemShadow } from '../items/ItemShadow';
 import type { ItemViewProps } from '../items/shared';
 import { ShelfView } from '../items/ShelfView';
 import { TvView } from '../items/TvView';
@@ -67,8 +68,11 @@ const ItemGroup = memo(function ItemGroup({
 
 /**
  * Gallery items (UX-2 layer 5), back to front in the order given (`itemOrder`). Each item's
- * group carries `data-id`, `data-kind="item"` and `data-type` for hit-testing. On top of
- * them all, one outline per colliding item: solid red for an overlap, dashed amber for too close (A-8).
+ * group carries `data-id`, `data-kind="item"` and `data-type` for hit-testing. Behind them
+ * all, in a group of their own, the shadows the pieces cast (`ItemShadow`), one per piece in
+ * the same order: kept out of the item groups so a piece's box and hit area stay its own.
+ * On top of them all, one outline per colliding item: solid red for an overlap, dashed
+ * amber for too close (A-8).
  * The outline is the item's bounding box, which is what collides whatever its shape (A-23).
  */
 export function ItemsLayer({
@@ -100,6 +104,11 @@ export function ItemsLayer({
   const inset = theme.collisionStrokePx / pxPerUnit / 2;
   return (
     <g data-layer="items">
+      <g data-part="shadows" pointerEvents="none">
+        {items.map((item) => (
+          <ItemShadow key={item.id} item={item} wallHeight={wallHeight} theme={theme} dimmed={dimmed?.has(item.id) === true} />
+        ))}
+      </g>
       {items.map((item) => (
         <ItemGroup
           key={item.id}

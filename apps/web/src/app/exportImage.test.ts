@@ -1,5 +1,6 @@
 import { inches, rect, wallBounds } from '@salon/geometry';
 import { describe, expect, it } from 'vitest';
+import { canvasTheme } from '../canvas/theme';
 import { wallSvgMarkup } from '../canvas/wallMarkup';
 import { createFrame } from '../doc/defaults';
 import { selectCollisions } from '../doc/collisions';
@@ -166,6 +167,18 @@ describe('the SVG that is drawn to the PNG', () => {
     ]) {
       expect(svg, absent).not.toContain(absent);
     }
+  });
+
+  it('draws shadows and tints with no stylesheet', () => {
+    // Every gallery piece casts its shadow, drawn as shapes: the picture has no filter.
+    for (const item of itemList(doc)) expect(svg).toContain(`data-shadow-for="${item.id}"`);
+    expect(svg).not.toContain('<filter');
+    expect(svg).not.toMatch(/data-shadow-for="[^"]*">(?:(?!<\/g>).)*<text/);
+    const openings = svg.match(/<rect [^>]*data-part="opening"[^>]*>/g) ?? [];
+    expect(openings.length).toBeGreaterThan(0);
+    const fills = openings.map((tag) => / fill="([^"]*)"/.exec(tag)?.[1]);
+    expect(fills.some((fill) => fill !== undefined && canvasTheme.artTints.includes(fill))).toBe(true);
+    expect(svg).not.toContain('class=');
   });
 
   it('carries its fonts inline, so text draws with no stylesheet', () => {

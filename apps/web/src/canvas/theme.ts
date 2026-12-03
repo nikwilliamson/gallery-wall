@@ -1,4 +1,15 @@
 /**
+ * One copy of a piece's outline in its shadow: moved `dx` right and `dy` down, grown
+ * outward by `grow` on every side (wall units), and filled at `opacity`.
+ */
+export interface ShadowLayer {
+  readonly dx: number;
+  readonly dy: number;
+  readonly grow: number;
+  readonly opacity: number;
+}
+
+/**
  * Colours and stroke sizes for the wall SVG. They are applied as presentation attributes
  * (fill=, stroke=, strokeWidth=), never CSS classes, so the same SVG serializes to PDF and
  * PNG unchanged (A-29). Lengths are in viewBox units (sixteenths of an inch on the wall),
@@ -6,6 +17,23 @@
  * hairlines, dashes and labels stay the same size on screen at every zoom.
  */
 export interface CanvasTheme {
+  /**
+   * The room the wall stands in, on the canvas only: a wood floor from the wall's floor line
+   * down, running `roomReach` wall-widths past the wall each way so it fills the pane at any
+   * zoom, with a seam every `floorSeamSpacing` (wall units) drawn as a hairline. Full strength
+   * at the wall, it fades out by `floorFadeDepth` (a fraction of the wall's height) below it.
+   */
+  readonly floorFill: string;
+  readonly floorSeamStroke: string;
+  readonly floorSeamOpacity: number;
+  readonly floorSeamPx: number;
+  readonly floorSeamSpacing: number;
+  readonly roomReach: number;
+  readonly floorFadeDepth: number;
+  /** Where the wall meets the floor: a strip this deep (wall units) under it, `shadowColor` at this opacity fading to nothing. */
+  readonly wallContactShadowDepth: number;
+  readonly wallContactShadowOpacity: number;
+
   readonly wallStroke: string;
   readonly wallStrokeWidth: number;
   readonly trimFill: string;
@@ -62,7 +90,11 @@ export interface CanvasTheme {
   readonly selectionStrokePx: number;
   /** The key object's outline: the selection colour, heavier. */
   readonly keyObjectStrokePx: number;
-  /** Gap between a selected object and its outline. */
+  /**
+   * How far out from a selected object its outline runs, to the line's centre: a clear 2px
+   * gap plus half the stroke, so the outline never merges with a dark frame. The handles sit
+   * on this line. A heavier key-object outline keeps the same gap (`SelectionOutlines`).
+   */
   readonly selectionOffsetPx: number;
   /** A selected group's one outline, around all its pieces: the selection colour, dashed. */
   readonly groupDashPx: readonly [number, number];
@@ -97,8 +129,19 @@ export interface CanvasTheme {
   readonly itemStroke: string;
   readonly itemStrokeOpacity: number;
   readonly itemStrokePx: number;
-  /** A frame's opening: a neutral stand-in for the artwork (PRD: no photos in v1). */
-  readonly openingFill: string;
+  /**
+   * The soft shadow every gallery piece casts, on the canvas and in the PNG export: stacked
+   * copies of the piece's outline in this colour, one per layer (`ItemShadow`), with no
+   * filter. Lengths in wall units (sixteenths), so the drop is real at every zoom.
+   */
+  readonly shadowColor: string;
+  readonly shadowLayers: readonly ShadowLayer[];
+  /**
+   * A frame's opening: a pale stand-in for the artwork (PRD: no photos in v1), one of these
+   * picked per piece (`artTint`) so a cluster does not read as a row of identical boxes.
+   * Each keeps `itemLabelFill` at 4.5:1 or better.
+   */
+  readonly artTints: readonly string[];
   /** A canvas's face, and the shadow gap inside a floater frame. */
   readonly canvasFill: string;
   readonly floaterGapFill: string;
@@ -144,10 +187,13 @@ export interface CanvasTheme {
   readonly scaleCueOpacity: number;
 
   /**
-   * Areas (`AreasLayer`): a layout area is a dashed outline over a very faint wash; a
-   * keep-clear area is the keep-out hatch (the `keepOutHatch…` tokens) inside a dashed
-   * neutral outline. Each carries its name on a small tab at its top-left corner. Only the
-   * outline (a wider invisible band, `areaHitPx`) and the tab take the pointer.
+   * Areas (`AreasLayer`): construction marks, quieter than any piece. A layout area is a
+   * thin dashed outline in a warm grey over a barely-there wash; a keep-clear area is the
+   * keep-out hatch (the `keepOutHatch…` tokens) inside a dashed outline in the cooler grey of
+   * the trim. Each carries its name on a small label tab at its top-left corner, in the look
+   * of the gap readouts. Amber is kept for a warning (a layout area that overlaps another);
+   * a selected area's tab takes the selection blue. Only the outline (a wider invisible
+   * band, `areaHitPx`) and the tab take the pointer.
    */
   readonly areaStroke: string;
   readonly areaFill: string;
@@ -162,6 +208,10 @@ export interface CanvasTheme {
   readonly clearAreaTabText: string;
   readonly areaTabFontPx: number;
   readonly areaTabPadPx: number;
+  readonly areaTabRadiusPx: number;
+  readonly areaTabStrokePx: number;
+  /** Space between the tab and the outline: past the selection outline, so a selected area's outline does not cut through its tab. */
+  readonly areaTabGapPx: number;
 
   /** The outline of a library piece being dragged onto the wall. */
   readonly ghostStroke: string;
@@ -193,8 +243,21 @@ export interface CanvasTheme {
 }
 
 export const canvasTheme: CanvasTheme = {
-  wallStroke: '#3d4148',
-  wallStrokeWidth: 4,
+  // A pale oak, so the floor sets the wall down without outweighing it.
+  floorFill: '#d8c4a3',
+  floorSeamStroke: '#b9a17c',
+  floorSeamOpacity: 0.45,
+  floorSeamPx: 1,
+  // 24" in sixteenths.
+  floorSeamSpacing: 384,
+  roomReach: 40,
+  floorFadeDepth: 0.55,
+  // 3/8".
+  wallContactShadowDepth: 6,
+  wallContactShadowOpacity: 0.14,
+
+  wallStroke: '#b9b4a8',
+  wallStrokeWidth: 2,
   trimFill: '#ffffff',
   trimStroke: '#8b9098',
   trimStrokeWidth: 2,
@@ -208,7 +271,8 @@ export const canvasTheme: CanvasTheme = {
   defaultPxPerUnit: 0.25,
 
   keepOutHatchStroke: '#6b7079',
-  keepOutHatchOpacity: 0.4,
+  // Construction marks stay lighter than any piece.
+  keepOutHatchOpacity: 0.2,
   keepOutHatchSpacingPx: 5,
   keepOutHatchWidthPx: 1,
 
@@ -226,7 +290,7 @@ export const canvasTheme: CanvasTheme = {
   doorPanelInsetStrokePx: 1,
   doorPanelInsetMinPx: 24,
   haloStroke: '#3d4148',
-  haloOpacity: 0.3,
+  haloOpacity: 0.16,
   haloStrokePx: 1,
   haloDashPx: [3, 3],
   // Fixtures are drawn at 80%: this is still 4.5:1 against the wall and every fixture fill after that.
@@ -235,10 +299,11 @@ export const canvasTheme: CanvasTheme = {
   labelFontFamily: "ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif",
   labelMinSizePx: 14,
 
-  selectionStroke: '#2563eb',
+  selectionStroke: '#2447d6',
   selectionStrokePx: 1.5,
-  keyObjectStrokePx: 3.5,
-  selectionOffsetPx: 3,
+  keyObjectStrokePx: 2.5,
+  // 2px clear, plus half of the 1.5px stroke.
+  selectionOffsetPx: 2.75,
   groupDashPx: [6, 3],
   enteredStrokeOpacity: 0.45,
   enteredDashPx: [2, 3],
@@ -246,11 +311,11 @@ export const canvasTheme: CanvasTheme = {
   handlePx: 8,
   handleFill: '#ffffff',
   sizeTagFill: '#ffffff',
-  sizeTagText: '#1d4ed8',
+  sizeTagText: '#1c3ab0',
   marqueeFillOpacity: 0.08,
   marqueeStrokePx: 1,
   moveBoundsDashPx: [4, 3],
-  readoutFill: '#2563eb',
+  readoutFill: '#2447d6',
   readoutText: '#ffffff',
   readoutFontPx: 11,
   readoutGapPx: 8,
@@ -262,7 +327,15 @@ export const canvasTheme: CanvasTheme = {
   itemStroke: '#1f2126',
   itemStrokeOpacity: 0.45,
   itemStrokePx: 0.75,
-  openingFill: '#d9d6cf',
+  shadowColor: '#000000',
+  // Tight and darker near the piece, wide and faint further out: together a soft falloff.
+  shadowLayers: [
+    { dx: 0.5, dy: 1.5, grow: 0.5, opacity: 0.18 },
+    { dx: 1, dy: 3.5, grow: 1.75, opacity: 0.055 },
+    { dx: 1.5, dy: 6, grow: 3.25, opacity: 0.042 },
+    { dx: 2, dy: 9.5, grow: 5.5, opacity: 0.03 },
+  ],
+  artTints: ['#d5dde6', '#e6dcc8', '#d7dfd0', '#e8d6cf'],
   canvasFill: '#e4e0d7',
   floaterGapFill: '#2a2a2a',
   glassFill: '#dfe6ea',
@@ -296,23 +369,29 @@ export const canvasTheme: CanvasTheme = {
   scaleCueStrokePx: 1,
   scaleCueOpacity: 0.38,
 
-  // Teal: apart from the selection blue, the guide pink and the collision amber, and 5:1 against a pale wall.
-  areaStroke: '#0f766e',
-  areaFill: '#0f766e',
-  areaFillOpacity: 0.05,
-  clearAreaStroke: '#5b6069',
-  areaStrokePx: 1.25,
-  areaDashPx: [7, 4],
+  // A warm grey for a layout area, the trim's cooler grey for a keep-clear one.
+  areaStroke: '#8a8377',
+  areaFill: '#8a8377',
+  areaFillOpacity: 0.03,
+  clearAreaStroke: '#7c8490',
+  areaStrokePx: 1,
+  areaDashPx: [5, 4],
   areaHitPx: 10,
   areaTabFill: '#ffffff',
   areaTabFillOpacity: 0.92,
-  areaTabText: '#115e59',
-  clearAreaTabText: '#3d4148',
-  areaTabFontPx: 11,
+  // Both 4.5:1 or better on the tab.
+  areaTabText: '#5f5a51',
+  clearAreaTabText: '#5b6069',
+  areaTabFontPx: 10,
   areaTabPadPx: 5,
+  areaTabRadiusPx: 3,
+  areaTabStrokePx: 0.75,
+  // Clear of a selected area's resize handles too: the selection outline runs 2.75px out and
+  // the 8px handle there reaches 6.75px above the corner.
+  areaTabGapPx: 7,
 
-  ghostStroke: '#2563eb',
-  ghostFill: '#2563eb',
+  ghostStroke: '#2447d6',
+  ghostFill: '#2447d6',
   ghostFillOpacity: 0.08,
   ghostStrokePx: 1.5,
   ghostDashPx: [5, 4],

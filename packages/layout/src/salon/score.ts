@@ -1,7 +1,7 @@
 /**
  * The score that ranks finished layouts: seed 0 is the highest-scored one.
  *
- * Sixteen terms, each from 0 to 1 with higher better; the total is their
+ * Seventeen terms, each from 0 to 1 with higher better; the total is their
  * weighted mean (weights in tuning.ts).
  *
  *  - fill: frame area, each frame with half a gap around it, over the cluster's
@@ -20,7 +20,13 @@
  *    `HELD_SLACK` gaps further, where two full sides score 1; the mean.
  *  - straggler: the same measure for the worst frame, full marks from
  *    `STRAGGLER_SIDES` of one side.
- *  - height: the bounding box's center against the plan's anchor height.
+ *  - height: in a region plan, the frames' visual centre against the centerline
+ *    (centre.ts), nothing at `CENTRE_REACH` off. Beside a staying piece the same
+ *    centre, nothing at `BESIDE_HEIGHT_REACH` of the zone's height off, with
+ *    frames under the piece left out of it and scored as off by the full reach
+ *    (`besideHeight`). Around a
+ *    centerpiece, still the bounding box's center against the plan's anchor
+ *    height, nothing at `FOCAL_HEIGHT_REACH` of the zone's height off.
  *  - anchor: a largest frame near the middle of the cluster. Around a
  *    centerpiece the obstacle is the middle, so this is always 1.
  *  - center: the bounding box centered on the plan's axis.
@@ -28,10 +34,16 @@
  *    sets its shape, or it is too tall with no room to be wider (or too wide
  *    with no room to be taller).
  *  - balance: frame mass left and right of the axis.
- *  - alignment: per frame and axis, both edges on lines shared with another
- *    frame, or the center line.
+ *  - lines: lines that run through (shape.ts `lines`): per frame and axis, a
+ *    through-line or an outer edge scores 1, a short run its span squared and
+ *    an accidental bottom run of mixed heights -1. A row standing on the focal
+ *    staying piece's keep-out (centre.ts `focalObject`) is meant, not an accident.
  *  - gaps: of the facing neighbours within three gaps, the share at exactly
  *    the gap.
+ *  - low: 1 less the share of frames centred below the low line (`LOW_REACH`
+ *    under the wall's centerline) over `LOW_SHARE_ZERO`: nothing once half of
+ *    them are. The frames alone, in every plan kind (beside a piece at half
+ *    weight: tuning.ts).
  *
  * Beside a staying piece there are two more, `relation` and `together`, and
  * several of the terms above are taken on the piece and the frames as one: see
@@ -40,14 +52,20 @@
  * Floats are fine here: the score only orders layouts that are already valid.
  */
 import { boundsOf, clamp, grow, overlapArea, right, separation, top, type Box } from './box';
+import { centreTarget, compositionCentreY, focalObject } from './centre';
 import type { Env, Fixture, Plan } from './plan';
-import { evenness, mirror as mirrorOf, structure as structureOf, tidiness } from './shape';
+import { evenness, lines as linesOf, mirror as mirrorOf, structure as structureOf, tidiness } from './shape';
 import {
-  HEIGHT_REACH,
+  CENTERPIECE_WEIGHTS,
+  CENTRE_REACH,
+  FOCAL_HEIGHT_REACH,
   HELD_SLACK,
+  LOW_REACH,
+  LOW_SHARE_ZERO,
   STRAGGLER_SIDES,
   ASPECT_FORCED,
   ASPECT_RANGE,
+  BESIDE_HEIGHT_REACH,
   BESIDE_OUTLINE_DEPTH,
   BESIDE_WEIGHTS,
   GAPS_NEAR,
@@ -68,19 +86,23 @@ const unit = (v: number): number => clamp(v, 0, 1);
 /** `a / b`, with a zero-size denominator treated as one sixteenth. */
 const over = (a: number, b: number): number => a / Math.max(1, b);
 
-/** The weighted mean of the parts: over `SCORE_WEIGHTS`, or beside a piece over `BESIDE_WEIGHTS`. */
-function weighted(parts: Omit<Score, 'total'>, beside = false): Score {
+/**
+ * The weighted mean of the parts: over `SCORE_WEIGHTS` in a region plan, `CENTERPIECE_WEIGHTS` around a
+ * centerpiece, or beside a piece over `BESIDE_WEIGHTS`.
+ */
+function weighted(parts: Omit<Score, 'total'>, mode: Plan['mode'] = 'region'): Score {
   let sum = 0;
   let weights = 0;
-  if (beside) {
+  if (mode === 'beside') {
     for (const k of BESIDE_TERMS) {
       sum += BESIDE_WEIGHTS[k] * parts[k];
       weights += BESIDE_WEIGHTS[k];
     }
   } else {
+    const table = mode === 'centerpiece' ? CENTERPIECE_WEIGHTS : SCORE_WEIGHTS;
     for (const k of SCORE_TERMS) {
-      sum += SCORE_WEIGHTS[k] * parts[k];
-      weights += SCORE_WEIGHTS[k];
+      sum += table[k] * parts[k];
+      weights += table[k];
     }
   }
   return { ...parts, total: sum / weights };
@@ -113,8 +135,8 @@ export function together(frames: readonly Box[], reach: number): number {
 /**
  * Beside a piece: whether the frames beside it (not above or below it) stand against it and share a
  * line with it. 1 when the nearest is at exactly its clearance and their block's bottom, middle or
- * top is on the piece's, each falling to nothing at `RELATION_REACH` gaps off. 0 with no frame beside
- * the piece.
+ * top is on the piece's, or, under a row standing on the keep-out over the piece, its top a gap under that row
+ * (Task 8), each falling to nothing at `RELATION_REACH` gaps off. 0 with no frame beside the piece.
  */
 export function relation(frames: readonly Box[], piece: Fixture, side: -1 | 1, gap: number): number {
   const p = piece.box;
@@ -124,8 +146,29 @@ export function relation(frames: readonly Box[], piece: Fixture, side: -1 | 1, g
   if (bb === null) return 0;
   const reach = Math.max(1, RELATION_REACH * gap);
   const off = side > 0 ? bb.x - right(k) : k.x - right(bb);
-  const line = Math.min(Math.abs(bb.y - p.y), Math.abs(top(bb) - top(p)), Math.abs(2 * bb.y + bb.h - 2 * p.y - p.h) / 2);
+  let line = Math.min(Math.abs(bb.y - p.y), Math.abs(top(bb) - top(p)), Math.abs(2 * bb.y + bb.h - 2 * p.y - p.h) / 2);
+  // Under a row standing on the keep-out over the piece, the block may end a gap under the row instead (Task 8's capped
+  // shape): it shares the row's bottom line, as the piece's top shares the keep-out's.
+  const rowOver = frames.some((b) => b.x < right(p) && right(b) > p.x && Math.abs(b.y - top(k)) <= gap);
+  if (rowOver) line = Math.min(line, Math.abs(top(bb) - (top(k) - gap)));
   return unit(1 - off / reach) * unit(1 - line / reach);
+}
+
+/**
+ * `height` beside a staying piece: the visual centre of the frames that are not under the piece against the
+ * centerline, nothing at `BESIDE_HEIGHT_REACH` of the zone's height off, times their share of the frame area. A frame
+ * under the piece (within its width, below its top) is scored as off by the full reach: frames hung under a TV would
+ * otherwise pull a group that is too high back onto the line and be paid for it.
+ */
+function besideHeight(frames: readonly Box[], p: Box, focal: Fixture | null, env: Env, plan: Plan): number {
+  const shown = frames.filter((f) => !(f.x < right(p) && right(f) > p.x && f.y < top(p)));
+  if (shown.length === 0) return 0;
+  let all = 0;
+  let part = 0;
+  for (const f of frames) all += f.w * f.h;
+  for (const f of shown) part += f.w * f.h;
+  const off = Math.abs(compositionCentreY(shown, focal) - centreTarget(env, plan));
+  return over(part, all) * unit(1 - over(off, env.zone.h * BESIDE_HEIGHT_REACH));
 }
 
 const PERFECT: Score = weighted({
@@ -143,8 +186,9 @@ const PERFECT: Score = weighted({
   center: 1,
   aspect: 1,
   balance: 1,
-  alignment: 1,
+  lines: 1,
   gaps: 1,
+  low: 1,
   relation: 1,
   together: 1,
 });
@@ -172,9 +216,12 @@ export function scoreLayout(frames: readonly Box[], env: Env, plan: Plan): Score
   let area = 0;
   let halo = 0;
   let mx = 0;
+  let lows = 0;
+  const lowLine = env.anchorY - LOW_REACH;
   let largest = frames[0]!;
   for (const b of frames) {
     const a = b.w * b.h;
+    if (b.y + b.h / 2 < lowLine) lows++;
     area += a;
     halo += (b.w + gap) * (b.h + gap);
     mx += a * (b.x + b.w / 2);
@@ -209,19 +256,6 @@ export function scoreLayout(frames: readonly Box[], env: Env, plan: Plan): Score
   }
   const fill = unit(over(halo + swallowed, (bb.w + gap) * (bb.h + gap)));
 
-  const tally = (pick: (b: Box) => number): Map<number, number> => {
-    const m = new Map<number, number>();
-    for (const b of frames) m.set(pick(b), (m.get(pick(b)) ?? 0) + 1);
-    return m;
-  };
-  const midX = tally((b) => 2 * b.x + b.w);
-  const midY = tally((b) => 2 * b.y + b.h);
-  const lefts = tally((b) => b.x);
-  const rights = tally(right);
-  const bottoms = tally((b) => b.y);
-  const tops = tally(top);
-
-  let sharedEdges = 0;
   let heldSum = 0;
   let worst = 1;
   let exact = 0;
@@ -230,10 +264,6 @@ export function scoreLayout(frames: readonly Box[], env: Env, plan: Plan): Score
   const touch = [0, 0, 0, 0];
   const near = [0, 0, 0, 0];
   for (const b of frames) {
-    // Per axis: both edges on shared lines, or failing that the center line.
-    const acrossX = (lefts.get(b.x)! > 1 ? 1 : 0) + (rights.get(right(b))! > 1 ? 1 : 0);
-    const acrossY = (bottoms.get(b.y)! > 1 ? 1 : 0) + (tops.get(top(b))! > 1 ? 1 : 0);
-    sharedEdges += Math.max(acrossX, midX.get(2 * b.x + b.w)! > 1 ? 2 : 0) + Math.max(acrossY, midY.get(2 * b.y + b.h)! > 1 ? 2 : 0);
     if (b.x === bb.x) onL += b.h;
     if (right(b) === bx1) onR += b.h;
     if (b.y === bb.y) onB += b.w;
@@ -270,11 +300,20 @@ export function scoreLayout(frames: readonly Box[], env: Env, plan: Plan): Score
 
   const attached = heldSum / n;
   const straggler = unit(worst / STRAGGLER_SIDES);
-  const alignment = sharedEdges / (4 * n);
+  const focal = focalObject(env, plan, frames);
+  const lines = linesOf(frames, gap, q, focal === null ? null : top(focal.box) + focal.clearance);
   const edge = (unit(over(onL, bb.h)) + unit(over(onR, bb.h)) + unit(over(onB, bb.w)) + unit(over(onT, bb.w))) / 4;
   const gaps = exact + loose === 0 ? 1 : exact / (exact + loose);
+  const low = unit(1 - lows / n / LOW_SHARE_ZERO);
   let balance = unit(1 - over(Math.abs(over(mx, area) - plan.axisX), bb.w / 4));
-  const height = unit(1 - over(Math.abs(bb.y + bb.h / 2 - plan.anchorY), env.zone.h * HEIGHT_REACH));
+  // The frames' visual centre goes on the line in a region plan, and beside a piece (where one of the levels a block is
+  // seated at puts it there); around a centerpiece the piece is the base and the box's centre is measured.
+  const height =
+    plan.mode === 'region'
+      ? unit(1 - Math.abs(compositionCentreY(frames, focal) - centreTarget(env, plan)) / CENTRE_REACH)
+      : piece !== null
+        ? besideHeight(frames, piece.box, focal, env, plan)
+        : unit(1 - over(Math.abs(bb.y + bb.h / 2 - plan.anchorY), env.zone.h * FOCAL_HEIGHT_REACH));
 
   const centerpiece = plan.mode === 'centerpiece';
   let center = centerpiece
@@ -342,7 +381,7 @@ export function scoreLayout(frames: readonly Box[], env: Env, plan: Plan): Score
   const whole = piece === null ? 1 : together(frames, gap + HELD_SLACK * gap + q);
 
   return weighted(
-    { fill, clear, tidy, outline, structure, mirror, edge, attached, straggler, height, anchor, center, aspect, balance, alignment, gaps, relation: related, together: whole },
-    piece !== null,
+    { fill, clear, tidy, outline, structure, mirror, edge, attached, straggler, height, anchor, center, aspect, balance, lines, gaps, low, relation: related, together: whole },
+    plan.mode,
   );
 }

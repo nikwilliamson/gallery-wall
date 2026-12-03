@@ -10,6 +10,7 @@ import { TrimFields } from '../panels/inspector/TrimFields';
 import { SpacingFields, WallColorField, WallSizeFields } from '../panels/inspector/WallSettings';
 import { useDocStore } from '../store/useDocStore';
 import { uiStore, useUiStore } from '../store/useUiStore';
+import { SELECTED_CARD } from '../ui/states';
 
 /**
  * The wall features on this wall, one row each: name, type and Remove. The selected one,
@@ -47,7 +48,7 @@ function WallFeatureList() {
           // The wall was made smaller under it (G6): flagged, never moved or removed for the user.
           const offWall = isFeatureOffWall(f, bounds);
           return (
-            <li key={f.id} className={`rounded-md border ${offWall ? 'border-destructive/60' : selected ? 'border-primary/50 bg-primary/5' : ''}`}>
+            <li key={f.id} className={`rounded-md border ${offWall ? 'border-destructive/60' : selected ? SELECTED_CARD : ''}`}>
               {/* The group is inside the list item, not on it: a list may only hold list items. */}
               <div
                 role="group"
@@ -71,7 +72,7 @@ function WallFeatureList() {
                     <span
                       data-part="off-wall"
                       title="This no longer fits on the wall. Move it, make it smaller, remove it, or make the wall bigger."
-                      className="shrink-0 rounded-sm bg-destructive px-1.5 py-0.5 text-[0.6875rem] leading-none font-medium text-white"
+                      className="shrink-0 rounded-sm bg-destructive px-1.5 py-0.5 text-[0.6875rem] leading-none font-medium text-primary-foreground"
                     >
                       Off the wall
                     </span>

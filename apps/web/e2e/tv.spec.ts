@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { sx } from '@salon/geometry';
 import { formatDocLength, formatDocSize } from '../src/doc/display';
 import { DEFAULT_TV_BEZEL, diagonalFromOuter, TV_PRESETS, tvOuterSize, tvPresetFor, tvScreenSize } from '../src/doc/tv';
-import { canvasSettled, clearSavedWalls, gotoBlankWall } from './helpers';
+import { canvasSettled, clearSavedWalls, gotoBlankWall, showAnySizes } from './helpers';
 
 /** Each test starts with no saved walls. */
 test.beforeEach(async ({ page }) => {
@@ -99,6 +99,7 @@ async function openPlanner(page: Page): Promise<string[]> {
   await page.getByRole('button', { name: 'Skip setup' }).click();
   await expect(inspector(page)).toBeVisible();
   await canvasSettled(page);
+  await showAnySizes(page);
   return errors;
 }
 

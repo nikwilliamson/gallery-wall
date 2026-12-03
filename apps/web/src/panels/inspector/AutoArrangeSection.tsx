@@ -1,8 +1,7 @@
-import { Ban, ChevronDown, ChevronRight, Shuffle, Sparkles, SquareDashed } from 'lucide-react';
+import { ChevronDown, ChevronRight, Shuffle, Sparkles } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
-import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { layoutSession } from '../../app/layoutSession';
 import { layoutAreas } from '../../doc/areas';
 import { shownFor, shuffleHints } from '../../doc/layoutMessages';
@@ -19,10 +18,12 @@ import { uiStore, useUiStore } from '../../store/useUiStore';
 import { CheckField } from './fields';
 import { LAYOUT_MODES, LayoutRunStatus } from './LayoutRunStatus';
 import { FIELD_LABEL, FIELD_ROW, LengthField } from './LengthField';
+import { AreaGlyph } from '../../ui/AreaGlyph';
+import { Segmented, SegmentedItem } from '../../ui/Segmented';
+import { LAST_USED } from '../../ui/states';
+import { SECTION, SECTION_TITLE } from '../../ui/headings';
 
 export const AUTO_ARRANGE_ID = 'auto-arrange';
-
-const SEGMENT = 'min-w-0 flex-1 px-1.5 text-xs data-[state=on]:bg-primary/10 data-[state=on]:text-primary';
 
 /**
  * A one-of-several choice set out like the other inspector rows, its options sharing the
@@ -45,11 +46,8 @@ function Choice<T extends string>({
   return (
     <div className={stacked ? 'flex flex-col gap-1' : FIELD_ROW}>
       <Label className={FIELD_LABEL}>{label}</Label>
-      <ToggleGroup
+      <Segmented
         type="single"
-        size="sm"
-        variant="outline"
-        spacing={0}
         className="w-full"
         aria-label={label}
         value={value}
@@ -61,13 +59,13 @@ function Choice<T extends string>({
       >
         {options.map((o) => (
           // The title sits on a wrapper, so it still shows when the option itself is disabled.
-          <span key={o.value} title={o.title} className="contents">
-            <ToggleGroupItem value={o.value} disabled={o.disabled} className={SEGMENT}>
+          <span key={o.value} title={o.title} className="flex min-w-0 flex-1">
+            <SegmentedItem value={o.value} disabled={o.disabled}>
               {o.text}
-            </ToggleGroupItem>
+            </SegmentedItem>
           </span>
         ))}
-      </ToggleGroup>
+      </Segmented>
     </div>
   );
 }
@@ -91,21 +89,21 @@ function AreaButtons() {
       <p id={`${AUTO_ARRANGE_ID}-areas`} className={FIELD_LABEL}>
         Areas
       </p>
-      <div role="group" aria-labelledby={`${AUTO_ARRANGE_ID}-areas`} className="flex flex-wrap gap-1">
-        <span title={full ?? 'Mark out a part of the wall to arrange on its own'}>
-          <Button variant="outline" size="xs" disabled={full !== null} onClick={() => add('layout')}>
-            <SquareDashed data-icon="inline-start" />
+      <div role="group" aria-labelledby={`${AUTO_ARRANGE_ID}-areas`} className="flex flex-col gap-1">
+        <span title={full ?? 'Mark out a part of the wall to arrange on its own'} className="block">
+          <Button variant="outline" size="sm" className="w-full justify-start" disabled={full !== null} onClick={() => add('layout')}>
+            <AreaGlyph kind="layout" data-icon="inline-start" />
             Add layout area
           </Button>
         </span>
-        <span title={full ?? 'Mark out a part of the wall that arranging keeps empty'}>
-          <Button variant="outline" size="xs" disabled={full !== null} onClick={() => add('clear')}>
-            <Ban data-icon="inline-start" />
+        <span title={full ?? 'Mark out a part of the wall that arranging keeps empty'} className="block">
+          <Button variant="outline" size="sm" className="w-full justify-start" disabled={full !== null} onClick={() => add('clear')}>
+            <AreaGlyph kind="clear" data-icon="inline-start" />
             Add keep-clear area
           </Button>
         </span>
-        <span title={nothingToSuggest ?? `Add ${suggested === 1 ? 'the layout area' : `${suggested} layout areas`} the doors and windows leave room for`}>
-          <Button variant="outline" size="xs" disabled={nothingToSuggest !== null} data-blocked={nothingToSuggest ?? undefined} onClick={() => addSuggestedAreas(docStore, uiStore)}>
+        <span title={nothingToSuggest ?? `Add ${suggested === 1 ? 'the layout area' : `${suggested} layout areas`} the doors and windows leave room for`} className="block">
+          <Button variant="outline" size="sm" className="w-full justify-start" disabled={nothingToSuggest !== null} data-blocked={nothingToSuggest ?? undefined} onClick={() => addSuggestedAreas(docStore, uiStore)}>
             <Sparkles data-icon="inline-start" />
             Suggest areas
           </Button>
@@ -179,8 +177,8 @@ export function AutoArrangeSection({ collapsible }: { collapsible: boolean }) {
   const Chevron = open ? ChevronDown : ChevronRight;
 
   return (
-    <section id={AUTO_ARRANGE_ID} aria-labelledby={`${AUTO_ARRANGE_ID}-heading`} data-testid="auto-arrange" className="flex flex-col gap-2.5 border-b p-3">
-      <h3 id={`${AUTO_ARRANGE_ID}-heading`} className="text-sm font-medium">
+    <section id={AUTO_ARRANGE_ID} aria-labelledby={`${AUTO_ARRANGE_ID}-heading`} data-testid="auto-arrange" className={`${SECTION} border-b`}>
+      <h3 id={`${AUTO_ARRANGE_ID}-heading`} className={SECTION_TITLE}>
         {collapsible ? (
           <button
             type="button"
@@ -252,13 +250,13 @@ export function AutoArrangeSection({ collapsible }: { collapsible: boolean }) {
 
           <div role="group" aria-label="Layout" className="grid grid-cols-2 gap-1">
             {LAYOUT_MODES.map(({ mode, name, Icon, title }) => (
-              <span key={mode} title={nothing ?? title} className="contents">
+              <span key={mode} title={nothing ?? title} className="flex">
                 <Button
                   variant="outline"
                   size="sm"
                   // The mode this wall was last arranged with.
                   data-last={lastMode === mode ? 'true' : undefined}
-                  className="data-[last=true]:border-primary/40 data-[last=true]:bg-primary/5 data-[last=true]:text-primary"
+                  className={`w-full ${LAST_USED}`}
                   disabled={nothing !== null}
                   onClick={() => run(mode)}
                 >

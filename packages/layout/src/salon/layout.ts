@@ -31,17 +31,30 @@
  *  6. If no variant places every frame, fall back to the whole zone as the
  *     target and then to plain bottom-left packing. If that fails too, return
  *     a failure with a reason and suggestions (fit.ts).
+ *  7. In a region plan, a layout whose visual centre (centre.ts) is more than
+ *     `CENTRE_WARN` off the centerline carries an `off-centerline` warning with
+ *     the distance. Around or beside a focal piece (centre.ts `focalObject`) the
+ *     layout may relate to the piece instead, so it warns only when no layout in
+ *     the pool is within `CENTRE_WARN`: the frames could not be centred there.
  *
  * A success always satisfies `validatePlacements`: every position any step
  * accepts has passed the same separation tests the validator uses.
  *
+ * The pool is a function of the set of pieces, not of the order they arrive in: `layoutSalon` first puts
+ * them in `canonicalOrder`. The app re-orders the pieces (reading order of where they hang) between runs,
+ * so without this each Shuffle would build a different pool and the seed would not walk one.
+ *
  * `pairKey`, `gapX`, `gapY` and `rowAlign` are not used by Salon.
  */
 import { sx } from '@salon/geometry';
-import type { LayoutFn, Placement } from '../types';
+import { inchesText } from '../regions';
+import type { LayoutFn, LayoutItem, LayoutWarning, Placement } from '../types';
+import type { PlacedItem } from './blocks';
+import { compositionCentreY, focalObject } from './centre';
 import { explainFailure } from './fit';
 import { choosePlan, makeEnv } from './plan';
 import { buildPool } from './pool';
+import { CENTRE_WARN } from './tuning';
 
 /** Maps any seed onto 0..count-1. Whole seeds count up through the pool; anything else is treated as 0. */
 export function variantIndex(seed: number, count: number): number {
@@ -51,19 +64,51 @@ export function variantIndex(seed: number, count: number): number {
   return n < 0 ? n + count : n + 0;
 }
 
+/** The pieces largest first (area, then width, then height), ties by id: the same set always in the same order. */
+export function canonicalOrder(items: readonly LayoutItem[]): LayoutItem[] {
+  return [...items].sort((a, b) => b.w * b.h - a.w * a.h || b.w - a.w || b.h - a.h || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+}
+
 export const layoutSalon: LayoutFn = (items, obstacles, zone, opts) => {
   if (items.length === 0) return { ok: true, placements: [], warnings: [], variants: { index: 0, count: 1 } };
+  const ordered = canonicalOrder(items);
   const env = makeEnv(obstacles, zone, opts);
-  const plan = choosePlan(env, items);
-  const pool = buildPool(env, plan, items);
+  const plan = choosePlan(env, ordered);
+  const pool = buildPool(env, plan, ordered);
   const count = pool.layouts.length;
-  if (count === 0) return explainFailure(items, obstacles, zone, opts, env, pool.unplaced, pool.exhausted);
+  if (count === 0) {
+    // The failure lists the pieces in the order the caller gave them, as it always has.
+    const stuck = new Set(pool.unplaced);
+    return explainFailure(items, obstacles, zone, opts, env, items.filter((it) => stuck.has(it)), pool.exhausted);
+  }
 
   const index = variantIndex(opts.seed, count);
-  const at = new Map(pool.layouts[index]!.frames.map((f) => [f.item, f]));
+  const { frames } = pool.layouts[index]!;
+  const at = new Map(frames.map((f) => [f.item, f]));
   const placements: Placement[] = items.map((item) => {
     const f = at.get(item)!;
     return { id: item.id, x: sx(f.x), y: sx(f.y) };
   });
-  return { ok: true, placements, warnings: [], variants: { index, count } };
+  const focal = focalObject(env, plan, ordered);
+  const offset = (fs: readonly PlacedItem[]): number => compositionCentreY(fs, focal) - env.anchorY;
+  // With a focal piece the piece is the base: the chosen layout may relate to it instead of the line, and only a pool
+  // in which no layout is centred (none of the levels a block is tried at brings it there) warns. A door is no focal piece.
+  const warn = plan.mode === 'region' || (focal !== null && pool.layouts.every((l) => Math.abs(offset(l.frames)) > CENTRE_WARN));
+  const off = warn ? offCenterline(offset(frames)) : null;
+  return { ok: true, placements, warnings: off === null ? [] : [off], variants: { index, count } };
 };
+
+/**
+ * The warning for a layout whose visual centre is `offset` off the centerline (positive above), or null
+ * within `CENTRE_WARN`. Measured against the centerline the caller asked for, not the region-clamped
+ * target, so a cluster that had to go above a window says so.
+ */
+export function offCenterline(offset: number): LayoutWarning | null {
+  if (Math.abs(offset) <= CENTRE_WARN) return null;
+  const distance = Math.trunc(offset);
+  return {
+    code: 'off-centerline',
+    detail: `The arrangement's centre is ${inchesText(distance)} ${distance > 0 ? 'above' : 'below'} the centerline: it could not be centered on it here.`,
+    distance: sx(distance),
+  };
+}

@@ -1,7 +1,6 @@
 import { LayoutDashboard, Redo2, Undo2 } from 'lucide-react';
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
-import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import type { UnitSystem } from '../doc/types';
 import { chordsFor } from '../interaction/keymap';
@@ -14,6 +13,8 @@ import { EDIT_WALL_BUTTON_ID } from '../wallEdit/EditWallPanel';
 import { FileMenu, WALL_NAME_FIELD_ID } from './FileMenu';
 import { isApplePlatform } from './platform';
 import { SaveStatus } from './SaveStatus';
+import { Segmented, SegmentedItem } from '../ui/Segmented';
+import { PRESSED } from '../ui/states';
 
 // Read off the keymap, so the tooltips cannot drift from what the keys do.
 const UNDO_KEYS = chordsFor('undo', isApplePlatform())[0]?.text ?? '';
@@ -43,7 +44,9 @@ function WallName() {
       autoComplete="off"
       spellCheck={false}
       maxLength={120}
-      className="h-7 w-56 min-w-0 rounded-md border border-transparent bg-transparent px-2 text-sm font-medium text-ellipsis outline-none hover:border-input focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/70"
+      // As wide as the name, so Edit wall sits right after it; `size` is the fallback where the box cannot size to its text.
+      size={Math.max(4, (draft ?? name).length)}
+      className="h-7 max-w-72 min-w-16 rounded-md border border-transparent bg-transparent px-2 text-sm font-medium text-ellipsis outline-none field-sizing-content hover:border-input focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/70"
       onChange={(e) => setDraft(e.target.value)}
       onBlur={commit}
       onKeyDown={(e) => {
@@ -73,7 +76,7 @@ function History() {
         <TooltipTrigger asChild>
           <Button
             variant="ghost"
-            size="icon-sm"
+            size="icon"
             aria-label="Undo"
             aria-keyshortcuts="Meta+Z Control+Z"
             disabled={!canUndo && undoRefusal === null}
@@ -91,7 +94,7 @@ function History() {
         <TooltipTrigger asChild>
           <Button
             variant="ghost"
-            size="icon-sm"
+            size="icon"
             aria-label="Redo"
             aria-keyshortcuts="Meta+Shift+Z Control+Shift+Z"
             disabled={!canRedo && redoRefusal === null}
@@ -118,11 +121,9 @@ function UnitToggle() {
   };
 
   return (
-    <ToggleGroup
+    <Segmented
       type="single"
-      size="sm"
-      variant="outline"
-      spacing={0}
+      size="bar"
       aria-label="Units"
       value={unit}
       // Radix reports '' when the pressed item is pressed again; one unit is always on.
@@ -130,13 +131,13 @@ function UnitToggle() {
         if (value === 'imperial' || value === 'metric') setUnit(value);
       }}
     >
-      <ToggleGroupItem value="imperial" aria-label="Imperial" className="data-[state=on]:bg-primary/10 data-[state=on]:text-primary">
+      <SegmentedItem value="imperial" aria-label="Imperial">
         in
-      </ToggleGroupItem>
-      <ToggleGroupItem value="metric" aria-label="Metric" className="data-[state=on]:bg-primary/10 data-[state=on]:text-primary">
+      </SegmentedItem>
+      <SegmentedItem value="metric" aria-label="Metric">
         mm
-      </ToggleGroupItem>
-    </ToggleGroup>
+      </SegmentedItem>
+    </Segmented>
   );
 }
 
@@ -152,10 +153,9 @@ function EditWall() {
     <Button
       id={EDIT_WALL_BUTTON_ID}
       variant="outline"
-      size="sm"
       aria-pressed={open}
       title={open ? 'Close Edit wall' : 'Size, trim, spacing, doors, windows and fixtures'}
-      className={open ? 'border-primary/40 bg-primary/10 text-primary hover:bg-primary/15 hover:text-primary' : undefined}
+      className={open ? PRESSED : undefined}
       onClick={() => (open ? wallEditStore.getState().close() : wallEditStore.getState().openEdit())}
     >
       Edit wall
@@ -181,7 +181,7 @@ function ArrangeButton() {
   };
   return (
     <span title={busy === 'edit' ? 'Close Edit wall first' : busy === 'onboarding' ? 'Finish or skip setup first' : 'Grid, Row or Salon: arrange the pieces in one go'}>
-      <Button variant="outline" size="sm" disabled={busy !== 'planning'} onClick={reveal}>
+      <Button disabled={busy !== 'planning'} onClick={reveal}>
         <LayoutDashboard data-icon="inline-start" />
         Arrange automatically
       </Button>
@@ -191,16 +191,18 @@ function ArrangeButton() {
 
 export function TopBar() {
   return (
-    <header className="flex h-11 shrink-0 items-center gap-3 border-b bg-background px-3">
-      <h1 className="text-sm font-semibold tracking-tight">Salon</h1>
+    <header className="flex h-14 shrink-0 items-center gap-3 border-b bg-background px-4">
+      <h1 className="text-lg font-bold tracking-tight">Salon</h1>
       <FileMenu />
-      <WallName />
-      <EditWall />
-      <ArrangeButton />
+      <div className="flex min-w-0 items-center gap-2">
+        <WallName />
+        <EditWall />
+      </div>
       <div className="ml-auto flex items-center gap-3">
+        <SaveStatus />
         <History />
         <UnitToggle />
-        <SaveStatus />
+        <ArrangeButton />
       </div>
     </header>
   );

@@ -209,7 +209,7 @@ export function shelfGeometry(item: Pick<ShelfItem, 'rect' | 'hangPoints'>, widt
 const LABEL_STRIP = 48;
 
 /** Rough width of one character of label text, as a fraction of the font size. */
-const CHAR_WIDTH = 0.5;
+export const CHAR_WIDTH = 0.5;
 /** Room a label wants on each side of it, as a fraction of the font size. */
 const LABEL_PADDING = 0.25;
 /** A label cut shorter than this many characters (before the ellipsis) says nothing: hide it. */

@@ -6,11 +6,12 @@
 import { sx } from '@salon/geometry';
 import { castDraft, type Draft } from 'immer';
 import { bulkUpdate, type BulkChange, type BulkResult } from '../../doc/bulk';
-import { sizePresetFor, type Orientation } from '../../doc/framing';
+import { contentSize, sizePresetFor, type Orientation } from '../../doc/framing';
 import { isEffectivelyLocked, selectionLeaves, withEffectiveLocks } from '../../doc/groups';
 import { defaultItemRect, itemName } from '../../doc/items';
-import { createPiece, libraryPiece, pieceSize } from '../../doc/library';
+import { createPiece, libraryPiece, pieceSize, type LibraryPiece } from '../../doc/library';
 import { addingProblem, clampPosition, MAX_DIAGONAL_INCHES, rectWithinLimits } from '../../doc/limits';
+import { detachesProduct, turnedMat } from '../../doc/productEdit';
 import { settleShelves, withItemRect } from '../../doc/shelves';
 import { clampTvUtility, diagonalFromOuter } from '../../doc/tv';
 import type {
@@ -234,10 +235,18 @@ export function updateItem(store: DocStore, id: ItemId, change: ItemChange): voi
   // A shape only goes onto a piece that has that shape (a mirror's are not an object's).
   if (rest.shape !== undefined && !shapeFits(current, rest.shape)) delete rest.shape;
   if (nextRect === undefined && Object.keys(rest).length === 0) return;
+  // A hand edit that makes a product frame something else (its size, moulding, colour or mat) ends its link to the product, in the same step.
+  const detach = current.type === 'frame' && current.productRef !== undefined && detachesProduct(current, applied);
+  // Width and height swapped is no edit to the product, but it turns the frame: the mat turns with it (what was top and bottom is now the sides), as for a product frame placed the other way up.
+  if (current.type === 'frame' && current.productRef !== undefined && !detach && nextRect !== undefined && rest.mat === undefined && nextRect.w === current.rect.h && nextRect.h === current.rect.w && nextRect.w !== nextRect.h) {
+    const mat = turnedMat(contentSize(current.rect, current.rotation), current.frameWidth, current.mat);
+    if (!same(mat, current.mat)) rest.mat = mat;
+  }
   store.getState().commit(`${describeChange(applied, current)} ${itemName(current)}`, (draft) => {
     const item = draft.items[id];
     if (item === undefined) return;
     Object.assign(item, rest);
+    if (detach && item.type === 'frame') delete item.productRef;
     if (nextRect !== undefined) editItems(draft, (now) => withItemRect(now, id, nextRect));
   });
 }
@@ -265,7 +274,11 @@ export function bulkEdit(store: DocStore, ids: readonly string[], change: BulkCh
   store.getState().commit(result.label, (draft) => {
     for (const { id, patch } of result.updates) {
       const item = draft.items[id];
-      if (item !== undefined) Object.assign(item, patch);
+      if (item === undefined) continue;
+      // The same rule as a hand edit: a frame whose moulding, colour or mat changes is no longer its product.
+      const before = doc.items[id];
+      if (item.type === 'frame' && before?.type === 'frame' && before.productRef !== undefined && detachesProduct(before, patch)) delete item.productRef;
+      Object.assign(item, patch);
     }
   });
   return result;
@@ -411,35 +424,40 @@ function addAndSelect(store: DocStore, ui: UiStore, make: (doc: WallDoc) => Gall
   return item.id;
 }
 
+/** The piece itself, or the library's piece with that id (null for an id it does not have). */
+const pieceOf = (piece: LibraryPiece | string): LibraryPiece | null => (typeof piece === 'string' ? libraryPiece(piece) : piece);
+
 /**
  * Adds a library piece at its default position (on the centerline, clear of fixtures and
- * of a piece already there) and selects it. Returns the new item's id, or null for an
- * unknown piece or a wall that is full.
+ * of a piece already there) and selects it. `piece` is the piece (a product's size from the
+ * picker) or the id of one of `LIBRARY_PIECES`. Returns the new item's id, or null for an
+ * unknown id or a wall that is full.
  */
-export function addLibraryPiece(store: DocStore, ui: UiStore, pieceId: string, orientation: Orientation): ItemId | null {
-  const piece = libraryPiece(pieceId);
-  if (piece === null) return null;
+export function addLibraryPiece(store: DocStore, ui: UiStore, piece: LibraryPiece | string, orientation: Orientation): ItemId | null {
+  const found = pieceOf(piece);
+  if (found === null) return null;
   return addAndSelect(store, ui, (doc) => {
-    const size = pieceSize(piece, orientation);
+    const size = pieceSize(found, orientation);
     const at = defaultItemRect(doc, size.w, size.h);
-    return createPiece(doc, piece, orientation, { x: at.x, y: at.y });
+    return createPiece(doc, found, orientation, { x: at.x, y: at.y });
   });
 }
 
 /**
- * Adds a library piece with its left/bottom corner at `corner` (where a drag from the
- * library dropped it) and selects it: one undo step. A corner beyond the position limit is
- * brought back to it. Null for an unknown piece or a wall that is full.
+ * Adds a library piece (or the library's piece with that id) with its left/bottom corner at
+ * `corner` (where a drag from the library dropped it) and selects it: one undo step. A
+ * corner beyond the position limit is brought back to it. Null for an unknown id or a wall
+ * that is full.
  */
 export function placeLibraryPiece(
   store: DocStore,
   ui: UiStore,
-  pieceId: string,
+  piece: LibraryPiece | string,
   orientation: Orientation,
   corner: Pt,
 ): ItemId | null {
-  const piece = libraryPiece(pieceId);
-  if (piece === null) return null;
+  const found = pieceOf(piece);
+  if (found === null) return null;
   const at: Pt = { x: sx(clampPosition(corner.x)), y: sx(clampPosition(corner.y)) };
-  return addAndSelect(store, ui, (doc) => createPiece(doc, piece, orientation, at));
+  return addAndSelect(store, ui, (doc) => createPiece(doc, found, orientation, at));
 }

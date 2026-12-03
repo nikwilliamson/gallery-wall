@@ -3,11 +3,19 @@
  * help, and nothing is ever placed on a fixture.
  */
 import { rect, separation, sx } from '@salon/geometry';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { distribute, salonClear, salonDoorLeft, salonTv, validatePlacements, type LayoutFailure, type LayoutItem, type LayoutResult } from '../src';
 import { explainFailure, grownZone } from '../src/salon/fit';
+import { pack } from '../src/salon/pack';
+import type * as PackModule from '../src/salon/pack';
 import { makeEnv } from '../src/salon/plan';
 import { GAP, IN, item, obstacle, salonOpts } from './salon.helpers';
+
+// `pack` as it is, watched: the failure report must never call it (it re-packs; the report packs each variant once).
+vi.mock('../src/salon/pack', async (importOriginal) => {
+  const actual = await importOriginal<typeof PackModule>();
+  return { ...actual, pack: vi.fn(actual.pack) };
+});
 
 function failed(result: LayoutResult): LayoutFailure {
   if (result.ok) throw new Error('expected a fit failure');
@@ -65,6 +73,14 @@ describe('too many frames for the wall', () => {
 
   it('is the same for every seed', () => {
     expect(distribute(salonClear.items, [], zone, salonOpts(7))).toEqual(result);
+  });
+
+  it('asks its questions with one packing per variant: no re-pack spends the budgets its suggestions come from', () => {
+    vi.mocked(pack).mockClear();
+    const env = makeEnv([], zone, salonOpts(0));
+    const again = explainFailure(salonClear.items, [], zone, salonOpts(0), env, []);
+    expect(pack).not.toHaveBeenCalled();
+    expect(again.suggestion).toEqual(result.suggestion);
   });
 });
 

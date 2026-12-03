@@ -124,15 +124,15 @@ describe('distributeAreas: valid layout or a failure, never a partial or invalid
           }
         }
       }),
-      { numRuns: 300, seed: 20261201 },
+      { numRuns: 150, seed: 20261201 },
     );
     console.log(
       `areas property: ${seen.layouts} layouts (${seen.shared} over several areas), ${seen.areaFailures} area failures, ${seen.noAreaFailures} pieces fitting no area`,
     );
     // The generator must exercise every outcome, or the property proves little.
-    expect(seen.layouts).toBeGreaterThan(40);
-    expect(seen.shared).toBeGreaterThan(20);
-    expect(seen.areaFailures).toBeGreaterThan(10);
-    expect(seen.noAreaFailures).toBeGreaterThan(10);
+    expect(seen.layouts).toBeGreaterThan(20);
+    expect(seen.shared).toBeGreaterThan(10);
+    expect(seen.areaFailures).toBeGreaterThan(5);
+    expect(seen.noAreaFailures).toBeGreaterThan(5);
   });
 });

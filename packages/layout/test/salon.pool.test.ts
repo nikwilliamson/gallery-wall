@@ -3,10 +3,35 @@ import { describe, expect, it } from 'vitest';
 import { salonClear, salonNarrow, salonTv } from '../src';
 import { canonicalKey, similarity } from '../src/salon/canonical';
 import { choosePlan } from '../src/salon/plan';
-import { buildPool, distinct, firstFit, type Ranked } from '../src/salon/pool';
+import { canonicalOrder } from '../src/salon/layout';
+import { pack, packOnce } from '../src/salon/pack';
+import { buildPool, centredFirst, distinct, firstFit, type Ranked } from '../src/salon/pool';
 import { scoreLayout } from '../src/salon/score';
 import { GREEDY_HANDICAP, POOL_SIZE, SAME_LOOK } from '../src/salon/tuning';
+import { makeVariants } from '../src/salon/variants';
+import { EXAMPLE_MIXES, exampleItems, exampleRuns } from './exampleRoom';
 import { envOf, GAP, item, planOf } from './salon.helpers';
+
+describe('centredFirst (region plans)', () => {
+  it('moves a banded layout more than CENTRE_WARN further off the axis than the best greedy one just behind it', () => {
+    const plan = { mode: 'region' as const, region: rect(0, 0, 1600, 1600), axisX: 800, anchorY: 800, center: null };
+    const at = (key: string, x: number, rank: number, banded: boolean): Ranked =>
+      ({ frames: [{ item: item(key, 200, 200), x, y: 700, w: 200, h: 200 }], score: {} as Ranked['score'], key, banded, rank }) as Ranked;
+    // Box centres: far 1100 (300 off), near 750 (50 off), greedy 740 (60 off, the limit 60 + 48 = 108), late 700.
+    const far = at('far', 1000, 0.9, true);
+    const farther = at('farther', 1100, 0.88, true);
+    const near = at('near', 650, 0.85, true);
+    const greedy = at('greedy', 640, 0.8, false);
+    const late = at('late', 600, 0.7, false);
+    const out = centredFirst([far, farther, near, greedy, late], plan);
+    expect(out.map((l) => l.key)).toEqual(['near', 'greedy', 'far', 'farther', 'late']);
+    expect(out[2]!.rank).toBeLessThan(0.8);
+    expect(out[3]!.rank).toBeGreaterThan(0.7);
+    // No greedy layout, or a greedy one first: unchanged.
+    expect(centredFirst([far, near], plan).map((l) => l.key)).toEqual(['far', 'near']);
+    expect(centredFirst([greedy, far], plan).map((l) => l.key)).toEqual(['greedy', 'far']);
+  });
+});
 
 describe('buildPool', () => {
   it.each([salonClear, salonTv, salonNarrow])('$name: distinct layouts, best first', (fixture) => {
@@ -19,7 +44,8 @@ describe('buildPool', () => {
     const ranks = pool.layouts.map((l) => l.rank);
     expect(ranks).toEqual([...ranks].sort((a, b) => b - a));
     for (const l of pool.layouts) expect(l.rank).toBe(l.score.total * (l.banded ? 1 : GREEDY_HANDICAP));
-    expect(pool.layouts[0]!.banded).toBe(true);
+    // On the narrow wall a greedy layout ranks first since Task 6 (salon.walls GREEDY_FIRST, GREEDY_LEADS before Task 8).
+    expect(pool.layouts[0]!.banded).toBe(fixture !== salonNarrow);
     expect(new Set(pool.layouts.map((l) => l.key)).size).toBe(pool.layouts.length);
     for (const l of pool.layouts) {
       expect(l.frames).toHaveLength(fixture.items.length);
@@ -102,6 +128,19 @@ describe('firstFit', () => {
     const strip = envOf([], rect(0, 0, 364, 100));
     const items = [item('a', 100, 100), item('b', 100, 100), item('c', 100, 100)];
     expect(firstFit(strip, choosePlan(strip, items), items, { left: 100_000 })).toBe(true);
+  });
+
+  it('packs each variant once: a region variant pack would re-pack costs only its first packing', () => {
+    // Between the doors of the example room, fixed 12-frame mix: the first variant ends off the line, so pack re-packs it.
+    const run = exampleRuns(exampleItems(EXAMPLE_MIXES[12][0]!)).find((r) => r.id === 'between-doors')!;
+    const items = canonicalOrder(run.items);
+    const first = makeVariants(run.env, run.plan, items, 1)[0]!;
+    const once = packOnce(run.env, run.plan, first, 1e9);
+    expect(once.unplaced).toEqual([]);
+    expect(pack(run.env, run.plan, first, 1e9).evaluations).toBeGreaterThan(once.evaluations);
+    const budget = { left: 1e9 };
+    expect(firstFit(run.env, run.plan, items, budget)).toBe(true);
+    expect(1e9 - budget.left).toBe(once.evaluations);
   });
 
   it('is false with no budget, or too little to finish a variant', () => {

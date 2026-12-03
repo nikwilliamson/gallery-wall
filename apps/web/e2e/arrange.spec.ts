@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { fileURLToPath } from 'node:url';
-import { canvasSettled, clearSavedWalls, type ScreenPoint, gotoBlankWall, openEditWall, closeEditWall } from './helpers';
+import { canvasSettled, clearSavedWalls, type ScreenPoint, gotoBlankWall, openEditWall, closeEditWall, showAnySizes } from './helpers';
 
 test.beforeEach(async ({ page }) => {
   await clearSavedWalls(page);
@@ -61,6 +61,7 @@ type FrameSize = '5x7' | '8x10' | '11x14' | '16x20';
 /** Adds a frame of the given library size with its left/bottom corner at the given inches. It ends up selected. */
 async function addFrame(page: Page, xIn: number, yIn: number, size: FrameSize = '8x10'): Promise<void> {
   const before = await items(page).count();
+  await showAnySizes(page);
   await library(page).locator(`[data-piece="frame:${size}"]`).click();
   await expect(items(page)).toHaveCount(before + 1);
   await type(fromLeft(page), String(xIn));
@@ -462,6 +463,7 @@ test('a mixed selection of frames and a mirror shares the frame colour only', as
   const errors = await openPlanner(page);
   await addFrame(page, 10, 30);
   await addFrame(page, 30, 30);
+  await showAnySizes(page);
   await library(page).locator('[data-piece="mirror:rect"]').click();
   await expect(items(page)).toHaveCount(3);
   await type(fromLeft(page), '60');

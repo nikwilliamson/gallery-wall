@@ -81,4 +81,4 @@ export function FieldRow({ label, children }: { label: string; children: (labelI
 }
 
 export const SELECT_CLASS =
-  'h-7 w-full min-w-0 rounded-md border border-input bg-transparent px-1.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/70 disabled:cursor-not-allowed disabled:opacity-50';
+  'h-8 w-full min-w-0 rounded-lg border border-input bg-transparent px-2 text-[13px] outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/70 disabled:cursor-not-allowed disabled:opacity-50';

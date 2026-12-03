@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { pan } from '../canvas/viewport';
+import { EMPTY_FILTER } from '../doc/catalog';
 import { newGroupId, newItemId } from '../doc/ids';
 import { createUiStore } from './uiStore';
 
@@ -60,6 +61,38 @@ describe('uiStore', () => {
     store.getState().setLibraryOrientation('landscape');
     store.getState().reset();
     expect(store.getState().libraryOrientation).toBe('landscape');
+  });
+
+  it('the frame tab and the catalogue filter are preferences: reset keeps them', () => {
+    const store = createUiStore();
+    expect(store.getState().libraryFrameTab).toBe('real');
+    expect(store.getState().catalogFilter).toEqual(EMPTY_FILTER);
+    let calls = 0;
+    store.subscribe(() => calls++);
+    store.getState().setLibraryFrameTab('real');
+    expect(calls).toBe(0);
+    store.getState().setLibraryFrameTab('any');
+    const filter = { ...EMPTY_FILTER, families: ['black' as const], text: 'abel' };
+    store.getState().setCatalogFilter(filter);
+    expect(calls).toBe(2);
+    store.getState().setCatalogFilter(filter);
+    expect(calls).toBe(2);
+    store.getState().reset();
+    expect(store.getState().libraryFrameTab).toBe('any');
+    expect(store.getState().catalogFilter).toEqual(filter);
+  });
+
+  it('remembers the finish chosen on a product for the session: reset keeps it', () => {
+    const store = createUiStore();
+    expect(store.getState().chosenFinishes).toEqual({});
+    let calls = 0;
+    store.subscribe(() => calls++);
+    store.getState().chooseFinish('Pottery Barn\u0000Wood Gallery Frames', 'dark-walnut');
+    store.getState().chooseFinish('Pottery Barn\u0000Wood Gallery Frames', 'dark-walnut');
+    expect(calls).toBe(1);
+    store.getState().chooseFinish('IKEA\u0000RÖDALM frame', 'red');
+    store.getState().reset();
+    expect(store.getState().chosenFinishes).toEqual({ 'Pottery Barn\u0000Wood Gallery Frames': 'dark-walnut', 'IKEA\u0000RÖDALM frame': 'red' });
   });
 
   it('keeps the selection in the order it was picked, each id once, and does not notify for the same one again', () => {

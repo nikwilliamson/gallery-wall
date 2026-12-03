@@ -2,7 +2,6 @@ import { sx } from '@salon/geometry';
 import { useId, useState } from 'react';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { formatDocSize } from '../../doc/display';
 import { resizedAboutCenter } from '../../doc/items';
 import {
@@ -27,10 +26,9 @@ import { checkTvBezel, checkTvDiagonal, checkTvSide, checkTvUtility } from '../.
 import { Section } from './fields';
 import { FieldRow, PlacementFields, SELECT_CLASS, type ItemFieldsProps } from './itemFields';
 import { FIELD_LABEL, FIELD_ROW, LengthField } from './LengthField';
+import { Segmented, SegmentedItem } from '../../ui/Segmented';
 
 const CUSTOM = 'custom';
-const TOGGLE_ITEM = 'px-2 data-[state=on]:bg-primary/10 data-[state=on]:text-primary';
-
 /**
  * A diagonal in inches, whatever the wall's display unit: that is how TVs are sold. Like a
  * length field, typing makes a draft that is checked and committed on Enter or blur.
@@ -76,7 +74,7 @@ function DiagonalField({
         data-draft={draft !== null}
         aria-invalid={error !== null}
         aria-describedby={error !== null ? `${id}-error` : undefined}
-        className="h-7 text-sm tabular-nums md:text-sm"
+        className="tabular-nums"
         onChange={(e) => {
           setDraft(e.target.value);
           setError(null);
@@ -164,11 +162,8 @@ export function MountField({ value, onChange }: { value: TvItem['mount'] | null;
     <FieldRow label="Mount">
       {(labelId) => (
         <div className="flex items-center gap-2">
-          <ToggleGroup
+          <Segmented
             type="single"
-            size="sm"
-            variant="outline"
-            spacing={0}
             aria-labelledby={labelId}
             value={value ?? ''}
             data-mixed={value === null ? 'true' : undefined}
@@ -179,11 +174,11 @@ export function MountField({ value, onChange }: { value: TvItem['mount'] | null;
             }}
           >
             {MOUNTS.map((m) => (
-              <ToggleGroupItem key={m.value} value={m.value} className={TOGGLE_ITEM}>
+              <SegmentedItem key={m.value} value={m.value}>
                 {m.text}
-              </ToggleGroupItem>
+              </SegmentedItem>
             ))}
-          </ToggleGroup>
+          </Segmented>
           {value === null && <span className="text-xs text-muted-foreground">Mixed</span>}
         </div>
       )}
@@ -235,11 +230,8 @@ export function TvStyle({ item, unit, change }: ItemFieldsProps<TvItem>) {
         <Label id={behindId} className={FIELD_LABEL}>
           Outlet or cable box behind it
         </Label>
-        <ToggleGroup
+        <Segmented
           type="single"
-          size="sm"
-          variant="outline"
-          spacing={0}
           aria-labelledby={behindId}
           value={utility?.kind ?? NONE}
           className="self-start"
@@ -248,15 +240,15 @@ export function TvStyle({ item, unit, change }: ItemFieldsProps<TvItem>) {
             if (value !== '') setBehind(value);
           }}
         >
-          <ToggleGroupItem value={NONE} className={TOGGLE_ITEM}>
+          <SegmentedItem value={NONE}>
             None
-          </ToggleGroupItem>
+          </SegmentedItem>
           {UTILITY_KINDS.map((kind) => (
-            <ToggleGroupItem key={kind} value={kind} className={TOGGLE_ITEM}>
+            <SegmentedItem key={kind} value={kind}>
               {TV_UTILITY_NAMES[kind]}
-            </ToggleGroupItem>
+            </SegmentedItem>
           ))}
-        </ToggleGroup>
+        </Segmented>
         {behindError !== null && (
           <p role="alert" className="text-xs text-destructive">
             {behindError}

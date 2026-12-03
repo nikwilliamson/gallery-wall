@@ -1,13 +1,13 @@
 import { wallBounds } from '@salon/geometry';
 import { useId, type ReactNode } from 'react';
 import { Label } from '@/components/ui/label';
-import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { DEFAULT_TRIM } from '../../doc/defaults';
 import { checkRailThickness, checkTrimHeight } from '../../doc/validate';
 import { setTrim } from '../../store/actions/wall';
 import { docStore, useDocStore } from '../../store/useDocStore';
 import { CheckField } from './fields';
 import { FIELD_LABEL, FIELD_ROW, LengthField } from './LengthField';
+import { Segmented, SegmentedItem } from '../../ui/Segmented';
 
 function TrimGroup({
   name,
@@ -98,11 +98,8 @@ export function TrimFields() {
               <Label id={modeId} className={FIELD_LABEL}>
                 Mode
               </Label>
-              <ToggleGroup
+              <Segmented
                 type="single"
-                size="sm"
-                variant="outline"
-                spacing={0}
                 aria-labelledby={modeId}
                 value={chairRail.mode}
                 // Radix reports '' when the pressed item is pressed again; one mode is always on.
@@ -110,13 +107,13 @@ export function TrimFields() {
                   if (mode === 'rail' || mode === 'wainscot') setTrim(docStore, 'chairRail', { ...chairRail, mode });
                 }}
               >
-                <ToggleGroupItem value="rail" className="data-[state=on]:bg-primary/10 data-[state=on]:text-primary">
+                <SegmentedItem value="rail">
                   Rail
-                </ToggleGroupItem>
-                <ToggleGroupItem value="wainscot" className="data-[state=on]:bg-primary/10 data-[state=on]:text-primary">
+                </SegmentedItem>
+                <SegmentedItem value="wainscot">
                   Wainscot
-                </ToggleGroupItem>
-              </ToggleGroup>
+                </SegmentedItem>
+              </Segmented>
             </div>
             <LengthField
               label={chairRail.mode === 'rail' ? 'Chair rail height' : 'Wainscot height'}

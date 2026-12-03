@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Button } from '@/components/ui/button';
 import { keepMyVersion, reloadForLatest } from './session';
+import { Callout } from '../ui/Callout';
 
 export const STALE_TAB_MESSAGE = 'This wall was changed in another tab. Reload to see the latest version.';
 
@@ -20,10 +21,10 @@ export function StaleTabNotice() {
   const [busy, setBusy] = useState(false);
 
   return createPortal(
-    <div
+    <Callout
       role="alert"
       data-testid="stale-tab-notice"
-      className="fixed top-12 left-1/2 z-50 flex max-w-[min(44rem,calc(100vw-2rem))] -translate-x-1/2 items-center gap-3 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-950 shadow-md"
+      className="fixed top-12 left-1/2 z-50 flex max-w-[min(44rem,calc(100vw-2rem))] -translate-x-1/2 items-center gap-3 rounded-md px-3 py-2 text-sm shadow-md"
     >
       {confirming ? (
         <>
@@ -57,7 +58,7 @@ export function StaleTabNotice() {
           </Button>
         </>
       )}
-    </div>,
+    </Callout>,
     document.body,
   );
 }

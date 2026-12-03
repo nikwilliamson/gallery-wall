@@ -30,6 +30,88 @@ export const REGION_TOO_SMALL = 0.25;
  */
 export const FURNITURE_SPAN = 0.4;
 
+// --- Centre (centre.ts) -------------------------------------------------------
+
+/**
+ * `height` in a region plan: frames whose visual centre is this far off the centerline (6") score nothing
+ * for it. Lower is stricter about the line, but costs compactness and shape: the score then trades more of
+ * them for a few inches of height.
+ */
+export const CENTRE_REACH = 96;
+
+/**
+ * `height` around a centerpiece: the bounding box's centre this share of the zone's height off the plan's anchor
+ * height scores nothing. The piece is the base there, and a frames-only pull drops frames under a TV. (Beside a
+ * piece the frames' visual centre is measured instead: `BESIDE_HEIGHT_REACH`.)
+ */
+export const FOCAL_HEIGHT_REACH = 1 / 6;
+
+/**
+ * `height` beside a staying piece: the frames' visual centre this share of the zone's height (13" on a 78" area)
+ * off the centerline scores nothing. Longer than `CENTRE_REACH`, so a block that cannot be centred (too tall for
+ * the area, or held by a fixture) still scores higher the nearer the line it hangs, instead of every level of it
+ * scoring 0 and `relation` alone choosing one that stands on the floor. Shorter asks harder for the line beside a
+ * piece, at the price of that ordering.
+ */
+export const BESIDE_HEIGHT_REACH = 1 / 6;
+
+/** A finished region-plan Salon layout whose visual centre is further than this (3") off the centerline carries `off-centerline`. */
+export const CENTRE_WARN = 48;
+
+/**
+ * A region-plan variant whose visual centre ends further than this (1") off its target after the clean-up
+ * passes is packed once more with its target boxes shifted by what is left over, and the better-scored of
+ * the two is kept. Lower re-packs more variants (more time); higher leaves more clusters off the line where
+ * a small fixture stops `recenter`.
+ */
+export const REPACK_OFF = 16;
+
+/**
+ * At most this many re-packs per variant, each shifted by what the packing before it was left off the line. Under
+ * gravity one re-pack only half-corrects a cluster that a small fixture holds high (it grows upward from its
+ * lowered start too), so a second one follows from where the first ended. More re-packs cost a packing each.
+ */
+export const REPACKS = 2;
+
+/**
+ * The re-pack is kept when it scores strictly higher and its `fill` is no more than this below the first
+ * packing's. Under gravity (focal.ts) a cluster grows upward from a focal frame on the centerline, so its
+ * visual centre ends high, and where a small fixture stops `recenter` sliding it down, the re-pack (focal
+ * point and targets lowered) is what carries it back to the line. The slack trades a little compactness for
+ * that: at 0 the re-packs round a switch were refused on fill and "between the doors" within 3" fell from
+ * 0.88 to 0.74 at 18 frames on the example room; at 0.05 it is 0.82. Higher keeps looser re-packs.
+ */
+export const REPACK_FILL_SLACK = 0.05;
+
+/**
+ * The focal staying object (a staying gallery piece, or a TV-like short centerpiece; never a door) counts
+ * toward the visual centre at this multiple of its own area. 0 by owner-level ruling: "58 on centre" is
+ * measured on the frames alone. Raising it lets frames stay beside a low TV, because the TV's own low
+ * centre then counts as part of the group's, but a 28"-tall TV centred at 43" counted at 1 puts the line
+ * out of reach unless frames are jammed under the ceiling.
+ */
+export const FOCAL_PIECE_WEIGHT = 0;
+
+// --- Low frames ---------------------------------------------------------------
+
+/**
+ * The low line is this far (18") under the wall's centerline (`env.anchorY`): 40" for a 58" line. A frame
+ * whose centre is below it is "low" (knee height). There is no floor: placement is charged for it
+ * (`COST_LOW`) and the score marks it down (`low`), and keep-clear areas stay the way to forbid a stretch of
+ * wall. Lower lets clusters hang lower before anything objects.
+ */
+export const LOW_REACH = 288;
+
+/**
+ * Greedy placement: cost per sixteenth a frame's centre is below the low line. Equal to `COST_OUTSIDE`, so
+ * dropping under the line costs what sticking out of the target does. Higher lifts more frames, at the
+ * price of frames standing outside the target (looser clusters, more weight high up).
+ */
+export const COST_LOW = 2;
+
+/** `low` scores nothing when this share of the frames is low (half): a quarter of them low scores 0.5. */
+export const LOW_SHARE_ZERO = 0.5;
+
 // --- Small frames -----------------------------------------------------------
 
 /**
@@ -72,8 +154,6 @@ export const TARGET_FILLS: readonly number[] = [0.92, 0.84, 1.0];
 /** Distance norms tried: 2 grows a round cluster, 8 a boxy one. Each must be a power of two. */
 export const DISTANCE_NORMS: readonly number[] = [4, 2, 8];
 
-/** One variant in this many starts its first frame on the target's bottom edge instead of its middle (heavy-low layouts). */
-export const LOW_START_EVERY = 5;
 
 // --- Bands ------------------------------------------------------------------
 
@@ -134,6 +214,26 @@ export const BANDED_UNTIL = 120;
 /** Columns tried on the left and right of a centerpiece, as [left, right]. */
 export const SIDE_COLUMNS: ReadonlyArray<readonly [number, number]> = [[1, 1], [2, 2], [1, 2], [2, 1], [3, 3]];
 
+/**
+ * How far (4") a banded cluster may leave its region: `seat` takes a cluster up to this much wider or taller than the
+ * region, and a slide off a small obstacle may end this far outside it, always inside the zone. More rescues more
+ * banded layouts (a region narrowed by a fixture, a cluster slid past a switch), but lets them leave their region.
+ */
+export const BAND_OVERFLOW = 64;
+
+/**
+ * A banded cluster's slide off a small obstacle (`slideClear`) costs its length plus this much per sixteenth that each
+ * frame's centre ends under the low line: a frame left 1" under it costs as much as 2" more slide. At 0 a short slide
+ * down that drops the bottom row to knee height beat a longer one up. Higher prefers slides up and sideways harder.
+ */
+export const BAND_SLIDE_LOW = 2;
+
+/**
+ * `bandOrder` searches every split of the bands either side of the anchor's band (2^(k-1) of them) up to this many
+ * bands, and above it keeps `middleOut`'s order. More balances wider clusters better, at an exponential cost.
+ */
+export const BAND_ORDER_SEARCH = 12;
+
 /** Trial moves all banded variants of one call may make between them. Bounds their cost for any input. */
 export const BAND_EVALUATIONS = 60_000;
 
@@ -155,9 +255,59 @@ export const BESIDE_REACH: readonly [number, number] = [0.5, 2];
 
 /**
  * How a block beside a piece is set against it: its bottom on the piece's bottom line (-1), its
- * middle on the piece's (0), its top on the piece's top line (1). Each block is tried at each.
+ * middle on the piece's (0), its top on the piece's top line (1), or its visual centre on the
+ * centerline (2, clamped into the zone). Each block is tried at each and the score chooses. Level 2 is
+ * what centres a block beside a low TV on the line instead of standing it on the TV's bottom (where
+ * its lowest frames hang at knee height); each level costs one seat and one score per block.
  */
-export const BESIDE_LEVELS: ReadonlyArray<-1 | 0 | 1> = [-1, 0, 1];
+export const BESIDE_LEVELS: ReadonlyArray<-1 | 0 | 1 | 2> = [-1, 0, 1, 2];
+
+/**
+ * How the columns of a shape beside a piece (`besideJobs`) stand: on the piece's bottom line (-1); ending level with
+ * the longest column, which stands there (0); or ending a gap under the keep-out's top, where the row above starts (1).
+ * None goes lower than the bottom line. Each is laid and the score chooses. Standing on the bottom line alone (before
+ * Task 8) hung the low 8x10s of five-high towers, and a short column beside a tall one, at knee height. Middle on the
+ * piece's middle was tried too: long columns then hung below the TV, a 24x30 at 18-48". Each level costs one layout and
+ * one score per shape.
+ */
+export const BESIDE_COLUMN_LEVELS: ReadonlyArray<-1 | 0 | 1> = [-1, 0, 1];
+
+/**
+ * How the row above a short centerpiece or a low piece is laid (`arrangeAround`'s `rowAlign`): every frame's
+ * bottom on the keep-out's top (-1), and every frame's middle on one line with the tallest on the keep-out (0).
+ * Both are made and the score chooses: the bottom line runs under the row, the middle line through it, and a row
+ * of mixed heights reads straighter one way or the other. Each align is one more layout per row shape.
+ */
+export const ROW_ALIGNS: ReadonlyArray<-1 | 0> = [-1, 0];
+
+// --- Focal piece and gravity (focal.ts) ----------------------------------------
+
+/**
+ * Below the focal piece the vertical part of distance out (`reachParts`) is multiplied by this, so a cluster
+ * builds up and out from its base and only reluctantly down. Higher builds upward, but tall clusters get
+ * top-heavy (and the largest frame sits low in its cluster, which `anchor` marks down); 1 is no gravity.
+ * In a region plan the step is at the focal frame's centre: a piece centred there or higher pays the plain
+ * rate, one centred lower pays this on its whole extent, so a neighbour bottom-aligned with a taller base
+ * pays the downward rate on all of it, and one top-aligned or centred on it does not.
+ */
+export const GRAVITY_BELOW = 1.5;
+
+/**
+ * Cost removed per edge or centre line a frame shares with the focal piece it touches (on top of
+ * `COST_ALIGNED` for the edges): the frames round the base relate to it, centred on it or sharing an edge.
+ * Higher gathers the first ring tighter round the base, at the price of the outline further out.
+ */
+export const COST_FOCAL_ALIGNED = 48;
+
+/**
+ * One region variant in `FOCAL_SWING_EVERY` starts its focal frame off the plan's axis, by `FOCAL_SWING` of the
+ * target's width, to the side its `edge` names (alternating). Gravity draws every cluster to its focal frame, so with
+ * the frame always on the axis the variants converged (example room, between the doors, 18 frames: 9 distinct layouts
+ * fell to 5); the swung ones grow a different skeleton, and recenter and the score bring the good ones back to the
+ * axis. More often or further gives more variety, at the price of more clusters left off the axis by a fixture.
+ */
+export const FOCAL_SWING_EVERY = 6;
+export const FOCAL_SWING = 0.2;
 
 // --- Greedy cost (lower is better) -------------------------------------------
 
@@ -208,6 +358,14 @@ export const POCKET_OUTSIDE = 160;
 /** Pocket fill: how weakly distance from the target's center counts against a seat (larger is weaker). */
 export const POCKET_REACH = 20;
 
+/**
+ * Pocket fill: sixteenths of a frame's centre under the low line that cost one covered side (summed over a
+ * block's frames). Lower keeps small frames out of knee-height pockets more firmly, at the price of leaving
+ * more of them less well held; at `POCKET_OUTSIDE` dropping under the line costs what sticking out of the
+ * target does, as it does in the greedy pass.
+ */
+export const POCKET_LOW = 64;
+
 /** Pocket fill runs at most this many passes over the pieces. */
 export const POCKET_PASSES = 2;
 
@@ -248,8 +406,11 @@ export const SCORE_WEIGHTS = {
   attached: 2,
   /** The worst-held frame: 1 when every frame has one full side covered. */
   straggler: 3,
-  /** Bounding-box center height against the plan's anchor height. */
-  height: 6,
+  /**
+   * Region plans: the frames' visual centre (area-weighted) against the centerline, reaching nothing at
+   * `CENTRE_REACH`. Around a centerpiece the old box-centre term at `CENTERPIECE_WEIGHTS.height` instead.
+   */
+  height: 8,
   /** Largest frame near the middle of the cluster. */
   anchor: 4,
   /** Bounding box centered on the plan's axis. */
@@ -258,25 +419,62 @@ export const SCORE_WEIGHTS = {
   aspect: 4,
   /** Left/right mass about the axis. */
   balance: 0.5,
-  /** Share of frames lined up with another frame: both edges, or the center line, per axis. */
-  alignment: 2,
+  /**
+   * Lines that run through (shape.ts `lines`): per frame and axis, a through-line or an outer edge scores 1, a
+   * short run its span squared, a frame on an accidental bottom run of mixed heights -1. More than twice the
+   * weight `alignment` had (2), which rewarded any shared edge, accidents included: the owner wants straight lines
+   * where they run through and none by accident. Measured on the example room, 5 against the planned 4 keeps the
+   * between-the-doors centring at 12 frames (within 3" 0.73 against 0.69) and 'no frame below 40"' at its floor.
+   * Around a centerpiece and beside a staying piece the same weight (the objects below spread this one). Higher
+   * ranks lined (banded) layouts further up, at the cost of the organic ones.
+   */
+  lines: 5,
   /** Share of facing neighbours at exactly the gap. */
   gaps: 2,
+  /**
+   * Few frames centred below the low line (`LOW_REACH` under the centerline): 1 less the share of them low
+   * over `LOW_SHARE_ZERO`. Counted on the frames alone in every plan kind, at the same weight around a
+   * centerpiece and beside a staying piece (`BESIDE_WEIGHTS.low`). Higher ranks knee-height layouts
+   * further down the pool, at the cost of the shape terms.
+   */
+  low: 4,
 } as const;
+
+/**
+ * The weights around a centerpiece: `SCORE_WEIGHTS` with `height` at the weight it had before the visual-centre
+ * term, since there `height` is still the box's centre against the plan's anchor (`FOCAL_HEIGHT_REACH`). Every
+ * other term, `low` included, weighs what it does in a region plan.
+ */
+export const CENTERPIECE_WEIGHTS = { ...SCORE_WEIGHTS, height: 6 } as const;
 
 /**
  * The weights beside a staying piece (plan mode 'beside'). The shape terms are measured on the
  * piece and the frames together, so the same weights ask for one composition with a clean outline.
+ * `low` counts here too (frames hung low beside or under a TV are knee height), at its full weight: see below.
  * Two terms only this mode has: `relation`, the frames beside the piece stand against it at its
  * clearance and share its top, bottom or middle line, and `together`, they are one group.
  */
 export const BESIDE_WEIGHTS = {
   ...SCORE_WEIGHTS,
   /**
-   * The piece's and the frames' center against the anchor height: half the weight it has elsewhere. The piece
-   * already sets the composition's height; at full weight a low TV drew every frame above it, towers included.
+   * The frames' visual centre against the centerline (`BESIDE_HEIGHT_REACH`), as in a region plan and at its weight.
+   * It was the piece's and the frames' box centre at 3 (a low TV drew every frame above it, towers included, at
+   * more); measured on the frames alone a tower over the TV is off the line too, and this is what lets the level
+   * that centres a block on the line (`BESIDE_LEVELS` 2) beat the one standing it on a low TV's bottom line, where
+   * `relation` (4) favours the latter. Example room, right of the door: at 5 that block's level 2 won only with the
+   * 6" region reach, which let `relation` stand blocks too tall to centre on the floor (lowest bottom of the fixed
+   * mix 17" to 9" at 12 frames, 13" to 9" at 18); at 6 with the 13" reach level -1 kept the low frame and within 3"
+   * at 12 frames was 0.56. Higher pulls beside layouts onto the line harder, at the cost of the shape terms.
    */
-  height: 3,
+  height: 8,
+  /**
+   * Frames centred under the low line: the weight it has elsewhere. Task 4 halved it as a stopgap (at 4 a greedy
+   * layout that lifted one frame clear of the group ranked into the top five on the default room, TV and 8 frames
+   * beside it); with the beside levels and the frames' centre in `height` the top five there hold together at 4,
+   * and at 2 right of the door within 3" falls to 0.56 at 12 frames. Higher pushes beside layouts off knee height
+   * harder, at the cost of rewarding a frame cut off from the group.
+   */
+  low: 4,
   /** The frames beside the piece stand against it at its clearance and share its top, bottom or middle line. */
   relation: 4,
   /** Share of the frame area in one group, the frames within a held distance of each other (not through the piece). */
@@ -296,6 +494,15 @@ export const RELATION_REACH = 2;
 /** `outline`: a notch deeper than this share of the cluster's size counts no more than one this deep. */
 export const OUTLINE_DEPTH = 0.2;
 
+/**
+ * `lines`: a run of frames on one line that spans at least this share of the cluster's extent is a through-line and
+ * earns full credit; a shorter run earns its span squared, and 3 or more frames of mixed heights on a short bottom
+ * line count against (shape.ts). The same share is the example-room harness's line between a designed bottom line
+ * and an accident. Lower credits shorter runs as designed (a shelf under half the cluster passes); higher asks rows
+ * to run the full width before they count.
+ */
+export const LINE_THROUGH = 0.8;
+
 /** `structure`: rounds of straight cuts allowed: 3 takes apart rows of little stacks, 2 only plain rows of frames. */
 export const STRUCTURE_CUTS = 3;
 
@@ -307,9 +514,6 @@ export const STRUCTURE_SHORT = 0.25;
 
 /** `attached` and `straggler`: a neighbour up to this many gaps further off than the gap still holds a frame (a short frame in a centered row). */
 export const HELD_SLACK = 1;
-
-/** `height`: a cluster centered this share of the zone's height off the anchor height scores nothing. */
-export const HEIGHT_REACH = 1 / 6;
 
 /** `straggler`: the worst-held frame scores full marks once this much of one side is covered. Lower forgives a small frame beside a smaller one. */
 export const STRAGGLER_SIDES = 0.6;
@@ -332,6 +536,12 @@ export const GAPS_NEAR = 3;
  * layouts as the later shuffles and as the fallback when no banded layout fits.
  */
 export const GREEDY_HANDICAP = 0.94;
+
+/**
+ * When the pool moves a layout behind another (`centredFirst`), its rank becomes the other's times 1 less this, times
+ * its place among those moved: small enough to land right behind it, large enough that float rounding keeps the order.
+ */
+export const RANK_STEP = 1e-9;
 
 /** Distinct layouts kept, best first. Shuffle cycles through this many at most. */
 export const POOL_SIZE = 16;

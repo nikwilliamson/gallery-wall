@@ -23,11 +23,12 @@ interface Shared {
 
 /** One outline per selected object, a little outside it. Also drawn inside the moving layer. */
 export function SelectionOutlines({ outlines, wallHeight, theme, pxPerUnit }: Shared & { outlines: readonly SelectionOutline[] }) {
-  const offset = theme.selectionOffsetPx / pxPerUnit;
   return (
     <>
       {outlines.map(({ id, rect, isKey = false, group = false }) => {
         const box = rectToSvg(rect, wallHeight);
+        // The key object's heavier line grows outward, so the gap inside it stays the same.
+        const offset = (theme.selectionOffsetPx + (isKey ? (theme.keyObjectStrokePx - theme.selectionStrokePx) / 2 : 0)) / pxPerUnit;
         return (
           <rect
             key={id}
@@ -108,7 +109,7 @@ export function OffWallMark({ id, rect, wallHeight, theme, pxPerUnit }: Shared &
         fontSize={font * px}
         fontFamily={theme.labelFontFamily}
         fontWeight={600}
-        fill="#ffffff"
+        fill={theme.readoutText}
       >
         {text}
       </text>

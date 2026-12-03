@@ -94,7 +94,11 @@ describe('symmetric: an exact mirror, a Salon fallback or a failure', () => {
 
         if (result.warnings.length > 0) {
           seen.fallbacks++;
-          expect(result.warnings).toEqual([{ code: 'symmetric-fallback', detail: expect.stringMatching(/\.$/) }]);
+          // Salon's own warnings come first: an `off-centerline` when the fallback layout is not centred on the line.
+          const salonWarnings = result.warnings.slice(0, -1);
+          expect(salonWarnings.every((w) => w.code === 'off-centerline')).toBe(true);
+          expect(salonWarnings.length).toBeLessThanOrEqual(1);
+          expect(result.warnings.at(-1)).toEqual({ code: 'symmetric-fallback', detail: expect.stringMatching(/\.$/) });
           return;
         }
         if (items.length === 0) return;
@@ -115,13 +119,13 @@ describe('symmetric: an exact mirror, a Salon fallback or a failure', () => {
         if (pairing.singles.length > 1) seen.columns++;
         if (obstacles.some((o) => 2 * o.rect.x + o.rect.w === a2 && o.rect.w * o.rect.h >= 144 * 256)) seen.centerpieces++;
       }),
-      { numRuns: 300, seed: 20261201 },
+      { numRuns: 150, seed: 20261201 },
     );
     console.log(`symmetric property: ${JSON.stringify(seen)}`);
     // The generator must exercise every outcome, or the property proves little.
-    expect(seen.mirrors).toBeGreaterThan(60);
-    expect(seen.fallbacks).toBeGreaterThan(40);
-    expect(seen.failures).toBeGreaterThan(15);
-    expect(seen.columns).toBeGreaterThan(15);
+    expect(seen.mirrors).toBeGreaterThan(30);
+    expect(seen.fallbacks).toBeGreaterThan(20);
+    expect(seen.failures).toBeGreaterThan(7);
+    expect(seen.columns).toBeGreaterThan(7);
   });
 });

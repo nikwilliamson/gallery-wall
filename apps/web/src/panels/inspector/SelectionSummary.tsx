@@ -18,6 +18,7 @@ import { useWallEditStore, wallEditStore } from '../../wallEdit/useWallEditStore
 import { ArrangeSection } from './ArrangeSection';
 import { BulkFields } from './BulkFields';
 import { CheckField } from './fields';
+import { SECTION, SECTION_TITLE } from '../../ui/headings';
 
 /**
  * Shown in the inspector when more than one thing is selected, in the same order as one
@@ -57,8 +58,8 @@ export function SelectionSummary({ ids }: { ids: readonly string[] }) {
   return (
     // Keyed on what is selected, so a draft or a refusal typed for one selection never shows on the next.
     <div key={ids.join(' ')} data-testid="selection-inspector">
-      <section aria-labelledby="selection-heading" data-testid="selection-summary" className="flex flex-col gap-2.5 p-3">
-        <h3 id="selection-heading" className="text-sm font-medium">
+      <section aria-labelledby="selection-heading" data-testid="selection-summary" className={SECTION}>
+        <h3 id="selection-heading" className={SECTION_TITLE}>
           {selectionCount(doc, ids)} pieces selected
         </h3>
         {bounds !== null && (

@@ -24,17 +24,20 @@
 import type { LayoutItem } from '../types';
 import { bandedLayouts } from './banded';
 import type { PlacedItem } from './blocks';
+import { boundsOf } from './box';
 import { canonicalKey, similarity } from './canonical';
-import { pack, type Packed } from './pack';
+import { pack, packOnce, type Packed } from './pack';
 import type { Env, Plan } from './plan';
 import { scoreLayout, type Score } from './score';
 import {
   BAND_EVALUATIONS,
   CALL_EVALUATIONS,
+  CENTRE_WARN,
   FALLBACK_EVALUATIONS,
   FIT_VARIANTS,
   GREEDY_HANDICAP,
   POOL_SIZE,
+  RANK_STEP,
   SAME_LOOK,
   SAME_LOOK_GAPS,
 } from './tuning';
@@ -72,17 +75,18 @@ export function distinct(layouts: readonly Ranked[], tolerance: number): Ranked[
   return kept;
 }
 
-/** Packs the variants in order until the budget is spent or `each` returns true. Returns whether it did. */
+/** Packs the variants in order with `packer` until the budget is spent or `each` returns true. Returns whether it did. */
 function packEach(
   env: Env,
   plan: Plan,
   variants: readonly Variant[],
   budget: { left: number },
   each: (packed: Packed) => boolean,
+  packer: typeof pack = pack,
 ): boolean {
   for (const variant of variants) {
     if (budget.left <= 0) return false;
-    const packed = pack(env, plan, variant, budget.left);
+    const packed = packer(env, plan, variant, budget.left);
     budget.left -= packed.evaluations;
     if (each(packed)) return true;
   }
@@ -126,7 +130,35 @@ export function rankAll(env: Env, plan: Plan, items: readonly LayoutItem[]): Poo
     if (layouts.length === 0) return { layouts, unplaced, exhausted: budget.left <= 0 || reserve.left <= 0 };
   }
   layouts.sort((a, b) => b.rank - a.rank);
-  return { layouts, unplaced: [], exhausted: false };
+  return { layouts: plan.mode === 'region' ? centredFirst(layouts, plan) : layouts, unplaced: [], exhausted: false };
+}
+
+/** How far a layout's bounding box sits off the plan's axis. */
+function axisOff(frames: readonly PlacedItem[], plan: Plan): number {
+  const bb = boundsOf(frames)!;
+  return Math.abs(bb.x + bb.w / 2 - plan.axisX);
+}
+
+/**
+ * Region plans (Task 8 review): a banded layout pushed off the axis (a cluster slid sideways past a switch) may not
+ * rank ahead of the best greedy layout when it sits more than `CENTRE_WARN` further off the axis than that one: the
+ * owner's first rule is equal edge gaps, so a centred layout leads a lined one. Each such banded layout's rank is set
+ * just under the greedy layout's, the banded layouts keeping their order among themselves; `layouts` must be sorted, and
+ * comes back sorted by rank.
+ */
+export function centredFirst(layouts: readonly Ranked[], plan: Plan): Ranked[] {
+  const lead = layouts.findIndex((l) => !l.banded);
+  if (lead <= 0) return [...layouts];
+  const greedy = layouts[lead]!;
+  const limit = axisOff(greedy.frames, plan) + CENTRE_WARN;
+  let k = 0;
+  const out = layouts.map((l, i) => {
+    if (i >= lead || axisOff(l.frames, plan) <= limit) return l;
+    k++;
+    // Just under the greedy layout, in their own order: the first capped one highest.
+    return { ...l, rank: greedy.rank * (1 - RANK_STEP * k) };
+  });
+  return out.sort((a, b) => b.rank - a.rank);
 }
 
 /**
@@ -135,11 +167,23 @@ export function rankAll(env: Env, plan: Plan, items: readonly LayoutItem[]): Poo
  * much budget, so true here means a real call finds a layout. A variant cut
  * short by the budget counts as not fitting: this errs on the side of
  * promising nothing.
+ *
+ * Each variant is packed once (`packOnce`), never re-packed: whether the frames
+ * fit does not depend on where the cluster's centre ends, and `pack` starts
+ * with this same packing, so a fit here is a fit there. A re-pack would only
+ * spend the failure report's budgets on a layout it throws away. In the real
+ * call a variant may cost up to `REPACKS` + 1 packings (three, with two
+ * re-packs), but a re-pack follows only a packing that placed every frame, and
+ * that packing is already a layout: so a variant that fits here fits there on
+ * its first packing, and one that does not fit is packed once there as here.
+ * The promise therefore needs only `CALL_EVALUATIONS` at least the largest fit
+ * budget (tuning.ts), not a multiple of it.
  */
 export function firstFit(env: Env, plan: Plan, items: readonly LayoutItem[], budget: { left: number }): boolean {
   const placedAll = (packed: Packed): boolean => packed.unplaced.length === 0;
   const first = makeVariants(env, plan, items, Math.min(FIT_VARIANTS, variantCount(items.length)));
   return (
-    packEach(env, plan, first, budget, placedAll) || packEach(env, plan, fallbackVariants(env, items), budget, placedAll)
+    packEach(env, plan, first, budget, placedAll, packOnce) ||
+    packEach(env, plan, fallbackVariants(env, items), budget, placedAll, packOnce)
   );
 }

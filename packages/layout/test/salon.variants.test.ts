@@ -65,7 +65,10 @@ describe('makeVariants', () => {
       expect([2, 4, 8]).toContain(v.norm);
       expect(v.bottomLeft).toBe(false);
     }
-    expect(variants.map((v) => v.low)).toEqual([false, false, false, false, true, false, false, false, false, true]);
+    expect(variants.every((v) => v.lift === 0)).toBe(true);
+    // One in FOCAL_SWING_EVERY (6) starts its focal frame off the axis, to its edge's side.
+    expect(variants.map((v) => v.swing)).toEqual([0, 0, 0, 0, 0, -1, 0, 0, 0, 0]);
+    expect(makeVariants(env, plan, salonWindow.items, 12)[11]!.swing).toBe(1);
     expect(variants.map((v) => v.edge)).toEqual([-1, -1, 1, 1, -1, -1, 1, 1, -1, -1]);
     // Different proportions in turn.
     expect(new Set(variants.slice(0, 5).map((v) => Math.round((10 * v.targets[0]!.w) / v.targets[0]!.h))).size).toBeGreaterThan(2);

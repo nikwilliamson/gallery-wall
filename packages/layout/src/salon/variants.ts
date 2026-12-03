@@ -10,7 +10,8 @@
  * a run of n, which the fit search relies on.
  *
  *  - order: area descending, each area scaled by 1 ± 35%. In a region plan the
- *    largest piece always goes first, so it lands in the middle;
+ *    largest piece always goes first: it is the focal piece (focal.ts), and
+ *    lands on the centerline at the plan's axis;
  *  - blocking of small frames: rows, columns, rows, none, in turn;
  *  - target: see targets.ts. Region plans cycle through five proportions and
  *    three fill ratios. Around a centerpiece the side-column width cycles: the
@@ -18,7 +19,10 @@
  *    widest + gap + narrowest; beside a tall one (a door) also two columns.
  *    Beside a staying piece the same widths, for the one column on its open side;
  *  - norm: 4, 2 or 8, drawn at random;
- *  - edge and low start: alternate by index.
+ *  - edge: alternates by index. (There are no low starts: every region
+ *    variant grows from the focal piece on the centerline.)
+ *  - swing: one region variant in `FOCAL_SWING_EVERY` starts its focal
+ *    frame off the axis, to its edge's side, for variety under gravity.
  *
  * How many variants run is a rule on the frame count only, never on the clock:
  * 48 for up to 12 frames, then 576 / count, at least 6. One variant costs
@@ -36,7 +40,7 @@ import { centerTargets, haloArea, regionTarget } from './targets';
 import {
   ASPECT_JITTER,
   DISTANCE_NORMS,
-  LOW_START_EVERY,
+  FOCAL_SWING_EVERY,
   ORDER_JITTER,
   TARGET_ASPECTS,
   TARGET_FILLS,
@@ -57,8 +61,13 @@ export interface Variant {
   readonly bottomLeft: boolean;
   /** Which edge of the target the first piece starts from when it cannot usefully be centered. */
   readonly edge: -1 | 1;
-  /** Start the first piece on the target's bottom edge instead of at its mid-height. */
-  readonly low: boolean;
+  /**
+   * How far the focal point sits above the plan's anchor height (focal.ts). 0, except in the re-pack
+   * (pack.ts), which lowers it with the target boxes by what the first packing was left off the line.
+   */
+  readonly lift: number;
+  /** -1 or 1: the focal frame starts off the plan's axis to that side (`FOCAL_SWING`); 0 on it. Region plans only. */
+  readonly swing: -1 | 0 | 1;
 }
 
 const PAIRINGS: readonly Pairing[] = ['row', 'column', 'row', 'none'];
@@ -70,11 +79,18 @@ export function variantCount(n: number): number {
 
 const areaOf = (p: { readonly w: number; readonly h: number }): number => p.w * p.h;
 
-/** Largest area first after scaling each area by 1 ± `jitter`; ties keep input order. */
+/**
+ * Largest area first after scaling each area by 1 ± `jitter`; ties keep input order. With `largestFirst` the
+ * largest single frame goes first, whatever the jitter: it is the focal frame (focal.ts), and a block of small
+ * frames, however large its box, is never the base. (Only when every piece is a block does the largest block go
+ * first.)
+ */
 export function jitteredOrder(rng: Rng, pieces: readonly Piece[], jitter: number, largestFirst: boolean): Piece[] {
   const keyed = pieces.map((piece, i) => ({ piece, i, key: areaOf(piece) * (1 + jitter * (rng.next() * 2 - 1)) }));
+  const singles = keyed.some((k) => k.piece.members.length === 1);
   const largest = keyed.reduce<(typeof keyed)[number] | null>(
-    (best, k) => (best === null || areaOf(k.piece) > areaOf(best.piece) ? k : best),
+    (best, k) =>
+      (singles && k.piece.members.length !== 1) || (best !== null && areaOf(k.piece) <= areaOf(best.piece)) ? best : k,
     null,
   );
   keyed.sort((a, b) => {
@@ -117,13 +133,15 @@ export function makeVariants(env: Env, plan: Plan, items: readonly LayoutItem[],
       plan.center === null
         ? [regionTarget(env, plan, need, TARGET_ASPECTS[i % TARGET_ASPECTS.length]! * aspectJitter)]
         : centerTargets(env, plan.center, plan.anchorY, need, sides[i % sides.length]!, bySize, plan.side ?? 0);
+    const edge = (i >> 1) % 2 === 0 ? -1 : 1;
     out.push({
       order,
       targets,
       norm,
       bottomLeft: false,
-      edge: (i >> 1) % 2 === 0 ? -1 : 1,
-      low: i % LOW_START_EVERY === LOW_START_EVERY - 1,
+      edge,
+      lift: 0,
+      swing: plan.mode === 'region' && i % FOCAL_SWING_EVERY === FOCAL_SWING_EVERY - 1 ? edge : 0,
     });
   }
   return out;
@@ -141,7 +159,8 @@ export function fallbackVariants(env: Env, items: readonly LayoutItem[]): Varian
     norm,
     bottomLeft,
     edge: -1,
-    low: false,
+    lift: 0,
+    swing: 0,
   });
   return [
     make(jitteredOrder(rng, pieces, 0, true), 2, false),

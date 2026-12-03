@@ -88,12 +88,37 @@ export interface MatSpec {
   bottom: Sx;
 }
 
+/**
+ * The retailer product a frame came from, as it was listed when the frame was added. A
+ * snapshot, not a lookup: the shopping list and the inspector read it without the
+ * catalogue, and it stays true when the list changes. `id` is the catalogue id
+ * (`catalogId` in `doc/catalog.ts`); the other text is as listed, not tidied.
+ */
+export interface ProductRef {
+  id: string;
+  retailer: string;
+  product: string;
+  finish: string;
+  sizeLabel: string;
+  /** Whole cents, or null when the list has no price. */
+  priceCents: number | null;
+  /** Always an https:// link. */
+  url: string;
+  /** Present only when true: the price and link are those of a listing that offers other finishes first, so the price may differ for this one. */
+  sharedListing?: true;
+}
+
 export interface FrameItem extends ItemBase {
   type: 'frame';
   frameWidth: Sx;
   frameColor: string;
   mat: MatSpec | null;
   sizePreset: string | null;
+  /**
+   * The product this frame is. Absent on a generic frame, and dropped when a hand edit makes
+   * it something else: its size, moulding, colour or mat (`detachesProduct`, `doc/product.ts`).
+   */
+  productRef?: ProductRef;
 }
 
 export interface CanvasItem extends ItemBase {
@@ -195,7 +220,7 @@ export interface PositionRef {
 }
 
 export interface WallDoc {
-  schemaVersion: 3;
+  schemaVersion: 4;
   id: DocId;
   name: string;
   /** ISO 8601 UTC timestamps. */

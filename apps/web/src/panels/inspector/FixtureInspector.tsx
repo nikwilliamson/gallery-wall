@@ -9,6 +9,7 @@ import { docStore } from '../../store/useDocStore';
 import { uiStore } from '../../store/useUiStore';
 import { useWallEditStore, wallEditStore } from '../../wallEdit/useWallEditStore';
 import { FixtureFields } from './FixtureFields';
+import { SECTION, SECTION_TITLE } from '../../ui/headings';
 
 /** The header's type tag: "Door", "Folding door", "Folding doors", "Window" or "Fixture". */
 export function kindOf(fixture: Fixture): string {
@@ -32,9 +33,9 @@ export function removeAndDeselect(id: FixtureId): void {
 export function FixtureInspector({ fixture }: { fixture: Fixture }) {
   const editable = useWallEditStore(canEditFixtures);
   return (
-    <section aria-labelledby="fixture-heading" className="flex flex-col gap-2.5 p-3">
+    <section aria-labelledby="fixture-heading" className={SECTION}>
       <div className="flex items-baseline justify-between gap-2">
-        <h3 id="fixture-heading" className="min-w-0 truncate text-sm font-medium">
+        <h3 id="fixture-heading" className={`min-w-0 truncate ${SECTION_TITLE}`}>
           {fixture.label}
         </h3>
         <span data-part="kind" className="shrink-0 text-xs text-muted-foreground">{kindOf(fixture)}</span>

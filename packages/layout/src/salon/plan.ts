@@ -122,7 +122,7 @@ export function regionValue(r: Box, anchorY: number, maxW: number, maxH: number)
  * room above its keep-out for the shortest frame. A TV is; a door is not. Decides both the side-column
  * widths to try and whether a band of frames is planned above it.
  */
-export function isShortCenter(env: Env, center: Fixture, items: readonly LayoutItem[]): boolean {
+export function isShortCenter(env: Env, center: Fixture, items: readonly { readonly h: number }[]): boolean {
   const roomAbove = env.zone.y + env.zone.h - (center.box.y + center.box.h + center.clearance);
   const shortest = items.reduce((m, it) => Math.min(m, it.h), Infinity);
   return center.box.h < env.zone.h / 2 && roomAbove >= shortest;

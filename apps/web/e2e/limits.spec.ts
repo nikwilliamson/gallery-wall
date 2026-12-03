@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { canvasSettled, clearSavedWalls, gotoBlankWall, seedWall, type SeedFrame } from './helpers';
+import { canvasSettled, clearSavedWalls, gotoBlankWall, seedWall, type SeedFrame, showAnySizes } from './helpers';
 
 /**
  * L1: the app holds a wall to the limits its own import schema enforces (`doc/limits.ts`),
@@ -25,6 +25,7 @@ test('a wall fills to 500 pieces by duplicating and takes no more, and still ope
   await gotoBlankWall(page);
   await page.getByRole('button', { name: 'Skip setup' }).click();
   await expect(inspector(page)).toBeVisible();
+  await showAnySizes(page);
   await page.getByRole('complementary', { name: 'Library' }).locator('[data-piece="frame:8x10"]').click();
   await expect(items(page)).toHaveCount(1);
   await expect(status(page)).toHaveText('Saved');
@@ -50,6 +51,7 @@ test('a wall fills to 500 pieces by duplicating and takes no more, and still ope
   await expect(items(page)).toHaveCount(500);
 
   // Nor does a click in the library add one.
+  await showAnySizes(page);
   await page.getByRole('complementary', { name: 'Library' }).locator('[data-piece="frame:8x10"]').click();
   await expect(notice(page)).toHaveText('A wall can hold up to 500 pieces. Remove some before adding more.');
   await expect(items(page)).toHaveCount(500);

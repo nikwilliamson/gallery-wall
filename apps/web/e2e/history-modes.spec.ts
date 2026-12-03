@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { canvasSettled, clearSavedWalls, closeEditWall, gotoBlankWall, openEditWall, setWallField, skipSetup } from './helpers';
+import { canvasSettled, clearSavedWalls, closeEditWall, gotoBlankWall, openEditWall, setWallField, skipSetup, showAnySizes } from './helpers';
 
 /**
  * G5: undo history is partitioned by mode. In planning, Undo and Redo step through the
@@ -63,6 +63,7 @@ async function setUpWallThenAddFrame(page: Page): Promise<string[]> {
   for (const feature of ['door', 'switch-single']) await library(page).locator(`[data-feature="${feature}"]`).click();
   await expect(fixtures(page)).toHaveCount(2);
   await skipSetup(page);
+  await showAnySizes(page);
   await library(page).locator('[data-piece="frame:8x10"]').click();
   await expect(items(page)).toHaveCount(1);
   return errors;

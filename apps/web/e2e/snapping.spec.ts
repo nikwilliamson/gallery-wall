@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { fileURLToPath } from 'node:url';
-import { canvasSettled, clearSavedWalls, pressAndDrag, type ScreenPoint, gotoBlankWall } from './helpers';
+import { canvasSettled, clearSavedWalls, pressAndDrag, type ScreenPoint, gotoBlankWall, showAnySizes } from './helpers';
 
 test.beforeEach(async ({ page }) => {
   await clearSavedWalls(page);
@@ -58,6 +58,7 @@ async function openPlanner(page: Page): Promise<string[]> {
 /** Adds a frame of the given library size with its left/bottom corner at the given inches. It ends up selected. */
 async function addFrame(page: Page, xIn: number, yIn: number, size: '8x10' | '11x14' = '8x10'): Promise<void> {
   const before = await items(page).count();
+  await showAnySizes(page);
   await library(page).locator(`[data-piece="frame:${size}"]`).click();
   await expect(items(page)).toHaveCount(before + 1);
   await type(fromLeft(page), String(xIn));
@@ -184,6 +185,7 @@ test('a frame dragged in from the library near a neighbor’s left edge lands le
   const errors = await openPlanner(page);
   await addFrame(page, 20, 44);
 
+  await showAnySizes(page);
   const source = await library(page).locator('[data-piece="frame:8x10"]').boundingBox();
   if (source === null) throw new Error('the library entry is not drawn');
   // Above the neighbor, 0.4" right of its left edge.

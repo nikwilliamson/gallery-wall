@@ -1,12 +1,15 @@
 /**
  * The gallery pieces the library offers (SEL-2): every standard frame size, a few common
- * canvases, three mirrors, the TV presets, five object shapes and three shelves, and the
- * factory that turns one into an item. Pure TS.
+ * canvases, three mirrors, the TV presets, five object shapes and three shelves, any size
+ * of a retailer's product (`productPiece`), and the factory that turns one into an item.
+ * Pure TS. The catalogue is only a type here: its list stays out of the main bundle.
  */
-import { inches, rect } from '@salon/geometry';
+import { inches, rect, sx } from '@salon/geometry';
+import type { CatalogEntry } from './catalog';
 import { createCanvas, createFrame, createMirror, createObject, createShelf, createTv, DEFAULT_SHELF_THICKNESS } from './defaults';
 import { DEFAULT_MAT_COLOR, FRAME_SIZES, matForOpening, oriented, type Orientation, type Size } from './framing';
 import { nextItemLabel } from './items';
+import { productFrameItem } from './product';
 import { DEFAULT_POLYGON_SIDES, OBJECT_SHAPE_NAMES, regularPolygonPoints, type ObjectShape } from './objects';
 import { DEFAULT_TV_BEZEL, TV_PRESETS, tvDiagonalName, tvOuterSize } from './tv';
 import type { GalleryItem, MirrorItem, Pt, Sx, WallDoc } from './types';
@@ -14,7 +17,7 @@ import type { GalleryItem, MirrorItem, Pt, Sx, WallDoc } from './types';
 export type PieceKind = 'frame' | 'canvas' | 'mirror' | 'tv' | 'object' | 'shelf';
 
 export interface LibraryPiece {
-  /** `frame:16x20`, `canvas:12x16`, `mirror:round`, `tv:65`, `object:circle`, `shelf:36`. */
+  /** `frame:16x20`, `canvas:12x16`, `mirror:round`, `tv:65`, `object:circle`, `shelf:36`, `product:<catalogue id>`. */
   readonly id: string;
   readonly kind: PieceKind;
   /** Short name for the library: `16 × 20`, `A4`, `Round`, `65"`. */
@@ -33,6 +36,8 @@ export interface LibraryPiece {
   readonly shape: MirrorItem['shape'] | null;
   /** Objects only. Left out for every other kind. */
   readonly objectShape?: ObjectShape;
+  /** A retailer's frame in one size: the piece makes that product. Left out for the generic pieces. */
+  readonly product?: CatalogEntry;
 }
 
 export const FRAME_PIECES: readonly LibraryPiece[] = FRAME_SIZES.map((s) => ({
@@ -128,6 +133,28 @@ export const SHELF_PIECES: readonly LibraryPiece[] = SHELF_LENGTHS.map((length) 
 
 export const LIBRARY_PIECES: readonly LibraryPiece[] = [...FRAME_PIECES, ...CANVAS_PIECES, ...MIRROR_PIECES, ...TV_PIECES, ...OBJECT_PIECES, ...SHELF_PIECES];
 
+/**
+ * One size of a retailer's frame as a library piece: named by the retailer's size label,
+ * labelled with the product too, portrait (short side across) however it is listed, so it
+ * turns with the library as the standard sizes do. Not one of `LIBRARY_PIECES`: the picker
+ * makes these from the catalogue as it shows them.
+ */
+export function productPiece(entry: CatalogEntry): LibraryPiece {
+  const { w, h } = entry.item.rect;
+  const { product, sizeLabel } = entry.row;
+  return {
+    id: `product:${entry.id}`,
+    kind: 'frame',
+    name: sizeLabel,
+    label: `${product}, ${sizeLabel}`,
+    w: sx(Math.min(w, h)),
+    h: sx(Math.max(w, h)),
+    sizeId: null,
+    shape: null,
+    product: entry,
+  };
+}
+
 export function libraryPiece(id: string): LibraryPiece | null {
   return LIBRARY_PIECES.find((p) => p.id === id) ?? null;
 }
@@ -157,9 +184,10 @@ export function pieceName(piece: LibraryPiece, orientation: Orientation): string
  * next free number for its type. A frame comes matted to its size's common opening when
  * that fits inside the default moulding, and with no mat otherwise. A TV starts flat on the
  * wall, with nothing marked behind it, and unlocked like everything else. A shelf starts
- * empty.
+ * empty. A product's piece makes that product as the catalogue draws it (`productFrameItem`).
  */
 export function createPiece(doc: WallDoc, piece: LibraryPiece, orientation: Orientation, corner: Pt): GalleryItem {
+  if (piece.product !== undefined) return productFrameItem(doc, piece.product, orientation, corner);
   const size = pieceSize(piece, orientation);
   const box = rect(corner.x, corner.y, size.w, size.h);
   const label = nextItemLabel(doc, piece.kind);

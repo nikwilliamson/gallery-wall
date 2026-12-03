@@ -1,5 +1,4 @@
 import { wallBounds } from '@salon/geometry';
-import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import {
   HORIZONTAL_REF_LABELS,
   HORIZONTAL_REF_SHORT,
@@ -16,6 +15,7 @@ import { checkPositionLimit } from '../../doc/validate';
 import { setPositionRef } from '../../store/actions/position';
 import { docStore, useDocStore } from '../../store/useDocStore';
 import { LengthField } from './LengthField';
+import { Segmented, SegmentedItem } from '../../ui/Segmented';
 
 /**
  * The three-way choice of what a position is measured to. Each segment shows one word and
@@ -38,14 +38,11 @@ function ReferenceSelector<R extends string>({
   onChange: (ref: R) => void;
 }) {
   return (
-    <ToggleGroup
+    <Segmented
       type="single"
-      size="sm"
-      variant="outline"
-      spacing={0}
       aria-label={name}
       value={value}
-      className="w-34 shrink-0"
+      className="w-36 shrink-0"
       // Radix reports '' when the pressed item is pressed again; one reference is always on.
       onValueChange={(next) => {
         const ref = options.find((o) => o === next);
@@ -53,17 +50,17 @@ function ReferenceSelector<R extends string>({
       }}
     >
       {options.map((o) => (
-        <ToggleGroupItem
+        <SegmentedItem
           key={o}
           value={o}
           aria-label={labels[o]}
           title={labels[o]}
-          className="min-w-0 flex-auto px-1 text-xs font-normal data-[state=on]:bg-primary/10 data-[state=on]:font-medium data-[state=on]:text-primary"
+          className="min-w-0 flex-auto px-1"
         >
           {short[o]}
-        </ToggleGroupItem>
+        </SegmentedItem>
       ))}
-    </ToggleGroup>
+    </Segmented>
   );
 }
 

@@ -179,7 +179,7 @@ function SmallFields({ fixture, ctx, readOnly, change }: FieldsProps<SmallFixtur
 function ReadOnlyName({ value }: { value: string }) {
   return (
     <FieldRow label="Name">
-      {(labelId) => <Input aria-labelledby={labelId} value={value} disabled readOnly className="h-7 text-sm md:text-sm" />}
+      {(labelId) => <Input aria-labelledby={labelId} value={value} disabled readOnly />}
     </FieldRow>
   );
 }

@@ -587,3 +587,72 @@ describe('areas', () => {
     expect(errorsOf(doc)).toEqual(['areas: has 21 areas; a wall holds at most 20']);
   });
 });
+
+describe('productRef', () => {
+  const ref = {
+    id: 'cb2|abel black picture frame|black|8x10',
+    retailer: 'CB2',
+    product: 'Abel Black Picture Frame',
+    finish: 'Black',
+    sizeLabel: '8x10',
+    priceCents: 6300,
+    url: 'https://www.cb2.com/abel-black-picture-frame-8x10/s453702',
+  };
+  const withRef = (productRef: unknown): unknown => {
+    const frame = createFrame(rect(0, 0, inches(11), inches(9)), { id: newItemId(() => 'f1'), label: 'Frame 1' });
+    return { ...createEmptyDoc(), items: { f1: { ...frame, productRef } }, itemOrder: ['f1'] };
+  };
+  const errorsFor = (value: unknown): string[] => {
+    const result = parseDoc(withRef(value));
+    return result.ok ? [] : result.errors;
+  };
+
+  it('a frame may name its product; the link must be https', () => {
+    expect(errorsFor({ ...ref, url: 'javascript:alert(1)' })[0]).toMatch(/items\.f1\.productRef\.url.*expected an https:\/\/ link/);
+    expect(errorsFor({ ...ref, url: 'http://www.cb2.com/x' })[0]).toMatch(/expected an https:\/\/ link/);
+    expect(errorsFor({ ...ref, priceCents: -1 })).not.toEqual([]);
+    expect(errorsFor({ ...ref, priceCents: 1.5 })).not.toEqual([]);
+    expect(errorsFor({ ...ref, priceCents: 10_000_001 })).not.toEqual([]);
+    expect(errorsFor({ ...ref, extra: 1 })).not.toEqual([]);
+    expect(errorsFor(ref)).toEqual([]);
+    expect(errorsFor({ ...ref, priceCents: null })).toEqual([]);
+    expect(errorsFor({ ...ref, priceCents: 0 })).toEqual([]);
+    expect(errorsFor({ ...ref, priceCents: 10_000_000 })).toEqual([]);
+  });
+
+  it('may say it is a shared listing, which is true or absent', () => {
+    expect(errorsFor({ ...ref, sharedListing: true })).toEqual([]);
+    expect(errorsFor({ ...ref, sharedListing: false })).not.toEqual([]);
+    expect(errorsFor({ ...ref, sharedListing: 'yes' })).not.toEqual([]);
+  });
+
+  it('holds every field to its limit', () => {
+    expect(errorsFor({ ...ref, id: '' })).not.toEqual([]);
+    expect(errorsFor({ ...ref, id: 'x'.repeat(1000) })).toEqual([]);
+    expect(errorsFor({ ...ref, id: 'x'.repeat(1001) })).not.toEqual([]);
+    expect(errorsFor({ ...ref, url: `https://${'a'.repeat(1992)}` })).toEqual([]);
+    expect(errorsFor({ ...ref, url: `https://${'a'.repeat(1993)}` })).not.toEqual([]);
+    for (const key of ['retailer', 'product', 'finish', 'sizeLabel']) {
+      expect(errorsFor({ ...ref, [key]: 'x'.repeat(MAX_LABEL_LENGTH) })).toEqual([]);
+      expect(errorsFor({ ...ref, [key]: 'x'.repeat(MAX_LABEL_LENGTH + 1) })).not.toEqual([]);
+    }
+    for (const key of Object.keys(ref)) {
+      expect(errorsFor(Object.fromEntries(Object.entries(ref).filter(([name]) => name !== key)))).not.toEqual([]);
+    }
+  });
+
+  it('is only for a frame', () => {
+    const sample = raw();
+    const items = sample['items'] as Record<string, { type: string }>;
+    const canvasId = Object.keys(items).find((key) => items[key]?.type === 'canvas');
+    if (canvasId === undefined) throw new Error('the sample has no canvas');
+    put(sample, `items.${canvasId}.productRef`, ref);
+    expect(parseDoc(sample).ok).toBe(false);
+  });
+
+  it('is optional: a wall without one loads exactly as it was', () => {
+    const doc = createSampleDoc();
+    expect(Object.values(doc.items).some((item) => 'productRef' in item)).toBe(false);
+    expect(parseDoc(JSON.parse(JSON.stringify(doc)))).toEqual({ ok: true, doc });
+  });
+});

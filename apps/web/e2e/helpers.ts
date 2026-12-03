@@ -181,6 +181,19 @@ export async function gotoBlankWall(page: Page): Promise<Locator> {
   return startFromBlankWall(page);
 }
 
+/**
+ * Opens the Library's "Other pieces" tab, where the standard frame sizes are
+ * (`[data-piece="frame:…"]`, the "Frame sizes" list) with the canvases, mirrors and the rest,
+ * unless it is open already. "Real frames" is the tab a page opens on, and the tab is
+ * remembered until the page is reloaded (Edit wall opens "Other pieces" by itself).
+ * Named for what the specs use it for: reaching the standard, any-size frames.
+ */
+export async function showAnySizes(page: Page): Promise<void> {
+  const tab = page.getByRole('tablist', { name: 'Library' }).getByRole('tab', { name: 'Other pieces', exact: true });
+  if ((await tab.getAttribute('aria-selected')) !== 'true') await tab.click();
+  await expect(tab).toHaveAttribute('aria-selected', 'true');
+}
+
 /** Leaves onboarding for planning by "Skip setup" (step 1) or "Skip" (step 2). Does nothing if onboarding is not open. */
 export async function skipSetup(page: Page): Promise<void> {
   const panel = onboardingPanel(page);

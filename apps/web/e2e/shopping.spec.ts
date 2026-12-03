@@ -8,7 +8,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
-import { openPlanner as openSharedPlanner } from './helpers';
+import { openPlanner as openSharedPlanner, showAnySizes } from './helpers';
 import { fileURLToPath } from 'node:url';
 
 // Menus and dialogs fade in. With motion reduced they are at full strength at once, so nothing is measured mid-fade.
@@ -68,6 +68,7 @@ async function openPlanner(page: Page): Promise<string[]> {
 async function addPieces(page: Page, ...ids: string[]): Promise<void> {
   for (const id of ids) {
     const before = await items(page).count();
+    await showAnySizes(page);
     await library(page).locator(`[data-piece="${id}"]`).click();
     await expect(items(page)).toHaveCount(before + 1);
   }
@@ -433,7 +434,7 @@ test('owned survives a reload, and a JSON export and import', async ({ page }) =
   const [download] = await Promise.all([page.waitForEvent('download'), menu.getByRole('menuitem', { name: 'Export JSON', exact: true }).click()]);
   const json = (await readFile(await download.path())).toString('utf8');
   const exported = JSON.parse(json) as { schemaVersion: number; items: Record<string, { label: string; owned?: boolean }> };
-  expect(exported.schemaVersion).toBe(3);
+  expect(exported.schemaVersion).toBe(4);
   expect(
     Object.values(exported.items)
       .map((item) => [item.label, item.owned === true])

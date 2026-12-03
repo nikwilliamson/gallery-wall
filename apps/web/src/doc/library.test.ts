@@ -1,6 +1,10 @@
-import { inches, rect } from '@salon/geometry';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { inches, rect, sx } from '@salon/geometry';
 import { describe, expect, it } from 'vitest';
+import { buildCatalog, type CatalogEntry } from './catalog';
 import { createEmptyDoc } from './defaults';
+import { parseFrameCatalog } from './frameCatalog';
 import { FRAME_SIZES, frameOpening } from './framing';
 import {
   CANVAS_PIECES,
@@ -11,6 +15,7 @@ import {
   MIRROR_PIECES,
   pieceName,
   pieceSize,
+  productPiece,
   TV_PIECES,
   type LibraryPiece,
 } from './library';
@@ -142,5 +147,75 @@ describe('TV pieces', () => {
     doc.itemOrder.push(first.id);
     expect(createPiece(doc, piece('tv:43'), 'landscape', at)).toMatchObject({ label: 'TV 2', diagonalInches: 43 });
     expect(parseDoc(doc)).toMatchObject({ ok: true });
+  });
+});
+
+describe('product pieces', () => {
+  const csv = readFileSync(fileURLToPath(new URL('../../../../items/frameInventory.csv', import.meta.url)), 'utf8');
+  const catalog = buildCatalog(parseFrameCatalog(csv));
+  const entry = (id: string): CatalogEntry => {
+    const found = catalog.byId.get(id);
+    if (found === undefined) throw new Error(`no catalogue entry ${id}`);
+    return found;
+  };
+  const abel8x10 = entry('cb2|abel black picture frame|black|8x10');
+  const doc = createEmptyDoc();
+
+  it('a product piece makes that product, turned with the library', () => {
+    const item = createPiece(doc, productPiece(abel8x10), 'landscape', { x: sx(0), y: sx(0) });
+    expect([item.rect.w, item.rect.h]).toEqual([176, 144]);
+    expect(item.type === 'frame' && item.productRef?.id).toBe(abel8x10.id);
+    expect(productPiece(abel8x10).id).toBe('product:cb2|abel black picture frame|black|8x10');
+    // Drawn as the catalogue draws it: its moulding, colour and mat (turned with it).
+    expect(item).toMatchObject({ type: 'frame', frameColor: abel8x10.item.frameColor, frameWidth: abel8x10.item.frameWidth, label: 'Frame 1' });
+    const portrait = createPiece(doc, productPiece(abel8x10), 'portrait', at);
+    expect(portrait.rect).toEqual(rect(at.x, at.y, 144, 176));
+    expect(portrait.type === 'frame' && portrait.mat).toEqual(abel8x10.item.mat);
+  });
+
+  it('is named by its size label, labelled with its product, and portrait whichever way it is listed', () => {
+    expect(productPiece(abel8x10)).toMatchObject({
+      kind: 'frame',
+      name: '8x10',
+      label: 'Abel Black Picture Frame, 8x10',
+      w: 144,
+      h: 176,
+      sizeId: null,
+      shape: null,
+      product: abel8x10,
+    });
+    const listedLandscape = catalog.entries.find((e) => e.item.rect.w > e.item.rect.h);
+    if (listedLandscape === undefined) throw new Error('no frame listed landscape');
+    const p = productPiece(listedLandscape);
+    expect([p.w, p.h]).toEqual([listedLandscape.item.rect.h, listedLandscape.item.rect.w]);
+    expect(pieceSize(p, 'landscape')).toEqual({ w: listedLandscape.item.rect.w, h: listedLandscape.item.rect.h });
+  });
+
+  it('a size of one finish of a row that lists several makes that finish: its colour and its name on the frame', () => {
+    const walnut = entry('pottery barn|wood gallery frames|dark-walnut|6x8');
+    const natural = entry('pottery barn|wood gallery frames|natural|6x8');
+    const frame = createPiece(doc, productPiece(walnut), 'portrait', at);
+    expect(frame.type === 'frame' && [frame.frameColor, frame.productRef?.finish, frame.productRef?.id]).toEqual([
+      '#5c3d2a',
+      'dark-walnut',
+      'pottery barn|wood gallery frames|dark-walnut|6x8',
+    ]);
+    const other = createPiece(doc, productPiece(natural), 'portrait', at);
+    expect(other.type === 'frame' && [other.frameColor, other.productRef?.finish]).toEqual(['#c8a36e', 'natural']);
+  });
+
+  it('gives every entry, both ways up, a frame the schema accepts', () => {
+    // A wall holds up to 500 pieces, so the catalogue goes up a few hundred at a time.
+    for (const orientation of ['portrait', 'landscape'] as const) {
+      for (let from = 0; from < catalog.entries.length; from += 300) {
+        const wall = createEmptyDoc();
+        for (const e of catalog.entries.slice(from, from + 300)) {
+          const item = createPiece(wall, productPiece(e), orientation, at);
+          wall.items[item.id] = item;
+          wall.itemOrder.push(item.id);
+        }
+        expect(parseDoc(wall)).toMatchObject({ ok: true });
+      }
+    }
   });
 });

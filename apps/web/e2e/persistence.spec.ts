@@ -10,6 +10,7 @@ import {
   openEditWall,
   openPlanner,
   pieceRects,
+  showAnySizes,
   skipSetup,
 } from './helpers';
 
@@ -33,6 +34,7 @@ const leftField = (page: Page): Locator => inspector(page).getByRole('textbox', 
 /** Adds a 16" × 20" frame from the library. It ends up selected. */
 async function addFrame(page: Page): Promise<void> {
   const before = await items(page).count();
+  await showAnySizes(page);
   await library(page).locator('[data-piece="frame:16x20"]').click();
   await expect(items(page)).toHaveCount(before + 1);
 }
@@ -317,7 +319,7 @@ test('the Content-Security-Policy blocks nothing the app does', async ({ page })
   const png = await fileDownload(page, 'Export image (PNG)');
   expect(png.bytes.subarray(1, 4).toString('latin1')).toBe('PNG');
   const json = await fileDownload(page, 'Export JSON');
-  expect(JSON.parse(json.bytes.toString('utf8'))).toMatchObject({ schemaVersion: 3 });
+  expect(JSON.parse(json.bytes.toString('utf8'))).toMatchObject({ schemaVersion: 4 });
 
   await fileCommand(page, 'Shopping list…');
   await expect(page.getByRole('dialog')).toBeVisible();

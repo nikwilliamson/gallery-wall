@@ -21,6 +21,8 @@ import { FramePicker, FramePickerSummary } from './FramePicker';
 import { useWallEditStore, wallEditStore } from './useWallEditStore';
 import { firstInvalidField, WallControls } from './WallControls';
 import type { OnboardingStep, StartingPoint } from './wallEditStore';
+import { PanelHeading } from '../ui/headings';
+import { CHOSEN } from '../ui/states';
 
 const STEPS: readonly OnboardingStep[] = ['room', 'frames'];
 
@@ -73,10 +75,10 @@ function StartingPoints() {
               aria-pressed={on}
               onClick={() => pick(value)}
               className={`flex items-start gap-2 rounded-md border px-2.5 py-1.5 text-left outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/70 ${
-                on ? 'border-primary/50 bg-primary/5' : 'hover:bg-muted'
+                on ? CHOSEN : 'border-input bg-transparent hover:bg-muted'
               }`}
             >
-              <Check aria-hidden className={`mt-0.5 size-3.5 shrink-0 ${on ? 'text-primary' : 'invisible'}`} />
+              <Check aria-hidden className={`mt-0.5 size-3.5 shrink-0 ${on ? 'text-foreground' : 'invisible'}`} />
               <span className="flex min-w-0 flex-col">
                 <span className="text-sm font-medium">{text}</span>
                 {/* Not part of the button's name: the two are told apart by their first line. */}
@@ -164,12 +166,15 @@ export function OnboardingPanel() {
   };
   return (
     <aside ref={panel} aria-label="New wall" className="flex min-h-0 flex-col border-l bg-background">
-      <div className="flex items-baseline justify-between border-b px-3 py-2">
-        <h2 className="text-xs font-medium tracking-wide text-muted-foreground">New wall</h2>
-        <p className="text-xs text-muted-foreground tabular-nums">
-          Step {STEPS.indexOf(step) + 1} of {STEPS.length}
-        </p>
-      </div>
+      <PanelHeading
+        meta={
+          <span className="tabular-nums">
+            Step {STEPS.indexOf(step) + 1} of {STEPS.length}
+          </span>
+        }
+      >
+        New wall
+      </PanelHeading>
       <div ref={body} data-step={step} className="flex min-h-0 flex-1 flex-col overflow-y-auto">
         <h3 ref={heading} tabIndex={-1} className="px-3 pt-3 text-base leading-snug font-medium outline-none">
           {TITLES[step]}

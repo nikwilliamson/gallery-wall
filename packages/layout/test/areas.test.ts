@@ -21,6 +21,8 @@ import {
 } from '../src';
 import { distributeAreasTraced, type RepairMove } from '../src/areas/distributeAreas';
 import { keepOuts, roomOf } from '../src/areas/room';
+import { boundsOf } from '../src/salon/box';
+import { compositionCentreY } from '../src/salon/centre';
 import { makeUnits, mixScale, type Unit } from '../src/areas/split';
 import { SMALL_FRAME_SHARE } from '../src/salon/tuning';
 import { pairUp } from '../src/symmetric/pairing';
@@ -178,7 +180,7 @@ describe('distributeAreas: the default room', () => {
     expect(r.areas.find((a) => a.id === BETWEEN.id)!.itemIds.length).toBeGreaterThan(0);
   });
 
-  it('composes the area right of the door with its TV: the frames stand against it and share its bottom line (salon-locked)', () => {
+  it('composes the area right of the door with its TV: the frames stand against it and share one of its lines (salon-locked)', () => {
     const tv = room.obstacles.find((o) => o.id === 'tv')!;
     expect(tv.role).toBe('piece');
     // The onboarding's sixteen frames and the panel's thirty: two 16x20 and the 8x10s go right of the door.
@@ -190,7 +192,17 @@ describe('distributeAreas: the default room', () => {
       const right = r.placements.filter((p) => r.assignment[p.id] === RIGHT.id).map((p) => ({ x: p.x, y: p.y, w: size.get(p.id)!.w, h: size.get(p.id)!.h }));
       const besideTv = right.filter((f) => f.x >= tv.rect.x + tv.rect.w + tv.clearance);
       expect(Math.min(...besideTv.map((f) => f.x))).toBe(tv.rect.x + tv.rect.w + tv.clearance);
-      expect(Math.min(...besideTv.map((f) => f.y))).toBe(tv.rect.y);
+      // Task 7: the block may stand on the TV's bottom line, have its middle or top on the TV's, or (the fourth level)
+      // have the frames' visual centre on the centerline; the score chooses.
+      const block = boundsOf(besideTv)!;
+      const q = opts().quantum ?? 2;
+      const lineOff = Math.min(
+        Math.abs(block.y - tv.rect.y),
+        Math.abs(2 * block.y + block.h - 2 * tv.rect.y - tv.rect.h) / 2,
+        Math.abs(block.y + block.h - tv.rect.y - tv.rect.h),
+        Math.abs(compositionCentreY(right, null) - room.anchorY),
+      );
+      expect(lineOff).toBeLessThanOrEqual(q);
     }
   });
 

@@ -1,8 +1,9 @@
 /** The Salon entry point: the engine contract on ordinary and on awkward inputs. */
 import { rect, sx } from '@salon/geometry';
 import { describe, expect, it } from 'vitest';
-import { distribute, salonClear, salonDoorLeft, salonDoorMid, salonTv, validatePlacements, type LayoutItem, type LayoutResult } from '../src';
-import { layoutSalon, variantIndex } from '../src/salon/layout';
+import { distribute, salonClear, salonDoorLeft, salonDoorMid, salonTv, salonWindow, validatePlacements, type LayoutItem, type LayoutResult } from '../src';
+import { canonicalOrder, layoutSalon, variantIndex } from '../src/salon/layout';
+import { EXAMPLE_MIXES, EXAMPLE_OBSTACLES, EXAMPLE_OPTS, EXAMPLE_SPECS, exampleItems } from './exampleRoom';
 import { GAP, IN, item, obstacle, salonOpts, voidArea } from './salon.helpers';
 
 const run = (seed: number): LayoutResult =>
@@ -108,8 +109,51 @@ describe('layoutSalon', () => {
     expect(run(-count)).toEqual(first);
   });
 
+  it('gives the same layout, piece for piece, whatever order the pieces come in', { timeout: 120_000 }, () => {
+    const betweenDoors = EXAMPLE_SPECS.find((a) => a.id === 'between-doors')!;
+    const cases = [
+      { items: salonWindow.items, obstacles: salonWindow.obstacles, zone: salonWindow.zone, opts: salonOpts },
+      {
+        items: exampleItems(EXAMPLE_MIXES[12][0]!),
+        obstacles: EXAMPLE_OBSTACLES,
+        zone: betweenDoors.rect,
+        opts: (seed: number) => ({ ...EXAMPLE_OPTS, seed }),
+      },
+    ];
+    const byId = (r: LayoutResult) => (r.ok ? [...r.placements].sort((a, b) => (a.id < b.id ? -1 : 1)) : r);
+    for (const { items, obstacles, zone, opts } of cases) {
+      const reversed = [...items].reverse();
+      const rotated5 = [...items.slice(5), ...items.slice(0, 5)];
+      for (const seed of [0, 1, 2, 3]) {
+        const a = distribute(items, obstacles, zone, opts(seed));
+        for (const perm of [reversed, rotated5]) {
+          const b = distribute(perm, obstacles, zone, opts(seed));
+          expect(byId(b)).toEqual(byId(a));
+          expect(b.ok && a.ok ? b.variants : null).toEqual(a.ok ? a.variants : null);
+        }
+      }
+    }
+  });
+
+  it('canonicalOrder: area descending, then width, then height, then id', () => {
+    const its = [item('d', 100, 100), item('c', 200, 50), item('b', 50, 200), item('a', 100, 100), item('e', 400, 400)];
+    expect(canonicalOrder(its).map((i) => i.id)).toEqual(['e', 'c', 'a', 'd', 'b']); // c, a, d, b all have the same area: wider first, then id
+    expect(its.map((i) => i.id)).toEqual(['d', 'c', 'b', 'a', 'e']);
+  });
+
   it('gives the same result for the same input', () => {
     expect(run(5)).toEqual(run(5));
+  });
+
+  it('warns off-centerline when the frames cannot be centred', () => {
+    // Four 30" frames under a 68" ceiling: centred at 58" they would reach 89", so the group tops out at the ceiling.
+    const zone = rect(0, 0, 100 * IN, 68 * IN);
+    const items = ['a', 'b', 'c', 'd'].map((id) => item(id, 30 * IN, 30 * IN));
+    const r = distribute(items, [], zone, salonOpts(0, { anchorY: sx(58 * IN) }));
+    if (!r.ok) throw new Error('expected a success');
+    expect(r.warnings).toContainEqual(expect.objectContaining({ code: 'off-centerline' }));
+    expect(r.warnings[0]!.distance!).toBeLessThanOrEqual(-336);
+    expect(validatePlacements(items, r.placements, [], zone, GAP)).toEqual([]);
   });
 
   it('places a single item on the anchor', () => {

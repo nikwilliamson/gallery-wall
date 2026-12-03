@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { fileURLToPath } from 'node:url';
 import { WALL_FEATURES } from '../src/doc/presets';
-import { addWallFeature, canvasSettled, clearSavedWalls, closeEditWall, editWallButton, editWallPanel, gotoBlankWall, onboardingPanel, openEditWall, pressAndDrag } from './helpers';
+import { addWallFeature, canvasSettled, clearSavedWalls, closeEditWall, editWallButton, editWallPanel, gotoBlankWall, onboardingPanel, openEditWall, pressAndDrag, showAnySizes } from './helpers';
 
 /**
  * The planner's two states. Planning (the default): wall features (doors, windows, switches,
@@ -84,6 +84,7 @@ async function openPlanner(page: Page): Promise<string[]> {
 
 const addFrame = async (page: Page): Promise<void> => {
   const before = await items(page).count();
+  await showAnySizes(page);
   await library(page).locator('[data-piece="frame:8x10"]').click();
   await expect(items(page)).toHaveCount(before + 1);
 };
@@ -92,6 +93,7 @@ test('wall features are in the library only while Edit wall is open', async ({ p
   const errors = await openPlanner(page);
 
   // Planning: gallery pieces and nothing else. No heading, no note, no entry anywhere on the page.
+  await showAnySizes(page);
   await expect(library(page).getByRole('button', { name: 'Gallery pieces' })).toBeVisible();
   await expect(library(page).getByText('Wall features')).toHaveCount(0);
   await expect(page.locator('[data-feature]')).toHaveCount(0);

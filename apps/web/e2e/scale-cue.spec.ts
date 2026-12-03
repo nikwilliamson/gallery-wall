@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { canvasSettled, clearSavedWalls, fileCommand, fileDownload, closeEditWall, openFileMenu, openRecent, pieceRects, pressAndDrag, screenshot, onboardingPanel, gotoBlankWall } from './helpers';
+import { canvasSettled, clearSavedWalls, fileCommand, fileDownload, closeEditWall, openFileMenu, openRecent, pieceRects, pressAndDrag, screenshot, onboardingPanel, gotoBlankWall, showAnySizes } from './helpers';
 
 test.beforeEach(async ({ page }) => {
   await clearSavedWalls(page);
@@ -58,10 +58,11 @@ test('the scale cue is off by default, and Person shows a 6 foot figure standing
   expect(figure.y + figure.height).toBeCloseTo(wall.y + wall.height, 0);
 
   // In front of the wall and its features, behind the gallery pieces.
+  await showAnySizes(page);
   await library(page).locator('[data-piece="frame:8x10"]').click();
   await expect(items(page)).toHaveCount(1);
   const layers = await page.locator('svg [data-layer]').evaluateAll((els) => els.map((el) => el.getAttribute('data-layer')));
-  expect(layers).toEqual(['wall', 'trim', 'fixtures', 'areas', 'centerline', 'scale-cue', 'items', 'guides']);
+  expect(layers).toEqual(['room', 'wall', 'trim', 'fixtures', 'areas', 'centerline', 'scale-cue', 'items', 'guides']);
   // Plain shapes with presentation attributes, like the rest of the drawing.
   expect(await cue(page).locator('rect, ellipse').count()).toBeGreaterThan(4);
   expect(await cue(page).locator('[class], [style]').count()).toBe(0);
@@ -142,6 +143,7 @@ test('the cue is not an obstacle and is not in the exported wall', async ({ page
   const errors = await openPlanner(page);
   await toggle(page, 'Sofa').click();
   // A frame hung right where the sofa stands is not a collision.
+  await showAnySizes(page);
   await library(page).locator('[data-piece="frame:16x20"]').click();
   await page.getByRole('textbox', { name: 'Bottom edge, from floor' }).fill('10');
   await page.getByRole('textbox', { name: 'Bottom edge, from floor' }).press('Enter');
@@ -181,6 +183,7 @@ test('each wall remembers its own scale cue', async ({ page }) => {
 test('screenshot: the planner with the person for scale and the File menu open', async ({ page }) => {
   test.skip(!process.env.SALON_SCREENSHOTS, 'only when refreshing docs/screenshots');
   await openPlanner(page);
+  await showAnySizes(page);
   for (const size of ['16x20', '11x14', '11x14', '8x10', '8x10', '5x7']) await library(page).locator(`[data-piece="frame:${size}"]`).click();
   await expect(items(page)).toHaveCount(6);
   await page.getByRole('complementary', { name: 'Inspector' }).getByRole('button', { name: 'Arrange automatically' }).click();

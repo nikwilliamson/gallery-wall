@@ -1,13 +1,15 @@
-import { Ban, SquareDashed } from 'lucide-react';
 import { areaList, overlappingAreas } from '../../doc/areas';
 import { areaClickSelection } from '../../interaction/selection';
 import { useDocStore } from '../../store/useDocStore';
 import { uiStore, useUiStore } from '../../store/useUiStore';
+import { AreaGlyph } from '../../ui/AreaGlyph';
+import { SELECTED_ROW } from '../../ui/states';
 
 /**
  * The layout and keep-clear areas on the wall, in `areaOrder`. Clicking a row selects that
  * area, alone: an area is never selected with anything else (Shift- or Cmd/Ctrl-click on
- * the selected row takes it out). A glyph tells a layout area from a keep-clear one, and a
+ * the selected row takes it out). A glyph in the thumbnail slot tells a layout area (dashed)
+ * from a keep-clear one (hatched), as the canvas draws them, and a
  * layout area that overlaps another carries the amber ring the gallery rows use for
  * "too close", with words for a screen reader.
  */
@@ -23,7 +25,6 @@ export function AreaLayers() {
       {areas.map((area) => {
         const selected = selection.includes(area.id);
         const clear = area.kind === 'clear';
-        const Glyph = clear ? Ban : SquareDashed;
         const overlaps = overlapping.has(area.id);
         return (
           <li key={area.id} data-area-kind={area.kind}>
@@ -40,10 +41,12 @@ export function AreaLayers() {
                 ui.setSelection(areaClickSelection(ui.selection, area.id, e.shiftKey || e.metaKey || e.ctrlKey));
               }}
               className={`flex h-7 w-full items-center gap-2 pr-3 pl-3 text-left text-sm outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset ${
-                selected ? 'bg-primary/10 text-primary' : ''
+                selected ? SELECTED_ROW : ''
               }`}
             >
-              <Glyph aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+              <span aria-hidden className="flex size-5 shrink-0 items-center justify-center text-muted-foreground">
+                <AreaGlyph kind={area.kind} />
+              </span>
               <span className="min-w-0 flex-1 truncate">{area.name}</span>
               <span className="sr-only">{clear ? ', keep-clear area' : ', layout area'}</span>
               {overlaps && (
@@ -52,7 +55,7 @@ export function AreaLayers() {
                   aria-label="overlaps another layout area"
                   data-overlaps="true"
                   title="Overlaps another layout area"
-                  className="size-2 shrink-0 rounded-full border-2 border-amber-700"
+                  className="size-2 shrink-0 rounded-full border-2 border-too-close"
                 />
               )}
             </button>
