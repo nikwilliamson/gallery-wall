@@ -1,4 +1,4 @@
-import { rect } from '@salon/geometry';
+import { rect, sx } from '@salon/geometry';
 import { describe, expect, it } from 'vitest';
 import { fill, sameFill, validateFill, type FillBox, type FillRequest, type FillSuccess } from '../src';
 import { STRETCH_MAX } from '../src/fill/tuning';
@@ -111,6 +111,24 @@ describe('fill: mosaic', () => {
     expect(r.placements.some((p) => p.id === 'kept')).toBe(false);
     expect(r.additions.some((a) => a.x + a.w === 640 - 32 || a.x === 960 + 32)).toBe(true);
     expect(validateFill(q, r)).toEqual([]);
+  });
+
+  it('a floor line: no addition below it, an owned frame below it keeps its home, a space wholly below it takes nothing', () => {
+    const low = frame('low', 160, 200, at(400, 64));
+    const q = req({
+      spaces: [space('A', rect(0, 0, 960, 960)), space('B', rect(1200, 0, 960, 300))],
+      menu: MENU,
+      mustUse: [low],
+      maxAdditions: 40,
+      floorY: sx(384),
+    });
+    const r = ok(fill(q));
+    expect(validateFill(q, r)).toEqual([]);
+    expect(r.additions.length).toBeGreaterThan(0);
+    expect(r.additions.every((a) => a.y >= 384 && a.spaceId === 'A')).toBe(true);
+    expect(r.placements).toContainEqual({ id: 'low', x: 400, y: 64 });
+    // The only space wholly below the line: nothing fits.
+    expect(fill({ ...q, spaces: [q.spaces[1]!], mustUse: [] })).toMatchObject({ ok: false, reason: 'nothing-fits' });
   });
 
   it('every position is on the 1/8" grid', () => {

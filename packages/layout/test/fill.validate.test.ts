@@ -14,6 +14,10 @@ describe('validateFill', () => {
     const three = [add('144x176', 144, 176, 400), add('144x176', 144, 176, 600), add('144x176', 144, 176, 800)];
     expect(validateFill(r, ok(three, { costCents: 3000 }))).toContainEqual({ kind: 'over-budget', costCents: 3000 }); // budget 2000
     expect(validateFill(r, ok([add('a', 144, 176, 1, 1)]))).toContainEqual({ kind: 'off-grid', id: 'add-A-0' });
+    // A floor line holds additions only: f1 at y 100 stays where it is below it.
+    const floored: FillRequest = { ...r, options: { ...r.options, floorY: sx(200) } };
+    expect(validateFill(floored, ok([add('144x176', 144, 176, 400, 100)], { costCents: 1000 }))).toEqual([{ kind: 'below-floor', id: 'add-A-0' }]);
+    expect(validateFill(floored, ok([add('144x176', 144, 176, 400, 200)], { costCents: 1000 }))).toEqual([]);
   });
 
   it('keeps the gap across spaces, and refuses a frame in no space', () => {

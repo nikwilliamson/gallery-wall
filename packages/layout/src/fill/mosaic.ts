@@ -668,6 +668,3 @@ export function mosaicCandidates(
   return { candidates: adding.length > 0 ? adding : all, limitedBy: (['items', 'budget'] as const).filter((n) => notes.has(n)) };
 }
 
-/** Area covered by a candidate's frames, for a space's summary. */
-export const coveredArea = (c: FillCandidate): number => sum(c.frames.map(area));
-

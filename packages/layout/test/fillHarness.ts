@@ -1,10 +1,10 @@
 /**
  * The fill harness: fixture walls and the requests built from them. Lengths are sixteenths of an inch; the gap is
- * 2" (32), the centreline 58" (928). `runFill` is `fill` plus the clock and the independent validity check, so a
+ * 2" (32), the centreline 58" (928), the floor line 24" (384) unless a run asks for none. `runFill` is `fill` plus the clock and the independent validity check, so a
  * test, the table and the pictures all run the same way.
  */
 import { rect, sx } from '@salon/geometry';
-import { defaultRoomAreas, fill, validateFill, type FillFrame, type FillRequest, type FillResult, type FillSpace, type FillStyle, type FillViolation, type MenuSize, type Obstacle, type SizePreference } from '../src';
+import { defaultRoomAreas, fill, FILL_ADDITIONS_DEFAULT, FILL_FLOOR_DEFAULT, validateFill, type FillFrame, type FillRequest, type FillResult, type FillSpace, type FillStyle, type FillViolation, type MenuSize, type Obstacle, type SizePreference } from '../src';
 
 declare const performance: { now(): number };
 
@@ -34,14 +34,19 @@ export const FILL_WALLS: readonly FillWall[] = [
   { name: 'kept', spaces: [blankSpace], obstacles: [kept('k1', 384, 480, 960, 640), kept('k2', 256, 320, 720, 800), kept('k3', 256, 320, 1376, 800)], mustUse: [] },
 ];
 
-/** The request for `wall`: a 2" gap, the centreline at 58", no budget, up to 500 additions. */
-export function fillRequestFor(wall: FillWall, style: FillStyle, pref: SizePreference, menu: readonly MenuSize[], seed = 0): FillRequest {
+/**
+ * The request for `wall`: a 2" gap, the centreline at 58", no budget. `limits` 'app' is what the app sends: the
+ * floor line FILL_FLOOR_DEFAULT and at most FILL_ADDITIONS_DEFAULT additions; 'none' (the default) fills floor to
+ * ceiling with up to 500.
+ */
+export function fillRequestFor(wall: FillWall, style: FillStyle, pref: SizePreference, menu: readonly MenuSize[], seed = 0, limits: 'app' | 'none' = 'none'): FillRequest {
+  const bounds = limits === 'app' ? { maxAdditions: FILL_ADDITIONS_DEFAULT, floorY: FILL_FLOOR_DEFAULT } : { maxAdditions: 500 };
   return {
     spaces: wall.spaces,
     obstacles: wall.obstacles,
     mustUse: wall.mustUse,
     menu,
-    options: { style, sizePreference: pref, gap: sx(32), anchorY: sx(928), seed, budgetCents: null, maxAdditions: 500 },
+    options: { style, sizePreference: pref, gap: sx(32), anchorY: sx(928), seed, budgetCents: null, ...bounds },
   };
 }
 

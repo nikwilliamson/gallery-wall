@@ -1,7 +1,15 @@
 /**
  * The fill's settings, in one place. Lengths are sixteenths of an inch. Each says what it trades off.
  */
+import { sx, type Sx } from '@salon/geometry';
 
+/**
+ * The floor line the app passes as `floorY` (24" above the floor): no added frame hangs lower, so a fill stops where
+ * furniture, skirting and feet begin. Lower fills further down the wall. The engine applies no default itself.
+ */
+export const FILL_FLOOR_DEFAULT: Sx = sx(384);
+/** The item cap the app passes as `maxAdditions` (it sends min(this, pieces left)): higher fills big walls with more, smaller frames and costs more. */
+export const FILL_ADDITIONS_DEFAULT = 40;
 /** Share of a space's capacity a fill aims to cover: higher packs tighter, lower leaves more wall showing. */
 export const TARGET_COVERAGE = { mosaic: 0.8, salon: 0.55 } as const;
 /** Most a mosaic gap may stretch to close a column (3/8" extra per gap): higher closes more columns, less evenly. */

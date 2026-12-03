@@ -3,7 +3,8 @@
  * result (nothing from the generator's score), so changing the score cannot move the yardstick. Lengths are
  * sixteenths of an inch, y up from the floor; the frames measured are the must-use frames and the additions.
  *
- *  - coverage: the share of the spaces' capacity (area less the obstacles' keep-outs) that frames cover, over all spaces.
+ *  - coverage: the share of the spaces' capacity (area less the obstacles' keep-outs) that frames cover, over all spaces,
+ *    counting only the part of each space above the request's floor line when it has one.
  *  - gapSpread: the largest less the smallest separation between two frames that face each other (overlap on one
  *    axis) within three gaps along the other. 0 when there is no such pair; a mosaic that closes its rows evenly has a small one.
  *  - lowFrames: frames centred lower than the centreline less 18" (40" for 58"); lowFramesFloor: lower than 20".
@@ -12,6 +13,7 @@
  *    distance from the outermost frame to the space's edge), so a lopsided fill shows up.
  *  - distinctSizes: how many menu sizes the additions use.
  */
+import { rect } from '@salon/geometry';
 import { coveredArea, keepOuts, roomOf } from '../src/areas/room';
 import type { FillRequest, FillSuccess } from '../src';
 
@@ -77,9 +79,16 @@ export function measureFillResult(req: FillRequest, result: FillSuccess): FillMe
   let capacity = 0;
   let covered = 0;
   let edgeGap = 0;
+  const floorY = req.options.floorY ?? -Infinity;
   for (const s of req.spaces) {
-    capacity += roomOf(s.rect, blocks).capacity;
-    covered += coveredArea(s.rect, frames);
+    // Coverage counts only the part of a space above the floor line, as the fill's own summary does.
+    const lo = Math.max(s.rect.y, floorY);
+    const hi = s.rect.y + s.rect.h;
+    if (hi > lo) {
+      const above = rect(s.rect.x, lo, s.rect.w, hi - lo);
+      capacity += roomOf(above, blocks).capacity;
+      covered += coveredArea(above, frames);
+    }
     const inside = frames.filter((f) => f.x + f.w / 2 > s.rect.x && f.x + f.w / 2 < s.rect.x + s.rect.w && f.y + f.h / 2 > s.rect.y && f.y + f.h / 2 < s.rect.y + s.rect.h);
     if (inside.length === 0) continue;
     const left = Math.min(...inside.map((f) => f.x)) - s.rect.x;

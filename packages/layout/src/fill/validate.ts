@@ -1,7 +1,7 @@
 /**
  * The fill's contract, checked independently of how a fill was made: every space's frames pass the arrange
  * check, frames in different spaces keep the gap, every addition is a menu size, the cost keeps to the
- * budget, the additions keep to the cap, and every position is on the grid.
+ * budget, the additions keep to the cap and above the floor line, and every position is on the grid.
  */
 import { sx, type Rect } from '@salon/geometry';
 import { separation } from '../salon/box';
@@ -16,7 +16,9 @@ export type FillViolation =
   | { readonly kind: 'too-many'; readonly count: number }
   /** The result's `costCents` is not the sum of its additions' menu prices (`costCents` here is that sum). */
   | { readonly kind: 'cost-mismatch'; readonly costCents: number; readonly reported: number }
-  | { readonly kind: 'off-grid'; readonly id: string };
+  | { readonly kind: 'off-grid'; readonly id: string }
+  /** An addition whose bottom edge is lower than the request's `floorY`. Owned frames are never held to it. */
+  | { readonly kind: 'below-floor'; readonly id: string };
 
 /** Every frame the fill hangs, as layout items: the must-use frames, then the additions. */
 export function fillItems(req: FillRequest, result: FillSuccess): LayoutItem[] {
@@ -87,5 +89,7 @@ export function validateFill(req: FillRequest, result: FillSuccess): FillViolati
   for (const p of placements) {
     if (p.x % quantum !== 0 || p.y % quantum !== 0) violations.push({ kind: 'off-grid', id: p.id });
   }
+  const { floorY } = req.options;
+  if (floorY !== undefined) for (const a of result.additions) if (a.y < floorY) violations.push({ kind: 'below-floor', id: a.id });
   return violations;
 }
