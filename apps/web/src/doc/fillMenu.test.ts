@@ -116,31 +116,30 @@ describe('chooseFillFamily', () => {
     const doc = docWith('wall-b', [black(0), black(1)]);
     const walnutFrame = productFrameItem(doc, walnut, 'portrait', { x: inches(60), y: inches(40) });
     const withWalnut = docWith('wall-b', [black(0), black(1), walnutFrame]);
-    expect(chooseFillFamily(withWalnut, catalog.entries, false, false)).toBe('black');
+    expect(chooseFillFamily(withWalnut, catalog.entries, false)).toBe('black');
     // Black is not on offer: the walnut frame decides.
-    expect(chooseFillFamily(withWalnut, catalog.entries.filter((e) => e.family !== 'black'), false, false)).toBe('dark-wood');
-    expect(chooseFillFamily(withWalnut, catalog.entries, true, true)).toBe('mixed');
+    expect(chooseFillFamily(withWalnut, catalog.entries.filter((e) => e.family !== 'black'), false)).toBe('dark-wood');
     // Dark wood only unpriced: without a budget it is still the wall's; with one, the seeded pick.
     const unpricedWalnut = catalog.entries.filter((e) => e.family !== 'dark-wood' || e.priceCents === null);
     const onlyWalnut = docWith('wall-b', [walnutFrame]);
-    expect(chooseFillFamily(onlyWalnut, unpricedWalnut, false, false)).toBe('dark-wood');
-    expect(chooseFillFamily(onlyWalnut, unpricedWalnut, false, true)).not.toBe('dark-wood');
-    expect(chooseFillFamily(onlyWalnut, unpricedWalnut, false, true)).toBe(chooseFillFamily(empty('wall-b'), unpricedWalnut, false, true));
+    expect(chooseFillFamily(onlyWalnut, unpricedWalnut, false)).toBe('dark-wood');
+    expect(chooseFillFamily(onlyWalnut, unpricedWalnut, true)).not.toBe('dark-wood');
+    expect(chooseFillFamily(onlyWalnut, unpricedWalnut, true)).toBe(chooseFillFamily(empty('wall-b'), unpricedWalnut, true));
   });
 
   it('with no finish on the wall, picks by the wall id among families with enough sizes, never colour or other while another qualifies', () => {
-    expect(chooseFillFamily(empty('wall-a'), catalog.entries, false, false)).toBe(chooseFillFamily(empty('wall-a'), catalog.entries, false, false));
+    expect(chooseFillFamily(empty('wall-a'), catalog.entries, false)).toBe(chooseFillFamily(empty('wall-a'), catalog.entries, false));
     const eligible = FINISH_FAMILIES.filter((f) => f !== 'colour' && f !== 'other' && buildFillMenu(catalog.entries, f, false).length >= FILL_FAMILY_MIN_SIZES);
-    expect(chooseFillFamily(empty('wall-a'), catalog.entries, false, false)).toBe(eligible[hashString('wall-a') % eligible.length]);
-    const picks = new Set(Array.from({ length: 200 }, (_, i) => chooseFillFamily(empty(`wall-${i}`), catalog.entries, false, i % 2 === 0)));
+    expect(chooseFillFamily(empty('wall-a'), catalog.entries, false)).toBe(eligible[hashString('wall-a') % eligible.length]);
+    const picks = new Set(Array.from({ length: 200 }, (_, i) => chooseFillFamily(empty(`wall-${i}`), catalog.entries, i % 2 === 0)));
     expect(picks.has('colour') || picks.has('other')).toBe(false);
     expect(picks.size).toBe(6);
     // Only colour and other qualify: they are picked.
     const leftovers = catalog.entries.filter((e) => e.family === 'colour' || e.family === 'other');
-    expect(['colour', 'other']).toContain(chooseFillFamily(empty('wall-a'), leftovers, false, true));
+    expect(['colour', 'other']).toContain(chooseFillFamily(empty('wall-a'), leftovers, true));
     // No family offers enough sizes: the one with most.
     const few = buildCatalog([listed(2, 'A', 'White', 9, 11, 20), listed(3, 'B', 'Black', 9, 11, 20), listed(4, 'B', 'Black', 11, 14, 20)]).entries;
-    expect(chooseFillFamily(empty('wall-a'), few, false, false)).toBe('black');
+    expect(chooseFillFamily(empty('wall-a'), few, false)).toBe('black');
   });
 
   it('hashes with 32-bit FNV-1a', () => {

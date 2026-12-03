@@ -54,7 +54,7 @@ export function createEmptyDoc(opts: EmptyDocOptions = {}): WallDoc {
   const now = opts.now ?? new Date().toISOString();
   const height = opts.height ?? DEFAULT_WALL_HEIGHT;
   return {
-    schemaVersion: 4,
+    schemaVersion: 5,
     id: opts.id ?? newDocId(),
     name: opts.name ?? DEFAULT_DOC_NAME,
     createdAt: now,

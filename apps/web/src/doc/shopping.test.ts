@@ -89,6 +89,7 @@ describe('shoppingList: what is on it', () => {
     const list = listOf([]);
     expect(list).toEqual({
       lines: [],
+      prints: [],
       toBuy: 0,
       owned: 0,
       byType: { frame: 0, canvas: 0, mirror: 0, tv: 0, shelf: 0, object: 0 },

@@ -20,11 +20,14 @@
  * layout area cut down to the arrange area. The request is always well formed for
  * `checkFillRequest`: space ids are unique, every space and must-use frame has a positive
  * size, and the menu leaves out unpriced sizes under a budget (`buildFillMenu`).
+ *
+ * The person never gives a number of frames: the fill adds as many as fit (up to the wall's
+ * own piece limit), and "Density" sets how far apart they hang (`fillGap`).
  */
 import { FILL_FLOOR_DEFAULT, type FillFrame, type FillLook, type FillRequest, type Obstacle, type SizePreference } from '@salon/layout';
 import { areaOf, itemsInArea } from './areas';
 import { applyFilter, type Catalog, type CatalogEntry, type CatalogFilter, type FinishFamily } from './catalog';
-import { buildFillMenu, chooseFillFamily, FILL_FAMILY_MIN_SIZES, hangsOnWall } from './fillMenu';
+import { buildFillMenu, fillFamilies, FILL_FAMILY_MIN_SIZES, hangsOnWall, photoMenu } from './fillMenu';
 import { isEffectivelyLocked, parentGroupId } from './groups';
 import { itemList } from './items';
 import { MAX_ITEMS } from './limits';
@@ -37,31 +40,69 @@ import type { AreaId, ItemId, Rect, Sx, WallDoc } from './types';
 /** What a fill covers: the whole wall, or one layout area. */
 export type FillScope = { readonly kind: 'wall' } | { readonly kind: 'area'; readonly id: AreaId };
 
-/** The setup step's answers. */
+/** How far apart a fill hangs its frames. */
+export type FillDensity = 'airy' | 'balanced' | 'packed';
+/** What the added frames are for, from every one a photograph to every one a piece of art. */
+export type FillContents = 'photos' | 'mostly-photos' | 'even' | 'mostly-art' | 'art';
+/** How much of a kind of piece a fill adds. Never a count: nobody knows how many pieces a fill will have. */
+export type FillAmount = 'none' | 'few' | 'some' | 'many';
+
+export const FILL_DENSITIES: readonly FillDensity[] = ['airy', 'balanced', 'packed'];
+export const FILL_CONTENTS: readonly FillContents[] = ['photos', 'mostly-photos', 'even', 'mostly-art', 'art'];
+export const FILL_AMOUNTS: readonly FillAmount[] = ['none', 'few', 'some', 'many'];
+
+/** The wizard's answers. */
 export interface FillAnswers {
   /** Yes: every piece stays where it is and the fill grows around them. */
   readonly keepLayout: boolean;
   readonly sizePreference: SizePreference;
   /** How regular the fill looks: a grid, an organic hang, or between the two. */
   readonly look: FillLook;
+  readonly density: FillDensity;
   /** A hard cap on what the additions cost, in whole cents, or null for none. */
   readonly budgetCents: number | null;
-  readonly mixedFinishes: boolean;
   /** Yes: no added frame hangs lower than `FILL_FLOOR_DEFAULT` above the floor. No: the fill runs down to the foot of the layout area, just above the baseboard. */
   readonly aboveFloor: boolean;
-  /** The most frames the fill adds, or null for no limit but the wall's own (`MAX_ITEMS`). */
-  readonly maxFrames: number | null;
+  readonly contents: FillContents;
+  /** How many of the fill's places take a generic canvas, mirror or object in place of a frame. */
+  readonly canvases: FillAmount;
+  readonly mirrors: FillAmount;
+  readonly objects: FillAmount;
+  /**
+   * The frame colours, the main one first (about two thirds of the frames) and the accents
+   * after it. Empty: Salon chooses one (`chooseFillFamily`).
+   */
+  readonly families: readonly FinishFamily[];
 }
 
 export const DEFAULT_FILL_ANSWERS: FillAnswers = {
   keepLayout: true,
   sizePreference: 'larger',
   look: 'mixed',
+  density: 'balanced',
   budgetCents: null,
-  mixedFinishes: false,
   aboveFloor: false,
-  maxFrames: null,
+  contents: 'even',
+  canvases: 'none',
+  mirrors: 'none',
+  objects: 'none',
+  families: [],
 };
+
+/**
+ * What each density makes of the wall's gap. The wall's gap is the closest two pieces may hang
+ * without a "too close" warning, so Packed hangs at it and the others open it up; a fill is
+ * never closer than 1". Airy stops at half as much again: on the example room a wider gap
+ * (3 1/2" and up, from 2") leaves the strips above the doors bare, and a fill fills the wall.
+ */
+export const FILL_DENSITY_GAP: Readonly<Record<FillDensity, number>> = { airy: 1.5, balanced: 1.25, packed: 1 };
+const FILL_GAP_LEAST = 16;
+
+/** The gap a fill hangs at for a density, from the wall's gap, on the layout grid. */
+export function fillGap(gap: Sx, density: FillDensity): Sx {
+  const scaled = Math.round((gap * FILL_DENSITY_GAP[density]) / LAYOUT_QUANTUM) * LAYOUT_QUANTUM;
+  return Math.max(scaled, FILL_GAP_LEAST) as Sx;
+}
 
 /** What a fill does to the pieces on the wall now, each list back to front (`itemOrder`). */
 export interface FillPlan {
@@ -109,9 +150,9 @@ export interface BuiltFillRequest {
   readonly scope: FillScope;
   /** The frames to take off the wall when the fill lands (`FillPlan.removals`). */
   readonly removals: readonly ItemId[];
-  /** The finish family the additions are matched in (`chooseFillFamily`). */
-  readonly family: FinishFamily | 'mixed';
-  /** The entries the additions may be matched to: the filter's, in `family` (all of them when mixed). */
+  /** The finish families the additions are matched in, the main one first (`fillFamilies`). */
+  readonly families: readonly FinishFamily[];
+  /** The entries the additions may be matched to: the filter's, in `families`. */
   readonly entries: readonly CatalogEntry[];
 }
 
@@ -143,8 +184,9 @@ function spacesOf(doc: WallDoc, scope: FillScope, gap: Sx): { spaces: { id: stri
 
 /**
  * The fill's request for `scope` under `answers`, drawing on the catalogue entries `filter`
- * leaves, or why no fill can run there. `gap` is the gap between frames (an area fill uses
- * the area's own gap where it has one); `seed` picks among equally good fills.
+ * leaves, or why no fill can run there. `gap` is the wall's gap between frames (an area fill
+ * uses the area's own gap where it has one), which the density opens up (`fillGap`); `seed`
+ * picks among equally good fills.
  */
 export function buildFillRequest(
   doc: WallDoc,
@@ -155,8 +197,9 @@ export function buildFillRequest(
   seed: number,
   gap: Sx,
 ): BuiltFillRequest | FillRequestProblem {
-  const where = spacesOf(doc, scope, gap);
-  if ('ok' in where) return where;
+  const found = spacesOf(doc, scope, gap);
+  if ('ok' in found) return found;
+  const where = { spaces: found.spaces, gap: fillGap(found.gap, answers.density) };
   const plan = fillPlan(doc, scope, answers.keepLayout);
 
   const obstacles: Obstacle[] = wallObstacles(doc);
@@ -171,14 +214,15 @@ export function buildFillRequest(
 
   const budgetSet = answers.budgetCents !== null;
   const filtered = applyFilter(catalog, filter).filter(hangsOnWall);
-  const family = chooseFillFamily(doc, filtered, answers.mixedFinishes, budgetSet);
+  const families = fillFamilies(doc, filtered, answers.families, budgetSet);
+  const entries = filtered.filter((e) => families.includes(e.family));
   // Priced sizes first, budget or not, so the summary and the shopping list can total the
-  // fill; unpriced sizes come in only when the family has too few priced ones to vary.
-  const priced = buildFillMenu(filtered, family, true);
-  const menu = budgetSet || priced.length >= FILL_FAMILY_MIN_SIZES ? priced : buildFillMenu(filtered, family, false);
-  const entries = family === 'mixed' ? filtered : filtered.filter((e) => e.family === family);
+  // fill; unpriced sizes come in only when the colours have too few priced ones to vary.
+  const priced = buildFillMenu(entries, 'mixed', true);
+  const all = budgetSet || priced.length >= FILL_FAMILY_MIN_SIZES ? priced : buildFillMenu(entries, 'mixed', false);
+  // A wall of photographs is offered only the sizes that suit one, while there are enough of them.
+  const menu = answers.contents === 'photos' ? photoMenu(all, entries) : all;
   const count = Object.keys(doc.items).length - plan.removals.length;
-  const room = Math.max(0, MAX_ITEMS - count);
 
   const request: FillRequest = {
     spaces: where.spaces,
@@ -193,12 +237,13 @@ export function buildFillRequest(
       anchorY: doc.constraints.centerlineHeight,
       seed,
       budgetCents: answers.budgetCents,
-      maxAdditions: answers.maxFrames === null ? room : Math.min(answers.maxFrames, room),
+      // No limit from the person: only the pieces the wall has left.
+      maxAdditions: Math.max(0, MAX_ITEMS - count),
       quantum: LAYOUT_QUANTUM,
       // Wall coordinates run up from the floor, as `anchorY` does.
       ...(answers.aboveFloor ? { floorY: FILL_FLOOR_DEFAULT } : {}),
     },
   };
-  return { ok: true, request, scope, removals: plan.removals, family, entries };
+  return { ok: true, request, scope, removals: plan.removals, families, entries };
 }
 

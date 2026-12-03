@@ -10,8 +10,10 @@
  *   - drop it, saying so (`FILL_CHANGED`), if the wall changed while it was out (an edit, an
  *     undo, another wall opened) or a pointer gesture is in flight when it lands;
  *   - say why if the engine threw or the fill could not be made, and change nothing;
- *   - otherwise re-check it here (`validateFill`), match every added size to a product, and
- *     land it as ONE undo step (`applyFill`), select the added frames and show the summary.
+ *   - otherwise re-check it here (`validateFill`), match every added size to a product,
+ *     and give some of its places to generic pieces when asked (`matchFill`,
+ *     `chooseOtherPieces`), land it as ONE undo step (`applyFill`), select what was added
+ *     and show the summary.
  *
  * Shuffle. The fill on show is the last one this session landed, for as long as the wall is
  * as that fill left it (the doc's `revision` is the one the fill committed at). Shuffle with a
@@ -36,7 +38,8 @@
 import { validateFill } from '@salon/layout';
 import { areaOf } from '../doc/areas';
 import { describeFilter, filteredProducts, type Catalog } from '../doc/catalog';
-import { matchProducts } from '../doc/fillMatch';
+import { matchFill } from '../doc/fillMatch';
+import { chooseOtherPieces, PHOTO_SHARE } from '../doc/fillMix';
 import {
   describeFillFailure,
   describeFillProblem,
@@ -71,7 +74,7 @@ export interface FillSessionDeps {
   readonly loadCatalog: () => Promise<Catalog>;
   /** Where the wall's answers and seed are kept (`fillPrefs.ts`). */
   readonly storage: PrefsStorage | null;
-  /** Called instead of filling when the wall has no answers yet: opens the setup step. */
+  /** Called instead of filling when the wall has no answers yet: opens the fill wizard. */
   readonly askAnswers: (scope: FillScope) => void;
   /** Whether a pointer gesture is in flight: a fill landing then is dropped. Left out: never. */
   readonly gestureInFlight?: () => boolean;
@@ -121,8 +124,8 @@ export function createFillSession(deps: FillSessionDeps): FillSession {
       const replacing = shuffle && shown !== null && shown.revision === before.revision && shown.wallId === wallId && shown.scopeKey === key ? shown : null;
       const base = replacing?.baseDoc ?? before.doc;
       const seed = replacing !== null ? (replacing.seed + 1) % replacing.count : shuffle ? prefs.seed + 1 : prefs.seed;
-      // 'Mostly smaller' is not offered (its fills read as rows of tiny frames under the frame
-      // cap), so a stored 'smaller' fills as 'medium'. Remove this when 'smaller' is offered again.
+      // 'Mostly smaller' is not offered (its fills read as rows of tiny frames), so a stored
+      // 'smaller' fills as 'medium'. Remove this when 'smaller' is offered again.
       const answers: FillAnswers = {
         ...prefs.answers,
         sizePreference: prefs.answers.sizePreference === 'smaller' ? 'medium' : prefs.answers.sizePreference,
@@ -200,7 +203,18 @@ export function createFillSession(deps: FillSessionDeps): FillSession {
         return 'invalid';
       }
       const index = result.variants.index;
-      const matches = matchProducts(result.additions, built.entries, built.family, index, answers.budgetCents);
+      // Some of the places go to generic canvases, mirrors and objects; every other one is a frame to match.
+      const asked = built.request.options;
+      const others = chooseOtherPieces(result.additions, answers, index, asked.anchorY, asked.quantum ?? 2);
+      const given = new Set(others.map((o) => o.additionId));
+      const matches = matchFill(
+        result.additions.filter((a) => !given.has(a.id)),
+        built.entries,
+        built.families,
+        PHOTO_SHARE[answers.contents],
+        index,
+        answers.budgetCents,
+      );
       if (!Array.isArray(matches)) {
         if ('overBudget' in matches) {
           fail(fillOverBudgetMessage(matches.overBudget, answers.budgetCents ?? 0));
@@ -215,9 +229,9 @@ export function createFillSession(deps: FillSessionDeps): FillSession {
       // Shuffle: the fill on show goes, and the new one lands in its place as the one fill step.
       if (replacing !== null) doc.getState().undo();
       const target = doc.getState();
-      const application = fillApplication(target.doc, built, result, matches, target.revision);
+      const application = fillApplication(target.doc, built, result, matches, others, target.revision);
       const area = scope.kind === 'area' ? areaOf(base, scope.id) : undefined;
-      const applied = applyFill(doc, application, fillCommitLabel(application.additions.length, area?.name));
+      const applied = applyFill(doc, application, fillCommitLabel(application.additions.length, area?.name, others.length === 0));
       if (!applied.ok) {
         const limit = applied.reason === 'limit' ? fillGrowthProblem(target.doc, application) : null;
         if (replacing !== null) {
@@ -239,7 +253,10 @@ export function createFillSession(deps: FillSessionDeps): FillSession {
       writeFillPrefs(storage, wallId, { answers: prefs.answers, seed: index });
       const after = doc.getState();
       const summary: FillSummary = {
-        added: applied.added.length,
+        added: matches.length,
+        canvases: others.filter((o) => o.kind === 'canvas').length,
+        mirrors: others.filter((o) => o.kind === 'mirror').length,
+        objects: others.filter((o) => o.kind === 'object').length,
         costCents: matches.reduce((sum, m) => sum + (m.entry.priceCents ?? 0), 0),
         unpriced: matches.filter((m) => m.entry.priceCents === null).length,
         shared: matches.filter((m) => m.entry.sharedListing).length,
@@ -248,7 +265,6 @@ export function createFillSession(deps: FillSessionDeps): FillSession {
         variants: result.variants,
         limitedBy: result.limitedBy,
         budgetCents: answers.budgetCents,
-        frameCap: answers.maxFrames !== null && built.request.options.maxAdditions === answers.maxFrames ? answers.maxFrames : null,
         scopeKey: key,
         addedIds: applied.added,
       };

@@ -246,7 +246,11 @@ export function updateItem(store: DocStore, id: ItemId, change: ItemChange): voi
     const item = draft.items[id];
     if (item === undefined) return;
     Object.assign(item, rest);
-    if (detach && item.type === 'frame') delete item.productRef;
+    if (detach && item.type === 'frame') {
+      delete item.productRef;
+      // The print was the product's; the frame's own opening says it from here on.
+      delete item.printSize;
+    }
     if (nextRect !== undefined) editItems(draft, (now) => withItemRect(now, id, nextRect));
   });
 }
@@ -277,7 +281,10 @@ export function bulkEdit(store: DocStore, ids: readonly string[], change: BulkCh
       if (item === undefined) continue;
       // The same rule as a hand edit: a frame whose moulding, colour or mat changes is no longer its product.
       const before = doc.items[id];
-      if (item.type === 'frame' && before?.type === 'frame' && before.productRef !== undefined && detachesProduct(before, patch)) delete item.productRef;
+      if (item.type === 'frame' && before?.type === 'frame' && before.productRef !== undefined && detachesProduct(before, patch)) {
+        delete item.productRef;
+        delete item.printSize;
+      }
       Object.assign(item, patch);
     }
   });

@@ -5,7 +5,7 @@
  */
 import { contentSize } from '../../doc/framing';
 import { itemName } from '../../doc/items';
-import { productRefOf, sameSize, swapLabel, turnedMat } from '../../doc/productEdit';
+import { printSizeOf, productRefOf, sameSize, swapLabel, turnedMat } from '../../doc/productEdit';
 import type { CatalogEntry } from '../../doc/catalog';
 import type { ItemId } from '../../doc/types';
 import type { DocStore } from '../docStore';
@@ -38,6 +38,10 @@ export function swapProduct(store: DocStore, id: ItemId, entry: CatalogEntry): b
     item.frameColor = listed.frameColor;
     item.mat = mat === null ? null : { ...mat };
     item.productRef = ref;
+    // A frame that says what it is for keeps saying it, with the new product's print.
+    const print = item.holds === undefined ? undefined : printSizeOf(entry);
+    if (print === undefined) delete item.printSize;
+    else item.printSize = print;
   });
   return true;
 }

@@ -229,6 +229,16 @@ export function frameOpening(item: Pick<FrameItem, 'rect' | 'frameWidth' | 'mat'
 }
 
 /**
+ * The print a frame takes, short side first: the one it saved from its product (`printSize`),
+ * else its mat's opening, else the inside of its moulding. Null when the moulding leaves nothing.
+ */
+export function framePrint(item: Pick<FrameItem, 'rect' | 'frameWidth' | 'mat' | 'printSize'> & { readonly rotation?: Rotation }): Size | null {
+  const size: Size = item.printSize ?? frameOpening(item) ?? { w: sx(item.rect.w - 2 * item.frameWidth), h: sx(item.rect.h - 2 * item.frameWidth) };
+  if (size.w <= 0 || size.h <= 0) return null;
+  return size.w <= size.h ? { w: size.w, h: size.h } : { w: size.h, h: size.w };
+}
+
+/**
  * The standard size whose outer dimensions are within `threshold` of `w` × `h` on every
  * axis that is `free` to change, and exactly right on any that is not (SEL-5): what a
  * resize snaps to. Either way up; the nearest wins, then the earlier in the library.

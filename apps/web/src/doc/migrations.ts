@@ -6,7 +6,7 @@
  * and add a fixture test (docs/PLAN.md section 3).
  */
 
-export const CURRENT_SCHEMA_VERSION = 4;
+export const CURRENT_SCHEMA_VERSION = 5;
 
 /** A raw, not yet validated document object. */
 export type RawDoc = Record<string, unknown>;
@@ -38,11 +38,16 @@ export interface MigrationStep {
  * was added). A version 3 wall has neither, and is valid as version 4 as it stands, so the
  * step only moves the number.
  * Any later addition to the doc, optional or not, takes a version of its own.
+ *
+ * 4 → 5 adds `holds` (photo or art) and `printSize` on a frame, both optional: no data
+ * changes. Fill the wall sets them on the frames it adds. A version 4 wall has neither, and
+ * is valid as version 5 as it stands, so the step only moves the number.
  */
 export const MIGRATIONS: readonly MigrationStep[] = [
   { from: 1, migrate: (raw) => raw },
   { from: 2, migrate: addAreas },
   { from: 3, migrate: (raw) => raw },
+  { from: 4, migrate: (raw) => raw },
 ];
 
 /** A constraints value that is not an object is left for the schema to refuse. */

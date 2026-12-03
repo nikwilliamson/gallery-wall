@@ -94,6 +94,11 @@ const PALETTE_FAMILY: Readonly<Record<string, FinishFamily>> = {
   silver: 'silver-chrome',
 };
 
+/** The palette frame colour that stands for a finish family (`black`, `natural-oak`), or null for one the palette has none for (colour, other). */
+export function colourOfFamily(family: FinishFamily | undefined): string | null {
+  return Object.entries(PALETTE_FAMILY).find(([, f]) => f === family)?.[0] ?? null;
+}
+
 /** The finish family of each palette frame colour, by the colour it draws: a palette id and the same colour as hex are one. */
 const FAMILY_OF_COLOR: ReadonlyMap<string, FinishFamily> = new Map(
   FRAME_COLORS.flatMap((c): Array<[string, FinishFamily]> => {

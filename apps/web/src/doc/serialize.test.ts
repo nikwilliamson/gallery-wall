@@ -104,11 +104,11 @@ describe('exportDoc / importDoc', () => {
   });
 
   it('reports a future schemaVersion', () => {
-    const future = { ...createSampleDoc(), schemaVersion: 5 };
+    const future = { ...createSampleDoc(), schemaVersion: 6 };
     const result = importDoc(JSON.stringify(future));
     expect(result).toEqual({
       ok: false,
-      errors: ['This wall was saved by a newer version of Salon (schemaVersion 5; this version reads up to 4)'],
+      errors: ['This wall was saved by a newer version of Salon (schemaVersion 6; this version reads up to 5)'],
     });
   });
 
@@ -234,14 +234,14 @@ describe('schema version 2', () => {
     const result = importDoc(JSON.stringify(v1));
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    expect(result.doc).toEqual({ ...asMigrated(base), ...v1, schemaVersion: 4, areas: {}, areaOrder: [], constraints: asMigrated(base).constraints });
-    // Saved again, it is a version 4 wall.
-    expect(JSON.parse(exportDoc(result.doc))).toMatchObject({ schemaVersion: 4, positionRefs: { [itemId]: { x: 'right', y: 'ceiling' } } });
+    expect(result.doc).toEqual({ ...asMigrated(base), ...v1, schemaVersion: 5, areas: {}, areaOrder: [], constraints: asMigrated(base).constraints });
+    // Saved again, it is a wall of the current version.
+    expect(JSON.parse(exportDoc(result.doc))).toMatchObject({ schemaVersion: 5, positionRefs: { [itemId]: { x: 'right', y: 'ceiling' } } });
   });
 
   it('does not change the object it was given', () => {
     const v1 = Object.freeze(asV1(createSampleDoc()));
-    expect(migrate(v1)).toMatchObject({ schemaVersion: 4 });
+    expect(migrate(v1)).toMatchObject({ schemaVersion: 5 });
     expect(v1['schemaVersion']).toBe(1);
   });
 });
@@ -259,13 +259,13 @@ describe('schema version 3', () => {
     expect(result.doc.areaOrder).toEqual([]);
     expect(result.doc.constraints.ceilingMargin).toBe(80);
     expect(result.doc.constraints.ceilingMargin).toBe(result.doc.constraints.edgeMargin);
-    expect(result.doc.schemaVersion).toBe(4);
+    expect(result.doc.schemaVersion).toBe(5);
     expect(result.doc).toEqual({ ...doc, areas: {}, areaOrder: [], constraints: { ...doc.constraints, ceilingMargin: 80 } });
   });
 
   it('does not change the version 2 object it was given', () => {
     const v2 = Object.freeze(asOld(createSampleDoc(), 2));
-    expect(migrate(v2)).toMatchObject({ schemaVersion: 4, areas: {}, areaOrder: [] });
+    expect(migrate(v2)).toMatchObject({ schemaVersion: 5, areas: {}, areaOrder: [] });
     expect(v2['schemaVersion']).toBe(2);
     expect(v2).not.toHaveProperty('areas');
   });
@@ -291,7 +291,7 @@ describe('schema version 3', () => {
 
 });
 
-describe('schema version 4', () => {
+describe('schema version 4, and 5 after it', () => {
   const REF = {
     id: 'cb2|abel black picture frame|black|8x10',
     retailer: 'CB2',
@@ -315,32 +315,32 @@ describe('schema version 4', () => {
   }
 
   it('is the current version, and what a new wall and an export say', () => {
-    expect(CURRENT_SCHEMA_VERSION).toBe(4);
-    expect(createSampleDoc().schemaVersion).toBe(4);
-    expect(createEmptyDoc().schemaVersion).toBe(4);
-    expect(JSON.parse(exportDoc(createSampleDoc()))).toMatchObject({ schemaVersion: 4 });
+    expect(CURRENT_SCHEMA_VERSION).toBe(5);
+    expect(createSampleDoc().schemaVersion).toBe(5);
+    expect(createEmptyDoc().schemaVersion).toBe(5);
+    expect(JSON.parse(exportDoc(createSampleDoc()))).toMatchObject({ schemaVersion: 5 });
   });
 
-  it('a version 3 wall opens as version 4 with nothing else changed', () => {
+  it('a version 3 wall opens as the current version with nothing else changed', () => {
     const doc = createSampleDoc();
     const v3 = asV3(doc);
-    expect(migrate(v3)).toEqual({ ...v3, schemaVersion: 4 });
+    expect(migrate(v3)).toEqual({ ...v3, schemaVersion: 5 });
     expect(readDoc(v3)).toEqual({ ok: true, doc });
     expect(importDoc(JSON.stringify(v3))).toEqual({ ok: true, doc });
     // As text, the only difference is the version line.
     const result = importDoc(JSON.stringify(v3));
     if (!result.ok) throw new Error('did not open');
-    expect(exportDoc(result.doc)).toBe(exportDoc(v3 as unknown as WallDoc).replace('"schemaVersion": 3', '"schemaVersion": 4'));
+    expect(exportDoc(result.doc)).toBe(exportDoc(v3 as unknown as WallDoc).replace('"schemaVersion": 3', '"schemaVersion": 5'));
     expect(Object.values(result.doc.items).some((item) => 'productRef' in item)).toBe(false);
   });
 
   it('does not change the version 3 object it was given', () => {
     const v3 = Object.freeze(asV3(createSampleDoc()));
-    expect(migrate(v3)).toMatchObject({ schemaVersion: 4 });
+    expect(migrate(v3)).toMatchObject({ schemaVersion: 5 });
     expect(v3['schemaVersion']).toBe(3);
   });
 
-  it('a version 4 wall round-trips byte for byte, with a product on a frame and without', () => {
+  it('a wall round-trips byte for byte, with a product on a frame and without', () => {
     for (const doc of [createSampleDoc(), withProduct(), withProduct(true)]) {
       const text = exportDoc(doc);
       const result = importDoc(text);
@@ -363,11 +363,33 @@ describe('schema version 4', () => {
     if (!result.ok) expect(result.errors.join('\n')).toContain(`items.${frame.id}.productRef`);
   });
 
-  it('says a version 5 wall is from a newer Salon, not that it is damaged', () => {
-    const result = readDoc({ ...createSampleDoc(), schemaVersion: 5, somethingNew: true });
+  it('version 5: a frame says what it holds and the print it takes, through export and import; a version 4 wall has neither and opens unchanged', () => {
+    const doc = createSampleDoc();
+    const frame = Object.values(doc.items).find((item) => item.type === 'frame');
+    if (frame === undefined) throw new Error('the sample has no frame');
+    const v4 = { ...structuredClone(doc), schemaVersion: 4 };
+    expect(importDoc(JSON.stringify(v4))).toEqual({ ok: true, doc });
+    expect(exportDoc(doc)).not.toMatch(/"holds"|"printSize"/);
+
+    Reflect.set(frame, 'holds', 'photo');
+    Reflect.set(frame, 'printSize', { w: 128, h: 160 });
+    const text = exportDoc(doc);
+    expect(text).toContain('"holds": "photo"');
+    const result = importDoc(text);
+    expect(result).toEqual({ ok: true, doc });
+    if (result.ok) expect(exportDoc(result.doc)).toBe(text);
+
+    Reflect.set(frame, 'holds', 'poster');
+    const bad = importDoc(JSON.stringify(doc));
+    expect(bad.ok).toBe(false);
+    if (!bad.ok) expect(bad.errors.join('\n')).toContain(`items.${frame.id}.holds`);
+  });
+
+  it('says a version 6 wall is from a newer Salon, not that it is damaged', () => {
+    const result = readDoc({ ...createSampleDoc(), schemaVersion: 6, somethingNew: true });
     expect(result).toEqual({
       ok: false,
-      errors: ['This wall was saved by a newer version of Salon (schemaVersion 5; this version reads up to 4)'],
+      errors: ['This wall was saved by a newer version of Salon (schemaVersion 6; this version reads up to 5)'],
     });
   });
 });

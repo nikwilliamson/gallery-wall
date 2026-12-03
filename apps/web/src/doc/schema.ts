@@ -261,6 +261,9 @@ const itemSchema = z.discriminatedUnion(
       sizePreset: z.string().nullable(),
       // Additive and optional: a frame is generic unless it names the product it came from.
       productRef: productRefSchema.optional(),
+      // Additive and optional (version 5): what a frame Fill the wall added is for, and the print it takes.
+      holds: z.enum(['photo', 'art'], { error: 'expected photo or art' }).optional(),
+      printSize: z.strictObject({ w: extentSchema, h: extentSchema }).optional(),
     }),
     z.strictObject({
       ...itemBase,
@@ -372,7 +375,7 @@ const positionRefsSchema = z.record(
 // ── Document ──────────────────────────────────────────────────────
 
 const docShape = z.strictObject({
-  schemaVersion: z.literal(4),
+  schemaVersion: z.literal(5),
   id: docIdSchema,
   name: labelSchema,
   createdAt: timestampSchema,

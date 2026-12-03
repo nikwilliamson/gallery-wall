@@ -2,7 +2,7 @@
  * The app's one fill session: Fill the wall against the app's stores, with the engine in the
  * layout worker (sharing its latest-wins slot with arrange runs) and the catalogue loaded on
  * first use. Tests build their own session with a fake engine (`createFillSession`).
- * A wall with no answers yet opens the setup step (`openFillSetup`) instead of filling.
+ * A wall with no answers yet opens the fill wizard (`openFillSetup`) instead of filling.
  */
 import { loadCatalog } from '../doc/catalog';
 import { gestureInFlight } from '../interaction/gesture';

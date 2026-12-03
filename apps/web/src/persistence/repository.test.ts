@@ -124,13 +124,13 @@ describe('idb repository', () => {
     expect(failure.message).toContain('items.item2.type: unknown item type "poster"');
   });
 
-  it('opens a stored version 3 wall as version 4, with nothing else changed', async () => {
+  it('opens a stored version 3 wall as the current version, with nothing else changed', async () => {
     const dbName = freshDbName();
     const repo = createIdbRepository({ dbName });
     const raw = createStore(dbName, 'docs');
     const doc = createSampleDoc();
     await set('old', { ...structuredClone(doc), id: 'old', schemaVersion: 3 }, raw);
-    expect(await repo.load(docId('old'))).toEqual({ ...doc, id: 'old', schemaVersion: 4 });
+    expect(await repo.load(docId('old'))).toEqual({ ...doc, id: 'old', schemaVersion: 5 });
   });
 
   it('rejects a record from a newer version, or one that is not a doc at all', async () => {

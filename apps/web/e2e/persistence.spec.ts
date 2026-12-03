@@ -319,7 +319,7 @@ test('the Content-Security-Policy blocks nothing the app does', async ({ page })
   const png = await fileDownload(page, 'Export image (PNG)');
   expect(png.bytes.subarray(1, 4).toString('latin1')).toBe('PNG');
   const json = await fileDownload(page, 'Export JSON');
-  expect(JSON.parse(json.bytes.toString('utf8'))).toMatchObject({ schemaVersion: 4 });
+  expect(JSON.parse(json.bytes.toString('utf8'))).toMatchObject({ schemaVersion: 5 });
 
   await fileCommand(page, 'Shopping list…');
   await expect(page.getByRole('dialog')).toBeVisible();

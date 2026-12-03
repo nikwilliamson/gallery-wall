@@ -5,16 +5,17 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { ITEM_TYPE_NAMES } from '../doc/items';
 import {
+  productTitle,
+  SHOPPING_PRINTS_TITLE,
   shoppingEmptyMessage,
+  shoppingLinePrice,
   shoppingList,
   shoppingListCsv,
   shoppingListFileName,
-  shoppingLinePrice,
   shoppingListText,
   shoppingPriceNote,
   shoppingPriceTotal,
   shoppingTotals,
-  productTitle,
   type ShoppingLine,
 } from '../doc/shopping';
 import { setOwned } from '../store/actions/items';
@@ -268,6 +269,41 @@ function ShoppingListBody() {
               })}
             </tbody>
           </table>
+        )}
+        {list.prints.length > 0 && (
+          <section data-testid="shopping-prints" aria-labelledby="shopping-prints-title" className="mt-2 border-t pt-3">
+            <h3 id="shopping-prints-title" className="text-sm font-medium">
+              {SHOPPING_PRINTS_TITLE}
+            </h3>
+            <p className="text-xs text-muted-foreground">What each frame the fill added is for, and the size of print it takes.</p>
+            <table className="mt-1 w-full border-collapse text-sm">
+              <caption className="sr-only">Prints to have made, by size</caption>
+              <thead className="text-left text-xs text-muted-foreground">
+                <tr className="border-b">
+                  <th scope="col" className="w-10 py-1.5 pr-3 font-medium">
+                    Qty
+                  </th>
+                  <th scope="col" className="py-1.5 pr-3 font-medium">
+                    Print
+                  </th>
+                  <th scope="col" className="w-[55%] py-1.5 font-medium">
+                    Frames
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {list.prints.map((print) => (
+                  <tr key={print.key} data-testid="shopping-print" data-holds={print.holds} className="border-b align-top last:border-b-0">
+                    <td className="py-1.5 pr-3 whitespace-nowrap tabular-nums">{print.quantity} ×</td>
+                    <th scope="row" className="py-1.5 pr-3 text-left font-normal">
+                      {print.description}
+                    </th>
+                    <td className="py-1.5 text-xs break-words text-muted-foreground">{print.labels.join(', ')}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </section>
         )}
       </div>
 

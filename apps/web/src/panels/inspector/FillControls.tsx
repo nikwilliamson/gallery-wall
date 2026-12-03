@@ -23,7 +23,7 @@ const scopeOf = (key: string): FillScope => (key === 'wall' ? { kind: 'wall' } :
 const BUSY = 'aria-disabled:pointer-events-none aria-disabled:opacity-50';
 
 /**
- * Fill the wall's controls: the button that fills (asking the setup step's questions the first
+ * Fill the wall's controls: the button that fills (asking the wizard's questions the first
  * time), then how the fill went. The whole wall's controls report a fill of any scope (an area's
  * fill selects what it added, so its own inspector is gone by then); an area's report only its own.
  * Shuffle asks for another fill with the same answers.

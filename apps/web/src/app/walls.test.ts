@@ -349,12 +349,12 @@ describe('wall manager', () => {
     expect(await repo.list()).toHaveLength(3);
   });
 
-  it('imports a version 3 file as a version 4 wall, with nothing else changed', async () => {
+  it('imports a version 3 file as a wall of the current version, with nothing else changed', async () => {
     const sample = createSampleDoc();
     const { walls } = rig([wall('a', 'Mine', T1)]);
     const result = await walls.importJson(JSON.stringify({ ...sample, schemaVersion: 3 }));
     if (!result.ok) throw new Error(result.errors.join());
-    expect(result.doc).toEqual({ ...sample, id: 'new1', schemaVersion: 4, updatedAt: NOW });
+    expect(result.doc).toEqual({ ...sample, id: 'new1', schemaVersion: 5, updatedAt: NOW });
   });
 
   it('keeps an imported wall\'s name when no saved wall has it', async () => {

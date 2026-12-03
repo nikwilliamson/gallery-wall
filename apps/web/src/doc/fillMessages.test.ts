@@ -6,6 +6,9 @@ import { AREA_ABOVE_CEILING_MARGIN, NO_LAYOUT_AREA } from './layoutMessages';
 
 const summary = (over: Partial<FillSummary> = {}): FillSummary => ({
   added: 14,
+  canvases: 0,
+  mirrors: 0,
+  objects: 0,
   costCents: 81200,
   unpriced: 0,
   shared: 0,
@@ -14,7 +17,6 @@ const summary = (over: Partial<FillSummary> = {}): FillSummary => ({
   variants: { index: 0, count: 1 },
   limitedBy: [],
   budgetCents: null,
-  frameCap: null,
   scopeKey: 'wall',
   addedIds: [],
   ...over,
@@ -36,7 +38,10 @@ describe('the fill summary', () => {
       'Kept under your $800 budget.',
       'Fill 1 of 9.',
     ]);
-    expect(describeFillSummary(summary({ added: 40, limitedBy: ['items'], frameCap: 40 })).slice(1)).toEqual(['More would fit with a higher limit than 40 frames.']);
+    // Canvases, mirrors and objects are counted with the frames, and the price is the frames'.
+    expect(describeFillSummary(summary({ added: 38, canvases: 4, mirrors: 1, objects: 3, costCents: 190000, shared: 1 }))[0]).toBe(
+      'Added 38 frames, 4 canvases, 1 mirror and 3 objects, about $1,900 for the frames.',
+    );
     expect(describeFillSummary(summary({ shared: 2 }))[0]).toBe('Added 14 frames, about $812.');
     expect(describeFillSummary(summary({ unpriced: 1, moved: 1, removed: 1 })).slice(1)).toEqual(['1 of them has no price.', '1 of your frames moved.', 'Removed 1 frame.']);
   });
