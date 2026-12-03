@@ -2,10 +2,12 @@
  * The example-room harness (docs/superpowers/plans/2026-12-02-salon-arrange-quality.md, Task 1): the
  * default room, its two layout areas and the locked TV, Salon, four mixes per frame count (the fixed one and
  * three random ones), every layout of each area's pool measured (metrics.ts). Later tasks tighten the bounds
- * below as the engine improves; these are the numbers on the engine after Task 3 (region plans centre the frames'
- * visual centre on the line, with one re-pack for a cluster a small fixture keeps off it; plans beside or around a
- * focal piece are unchanged). Before Task 3 the table read, 12/18/24: below 40" 1.38/4.13/7.42, accidental
- * 0.14/0.11/0.34, cut off 0.13/0.45/1.13, structure 0.75/0.38/0.60, doors within 1" 0.22/0.33/0.52, doors within 3"
+ * below as the engine improves; these are the numbers on the engine after Task 4 (a soft cost and a score term for
+ * frames centred under the low line, 40" for a 58" centreline). After Task 3 (region plans centre the frames' visual
+ * centre on the line) the table read, 12/18/24: below 40" 1.34/4.03/7.17, none below 40" 0.39/0.03/0, accidental
+ * 0.08/0.10/0.32, cut off 0.15/0.40/1.06, lowest 17/13/10.75", structure 0.81/0.37/0.60, banded TV 0.66/0.13/0.38, doors
+ * within 1" 0.49/0.49/0.72, TV within 3" 0.48/0.63/0.21, distinct doors 6/10/4. Before Task 3 the table read,
+ * 12/18/24: below 40" 1.38/4.13/7.42, accidental 0.14/0.11/0.34, cut off 0.13/0.45/1.13, structure 0.75/0.38/0.60, doors within 1" 0.22/0.33/0.52, doors within 3"
  * 0.58/0.66/0.77, distinct doors 7/8/5. (After Task 1, before Task 2: below 40" 1.40/4.08/7.19, accidental
  * 0.14/0.04/0.36, cut off 0.11/0.53/1.33, structure 0.75/0.38/0.43, lowest 17/13/9".)
  *
@@ -14,19 +16,19 @@
  * Part 1 "Centre" of the plan (it counts the TV); the with-TV numbers are printed as well, and no assertion uses them:
  *
  *   frames                                   12       18       24
- *   mean frames centred below 40"           1.34     4.03     7.17
- *   layouts with none below 40"             0.39     0.03     0
- *   layouts with an accidental bottom run   0.08     0.10     0.32
- *   mean frames cut off from their cluster  0.15     0.40     1.06    (max 2 / 3 / 8)
- *   lowest bottom, fixed mix                17"      13"      10.75"
- *   structure at seed 0                     0.81     0.37     0.60
- *   banded share of the pool   doors / TV   0.04/0.66  0/0.13   0/0.38
- *   centre of frames within 1" doors / TV   0.49/0.28   0.49/0.22 0.72/0.06
- *   centre of frames within 3" doors / TV   0.75/0.48   0.85/0.63 0.87/0.21   (0.849 at 18)
+ *   mean frames centred below 40"           1.22     3.40     5.72
+ *   layouts with none below 40"             0.44     0.04     0
+ *   layouts with an accidental bottom run   0.10     0.09     0.34
+ *   mean frames cut off from their cluster  0.12     0.47     0.94    (max 2 / 3 / 5)
+ *   lowest bottom, fixed mix                17"      13"      12.88"
+ *   structure at seed 0                     0.79     0.38     0.37
+ *   banded share of the pool   doors / TV   0.04/0.64  0/0.14   0/0.38
+ *   centre of frames within 1" doors / TV   0.46/0.36   0.52/0.15 0.66/0.40
+ *   centre of frames within 3" doors / TV   0.80/0.55   0.88/0.37 0.88/0.47
  *   (with the TV counted, reported only)
- *   centre within 1"           doors / TV   0.49/0      0.49/0   0.72/0
- *   centre within 3"           doors / TV   0.75/0.03   0.85/0.06 0.87/0.06
- *   distinct layouts (smallest over mixes)  6 / 4     10 / 4   4 / 1   (doors / TV; pool sizes are the same)
+ *   centre within 1"           doors / TV   0.46/0      0.52/0   0.66/0
+ *   centre within 3"           doors / TV   0.80/0.03   0.88/0.09 0.88/0.07
+ *   distinct layouts (smallest over mixes)  5 / 4     9 / 5    4 / 1   (doors / TV; pool sizes are the same)
  *
  * Need against clear wall at or above 34" (centreline - 24"), square inches, "need" being the frames with
  * half a gap around each. Clear wall is 3,367 (doors) and 3,409 (TV), 6,776 together.
@@ -370,6 +372,11 @@ describe.each([12, 18, 24] as const)('example room, %i frames', (n) => {
     console.log(lines.join('\n'));
 
     expect(s.meanCentreBelow40).toBeLessThanOrEqual({ 12: 3, 18: 6, 24: 9 }[n]);
+    // Task 4: the low penalty (placement and score). The brief's target is no frame centred below 40" in 90% of wall
+    // layouts at 12 frames; this is the floor measured after Task 4 (0.44, rounded down to 0.40; it was 0.39 before). The rest is owned by Task 5 (tall
+    // greedy clusters between the doors: grow from a focal piece, more reluctantly downward) and Task 7 (blocks standing
+    // on the TV's bottom line); Task 13 pins 0.9.
+    if (n === 12) expect(s.shareNoLow).toBeGreaterThanOrEqual(0.4);
     expect(s.accidentalShare).toBeLessThanOrEqual(1);
     expect(s.meanCutOff).toBeLessThanOrEqual({ 12: 6, 18: 8, 24: 10 }[n]);
     expect(Object.values(s.poolSize).every((p) => p >= 1)).toBe(true);

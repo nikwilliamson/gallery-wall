@@ -3,9 +3,13 @@ import { describe, expect, it } from 'vitest';
 import { salonClear, salonNarrow, salonTv } from '../src';
 import { canonicalKey, similarity } from '../src/salon/canonical';
 import { choosePlan } from '../src/salon/plan';
+import { canonicalOrder } from '../src/salon/layout';
+import { pack, packOnce } from '../src/salon/pack';
 import { buildPool, distinct, firstFit, type Ranked } from '../src/salon/pool';
 import { scoreLayout } from '../src/salon/score';
 import { GREEDY_HANDICAP, POOL_SIZE, SAME_LOOK } from '../src/salon/tuning';
+import { makeVariants } from '../src/salon/variants';
+import { EXAMPLE_MIXES, exampleItems, exampleRuns } from './exampleRoom';
 import { envOf, GAP, item, planOf } from './salon.helpers';
 
 describe('buildPool', () => {
@@ -102,6 +106,19 @@ describe('firstFit', () => {
     const strip = envOf([], rect(0, 0, 364, 100));
     const items = [item('a', 100, 100), item('b', 100, 100), item('c', 100, 100)];
     expect(firstFit(strip, choosePlan(strip, items), items, { left: 100_000 })).toBe(true);
+  });
+
+  it('packs each variant once: a region variant pack would re-pack costs only its first packing', () => {
+    // Between the doors of the example room, fixed 12-frame mix: the first variant ends off the line, so pack re-packs it.
+    const run = exampleRuns(exampleItems(EXAMPLE_MIXES[12][0]!)).find((r) => r.id === 'between-doors')!;
+    const items = canonicalOrder(run.items);
+    const first = makeVariants(run.env, run.plan, items, 1)[0]!;
+    const once = packOnce(run.env, run.plan, first, 1e9);
+    expect(once.unplaced).toEqual([]);
+    expect(pack(run.env, run.plan, first, 1e9).evaluations).toBeGreaterThan(once.evaluations);
+    const budget = { left: 1e9 };
+    expect(firstFit(run.env, run.plan, items, budget)).toBe(true);
+    expect(1e9 - budget.left).toBe(once.evaluations);
   });
 
   it('is false with no budget, or too little to finish a variant', () => {

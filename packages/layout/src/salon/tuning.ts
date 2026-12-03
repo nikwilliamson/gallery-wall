@@ -76,6 +76,26 @@ export const REPACK_FILL_SLACK = 0;
  */
 export const FOCAL_PIECE_WEIGHT = 0;
 
+// --- Low frames ---------------------------------------------------------------
+
+/**
+ * The low line is this far (18") under the wall's centerline (`env.anchorY`): 40" for a 58" line. A frame
+ * whose centre is below it is "low" (knee height). There is no floor: placement is charged for it
+ * (`COST_LOW`) and the score marks it down (`low`), and keep-clear areas stay the way to forbid a stretch of
+ * wall. Lower lets clusters hang lower before anything objects.
+ */
+export const LOW_REACH = 288;
+
+/**
+ * Greedy placement: cost per sixteenth a frame's centre is below the low line. Equal to `COST_OUTSIDE`, so
+ * dropping under the line costs what sticking out of the target does. Higher lifts more frames, at the
+ * price of frames standing outside the target (looser clusters, more weight high up).
+ */
+export const COST_LOW = 2;
+
+/** `low` scores nothing when this share of the frames is low (half): a quarter of them low scores 0.5. */
+export const LOW_SHARE_ZERO = 0.5;
+
 // --- Small frames -----------------------------------------------------------
 
 /**
@@ -311,18 +331,26 @@ export const SCORE_WEIGHTS = {
   alignment: 2,
   /** Share of facing neighbours at exactly the gap. */
   gaps: 2,
+  /**
+   * Few frames centred below the low line (`LOW_REACH` under the centerline): 1 less the share of them low
+   * over `LOW_SHARE_ZERO`. Counted on the frames alone in every plan kind (around and beside a staying piece
+   * too, where the weight is the same). Higher ranks knee-height layouts further down the pool, at the cost of
+   * the shape terms.
+   */
+  low: 4,
 } as const;
 
 /**
  * The weights around a centerpiece: `SCORE_WEIGHTS` with `height` at the weight it had before the visual-centre
  * term, since there `height` is still the box's centre against the plan's anchor (`FOCAL_HEIGHT_REACH`).
- * Task 7 revisits it.
+ * Task 7 revisits it. Every other term, `low` included, weighs what it does in a region plan.
  */
 export const CENTERPIECE_WEIGHTS = { ...SCORE_WEIGHTS, height: 6 } as const;
 
 /**
  * The weights beside a staying piece (plan mode 'beside'). The shape terms are measured on the
  * piece and the frames together, so the same weights ask for one composition with a clean outline.
+ * `low` counts here too (frames hung low beside or under a TV are knee height), at half weight: see below.
  * Two terms only this mode has: `relation`, the frames beside the piece stand against it at its
  * clearance and share its top, bottom or middle line, and `together`, they are one group.
  */
@@ -334,6 +362,14 @@ export const BESIDE_WEIGHTS = {
    * frame above it, towers included.
    */
   height: 3,
+  /**
+   * Frames centred under the low line: half the weight it has elsewhere. Beside a piece the banded blocks that
+   * stand on a low TV's bottom line are the ones with low frames; at the full 4 the term ranked above them a
+   * greedy layout that lifted one frame clear of the group and left it alone beside the TV (default room, TV and
+   * 8 frames beside it, seed 4). Higher pushes beside layouts off knee height harder, at the cost of rewarding
+   * a frame cut off from the group; Task 7 (beside levels) is what lifts those blocks.
+   */
+  low: 2,
   /** The frames beside the piece stand against it at its clearance and share its top, bottom or middle line. */
   relation: 4,
   /** Share of the frame area in one group, the frames within a held distance of each other (not through the piece). */

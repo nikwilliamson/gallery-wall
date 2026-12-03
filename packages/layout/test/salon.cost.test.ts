@@ -2,8 +2,8 @@ import { rect } from '@salon/geometry';
 import { describe, expect, it } from 'vitest';
 import { pieceOf } from '../src/salon/blocks';
 import { createBoard, place, probe } from '../src/salon/board';
-import { contactBonus, norm, outside, positionCost, reach } from '../src/salon/cost';
-import { choosePlan } from '../src/salon/plan';
+import { contactBonus, lowCost, norm, outside, positionCost, reach } from '../src/salon/cost';
+import { choosePlan, type Plan } from '../src/salon/plan';
 import { boardWith, envOf, IN, item, obstacle, SQUARE, variantOf } from './salon.helpers';
 
 describe('norm', () => {
@@ -73,6 +73,17 @@ describe('reach', () => {
   });
 });
 
+describe('lowCost', () => {
+  // Anchor 58": the low line is 18" below it, at 40" (640).
+  const env = envOf([], SQUARE, { anchorY: 928 });
+
+  it('charges COST_LOW per sixteenth of a frame\'s centre below the low line, nothing at or above it', () => {
+    expect(lowCost(env, 400, 160)).toBe(320); // centre 480, 160 below
+    expect(lowCost(env, 640, 160)).toBe(0); // centre 720
+    expect(lowCost(env, 560, 160)).toBe(0); // centre exactly on the line
+  });
+});
+
 describe('positionCost', () => {
   const target = { x: 400, y: 400, w: 800, h: 800 };
 
@@ -129,6 +140,23 @@ describe('positionCost', () => {
     const farBig = positionCost(big, 1000, 1000, 200, 200) - positionCost(big, 932, 700, 200, 200);
     expect(far).toBeGreaterThan(0);
     expect(farBig).toBeGreaterThan(far);
+  });
+
+  it('adds lowCost: the same spot costs COST_LOW more per sixteenth its centre is under the low line', () => {
+    // One plan for both, so only the low line moves: at anchor 50" it is at 32" (512), at 68.75" at 50.75" (812).
+    const plan: Plan = { mode: 'region', region: SQUARE, axisX: 800, anchorY: 800, center: null };
+    const high = boardWith(envOf([], SQUARE, { anchorY: 800 }), [[700, 700, 200, 200]], { target, plan });
+    const raised = boardWith(envOf([], SQUARE, { anchorY: 1100 }), [[700, 700, 200, 200]], { target, plan });
+    // Centre 750: 62 under the raised line, above the other.
+    expect(positionCost(raised, 932, 700, 100, 100) - positionCost(high, 932, 700, 100, 100)).toBe(124);
+  });
+
+  it('bottom-left packing pays no lowCost', () => {
+    const plan: Plan = { mode: 'region', region: SQUARE, axisX: 800, anchorY: 800, center: null };
+    const opts = { plan, variant: { bottomLeft: true } };
+    const low = boardWith(envOf([], SQUARE, { anchorY: 1600 }), [[0, 0, 100, 100]], opts);
+    const plain = boardWith(envOf([], SQUARE, { anchorY: 800 }), [[0, 0, 100, 100]], opts);
+    expect(positionCost(low, 100, 0, 100, 100)).toBe(positionCost(plain, 100, 0, 100, 100));
   });
 
   it('copes with pieces of no area', () => {

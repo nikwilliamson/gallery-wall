@@ -25,7 +25,7 @@ import type { LayoutItem } from '../types';
 import { bandedLayouts } from './banded';
 import type { PlacedItem } from './blocks';
 import { canonicalKey, similarity } from './canonical';
-import { pack, type Packed } from './pack';
+import { pack, packOnce, type Packed } from './pack';
 import type { Env, Plan } from './plan';
 import { scoreLayout, type Score } from './score';
 import {
@@ -72,17 +72,18 @@ export function distinct(layouts: readonly Ranked[], tolerance: number): Ranked[
   return kept;
 }
 
-/** Packs the variants in order until the budget is spent or `each` returns true. Returns whether it did. */
+/** Packs the variants in order with `packer` until the budget is spent or `each` returns true. Returns whether it did. */
 function packEach(
   env: Env,
   plan: Plan,
   variants: readonly Variant[],
   budget: { left: number },
   each: (packed: Packed) => boolean,
+  packer: typeof pack = pack,
 ): boolean {
   for (const variant of variants) {
     if (budget.left <= 0) return false;
-    const packed = pack(env, plan, variant, budget.left);
+    const packed = packer(env, plan, variant, budget.left);
     budget.left -= packed.evaluations;
     if (each(packed)) return true;
   }
@@ -135,11 +136,17 @@ export function rankAll(env: Env, plan: Plan, items: readonly LayoutItem[]): Poo
  * much budget, so true here means a real call finds a layout. A variant cut
  * short by the budget counts as not fitting: this errs on the side of
  * promising nothing.
+ *
+ * Each variant is packed once (`packOnce`), never re-packed: whether the frames
+ * fit does not depend on where the cluster's centre ends, and `pack` starts
+ * with this same packing, so a fit here is a fit there. A re-pack would only
+ * spend the failure report's budgets on a layout it throws away.
  */
 export function firstFit(env: Env, plan: Plan, items: readonly LayoutItem[], budget: { left: number }): boolean {
   const placedAll = (packed: Packed): boolean => packed.unplaced.length === 0;
   const first = makeVariants(env, plan, items, Math.min(FIT_VARIANTS, variantCount(items.length)));
   return (
-    packEach(env, plan, first, budget, placedAll) || packEach(env, plan, fallbackVariants(env, items), budget, placedAll)
+    packEach(env, plan, first, budget, placedAll, packOnce) ||
+    packEach(env, plan, fallbackVariants(env, items), budget, placedAll, packOnce)
   );
 }

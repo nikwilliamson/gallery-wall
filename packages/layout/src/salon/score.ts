@@ -1,7 +1,7 @@
 /**
  * The score that ranks finished layouts: seed 0 is the highest-scored one.
  *
- * Sixteen terms, each from 0 to 1 with higher better; the total is their
+ * Seventeen terms, each from 0 to 1 with higher better; the total is their
  * weighted mean (weights in tuning.ts).
  *
  *  - fill: frame area, each frame with half a gap around it, over the cluster's
@@ -35,6 +35,10 @@
  *    frame, or the center line.
  *  - gaps: of the facing neighbours within three gaps, the share at exactly
  *    the gap.
+ *  - low: 1 less the share of frames centred below the low line (`LOW_REACH`
+ *    under the wall's centerline) over `LOW_SHARE_ZERO`: nothing once half of
+ *    them are. The frames alone, in every plan kind (beside a piece at half
+ *    weight: tuning.ts).
  *
  * Beside a staying piece there are two more, `relation` and `together`, and
  * several of the terms above are taken on the piece and the frames as one: see
@@ -51,6 +55,8 @@ import {
   CENTRE_REACH,
   FOCAL_HEIGHT_REACH,
   HELD_SLACK,
+  LOW_REACH,
+  LOW_SHARE_ZERO,
   STRAGGLER_SIDES,
   ASPECT_FORCED,
   ASPECT_RANGE,
@@ -155,6 +161,7 @@ const PERFECT: Score = weighted({
   balance: 1,
   alignment: 1,
   gaps: 1,
+  low: 1,
   relation: 1,
   together: 1,
 });
@@ -182,9 +189,12 @@ export function scoreLayout(frames: readonly Box[], env: Env, plan: Plan): Score
   let area = 0;
   let halo = 0;
   let mx = 0;
+  let lows = 0;
+  const lowLine = env.anchorY - LOW_REACH;
   let largest = frames[0]!;
   for (const b of frames) {
     const a = b.w * b.h;
+    if (b.y + b.h / 2 < lowLine) lows++;
     area += a;
     halo += (b.w + gap) * (b.h + gap);
     mx += a * (b.x + b.w / 2);
@@ -283,6 +293,7 @@ export function scoreLayout(frames: readonly Box[], env: Env, plan: Plan): Score
   const alignment = sharedEdges / (4 * n);
   const edge = (unit(over(onL, bb.h)) + unit(over(onR, bb.h)) + unit(over(onB, bb.w)) + unit(over(onT, bb.w))) / 4;
   const gaps = exact + loose === 0 ? 1 : exact / (exact + loose);
+  const low = unit(1 - lows / n / LOW_SHARE_ZERO);
   let balance = unit(1 - over(Math.abs(over(mx, area) - plan.axisX), bb.w / 4));
   // In a region plan the frames' visual centre goes on the line; with a focal piece the piece is the base (Task 7 revisits).
   const height =
@@ -356,7 +367,7 @@ export function scoreLayout(frames: readonly Box[], env: Env, plan: Plan): Score
   const whole = piece === null ? 1 : together(frames, gap + HELD_SLACK * gap + q);
 
   return weighted(
-    { fill, clear, tidy, outline, structure, mirror, edge, attached, straggler, height, anchor, center, aspect, balance, alignment, gaps, relation: related, together: whole },
+    { fill, clear, tidy, outline, structure, mirror, edge, attached, straggler, height, anchor, center, aspect, balance, alignment, gaps, low, relation: related, together: whole },
     plan.mode,
   );
 }

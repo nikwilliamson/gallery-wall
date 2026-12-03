@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { Box } from '../src/salon/box';
 import { choosePlan, type Plan } from '../src/salon/plan';
 import { relation, SCORE_TERMS, scoreLayout, together } from '../src/salon/score';
-import { BESIDE_WEIGHTS, CENTRE_REACH, RELATION_REACH, SCORE_WEIGHTS, STRAGGLER_SIDES } from '../src/salon/tuning';
+import { BESIDE_WEIGHTS, CENTERPIECE_WEIGHTS, CENTRE_REACH, RELATION_REACH, SCORE_WEIGHTS, STRAGGLER_SIDES } from '../src/salon/tuning';
 import { envOf, IN, item, obstacle, piece, SQUARE, voidArea } from './salon.helpers';
 
 const box = (x: number, y: number, w: number, h: number): Box => ({ x, y, w, h });
@@ -15,7 +15,7 @@ const grid = [box(584, 584, 200, 200), box(816, 584, 200, 200), box(584, 816, 20
 
 describe('scoreLayout', () => {
   it('has a weight for every term', () => {
-    expect(SCORE_TERMS).toHaveLength(16);
+    expect(SCORE_TERMS).toHaveLength(17);
     for (const term of SCORE_TERMS) expect(SCORE_WEIGHTS[term]).toBeGreaterThan(0);
   });
 
@@ -80,6 +80,26 @@ describe('scoreLayout', () => {
     // Two frames side by side centred at 61": 3" off, half of the 6" reach.
     const s = scoreLayout([box(624, 896, 160, 160), box(816, 896, 160, 160)], at58, on58);
     expect(s.height).toBeCloseTo(0.5, 9);
+  });
+
+  it('low: 1 less twice the share of frames centred under the low line', () => {
+    // Anchor 58": the low line is at 40" (640).
+    const at58 = envOf([], SQUARE, { anchorY: 928 });
+    const on58: Plan = { ...plan, anchorY: 928 };
+    const fourFramesOneLow = [box(600, 900, 160, 160), box(792, 900, 160, 160), box(600, 708, 160, 160), box(792, 400, 160, 160)];
+    expect(scoreLayout(fourFramesOneLow, at58, on58).low).toBe(0.5);
+    // A frame centred exactly on the line is not low; half the frames low scores nothing, and more cannot go below 0.
+    const onLine = fourFramesOneLow.map((b, i) => (i === 3 ? box(b.x, 560, b.w, b.h) : b));
+    expect(scoreLayout(onLine, at58, on58).low).toBe(1);
+    const twoLow = [box(600, 900, 160, 160), box(792, 900, 160, 160), box(600, 400, 160, 160), box(792, 400, 160, 160)];
+    expect(scoreLayout(twoLow, at58, on58).low).toBe(0);
+    expect(scoreLayout(twoLow.map((b) => box(b.x, 300, b.w, b.h)), at58, on58).low).toBe(0);
+  });
+
+  it('low has a weight in every plan kind: region, around a centerpiece, and beside a piece at half of it', () => {
+    expect(SCORE_WEIGHTS.low).toBeGreaterThan(0);
+    expect(CENTERPIECE_WEIGHTS.low).toBe(SCORE_WEIGHTS.low);
+    expect(BESIDE_WEIGHTS.low).toBe(SCORE_WEIGHTS.low / 2);
   });
 
   it('wants the largest frame in the middle', () => {
