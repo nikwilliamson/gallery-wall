@@ -43,6 +43,13 @@ export interface LayoutOptions {
   readonly seed: number;
   /** Placements are multiples of this. Default 2 (1/8"). */
   readonly quantum?: Sx;
+  /**
+   * Salon only: how much straight lines count when layouts are ranked, as a multiple of the weights of the score's
+   * `lines` and `structure` terms (salon/score.ts `LINE_TERMS`); below 1 the pool's preference for banded layouts also
+   * moves over to the greedy ones (salon/pool.ts `rankFactors`). Clamped to 0..2; absent is 1, as before the option.
+   * Lower ranks looser, organic layouts further up.
+   */
+  readonly lineWeight?: number;
 }
 
 /** Left/bottom corner for one item. */

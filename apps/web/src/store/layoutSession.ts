@@ -85,6 +85,8 @@ export interface RunOptions {
   readonly gapY?: Sx;
   /** Row only. */
   readonly rowAlign?: RowAlign;
+  /** Salon: the engine's `lineWeight` ("Straight lines"). Left out: the engine's own. */
+  readonly lineWeight?: number;
   /** An area run: arrange at this gap and keep it as the area's own, in the same undo step (the fit failure's retry). */
   readonly areaGap?: Sx;
 }
@@ -407,6 +409,7 @@ export function createLayoutSession(deps: LayoutSessionDeps): LayoutSession {
         ...(options.gapX === undefined ? {} : { gapX: options.gapX }),
         ...(options.gapY === undefined ? {} : { gapY: options.gapY }),
         ...(options.rowAlign === undefined ? {} : { rowAlign: options.rowAlign }),
+        ...(options.lineWeight === undefined ? {} : { lineWeight: options.lineWeight }),
         ...(options.areaGap === undefined || scope.kind !== 'area' ? {} : { areaGap: options.areaGap }),
         ...(areaSeeds === undefined ? {} : { areaSeeds }),
       });

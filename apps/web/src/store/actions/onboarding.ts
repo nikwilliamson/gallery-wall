@@ -8,6 +8,7 @@ import { createDefaultWall, withRefreshedExampleAreas } from '../../doc/defaultR
 import { createEmptyDoc } from '../../doc/defaults';
 import { createPickedItems, pickerProblem } from '../../doc/framePicker';
 import { addingProblem } from '../../doc/limits';
+import { LINE_WEIGHTS } from '../../doc/toLayoutRequest';
 import type { ItemId, WallDoc } from '../../doc/types';
 import type { StartingPoint, WallEditStore } from '../../wallEdit/wallEditStore';
 import type { DocStore } from '../docStore';
@@ -101,7 +102,8 @@ export async function addPickedPieces(stores: { doc: DocStore; ui: UiStore; wall
     commitDoc(doc, 'Update areas', refreshed);
     if (doc.getState().undoStack.length === steps + 2) doc.getState().mergeLast(2, addPiecesLabel(ids.length, false));
   }
-  const arranged = await session.run({ kind: 'wall' }, 'salon');
+  // With the panel's "Straight lines", so a Shuffle after it walks the pool this layout came from.
+  const arranged = await session.run({ kind: 'wall' }, 'salon', { lineWeight: LINE_WEIGHTS[ui.getState().layoutStraightLines] });
   if (arranged === 'committed') {
     // The run commits only when nothing else changed the doc meanwhile, so the two steps on top are the add and the arrangement.
     if (doc.getState().undoStack.length === steps + 2) doc.getState().mergeLast(2, addPiecesLabel(ids.length, true));

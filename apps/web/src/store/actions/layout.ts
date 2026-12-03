@@ -4,7 +4,7 @@
  * (`store/layoutSession.ts`) does the work and is where the rules are tested.
  */
 import type { LayoutFitFailure } from '../../doc/layoutMessages';
-import { movablePieces, type LayoutScope } from '../../doc/toLayoutRequest';
+import { LINE_WEIGHTS, movablePieces, type LayoutScope } from '../../doc/toLayoutRequest';
 import type { LayoutMode, Sx, WallDoc } from '../../doc/types';
 import type { LayoutSession, RunOptions, RunOutcome } from '../layoutSession';
 import type { UiState, UiStore } from '../uiStore';
@@ -12,12 +12,16 @@ import type { UiState, UiStore } from '../uiStore';
 /** The modes the panel can run. Symmetric arrives in M1.13. */
 export type RunnableMode = Exclude<LayoutMode, 'symmetric'>;
 
-/** The gap options a run of `mode` takes from the panel's settings. */
-export function panelOptions(ui: Pick<UiState, 'layoutGap' | 'layoutGridGaps' | 'layoutRowAlign'>, mode: LayoutMode): RunOptions {
+/**
+ * The options a run of `mode` takes from the panel's settings. "Straight lines" goes with every mode: a whole-wall run
+ * hands an area with a mode of its own that mode, which may be Salon, and Symmetric can fall back to Salon.
+ */
+export function panelOptions(ui: Pick<UiState, 'layoutGap' | 'layoutGridGaps' | 'layoutRowAlign' | 'layoutStraightLines'>, mode: LayoutMode): RunOptions {
   return {
     ...(ui.layoutGap === null ? {} : { gap: ui.layoutGap }),
     ...(mode === 'grid' && ui.layoutGridGaps !== null ? { gapX: ui.layoutGridGaps.x, gapY: ui.layoutGridGaps.y } : {}),
     ...(mode === 'row' ? { rowAlign: ui.layoutRowAlign } : {}),
+    lineWeight: LINE_WEIGHTS[ui.layoutStraightLines],
   };
 }
 

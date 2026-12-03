@@ -82,27 +82,38 @@ export type Score = { readonly [K in keyof typeof BESIDE_WEIGHTS]: number } & { 
 export const SCORE_TERMS = Object.keys(SCORE_WEIGHTS) as ScoreTerm[];
 const BESIDE_TERMS = Object.keys(BESIDE_WEIGHTS) as Array<keyof typeof BESIDE_WEIGHTS>;
 
+/**
+ * The terms `LayoutOptions.lineWeight` scales: `lines` (lines that run through) and `structure` (rows and columns that
+ * straight cuts take apart, the long straight gaps between them). Scaling `lines` alone barely changed which layouts
+ * lead (pool.ts `rankFactors`).
+ */
+export const LINE_TERMS: readonly string[] = ['lines', 'structure'];
+
 const unit = (v: number): number => clamp(v, 0, 1);
 /** `a / b`, with a zero-size denominator treated as one sixteenth. */
 const over = (a: number, b: number): number => a / Math.max(1, b);
 
 /**
  * The weighted mean of the parts: over `SCORE_WEIGHTS` in a region plan, `CENTERPIECE_WEIGHTS` around a
- * centerpiece, or beside a piece over `BESIDE_WEIGHTS`.
+ * centerpiece, or beside a piece over `BESIDE_WEIGHTS`, with the weights of the straight-line terms (`LINE_TERMS`)
+ * times `lineWeight` (`Env.lineWeight`; at 1 every table is as it is, so every total is the same to the bit).
  */
-function weighted(parts: Omit<Score, 'total'>, mode: Plan['mode'] = 'region'): Score {
+function weighted(parts: Omit<Score, 'total'>, mode: Plan['mode'] = 'region', lineWeight = 1): Score {
+  const scale = (k: string, w: number): number => (LINE_TERMS.includes(k) ? w * lineWeight : w);
   let sum = 0;
   let weights = 0;
   if (mode === 'beside') {
     for (const k of BESIDE_TERMS) {
-      sum += BESIDE_WEIGHTS[k] * parts[k];
-      weights += BESIDE_WEIGHTS[k];
+      const w = scale(k, BESIDE_WEIGHTS[k]);
+      sum += w * parts[k];
+      weights += w;
     }
   } else {
     const table = mode === 'centerpiece' ? CENTERPIECE_WEIGHTS : SCORE_WEIGHTS;
     for (const k of SCORE_TERMS) {
-      sum += table[k] * parts[k];
-      weights += table[k];
+      const w = scale(k, table[k]);
+      sum += w * parts[k];
+      weights += w;
     }
   }
   return { ...parts, total: sum / weights };
@@ -387,5 +398,6 @@ export function scoreLayout(frames: readonly Box[], env: Env, plan: Plan): Score
   return weighted(
     { fill, clear, tidy, outline, structure, mirror, edge, attached, straggler, height, anchor, center, aspect, balance, lines, gaps, low, relation: related, together: whole },
     plan.mode,
+    env.lineWeight,
   );
 }

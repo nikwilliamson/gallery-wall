@@ -6,7 +6,8 @@
  *    left-out set is remembered for the failure report.
  * 2. Drop exact repeats: layouts with the same canonical key (canonical.ts).
  * 3. Score the rest (score.ts) and sort by rank, best first: the score, with a
- *    greedy layout's multiplied by `GREEDY_HANDICAP`; equal ranks are ordered by
+ *    greedy layout's multiplied by `GREEDY_HANDICAP` (below a `lineWeight` of 1
+ *    the handicap moves over to the banded ones: `rankFactors`); equal ranks are ordered by
  *    canonical key.
  *    In a region plan a banded layout pushed off the axis does not lead the
  *    best greedy one (`centredFirst`). Beside or around a staying piece, layouts
@@ -115,8 +116,25 @@ export function buildPool(env: Env, plan: Plan, items: readonly LayoutItem[]): P
   return { ...all, layouts: cleanFirst(distinct(all.layouts, lookTolerance(env)), env, plan) };
 }
 
+/**
+ * What a banded and a greedy layout's score count at when the pool is ranked, for the score's `lineWeight`
+ * (`Env.lineWeight`). At 1 or more, as before there was a weight: banded in full, greedy at `GREEDY_HANDICAP`. Below 1
+ * the handicap moves across in step with the weight: at 0.4 greedy layouts count at 1 less 0.4 of it and banded ones at 1
+ * less 0.6 of it, and at 0 banded layouts carry the whole handicap and greedy ones none. The banded layouts are the
+ * rows and columns; asked to care less for straight lines, the pool stops preferring them for being lined up. Weighting
+ * the score alone barely moved which layouts lead: on the example room's harness mixes, with `lines` alone at 0 the
+ * first layout of 4 area pools in 22 changed, and none of the first two Shuffles of a 14-frame mix in the app. With
+ * `structure` weighted too and these factors, 12 of 22 change at 0 (score.ts `LINE_TERMS`).
+ */
+export function rankFactors(lineWeight = 1): { readonly banded: number; readonly greedy: number } {
+  if (lineWeight >= 1) return { banded: 1, greedy: GREEDY_HANDICAP };
+  const off = 1 - GREEDY_HANDICAP;
+  return { banded: 1 - off * (1 - lineWeight), greedy: 1 - off * lineWeight };
+}
+
 /** Every distinct layout the call found, best first, before look-alikes are dropped. `items` must not be empty. */
 export function rankAll(env: Env, plan: Plan, items: readonly LayoutItem[]): Pool {
+  const factors = rankFactors(env.lineWeight);
   const layouts: Ranked[] = [];
   let banded = true;
   const seen = new Set<string>();
@@ -131,7 +149,7 @@ export function rankAll(env: Env, plan: Plan, items: readonly LayoutItem[]): Poo
       seen.add(key);
       // `pack` has scored a region plan's greedy layout already (its re-pack compares scores): that score is carried.
       const score = packed.score ?? scoreLayout(packed.frames, env, plan);
-      const rank = score.total * (banded ? 1 : GREEDY_HANDICAP);
+      const rank = score.total * (banded ? factors.banded : factors.greedy);
       layouts.push({ frames: packed.frames, score, key, banded, rank });
     }
     return false;

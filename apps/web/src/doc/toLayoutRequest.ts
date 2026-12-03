@@ -92,6 +92,15 @@ export type LayoutScope =
 
 export type RowAlign = 'top' | 'center' | 'bottom';
 
+/** Salon: how much rows and columns that line up count when its layouts are ranked ("Straight lines"). */
+export type StraightLines = 'fewer' | 'some' | 'more';
+
+/**
+ * The engine's `lineWeight` for each "Straight lines" choice. `more` is how Salon ranked before there was a choice;
+ * `some`, the default, and `fewer` were measured on the example room so that each changes which layouts lead.
+ */
+export const LINE_WEIGHTS: Readonly<Record<StraightLines, number>> = { fewer: 0, some: 0.4, more: 1 };
+
 export interface LayoutRequestOptions {
   readonly mode: LayoutMode;
   readonly seed: number;
@@ -102,6 +111,8 @@ export interface LayoutRequestOptions {
   readonly gapY?: Sx;
   /** Row only. */
   readonly rowAlign?: RowAlign;
+  /** Salon (and so any Salon area of a run): the engine's `lineWeight`. Left out: the engine's own, 1. */
+  readonly lineWeight?: number;
   /**
    * An area run only: the gap to use in place of the area's own (the fit failure's "Use a
    * N gap", which the session then saves as the area's own). Ignored by other runs.
@@ -387,6 +398,8 @@ export function buildLayoutRequest(doc: WallDoc, scope: LayoutScope, options: La
     gap: perAxis ? runMinGap : gap,
     ...(perAxis ? { gapX, gapY } : {}),
     ...(options.mode === 'row' && options.rowAlign !== undefined ? { rowAlign: options.rowAlign } : {}),
+    // Every mode: a whole-wall run hands an area its own mode, which may be Salon, and Symmetric can fall back to Salon.
+    ...(options.lineWeight === undefined ? {} : { lineWeight: options.lineWeight }),
     // The wall's pieces gather round the centerline, held inside the area for an area run; a group's members stay at the group's own height.
     anchorY: groupBox !== null ? sx(groupBox.y + Math.floor(groupBox.h / 2)) : scope.kind === 'area' ? sx(Math.min(Math.max(doc.constraints.centerlineHeight, zone.y), zone.y + zone.h)) : doc.constraints.centerlineHeight,
     seed: options.seed,
