@@ -204,9 +204,9 @@ Added after a builder's read of this document:
 - **Mosaic with "Keep layout: Yes".** The kept frames are obstacles; the mosaic tiles the clear rectangles around them and takes its lines from the kept group's outer edges where it meets them. It is allowed, and the setup step notes that dense salon suits extending an organic wall. Kept frames are never snapped or moved.
 - **Owned frames outside every layout area** on a whole-wall fill go to the nearest area with room; if none has room, the fill fails and says which frame.
 
-## Open question for the owner
+## The space, decided by the owner (2026-12-02)
 
-**What is "the space" when no layout area is drawn?** Today's arrange area is the full wall width from just above the baseboard to 12" below the ceiling, and furniture is not modelled. Coverage is the main score, so a fill of a bare wall would run floor to ceiling, including behind a sofa. The owner earlier refused a hard floor for arranging ("that's what no zones are for"). Options: (a) fill the whole arrange area and rely on keep-clear areas, with the setup step offering "Suggest areas" when none are drawn; (b) with no layout area, fill a band around the centerline sized from the wall; (c) require a layout area before filling. This document assumes (a) until the owner says otherwise.
+With no layout area drawn, the fill takes the whole arrange area (full wall width, from just above the baseboard to the ceiling margin) and relies on keep-clear areas to protect furniture and anything else. When the wall has no layout or keep-clear areas, the setup step offers "Suggest areas" before filling and says in one line that the fill will otherwise cover the whole wall. Coverage is measured against that space.
 
 ## Build order
 
