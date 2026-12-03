@@ -337,12 +337,14 @@ function ProductTile({ layout, top, position, count, orientation, unit, current,
               <span className="min-w-0 truncate">{labels[i]}</span>
               {/* On the wall: a tick on the chip's corner, or how many when more than one. */}
               {n > 0 && (
+                // The count is drawn from `data-count` by CSS, not set as text: text in the button must be in its name (axe), and the name says the count in words.
                 <span
                   aria-hidden
                   data-part="on-wall"
-                  className="absolute -top-1 -right-1 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-foreground px-0.5 text-[9px] leading-none font-semibold text-background"
+                  data-count={n}
+                  className="absolute -top-1 -right-1 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-foreground px-0.5 text-[9px] leading-none font-semibold text-background after:content-[attr(data-count)] data-[count='1']:after:content-none"
                 >
-                  {n === 1 ? <Check className="size-2.5" strokeWidth={3} /> : n}
+                  {n === 1 && <Check className="size-2.5" strokeWidth={3} />}
                 </span>
               )}
             </button>

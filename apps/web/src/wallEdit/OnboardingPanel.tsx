@@ -12,7 +12,7 @@ import {
 } from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
 import { layoutSession } from '../app/layoutSession';
-import { pickerProblem, pickerTotal } from '../doc/framePicker';
+import { PICKER_MAX_QUANTITY, pickerProblem, pickerTotal } from '../doc/framePicker';
 import { cancelGesture } from '../interaction/gesture';
 import { BrowseProvider, createBrowseSource } from '../panels/library/browseState';
 import { addPickedPieces, restartWall, startingPointNeedsConfirm } from '../store/actions/onboarding';
@@ -125,7 +125,7 @@ function RoomStep() {
   );
 }
 
-function FramesStep() {
+function FramesStep({ onCapped }: { onCapped: () => void }) {
   return (
     <>
       {/* On a short window the intro is one line, to leave the room to the lists. */}
@@ -133,7 +133,7 @@ function FramesStep() {
         <span className="[@media(max-height:760px)]:hidden">Choose real frames, or say how many of each size you already have. You can add, remove and resize pieces later, from the library.</span>
         <span className="hidden [@media(max-height:760px)]:inline">Choose real frames, or count sizes you own.</span>
       </p>
-      <FramePicker />
+      <FramePicker onCapped={onCapped} />
     </>
   );
 }
@@ -151,6 +151,15 @@ export function OnboardingPanel() {
   const step = useWallEditStore((s) => s.step);
   // The frame list's search, filters and chosen finishes are its own, kept across Back and Next and gone when onboarding ends: the Library's are untouched.
   const [browse] = useState(createBrowseSource);
+  // A press past the most of one frame says so beside the total, for a few seconds.
+  const [note, setNote] = useState<string | null>(null);
+  const noteTimer = useRef<number | undefined>(undefined);
+  const capped = (): void => {
+    setNote(`Up to ${PICKER_MAX_QUANTITY} of one frame.`);
+    window.clearTimeout(noteTimer.current);
+    noteTimer.current = window.setTimeout(() => setNote(null), 4000);
+  };
+  useEffect(() => () => window.clearTimeout(noteTimer.current), []);
   const picker = useWallEditStore((s) => s.picker);
   const panel = useRef<HTMLElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -191,7 +200,7 @@ export function OnboardingPanel() {
           <RoomStep />
         ) : (
           <BrowseProvider source={browse}>
-            <FramesStep />
+            <FramesStep onCapped={capped} />
           </BrowseProvider>
         )}
       </div>
@@ -207,7 +216,7 @@ export function OnboardingPanel() {
       ) : (
         <div className="flex shrink-0 flex-col gap-2 border-t px-3 py-2">
           {/* Outside the scrolling list, so the total is on screen whichever row is being counted. */}
-          <FramePickerSummary />
+          <FramePickerSummary note={note} />
           <div className="flex items-center gap-2">
             <Button variant="outline" size="sm" onClick={() => wallEditStore.getState().showStep('room')}>
               Back

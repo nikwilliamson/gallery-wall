@@ -1,5 +1,5 @@
 import { ChevronDown, ChevronRight, Minus, Plus, RectangleHorizontal, RectangleVertical, Trash2, X } from 'lucide-react';
-import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { inches } from '@salon/geometry';
 import { Button } from '@/components/ui/button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -46,6 +46,9 @@ const STEP_BUTTON = `size-6 ${STEP_BASE}`;
 /** The same in a list row that is 28px tall. */
 const STEP_BUTTON_TALL = `h-7 w-6 ${STEP_BASE}`;
 
+/** How long after the minus turns into a bin that a press on it is taken for a press on the minus. */
+const REMOVE_GUARD_MS = 300;
+
 /**
  * A quantity from `min` (0 unless said) to 20: minus, a box to type in, plus. With `onRemove`, the
  * minus at the least becomes a bin that takes the row away (a row that cannot go below one).
@@ -64,14 +67,30 @@ function Stepper({
   onRemove?: () => void;
 }) {
   const removing = onRemove !== undefined && value <= min;
+  // A second press meant for the minus, landing just after it became a bin, must not take the row away.
+  const becameBin = useRef(0);
+  const wasRemoving = useRef(removing);
+  useEffect(() => {
+    if (removing && !wasRemoving.current) becameBin.current = performance.now();
+    wasRemoving.current = removing;
+  }, [removing]);
   return (
     <div className="flex shrink-0 items-center gap-1">
       {removing ? (
-        <button type="button" aria-label="Remove" title="Remove this frame" className={tall ? STEP_BUTTON_TALL : STEP_BUTTON} onClick={onRemove}>
+        <button
+          type="button"
+          aria-label="Remove"
+          title="Remove this frame"
+          data-part="step-down"
+          className={tall ? STEP_BUTTON_TALL : STEP_BUTTON}
+          onClick={() => {
+            if (performance.now() - becameBin.current >= REMOVE_GUARD_MS) onRemove();
+          }}
+        >
           <Trash2 className="size-3" aria-hidden />
         </button>
       ) : (
-        <button type="button" aria-label="Fewer" className={tall ? STEP_BUTTON_TALL : STEP_BUTTON} disabled={value <= min} onClick={() => onChange(value - 1)}>
+        <button type="button" aria-label="Fewer" data-part="step-down" className={tall ? STEP_BUTTON_TALL : STEP_BUTTON} disabled={value <= min} onClick={() => onChange(value - 1)}>
           <Minus className="size-3" aria-hidden />
         </button>
       )}
@@ -238,7 +257,7 @@ const CHOSEN_SHARE = 0.4;
  * (as the library's tile writes them), then its way up and its count; the count's minus is a
  * bin at one, which takes the frame off.
  */
-function ChosenRow({ picked, product }: { picked: ProductEntry; product: CatalogProduct | undefined }) {
+function ChosenRow({ picked, product, onRemove }: { picked: ProductEntry; product: CatalogProduct | undefined; onRemove: () => void }) {
   const { entry, orientation, quantity } = picked;
   const name = product?.product ?? entry.row.product;
   const finish = finishLabel(entry.row.finish);
@@ -279,7 +298,7 @@ function ChosenRow({ picked, product }: { picked: ProductEntry; product: Catalog
           min={1}
           value={quantity}
           onChange={(next) => update(setProductQuantity(picker(), entry.id, next))}
-          onRemove={() => update(setProductQuantity(picker(), entry.id, 0))}
+          onRemove={onRemove}
         />
       </div>
     </li>
@@ -332,6 +351,22 @@ function ChosenFrames({ picker, catalog }: { picker: PickerState; catalog: Catal
     readEdges();
   }, [rows.length, capRows]);
 
+  // After a frame is taken off, keyboard focus goes to the same control of the next row, else the previous, else the search box: never to the page.
+  const refocus = useRef<string | null>(null);
+  const remove = (id: string): void => {
+    const at = rows.findIndex((r) => r.entry.id === id);
+    refocus.current = (rows[at + 1] ?? rows[at - 1])?.entry.id ?? '';
+    const current = wallEditStore.getState().picker;
+    wallEditStore.getState().setPicker(setProductQuantity(current, id, 0));
+  };
+  useLayoutEffect(() => {
+    const target = refocus.current;
+    if (target === null) return;
+    refocus.current = null;
+    const button = target === '' ? null : list.current?.querySelector<HTMLElement>(`[data-row="${CSS.escape(productRowKey(target))}"] [data-part="step-down"]`);
+    (button ?? document.getElementById('onboarding-search'))?.focus();
+  }, [rows]);
+
   if (!shown) return null;
   return (
     <section ref={section} aria-labelledby={headingId} data-part="chosen-frames" className="flex shrink-0 flex-col border-t bg-background">
@@ -345,7 +380,7 @@ function ChosenFrames({ picker, catalog }: { picker: PickerState; catalog: Catal
         style={{ maxHeight: capRows * CHOSEN_ROW_PX, maskImage: moreBelow ? FADE_BELOW : undefined }}
       >
         {rows.map((row) => (
-          <ChosenRow key={row.entry.id} picked={row} product={productOf.get(row.entry.id)} />
+          <ChosenRow key={row.entry.id} picked={row} product={productOf.get(row.entry.id)} onRemove={() => remove(row.entry.id)} />
         ))}
       </ul>
     </section>
@@ -374,7 +409,7 @@ function TabCount({ n }: { n: number }) {
  * the state is in the wall-edit store, so Back and Next do not empty it. The running total is
  * `FramePickerSummary`, which the panel keeps in view under the picker.
  */
-export function FramePicker() {
+export function FramePicker({ onCapped }: { onCapped: () => void }) {
   const picker = useWallEditStore((s) => s.picker);
   const unit = useDocStore((s) => s.doc.displayUnit);
   const catalog = useCatalog();
@@ -420,7 +455,12 @@ export function FramePicker() {
             filtersAnchor={panel}
             counted={{ byId: new Map(Object.entries(picker.products)), phrase: 'chosen' }}
             chipProps={(entry: CatalogEntry) => ({
-              onClick: () => wallEditStore.getState().setPicker(setProductQuantity(wallEditStore.getState().picker, entry.id, productQuantityOf(wallEditStore.getState().picker, entry.id) + 1)),
+              onClick: () => {
+                const current = wallEditStore.getState().picker;
+                const had = productQuantityOf(current, entry.id);
+                if (had >= PICKER_MAX_QUANTITY) onCapped();
+                else wallEditStore.getState().setPicker(setProductQuantity(current, entry.id, had + 1));
+              },
             })}
           />
         </div>
@@ -457,15 +497,21 @@ export function FramePicker() {
 }
 
 /** The picker's running total, why it cannot be added if it cannot, and whether to arrange the pieces once they are on the wall. */
-export function FramePickerSummary() {
+export function FramePickerSummary({ note }: { note: string | null }) {
   const picker = useWallEditStore((s) => s.picker);
   const arrange = useWallEditStore((s) => s.arrange);
   const problem = pickerProblem(picker);
   return (
     <div data-part="picker-summary" className="flex flex-col gap-1.5">
-      <p role="status" data-testid="picker-total" className="text-sm font-medium tabular-nums">
-        {describeTotal(pickerTotal(picker))}
-      </p>
+      <div className="flex items-baseline justify-between gap-2">
+        <p role="status" data-testid="picker-total" className="text-sm font-medium tabular-nums">
+          {describeTotal(pickerTotal(picker))}
+        </p>
+        {/* Always there, so it is announced when it fills; it empties itself. */}
+        <p role="status" data-testid="picker-note" className="min-w-0 truncate text-xs text-muted-foreground">
+          {note}
+        </p>
+      </div>
       {problem !== null && (
         <p role="alert" data-testid="picker-problem" className="text-xs text-destructive">
           {problem}

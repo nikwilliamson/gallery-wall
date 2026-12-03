@@ -330,7 +330,7 @@ test('clicking a size adds that product and marks it on the wall; dragging one d
   await expect(chip(page, ABEL_8X10).locator('[data-part="on-wall"]')).toBeVisible();
   await chip(page, ABEL_8X10).click();
   await expect(chip(page, ABEL_8X10)).toHaveAccessibleName(/, 2 on your wall$/);
-  await expect(chip(page, ABEL_8X10).locator('[data-part="on-wall"]')).toHaveText('2');
+  await expect(chip(page, ABEL_8X10).locator('[data-part="on-wall"]')).toHaveAttribute('data-count', '2');
 
   // Another of its sizes, dragged onto the wall: the ghost follows, and it lands centred on the drop.
   const other = tiles(page).filter({ hasText: 'Abel Black Picture Frame' }).first().locator('[data-product-size]').nth(1);

@@ -313,9 +313,16 @@ test('Choose your frames: two real frames and two generic sizes are added and ar
   await expect(chosen.getByRole('group', { name: /5 × 7/ }).getByRole('textbox', { name: 'Quantity' })).toHaveValue('2');
   await expect(abel('5 × 7')).toHaveAccessibleName(/, 2 chosen$/);
   await expect(total(page)).toHaveText('3 pieces');
-  // A real frame comes off with its cross, one at a time; the other is turned on its side.
+  // A real frame comes off with its bin (the minus at one), and keyboard focus moves to the same control of the next row.
   await chosen.getByRole('group', { name: /8 × 10/ }).getByRole('button', { name: 'Remove' }).click();
   await expect(chosen.locator('[data-row]')).toHaveCount(1);
+  await expect(chosen.getByRole('group', { name: /5 × 7/ }).getByRole('button', { name: 'Fewer' })).toBeFocused();
+  // Past twenty of one frame the chip says so beside the total, and adds nothing.
+  await chosen.getByRole('group', { name: /5 × 7/ }).getByRole('textbox', { name: 'Quantity' }).fill('20');
+  await abel('5 × 7').click();
+  await expect(panel.getByTestId('picker-note')).toHaveText('Up to 20 of one frame.');
+  await expect(chosen.getByRole('group', { name: /5 × 7/ }).getByRole('textbox', { name: 'Quantity' })).toHaveValue('20');
+  await chosen.getByRole('group', { name: /5 × 7/ }).getByRole('textbox', { name: 'Quantity' }).fill('2');
   await abel('8 × 10').click();
   await chosen.getByRole('group', { name: /8 × 10/ }).getByRole('button', { name: 'Landscape' }).click();
   await expect(chosen.getByRole('group', { name: /10 × 8/ })).toBeVisible();
