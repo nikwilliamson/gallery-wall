@@ -42,6 +42,7 @@ describe('uiStore', () => {
     store.getState().setViewport({ centre: { x: 0, y: 0 }, zoom: 1 });
     store.getState().setSelection([item]);
     store.getState().setEnteredGroup(group);
+    store.getState().setFill({ status: 'running', since: 0, scopeKey: 'wall' });
     expect(store.getState().selection).toEqual([item]);
     expect(store.getState().enteredGroupId).toBe(group);
 
@@ -49,6 +50,7 @@ describe('uiStore', () => {
     expect(store.getState().viewport).toBeNull();
     expect(store.getState().selection).toEqual([]);
     expect(store.getState().enteredGroupId).toBeNull();
+    expect(store.getState().fill).toEqual({ status: 'idle' });
   });
 
   it('remembers which way up the library is turned, across a reset', () => {

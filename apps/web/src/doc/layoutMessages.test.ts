@@ -506,8 +506,12 @@ describe('shuffleHints (G7)', () => {
     expect(shuffleHints('wall', { lastMode: 'salon', seed: 2 }, null, NEVER, true)).toEqual({ lastMode: 'salon', shuffleMode: 'salon', shuffleBlocked: null, layoutHint: SHUFFLE_STEPS_AREAS });
     // A Symmetric run in which every area that got pieces has one layout: nothing to shuffle. An area with no pieces does not count.
     const oneEach = { mode: 'symmetric', seed: 0, areas: [area(1), area(9, 0)] } as const;
-    expect(shuffleHints('wall', { lastMode: 'symmetric', seed: 0 }, oneEach, NEVER, true)).toMatchObject({ shuffleBlocked: SHUFFLE_ONE_LAYOUT, layoutHint: SHUFFLE_STEPS_AREAS });
+    expect(shuffleHints('wall', { lastMode: 'symmetric', seed: 0 }, oneEach, NEVER, true)).toMatchObject({ shuffleBlocked: SHUFFLE_ONE_LAYOUT, layoutHint: null });
     expect(shuffleHints('wall', { lastMode: 'symmetric', seed: 0 }, { ...oneEach, areas: [area(1), area(3)] }, NEVER, true).shuffleBlocked).toBeNull();
+    // Every pool known: a count over the combinations. One pool unknown (a Salon area with pieces and no count): today's wording.
+    const shownWithAreas = (pairs: Array<[number, number]>) => ({ mode: 'salon' as const, seed: 0, areas: pairs.map(([index, count]) => ({ ...area(count), variants: { index, count } })) });
+    expect(shuffleHints('wall', { lastMode: 'salon', seed: 0 }, shownWithAreas([[1, 3], [1, 2]]), NEVER, true).layoutHint).toBe('Layout 2 of 6');
+    expect(shuffleHints('wall', { lastMode: 'salon', seed: 0 }, { mode: 'salon', seed: 0, areas: [area(3), { id: 'b' as AreaId, name: 'B', pieces: 2, warnings: [] }] }, NEVER, true).layoutHint).toBe(SHUFFLE_STEPS_AREAS);
     // Nothing arranged, or Grid last: no hint, and Shuffle is blocked as on any wall.
     expect(shuffleHints('wall', { lastMode: null, seed: 0 }, null, NEVER, true)).toMatchObject({ layoutHint: null, shuffleBlocked: NEVER });
     expect(shuffleHints('wall', { lastMode: 'grid', seed: 0 }, null, NEVER, true).layoutHint).toBeNull();

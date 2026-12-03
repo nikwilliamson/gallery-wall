@@ -241,7 +241,7 @@ export function bestSeat(frames: readonly PlacedItem[], env: Env, plan: Plan): P
   // How far the lowest frame's centre sits under the low line with the visual centre on the line.
   let lowest = Infinity;
   for (const f of frames) lowest = Math.min(lowest, f.y + f.h / 2);
-  const need = env.anchorY - LOW_REACH - (centreTarget(env, plan) - compositionCentreY(frames, null) + lowest);
+  const need = env.anchorY - LOW_REACH - (centreTarget(env, plan) - compositionCentreY(frames) + lowest);
   return need > 0 && need <= CENTRE_WARN ? seat(frames, env, plan, ceilQ(need, env.q)) : null;
 }
 

@@ -218,7 +218,7 @@ describe('S1b-3: on region walls the cluster sits in its region, on the axis, it
       // salon-r3: a cluster too tall to center on the anchor height sits on the region's edge instead (sofa wall, a column layout).
       const clamped = bb.y - plan.region.y <= 2 || top(plan.region) - top(bb) <= 2;
       // Task 3: the frames' area-weighted centre, not the box's middle, is what goes on the line.
-      expect(clamped || Math.abs(compositionCentreY(frames, null) - plan.anchorY) <= IN, `seed ${seed}`).toBe(!slid.includes(seed));
+      expect(clamped || Math.abs(compositionCentreY(frames) - plan.anchorY) <= IN, `seed ${seed}`).toBe(!slid.includes(seed));
     }
   });
 
@@ -248,8 +248,9 @@ describe('S1b-3: on region walls the cluster sits in its region, on the axis, it
  * layouts, which the focal piece and gravity (Task 5, greedy packing only) do not touch. Task 8's column order
  * (`bandOrder`) brought the 16x20 within 0.17 of the half-width sideways, but it still sits 0.35 off vertically, under a
  * 14x11 in a two-shelf column, which no column order moves. Owner: unassigned (see the plan's ledger).
+ * Task 11: clear wall [2] -> [1], the same layout re-ranked: the old seed 1 hung two frames under the low line (`cleanFirst`).
  */
-const ANCHOR_OFF_SEEDS: Readonly<Record<string, readonly number[]>> = { 'Salon: door at left': [1], 'Salon: clear wall': [2] };
+const ANCHOR_OFF_SEEDS: Readonly<Record<string, readonly number[]>> = { 'Salon: door at left': [1], 'Salon: clear wall': [1] };
 
 describe('S1b-4: on clear walls the largest frame is near the middle of the cluster', () => {
   // salon-r3: asserted for the three best-ranked layouts, not five. A cluster of four columns has no middle column, so
@@ -365,7 +366,8 @@ describe.each(salonExtraWalls.map((f) => [f.name, f] as const))('salon-r3, a wal
     const { env, plan } = planOf(fixture);
     const pool = buildPool(env, plan, canonicalOrder(items)).layouts;
     expect(new Set(TOP_SEEDS.map((s) => canonicalKey(layout(fixture, s).frames))).size).toBe(5);
-    expect(pool.slice(0, 5).filter((l) => l.banded).length).toBeGreaterThanOrEqual(4);
+    // Task 11: 4 -> 3, a clean greedy layout now leads a banded one that hung a frame under the low line (`cleanFirst`).
+    expect(pool.slice(0, 5).filter((l) => l.banded).length).toBeGreaterThanOrEqual(3);
     for (const seed of TOP_SEEDS) {
       const { frames } = layout(fixture, seed);
       const bb = boundsOf(frames)!;
@@ -425,7 +427,7 @@ describe.each([salonLockedFrame, ...salonPieceWalls].map((f) => [f.name, f] as c
       const p = piece.box;
       // Task 7: a block beside the piece is also tried with the frames' visual centre on the centerline (BESIDE_LEVELS 2).
       const { env } = planOf(fixture);
-      const centred = Math.abs(compositionCentreY(frames, null) - env.anchorY) <= env.q;
+      const centred = Math.abs(compositionCentreY(frames) - env.anchorY) <= env.q;
       // Task 8: under a row standing on the keep-out (the capped shape), the block may end a gap under that row instead.
       const underRow = top(bb) === top(keepOut) - GAP && frames.some((f) => f.x < right(p) && right(f) > p.x && f.y === top(keepOut));
       expect(bb.y === p.y || top(bb) === top(p) || 2 * bb.y + bb.h === 2 * p.y + p.h || centred || underRow).toBe(true);
@@ -511,5 +513,26 @@ describe('Task 7 hardening: nothing under the TV, and the top five hold together
   it.each(besideWalls.map((f) => [f.name, f] as const))('%s: every top-five layout is one group (the condition for BESIDE_WEIGHTS.low at 4)', (name, fixture) => {
     const split = SPLIT_SEEDS[name] ?? [];
     for (const seed of TOP_SEEDS) expect(together(layout(fixture, seed).frames, 2 * GAP + 2) === 1, `seed ${seed}`).toBe(!split.includes(seed));
+  });
+});
+
+describe('Task 11: a layout with a frame standing apart is offered only when there is no other', () => {
+  /** How far apart two boxes face each other (overlapping on one axis), or Infinity when they do not face. */
+  const facingGap = (a: Box, b: Box): number => {
+    const gx = Math.max(a.x - right(b), b.x - right(a));
+    const gy = Math.max(a.y - top(b), b.y - top(a));
+    return gy < 0 && gx >= 0 ? gx : gx < 0 && gy >= 0 ? gy : Infinity;
+  };
+
+  it('TV and 8 frames: no layout in the whole pool has a frame without another frame facing it within 3 gaps', () => {
+    // Task 4's review: the pool held a greedy layout with a lone 16x20 beside the TV, apart from the frames above it
+    // (held by the piece alone, ranked out of the top five only by GREEDY_HANDICAP); Task 10 found two such, entries 10
+    // and 11. The piece does not join groups beside it.
+    const { env, plan } = planOf(salonRoomTvEight);
+    const pool = buildPool(env, plan, canonicalOrder(salonRoomTvEight.items)).layouts;
+    pool.forEach((l, k) => {
+      const lone = l.frames.filter((a) => !l.frames.some((b) => b !== a && facingGap(a, b) <= 3 * GAP));
+      expect(lone, `pool entry ${k}`).toEqual([]);
+    });
   });
 });

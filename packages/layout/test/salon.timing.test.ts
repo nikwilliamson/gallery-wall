@@ -6,7 +6,7 @@
  */
 import { rect, sx } from '@salon/geometry';
 import { describe, expect, it } from 'vitest';
-import { distribute, salonClear, salonLockedFrame, salonThirty, salonWindow, type LayoutItem, type LayoutResult } from '../src';
+import { clearSalonPoolCache, distribute, salonClear, salonLockedFrame, salonThirty, salonWindow, type LayoutItem, type LayoutResult } from '../src';
 import { pack } from '../src/salon/pack';
 import { choosePlan, makeEnv } from '../src/salon/plan';
 import { CALL_EVALUATIONS, FALLBACK_EVALUATIONS } from '../src/salon/tuning';
@@ -22,6 +22,7 @@ function time(fn: () => LayoutResult, runs = RUNS): { times: number[]; result: L
   let result = fn(); // warm-up, so the JIT is not what gets timed
   const times: number[] = [];
   for (let i = 0; i < runs; i++) {
+    clearSalonPoolCache(); // each run repeats one request: without this every run after the first would be a memo hit
     const t0 = performance.now();
     result = fn();
     times.push(performance.now() - t0);

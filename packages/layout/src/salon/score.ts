@@ -51,7 +51,7 @@
  *
  * Floats are fine here: the score only orders layouts that are already valid.
  */
-import { boundsOf, clamp, grow, overlapArea, right, separation, top, type Box } from './box';
+import { boundsOf, clamp, grow, overlapArea, right, separation, top, underPiece, type Box } from './box';
 import { centreTarget, compositionCentreY, focalObject } from './centre';
 import type { Env, Fixture, Plan } from './plan';
 import { evenness, lines as linesOf, mirror as mirrorOf, structure as structureOf, tidiness } from './shape';
@@ -110,17 +110,21 @@ function weighted(parts: Omit<Score, 'total'>, mode: Plan['mode'] = 'region'): S
 
 /**
  * The share of frame area in the largest group of frames that hold together: two frames are in one
- * group when they are no further apart than `reach`. 1 for a single cluster.
+ * group when they are no further apart than `reach`. 1 for a single cluster. A `connector` (a staying
+ * piece's keep-out, so its clearance is counted in) has no area of its own: it joins every group with a
+ * frame no further than `reach` from it, so it can join groups but never be the largest.
  */
-export function together(frames: readonly Box[], reach: number): number {
+export function together(frames: readonly Box[], reach: number, connector?: Box): number {
   const n = frames.length;
-  const group = frames.map((_, i) => i);
+  // Node n is the connector.
+  const group = Array.from({ length: n + 1 }, (_, i) => i);
   const root = (i: number): number => {
     while (group[i] !== i) i = group[i] = group[group[i]!]!;
     return i;
   };
   for (let i = 0; i < n; i++) {
     for (let j = i + 1; j < n; j++) if (separation(frames[i]!, frames[j]!) <= reach) group[root(i)] = root(j);
+    if (connector !== undefined && separation(frames[i]!, connector) <= reach) group[root(i)] = root(n);
   }
   const area = new Map<number, number>();
   let total = 0;
@@ -160,14 +164,14 @@ export function relation(frames: readonly Box[], piece: Fixture, side: -1 | 1, g
  * under the piece (within its width, below its top) is scored as off by the full reach: frames hung under a TV would
  * otherwise pull a group that is too high back onto the line and be paid for it.
  */
-function besideHeight(frames: readonly Box[], p: Box, focal: Fixture | null, env: Env, plan: Plan): number {
-  const shown = frames.filter((f) => !(f.x < right(p) && right(f) > p.x && f.y < top(p)));
+function besideHeight(frames: readonly Box[], p: Box, env: Env, plan: Plan): number {
+  const shown = frames.filter((f) => !underPiece(f, p));
   if (shown.length === 0) return 0;
   let all = 0;
   let part = 0;
   for (const f of frames) all += f.w * f.h;
   for (const f of shown) part += f.w * f.h;
-  const off = Math.abs(compositionCentreY(shown, focal) - centreTarget(env, plan));
+  const off = Math.abs(compositionCentreY(shown) - centreTarget(env, plan));
   return over(part, all) * unit(1 - over(off, env.zone.h * BESIDE_HEIGHT_REACH));
 }
 
@@ -310,9 +314,9 @@ export function scoreLayout(frames: readonly Box[], env: Env, plan: Plan): Score
   // seated at puts it there); around a centerpiece the piece is the base and the box's centre is measured.
   const height =
     plan.mode === 'region'
-      ? unit(1 - Math.abs(compositionCentreY(frames, focal) - centreTarget(env, plan)) / CENTRE_REACH)
+      ? unit(1 - Math.abs(compositionCentreY(frames) - centreTarget(env, plan)) / CENTRE_REACH)
       : piece !== null
-        ? besideHeight(frames, piece.box, focal, env, plan)
+        ? besideHeight(frames, piece.box, env, plan)
         : unit(1 - over(Math.abs(bb.y + bb.h / 2 - plan.anchorY), env.zone.h * FOCAL_HEIGHT_REACH));
 
   const centerpiece = plan.mode === 'centerpiece';

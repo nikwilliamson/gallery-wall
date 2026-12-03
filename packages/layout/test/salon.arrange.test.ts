@@ -201,7 +201,7 @@ describe('seat', () => {
     const env = envOf();
     const uneven: PlacedItem[] = [frames[0]!, { item: item('c', 100, 100), x: 232, y: 0, w: 100, h: 100 }];
     const lifted = seat(uneven, env, plan())!;
-    expect(Math.abs(compositionCentreY(lifted, null) - plan().anchorY)).toBeLessThanOrEqual(env.q);
+    expect(Math.abs(compositionCentreY(lifted) - plan().anchorY)).toBeLessThanOrEqual(env.q);
   });
 
   it('keeps it inside the region (or BAND_OVERFLOW past it), and gives up when it is too big or there is nothing to seat', () => {
@@ -392,13 +392,13 @@ describe('seatBeside', () => {
     // The default room right of the door (anchor 57"), the TV at its left end. Two 16x20s stacked are 42" tall: their
     // centre goes on 57" (top at 78", under the zone's 87"). Three stacked are 64": centred on 57" their top would be at
     // 89", so they are held at the zone's top. (The plan's sketch held two at the top: that counted the TV toward the
-    // centre, which FOCAL_PIECE_WEIGHT 0 no longer does.)
+    // centre, which the visual centre no longer does: it is the frames' alone.)
     const { env: roomEnv, plan: roomPlan } = planOf(salonRoomTvEight);
     expect(roomPlan).toMatchObject({ mode: 'beside', side: 1 });
     const stack = (count: number): PlacedItem[] =>
       Array.from({ length: count }, (_, i) => ({ item: item(`s${i}`, 256, 320), x: 0, y: i * (320 + GAP), w: 256, h: 320 }));
     const two = seatBeside(stack(2), roomEnv, roomPlan, 2)!;
-    expect(compositionCentreY(two, null)).toBe(roomEnv.anchorY);
+    expect(compositionCentreY(two)).toBe(roomEnv.anchorY);
     expect(top(boundsOf(two)!)).toBeLessThan(top(roomEnv.zone));
     const three = seatBeside(stack(3), roomEnv, roomPlan, 2)!;
     expect(top(boundsOf(three)!)).toBe(top(roomEnv.zone));

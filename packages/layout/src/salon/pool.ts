@@ -6,12 +6,17 @@
  *    left-out set is remembered for the failure report.
  * 2. Drop exact repeats: layouts with the same canonical key (canonical.ts).
  * 3. Score the rest (score.ts) and sort by rank, best first: the score, with a
- *    greedy layout's multiplied by `GREEDY_HANDICAP`. The sort is stable, so
- *    equal ranks keep the order the layouts were made in.
- *    Beside or around a staying piece, layouts with a frame under the piece are
- *    then dropped, unless every layout has one (`clearOfPiece`).
+ *    greedy layout's multiplied by `GREEDY_HANDICAP`; equal ranks are ordered by
+ *    canonical key.
+ *    In a region plan a banded layout pushed off the axis does not lead the
+ *    best greedy one (`centredFirst`). Beside or around a staying piece, layouts
+ *    with a frame under the piece are then dropped, unless every layout has one
+ *    (`clearOfPiece`), and so are layouts with a frame standing apart from the
+ *    rest (`heldTogether`).
  * 4. Walk down the list and keep a layout only if it does not look like one
  *    already kept (70% of its frame area in the same place), until 16 are kept.
+ * 5. After the first layout, one with a frame at knee height moves behind the
+ *    last centred one without (`cleanFirst`).
  *
  * The caller's seed then picks `pool[seed mod size]`: seed 0 is the best
  * layout and each next seed is the next best one that looks different.
@@ -26,11 +31,12 @@
 import type { LayoutItem } from '../types';
 import { bandedLayouts } from './banded';
 import type { PlacedItem } from './blocks';
-import { boundsOf, right, top, type Box } from './box';
+import { boundsOf, grow, underPiece } from './box';
 import { canonicalKey, similarity } from './canonical';
 import { pack, packOnce, type Packed } from './pack';
+import { centreTarget, compositionCentreY } from './centre';
 import type { Env, Plan } from './plan';
-import { scoreLayout, type Score } from './score';
+import { scoreLayout, together, type Score } from './score';
 import {
   BAND_EVALUATIONS,
   CALL_EVALUATIONS,
@@ -38,6 +44,9 @@ import {
   FALLBACK_EVALUATIONS,
   FIT_VARIANTS,
   GREEDY_HANDICAP,
+  HELD_SLACK,
+  LOW_REACH,
+  POOL_KEEP,
   POOL_SIZE,
   RANK_STEP,
   SAME_LOOK,
@@ -51,8 +60,13 @@ export interface Ranked {
   readonly key: string;
   /** Made by the banded generator (banded.ts) rather than the greedy packer. */
   readonly banded: boolean;
-  /** What the pool is sorted by: the score's total, times `GREEDY_HANDICAP` for a greedy layout. */
+  /**
+   * What the pool is sorted by: the score's total, times `GREEDY_HANDICAP` for a greedy layout; lowered to just under
+   * another layout's when a pool rule moves it behind that one (`centredFirst`, `heldTogether`, `cleanFirst`).
+   */
   readonly rank: number;
+  /** Set when a pool rule lowered `rank` to move the layout behind another (`behind`, `centredFirst`, `cleanFirst`). */
+  readonly moved?: boolean;
 }
 
 export interface Pool {
@@ -98,7 +112,7 @@ function packEach(
 /** `items` must not be empty. */
 export function buildPool(env: Env, plan: Plan, items: readonly LayoutItem[]): Pool {
   const all = rankAll(env, plan, items);
-  return { ...all, layouts: distinct(all.layouts, SAME_LOOK_GAPS * env.gap + env.q) };
+  return { ...all, layouts: cleanFirst(distinct(all.layouts, lookTolerance(env)), env, plan) };
 }
 
 /** Every distinct layout the call found, best first, before look-alikes are dropped. `items` must not be empty. */
@@ -115,8 +129,10 @@ export function rankAll(env: Env, plan: Plan, items: readonly LayoutItem[]): Poo
     const key = canonicalKey(packed.frames);
     if (!seen.has(key)) {
       seen.add(key);
-      const score = scoreLayout(packed.frames, env, plan);
-      layouts.push({ frames: packed.frames, score, key, banded, rank: score.total * (banded ? 1 : GREEDY_HANDICAP) });
+      // `pack` has scored a region plan's greedy layout already (its re-pack compares scores): that score is carried.
+      const score = packed.score ?? scoreLayout(packed.frames, env, plan);
+      const rank = score.total * (banded ? 1 : GREEDY_HANDICAP);
+      layouts.push({ frames: packed.frames, score, key, banded, rank });
     }
     return false;
   };
@@ -131,15 +147,101 @@ export function rankAll(env: Env, plan: Plan, items: readonly LayoutItem[]): Poo
     packEach(env, plan, fallbackVariants(env, items), reserve, collect);
     if (layouts.length === 0) return { layouts, unplaced, exhausted: budget.left <= 0 || reserve.left <= 0 };
   }
-  layouts.sort((a, b) => b.rank - a.rank);
-  return { layouts: plan.mode === 'region' ? centredFirst(layouts, plan) : clearOfPiece(layouts, plan), unplaced: [], exhausted: false };
+  return { layouts: rankRules(layouts, env, plan), unplaced: [], exhausted: false };
 }
 
-/** Frames lying under the box: within its width and below its top. */
-function underCount(frames: readonly PlacedItem[], p: Box): number {
-  let n = 0;
-  for (const f of frames) if (f.x < right(p) && right(f) > p.x && f.y < top(p)) n++;
-  return n;
+/** How far apart two frames' centres may be and still count as the same spot when look-alikes are judged. */
+function lookTolerance(env: Env): number {
+  return SAME_LOOK_GAPS * env.gap + env.q;
+}
+
+/** The final tie-break of the pool's sorts: the canonical key, unique within a call. */
+const byKey = (a: Ranked, b: Ranked): number => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0);
+
+const byRank = (layouts: readonly Ranked[]): Ranked[] => [...layouts].sort((a, b) => b.rank - a.rank || byKey(a, b));
+
+/** The pool's order: the layouts sorted by rank (ties by key), then the plan's rules. */
+function rankRules(layouts: readonly Ranked[], env: Env, plan: Plan): Ranked[] {
+  const sorted = byRank(layouts);
+  return plan.mode === 'region' ? centredFirst(sorted, plan) : heldTogether(clearOfPiece(sorted, plan), env, plan);
+}
+
+/**
+ * `head` then `tail`, each layout of `tail` with its rank held just under the last of `head` (`RANK_STEP` apart, in
+ * their own order) when it is higher, so the pool stays sorted by rank. Both must be sorted; `head` must not be empty.
+ */
+function behind(head: readonly Ranked[], tail: readonly Ranked[]): Ranked[] {
+  const floor = head[head.length - 1]!.rank;
+  return [
+    ...head,
+    ...tail.map((l, j) => {
+      const cap = floor * (1 - RANK_STEP * (j + 1));
+      return l.rank <= cap ? l : { ...l, rank: cap, moved: true };
+    }),
+  ];
+}
+
+/**
+ * Whether a layout's frames make one group: every frame within the gap plus `HELD_SLACK` gaps of another in its group
+ * (`together`). Around a centerpiece the piece's keep-out joins the groups it reaches, as the blocks either side are one
+ * composition through it; beside a piece it does not, since frames above the piece and frames beside it that do not meet
+ * read as two groups.
+ */
+function inOneGroup(frames: readonly PlacedItem[], env: Env, plan: Plan): boolean {
+  const reach = env.gap + HELD_SLACK * env.gap + env.q;
+  const c = plan.mode === 'centerpiece' ? plan.center : null;
+  return together(frames, reach, c === null ? undefined : grow(c.box, c.clearance)) === 1;
+}
+
+/**
+ * Beside or around a staying object (Task 11), a layout with a frame, or a small group of frames, standing apart from the
+ * rest is offered only when there is no other: when at least `POOL_KEEP` distinct layouts are one group, those that are
+ * not are dropped, the rest keeping their order. With fewer, the others are kept behind them (a crowded wall: a pool of
+ * one or two would make Shuffle useless); with none, all are kept as they were. Region plans are left alone: on the
+ * example room dropping them there cost the centring floors between the doors (within 1" 0.59 to 0.54 at 12 frames).
+ */
+export function heldTogether(layouts: readonly Ranked[], env: Env, plan: Plan): Ranked[] {
+  const whole = layouts.filter((l) => inOneGroup(l.frames, env, plan));
+  if (whole.length === 0) return [...layouts];
+  if (distinct(whole, lookTolerance(env)).length >= POOL_KEEP) return whole;
+  return behind(whole, layouts.filter((l) => !whole.includes(l)));
+}
+
+/** Whether a frame's centre is under the low line (`LOW_REACH` below the anchor height): at knee height. */
+function hasLow(frames: readonly PlacedItem[], env: Env): boolean {
+  return frames.some((f) => f.y + f.h / 2 < env.anchorY - LOW_REACH);
+}
+
+/**
+ * Whether the frames' visual centre is within `CENTRE_WARN` of the height it aims for (`centreTarget`, as the score's
+ * `height` measures it: in a region plan the plan's anchor, clamped into the region).
+ */
+function onLine(frames: readonly PlacedItem[], env: Env, plan: Plan): boolean {
+  return Math.abs(compositionCentreY(frames) - centreTarget(env, plan)) <= CENTRE_WARN;
+}
+
+/**
+ * Low frames (Task 11, from the Task 8 review): after the first layout, a layout with a frame centred under the low line
+ * may not outrank a centred one with none. Each such layout ahead of the last centred clean one that no pool rule moved
+ * moves just behind it (`RANK_STEP` apart, in their own order), whether it is centred or not (the final review: one
+ * meaning of low); nothing is dropped, so the pool's count and every seed's meaning stay. The first layout is left where it is: moving it promoted, on the door-at-left wall, a less compact layout (fill
+ * 0.8788 against S1b-8's 0.88). Run after look-alikes are cut, so it changes the order, never which layouts are kept.
+ * `layouts` must be sorted by rank, and comes back sorted.
+ */
+export function cleanFirst(layouts: readonly Ranked[], env: Env, plan: Plan): Ranked[] {
+  const clean = (l: Ranked): boolean => onLine(l.frames, env, plan) && !hasLow(l.frames, env);
+  // An anchor is a layout no pool rule moved, so this cannot undo `centredFirst` or `heldTogether`.
+  let last = -1;
+  for (let i = 1; i < layouts.length; i++) if (clean(layouts[i]!) && layouts[i]!.moved !== true) last = i;
+  if (last < 0) return [...layouts];
+  const anchor = layouts[last]!;
+  let k = 0;
+  const out = layouts.map((l, i) => {
+    if (i === 0 || i >= last || !hasLow(l.frames, env)) return l;
+    k++;
+    return { ...l, rank: anchor.rank * (1 - RANK_STEP * k), moved: true };
+  });
+  return out.sort((a, b) => b.rank - a.rank || byKey(a, b));
 }
 
 /**
@@ -151,7 +253,7 @@ function underCount(frames: readonly PlacedItem[], p: Box): number {
 export function clearOfPiece(layouts: readonly Ranked[], plan: Plan): Ranked[] {
   const c = plan.center;
   if (plan.mode === 'region' || c === null || c.piece !== true) return [...layouts];
-  const clear = layouts.filter((l) => underCount(l.frames, c.box) === 0);
+  const clear = layouts.filter((l) => !l.frames.some((f) => underPiece(f, c.box)));
   return clear.length > 0 ? clear : [...layouts];
 }
 
@@ -178,9 +280,9 @@ export function centredFirst(layouts: readonly Ranked[], plan: Plan): Ranked[] {
     if (i >= lead || axisOff(l.frames, plan) <= limit) return l;
     k++;
     // Just under the greedy layout, in their own order: the first capped one highest.
-    return { ...l, rank: greedy.rank * (1 - RANK_STEP * k) };
+    return { ...l, rank: greedy.rank * (1 - RANK_STEP * k), moved: true };
   });
-  return out.sort((a, b) => b.rank - a.rank);
+  return out.sort((a, b) => b.rank - a.rank || byKey(a, b));
 }
 
 /**

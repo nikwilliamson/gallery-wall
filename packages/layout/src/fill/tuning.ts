@@ -1,0 +1,75 @@
+/**
+ * The fill's settings, in one place. Lengths are sixteenths of an inch. Each says what it trades off.
+ */
+import { sx, type Sx } from '@salon/geometry';
+
+/**
+ * The floor line the app passes as `floorY` (24" above the floor): no added frame hangs lower, so a fill stops where
+ * furniture, skirting and feet begin. Lower fills further down the wall. The engine applies no default itself.
+ */
+export const FILL_FLOOR_DEFAULT: Sx = sx(384);
+/** The item cap the app passes as `maxAdditions` (it sends min(this, pieces left)): higher fills big walls with more, smaller frames and costs more. */
+export const FILL_ADDITIONS_DEFAULT = 40;
+/** Share of a space's capacity a fill aims to cover: higher packs tighter, lower leaves more wall showing. */
+export const TARGET_COVERAGE = { mosaic: 0.8, salon: 0.55 } as const;
+/** Most a mosaic gap may stretch to close a column (3/8" extra per gap): higher closes more columns, less evenly. */
+export const STRETCH_MAX = 6;
+/** Long side below which a size is small (must equal the app's catalogue, checked in Task 12): moves sizes between bands. */
+export const SIZE_BAND_SMALL_BELOW = 224;
+/** Long side above which a size is large: moves sizes between the medium and large bands. */
+export const SIZE_BAND_LARGE_ABOVE = 384;
+/** How much each band counts toward each size preference: steeper curves honour the preference more strictly. */
+export const PREFERENCE_WEIGHTS = {
+  smaller: { small: 1, medium: 0.35, large: 0.1 },
+  medium: { small: 0.35, medium: 1, large: 0.35 },
+  larger: { small: 0.1, medium: 0.45, large: 1 },
+} as const;
+/** How far the largest piece's centre may sit from the centerline before `centre` reaches 0: lower pulls it in harder. */
+export const CENTRE_REACH = 192;
+/** How far below the centerline the low line sits: lower lets large frames hang nearer the floor. */
+export const LOW_REACH = 288;
+/** Long side from which a frame counts as large for the low line: lower lets fewer frames hang low. */
+export const LOW_LARGE_SIDE = 256;
+/** Share of the space height under which a cluster touching the ceiling line is penalised: higher penalises taller clusters too. */
+export const CEILING_SPAN = 0.8;
+/** Products offering a size from which it scores full `offers`: higher favours common sizes more. */
+export const OFFERS_PLENTY = 4;
+/** Weight of each term in the score, per style: coverage leads so a timid fill scores badly. */
+export const FILL_WEIGHTS = {
+  mosaic: { coverage: 10, gapEven: 3, composition: 4, lines: 2, preference: 3, cost: 1, offers: 1 },
+  salon: { coverage: 10, gapEven: 2, composition: 5, lines: 3, preference: 3, cost: 1, offers: 1 },
+} as const;
+/** Most distinct fills Shuffle walks: more variety, more work per request. */
+export const FILL_POOL_SIZE = 16;
+/** The generators' fixed seed (the Shuffle seed only picks from the pool): changing it changes every pool. */
+export const FILL_GENERATOR_SEED = 0xf111;
+/** Two fills whose frames all sit within this of each other count as the same: higher makes the pool more varied. */
+export const SAME_FILL_TOLERANCE = 16;
+/** Mosaic candidates generated per request: more finds better fills, slower. */
+export const MOSAIC_CANDIDATES = 96;
+/** Most clear panels a mosaic tiles: more covers awkward walls, slower and busier. */
+export const MOSAIC_MAX_PANELS = 6;
+/** Every how many columns a large cell may span two: lower breaks the grid more often. */
+export const MOSAIC_SPAN_EVERY = 3;
+/** Narrowest slot in a mosaic band as a share of its height, and shortest band as a share of the tallest: higher drops thin fillers, narrows more outlines. */
+export const MOSAIC_SLOT_ASPECT = 0.35;
+/** Shortest side of a mosaic panel other than the largest (14"): a thinner one holds one stranded column, so it stays empty. */
+export const MOSAIC_PANEL_MIN_SIDE = 224;
+/** Shortest the menu slots beside owned frames may be, as a share of their band (they hang from its top line): lower closes more bands beside owned frames, with more bare wall under the slots. */
+export const MOSAIC_SIDE_SHORTEST = 0.6;
+/** Narrowest the row of menu slots under a shorter owned frame may be, as a share of the frame's width: lower fills more such holes, with narrower rows. */
+export const MOSAIC_UNDER_NARROWEST = 0.75;
+/** Long side under which a frame is tiny (6"): none is added outside 'smaller', and under 'smaller' no row is only tiny frames. Higher keeps more small frames out. */
+export const MOSAIC_TINY_BELOW = 96;
+/** Band stacks drawn per panel per candidate, the largest outline kept: more covers better, slower. */
+export const MOSAIC_STACK_TRIES = 6;
+/** Anchor pieces a dense salon starts from, per preference: more anchors, fewer small frames. */
+export const SALON_ANCHORS = { smaller: 1, medium: 1, larger: 2 } as const;
+/** Share of the target coverage the anchors take: higher gives bolder anchors and fewer frames. */
+export const SALON_ANCHOR_SHARE = 0.45;
+/** Most frames a dense salon arranges: higher fills larger walls, slower. */
+export const SALON_MAX_FRAMES = 48;
+/** Rounds of drop-and-re-run when the set does not fit: more rounds fit more, slower. */
+export const SALON_ROUNDS = 4;
+/** Rounds of closing pockets after arranging: more rounds pack tighter, slower. */
+export const SALON_CLOSE_ROUNDS = 2;

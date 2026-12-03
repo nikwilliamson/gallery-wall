@@ -1,7 +1,19 @@
 /** The Salon entry point: the engine contract on ordinary and on awkward inputs. */
 import { rect, sx } from '@salon/geometry';
 import { describe, expect, it } from 'vitest';
-import { distribute, salonClear, salonDoorLeft, salonDoorMid, salonTv, salonWindow, validatePlacements, type LayoutItem, type LayoutResult } from '../src';
+import {
+  clearSalonPoolCache,
+  distribute,
+  distributeAreas,
+  salonClear,
+  salonDoorLeft,
+  salonDoorMid,
+  salonTv,
+  salonWindow,
+  validatePlacements,
+  type LayoutItem,
+  type LayoutResult,
+} from '../src';
 import { canonicalOrder, layoutSalon, variantIndex } from '../src/salon/layout';
 import { EXAMPLE_MIXES, EXAMPLE_OBSTACLES, EXAMPLE_OPTS, EXAMPLE_SPECS, exampleItems } from './exampleRoom';
 import { GAP, IN, item, obstacle, salonOpts, voidArea } from './salon.helpers';
@@ -127,6 +139,7 @@ describe('layoutSalon', () => {
       for (const seed of [0, 1, 2, 3]) {
         const a = distribute(items, obstacles, zone, opts(seed));
         for (const perm of [reversed, rotated5]) {
+          clearSalonPoolCache(); // so the pool is built from this order, not remembered from the last call
           const b = distribute(perm, obstacles, zone, opts(seed));
           expect(byId(b)).toEqual(byId(a));
           expect(b.ok && a.ok ? b.variants : null).toEqual(a.ok ? a.variants : null);
@@ -143,6 +156,29 @@ describe('layoutSalon', () => {
 
   it('gives the same result for the same input', () => {
     expect(run(5)).toEqual(run(5));
+  });
+
+  it('remembers pools: seeds 0-7 give the same layouts warm as cold, and a changed size misses', { timeout: 120_000 }, () => {
+    // Fresh item objects every call, as the app's worker hands them over: a remembered pool is matched by content.
+    const call = (items: readonly LayoutItem[], seed: number) =>
+      distributeAreas(items.map((it) => ({ ...it })), EXAMPLE_OBSTACLES, EXAMPLE_SPECS.map((s) => ({ ...s, seed })), { ...EXAMPLE_OPTS, seed });
+    const seeds = [0, 1, 2, 3, 4, 5, 6, 7];
+    for (const n of [12, 18] as const) {
+      const items = exampleItems(EXAMPLE_MIXES[n][0]!);
+      const cold = seeds.map((seed) => {
+        clearSalonPoolCache();
+        return call(items, seed);
+      });
+      clearSalonPoolCache();
+      expect(seeds.map((seed) => call(items, seed))).toEqual(cold);
+      // The largest frame a size smaller: a different request, so its layouts are its own (as cold), not the pool above's.
+      const last = items[items.length - 1]!;
+      const changed = [...items.slice(0, -1), { ...last, h: sx(last.h - 4 * IN) }];
+      const warm = call(changed, 0);
+      clearSalonPoolCache();
+      expect(warm).toEqual(call(changed, 0));
+      expect(warm).not.toEqual(cold[0]);
+    }
   });
 
   it('warns off-centerline when the frames cannot be centred', () => {

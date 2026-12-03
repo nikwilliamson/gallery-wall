@@ -41,7 +41,7 @@ import type { LayoutItem } from '../types';
 import type { Band, Shelf, Size } from './bands';
 import type { PlacedItem } from './blocks';
 import { boundsOf, ceilQ, clamp, floorQ, grow, inside, right, roundQ, separation, top, type Box } from './box';
-import { centreTarget, compositionCentreY, focalObject } from './centre';
+import { centreTarget, compositionCentreY } from './centre';
 import type { Env, Fixture, Plan } from './plan';
 import { BAND_ORDER_SEARCH, BAND_OVERFLOW, BAND_SLIDE_LOW, LOW_REACH } from './tuning';
 
@@ -362,7 +362,7 @@ export function seat(frames: readonly PlacedItem[], env: Env, plan: Plan, lift =
   const ys = bb.h <= r.h ? r : room;
   const x0 = clamp(roundQ(plan.axisX - bb.w / 2, q), ceilQ(xs.x, q), floorQ(right(xs) - bb.w, q)) - bb.x;
   // How far the visual centre sits above the bounding box's bottom: that height goes on the target.
-  const rise = compositionCentreY(frames, focalObject(env, plan, frames)) - bb.y;
+  const rise = compositionCentreY(frames) - bb.y;
   const y0 = clamp(roundQ(centreTarget(env, plan) + lift - rise, q), ceilQ(ys.y, q), floorQ(top(ys) - bb.h, q)) - bb.y;
   const home = frames.map((f) => ({ ...f, x: f.x + x0, y: f.y + y0 }));
   if (isValid(home, env)) return home;
@@ -372,8 +372,8 @@ export function seat(frames: readonly PlacedItem[], env: Env, plan: Plan, lift =
 /**
  * Beside a piece (plan mode 'beside'): moves a cluster against the piece's keep-out on the plan's
  * side, with its bottom on the piece's bottom line (`level` -1), its middle on the piece's middle
- * (0), its top on the piece's top line (1), or its visual centre (centre.ts, the piece counted as
- * `compositionCentreY` counts it) on the centerline (2), held inside the zone. Off a small obstacle it
+ * (0), its top on the piece's top line (1), or its visual centre (centre.ts: the frames' alone,
+ * the piece not counted) on the centerline (2), held inside the zone. Off a small obstacle it
  * slides up or down like `seat`. Returns null when it cannot be done, or the plan is not beside a piece.
  */
 export function seatBeside(frames: readonly PlacedItem[], env: Env, plan: Plan, level: -1 | 0 | 1 | 2): PlacedItem[] | null {
@@ -384,11 +384,10 @@ export function seatBeside(frames: readonly PlacedItem[], env: Env, plan: Plan, 
   const p = piece.box;
   const k = grow(p, piece.clearance);
   const x = plan.side > 0 ? ceilQ(right(k), q) : floorQ(k.x - bb.w, q);
-  // Level 2 measures the rise from the box's bottom to the visual centre as `seat` does. With the piece's weight 0
-  // (centre.ts) that is the frames' own; a weighted piece would need the shift scaled, since the piece does not move.
+  // Level 2 measures the rise from the box's bottom to the visual centre as `seat` does: the frames' own (centre.ts).
   const want =
     level === 2
-      ? centreTarget(env, plan) - (compositionCentreY(frames, focalObject(env, plan, frames)) - bb.y)
+      ? centreTarget(env, plan) - (compositionCentreY(frames) - bb.y)
       : level < 0
         ? p.y
         : level > 0

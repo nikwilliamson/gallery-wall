@@ -23,7 +23,7 @@
  * of their areas' gaps.
  */
 import { separation, sx } from '@salon/geometry';
-import { validatePlacements, type AreasSuccess, type LayoutAreaSpec, type LayoutItem, type LayoutWarning, type Obstacle, type Violation } from '@salon/layout';
+import { areasIndependent, validatePlacements, type AreasSuccess, type LayoutAreaSpec, type LayoutItem, type LayoutWarning, type Obstacle, type Violation } from '@salon/layout';
 import { layoutAreas, overlappingAreas } from './areas';
 import { selectArrangeArea, selectLayoutArea } from './selectors';
 import type { AreaId, LayoutAreaDoc, LayoutMode, Rect, Sx, WallDoc } from './types';
@@ -53,6 +53,16 @@ export function usableAreas(doc: WallDoc): UsableArea[] {
     const rect = intersection(area.rect, arrange);
     return rect === null ? [] : [{ area, rect }];
   });
+}
+
+/**
+ * Whether a whole-wall run's usable areas cannot affect each other: no two come within the larger of their gaps, the
+ * engine's own test for when pieces placed in one area become obstacles for another (`areasIndependent`). Only then is
+ * each area's pool its own, so Shuffle may walk the combinations of the areas' layouts. `runGap` is the run's gap (the
+ * wall's minimum gap unless the run asks for another); an area with a gap of its own uses that.
+ */
+export function areasCanCombine(doc: WallDoc, runGap: Sx = doc.constraints.minGap): boolean {
+  return areasIndependent(usableAreas(doc).map(({ area, rect }) => ({ rect, gap: area.gap ?? runGap })));
 }
 
 /** How many layout areas a whole-wall run leaves out because they overlap another layout area. */

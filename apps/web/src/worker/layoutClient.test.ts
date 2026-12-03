@@ -1,9 +1,9 @@
 import { rect, sx } from '@salon/geometry';
-import { distribute, type AreasResult, type LayoutFn, type LayoutResult } from '@salon/layout';
+import { distribute, type AreasResult, type FillRequest, type FillResult, type LayoutFn, type LayoutResult } from '@salon/layout';
 import { describe, expect, it } from 'vitest';
 import { handleRequest, type AreasFn } from './handleRequest';
 import { JobTracker } from './jobTracker';
-import { isAreasDone, isSuperseded, type AreasJob, type LayoutJob, type LayoutRequest } from './protocol';
+import { isAreasDone, isFillDone, isSuperseded, type AnyRequest, type AreasJob, type FillJob, type LayoutJob, type LayoutRequest } from './protocol';
 
 const job = (seed: number): LayoutJob => ({
   items: [{ id: 'a', w: sx(160), h: sx(160) }],
@@ -19,7 +19,7 @@ const success = (x: number): LayoutResult => ({
 });
 
 function setup() {
-  const posted: LayoutRequest[] = [];
+  const posted: AnyRequest[] = [];
   const tracker = new JobTracker((request) => posted.push(request));
   return { posted, tracker };
 }
@@ -227,5 +227,49 @@ describe('areas jobs', () => {
     };
     expect(handleRequest({ jobId: 6, ...areasJob(0) }, () => success(0), () => 0, throwing)).toEqual({ jobId: 6, ok: false, error: 'distributeAreas needs at least one area' });
     expect(isAreasDone({ jobId: 6, ok: false, error: 'x' })).toBe(false);
+  });
+});
+
+describe('fill jobs', () => {
+  const fillRequest = (w: number): FillRequest => ({
+    spaces: [{ id: 'wall', rect: rect(0, 0, 1600, 1600) }],
+    obstacles: [],
+    mustUse: [],
+    menu: [{ id: `${w}x${w}`, w: sx(w), h: sx(w), offers: 1, priceCents: 1000, turnable: false }],
+    options: { style: 'mosaic', sizePreference: 'medium', gap: sx(32), anchorY: sx(928), seed: 0, budgetCents: null, maxAdditions: 10 },
+  });
+  const fillJob = (w = 160): FillJob => ({ fill: fillRequest(w) });
+  const noSpace: FillResult = { ok: false, reason: 'no-space' };
+
+  it('an arrange run started meanwhile supersedes the fill, and the fill one', async () => {
+    const { posted, tracker } = setup();
+    const filling = tracker.runLatest(fillJob());
+    const arranging = tracker.runLatest(job(1));
+    expect(await filling).toEqual({ jobId: 1, superseded: true });
+    expect(posted[0]).toEqual({ jobId: 1, ...fillJob() });
+    const refill = tracker.runLatest(fillJob());
+    expect(await arranging).toEqual({ jobId: 2, superseded: true });
+    // The late answers of both are dropped; the newest is delivered.
+    expect(tracker.handleResponse({ jobId: 1, ok: true, fill: noSpace, ms: 1 })).toBe(false);
+    expect(tracker.handleResponse({ jobId: 2, ok: true, result: success(0), ms: 1 })).toBe(false);
+    expect(tracker.handleResponse({ jobId: 3, ok: true, fill: noSpace, ms: 1 })).toBe(true);
+    const outcome = await refill;
+    if (isSuperseded(outcome) || !isFillDone(outcome)) throw new Error('expected a fill answer');
+    expect(outcome.fill).toEqual(noSpace);
+  });
+
+  it('handleRequest sends a fill job to the fill engine, and answers a throw with an error, never a crash', () => {
+    const seen: FillRequest[] = [];
+    const response = handleRequest({ jobId: 8, ...fillJob() }, () => success(0), () => 5, undefined, (req) => {
+      seen.push(req);
+      return noSpace;
+    });
+    expect(response).toEqual({ jobId: 8, ok: true, fill: noSpace, ms: 0 });
+    expect(seen).toEqual([fillRequest(160)]);
+    expect(isAreasDone(response)).toBe(false);
+    // The real engine by default: a malformed request (a size that is not positive) throws inside it.
+    expect(handleRequest({ jobId: 9, ...fillJob(0) }, distribute)).toEqual({ jobId: 9, ok: false, error: 'menu size 0x0: size must be positive, got 0x0' });
+    const real = handleRequest({ jobId: 10, ...fillJob() }, distribute);
+    expect(isFillDone(real) && real.fill.ok).toBe(true);
   });
 });

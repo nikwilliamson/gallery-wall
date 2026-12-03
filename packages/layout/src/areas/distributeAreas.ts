@@ -98,6 +98,25 @@ export function areaOptions(area: LayoutAreaSpec, opts: LayoutOptions): LayoutOp
   };
 }
 
+/**
+ * Whether something at `box`, kept `clearance` clear, reaches into `zone`. A piece placed in one area is an obstacle
+ * for another area exactly when this holds with the larger of the two areas' gaps (`neighbours` in `distributeAreas`).
+ */
+export function reachesInto(box: Box, clearance: number, zone: Box): boolean {
+  return overlapArea(grow(box, clearance), zone) > 0;
+}
+
+/**
+ * Whether no two areas come within the larger of their gaps of each other (`reachesInto`, area against area). Then no
+ * piece placed in one area is ever an obstacle for another, so each area's pool depends only on its own pieces, and
+ * Shuffle can walk the combinations of the areas' layouts. When two do, an area's pool depends on where its neighbour's
+ * pieces went, and a combination count would not be true. `gap` is each area's gap as the engine uses it (its own, else
+ * the run's).
+ */
+export function areasIndependent(areas: readonly { readonly rect: Box; readonly gap: number }[]): boolean {
+  return areas.every((a, i) => areas.every((b, j) => j <= i || !reachesInto(b.rect, Math.max(0, a.gap, b.gap), a.rect)));
+}
+
 const EMPTY: LayoutSuccess = { ok: true, placements: [], warnings: [] };
 
 function success(
@@ -212,7 +231,7 @@ export function distributeAreasTraced(
       for (const p of r.placements) {
         const it = size.get(p.id)!;
         const box: Rect = { x: p.x, y: p.y, w: it.w, h: it.h };
-        if (overlapArea(grow(box, clearance), zone) > 0) out.push({ id: p.id, rect: box, clearance, role: 'void' });
+        if (reachesInto(box, clearance, zone)) out.push({ id: p.id, rect: box, clearance, role: 'void' });
       }
     });
     return out;

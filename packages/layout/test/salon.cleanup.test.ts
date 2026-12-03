@@ -221,9 +221,9 @@ describe('recenter', () => {
       [936, 760, 80, 80],
     ]);
     const boxes = board.placed;
-    expect(compositionCentreY(boxes, null)).toBe(1056);
+    expect(compositionCentreY(boxes)).toBe(1056);
     recenter(at58, { ...plan, anchorY: 928 }, boxes);
-    expect(Math.abs(compositionCentreY(boxes, null) - 928)).toBeLessThanOrEqual(2);
+    expect(Math.abs(compositionCentreY(boxes) - 928)).toBeLessThanOrEqual(2);
     expectValid(boxes);
   });
 
@@ -242,7 +242,7 @@ describe('recenter', () => {
     expect(slideDown(at58, boxes, -104)).toBe(-40);
     recenter(at58, { ...plan, anchorY: 928 }, boxes);
     expect(boxes.map((b) => b.y)).toEqual([920, 600, 600, 600, 600]);
-    expect(compositionCentreY(boxes, null) - 928).toBe(64);
+    expect(compositionCentreY(boxes) - 928).toBe(64);
     // Up slides are never charged; a frame already under the line stops any slide down.
     expect(slideDown(at58, boxes, 50)).toBe(50);
     expect(slideDown(at58, [{ x: 0, y: 500, w: 80, h: 80 }], -30)).toBe(0);

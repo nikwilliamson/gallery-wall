@@ -1,0 +1,78 @@
+/**
+ * The Fill the wall answers for one wall, and the seed of the fill last shown, so pressing
+ * Fill again does not ask twice. A preference, not part of the document: never exported,
+ * never an undo step, kept in localStorage under the wall's id beside the scale cue
+ * (`scaleCuePrefs.ts`) and forgotten when the wall is deleted. No React here.
+ */
+import type { FillStyle, SizePreference } from '@salon/layout';
+import type { FillAnswers } from '../doc/toFillRequest';
+import type { PrefsStorage } from './scaleCuePrefs';
+
+export interface FillPrefs {
+  readonly answers: FillAnswers;
+  readonly seed: number;
+}
+
+export const fillPrefsKey = (wallId: string): string => `salon:fill:${wallId}`;
+
+const STYLES: readonly FillStyle[] = ['mosaic', 'salon'];
+const PREFERENCES: readonly SizePreference[] = ['smaller', 'medium', 'larger'];
+
+const field = (raw: object, key: string): unknown => Reflect.get(raw, key);
+const isObject = (value: unknown): value is object => typeof value === 'object' && value !== null && !Array.isArray(value);
+const wholeAtLeast0 = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+
+/** The answers as stored, or null unless every one is there and is one the setup step can give. */
+function answersOf(raw: unknown): FillAnswers | null {
+  if (!isObject(raw)) return null;
+  const keepLayout = field(raw, 'keepLayout');
+  const mixedFinishes = field(raw, 'mixedFinishes');
+  const budgetCents = field(raw, 'budgetCents');
+  const style = STYLES.find((s) => s === field(raw, 'style'));
+  const sizePreference = PREFERENCES.find((p) => p === field(raw, 'sizePreference'));
+  if (typeof keepLayout !== 'boolean' || typeof mixedFinishes !== 'boolean' || style === undefined || sizePreference === undefined) return null;
+  if (budgetCents !== null && !wholeAtLeast0(budgetCents)) return null;
+  return { keepLayout, sizePreference, style, budgetCents, mixedFinishes };
+}
+
+/**
+ * What was stored for this wall; null when the person has not answered for it yet, or what is
+ * stored cannot be read (blocked storage, not JSON, a field missing or out of range, as an
+ * older shape would be): the setup step then asks again, from the defaults.
+ */
+export function readFillPrefs(storage: PrefsStorage | null, wallId: string): FillPrefs | null {
+  if (storage === null) return null;
+  try {
+    const text = storage.getItem(fillPrefsKey(wallId));
+    if (text === null) return null;
+    const raw: unknown = JSON.parse(text);
+    if (!isObject(raw)) return null;
+    const answers = answersOf(field(raw, 'answers'));
+    const seed = field(raw, 'seed');
+    return answers === null || typeof seed !== 'number' || !Number.isSafeInteger(seed) ? null : { answers, seed };
+  } catch {
+    // Storage is blocked or holds something that is not JSON.
+    return null;
+  }
+}
+
+/** Stores the wall's answers and seed. Storage that refuses is ignored: the fill still works for this visit. */
+export function writeFillPrefs(storage: PrefsStorage | null, wallId: string, prefs: FillPrefs): void {
+  if (storage === null) return;
+  const { keepLayout, sizePreference, style, budgetCents, mixedFinishes } = prefs.answers;
+  try {
+    storage.setItem(fillPrefsKey(wallId), JSON.stringify({ answers: { keepLayout, sizePreference, style, budgetCents, mixedFinishes }, seed: prefs.seed }));
+  } catch {
+    // Full or blocked.
+  }
+}
+
+/** Forgets a wall's answers, when the wall is deleted. */
+export function forgetFillPrefs(storage: PrefsStorage | null, wallId: string): void {
+  if (storage === null) return;
+  try {
+    storage.removeItem(fillPrefsKey(wallId));
+  } catch {
+    // Blocked.
+  }
+}

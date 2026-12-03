@@ -5,9 +5,10 @@ import { canonicalKey, similarity } from '../src/salon/canonical';
 import { choosePlan } from '../src/salon/plan';
 import { canonicalOrder } from '../src/salon/layout';
 import { pack, packOnce } from '../src/salon/pack';
-import { buildPool, centredFirst, clearOfPiece, distinct, firstFit, type Ranked } from '../src/salon/pool';
+import { buildPool, centredFirst, cleanFirst, clearOfPiece, distinct, firstFit, heldTogether, type Ranked } from '../src/salon/pool';
 import { scoreLayout } from '../src/salon/score';
-import { GREEDY_HANDICAP, POOL_SIZE, SAME_LOOK } from '../src/salon/tuning';
+import { CENTRE_WARN, GREEDY_HANDICAP, LOW_REACH, POOL_SIZE, SAME_LOOK } from '../src/salon/tuning';
+import { boundsOf } from '../src/salon/box';
 import { makeVariants } from '../src/salon/variants';
 import { EXAMPLE_MIXES, exampleItems, exampleRuns } from './exampleRoom';
 import { envOf, GAP, item, planOf } from './salon.helpers';
@@ -52,6 +53,59 @@ describe('clearOfPiece (beside or around a staying piece)', () => {
   });
 });
 
+describe('heldTogether (beside or around a staying object)', () => {
+  const tv = { id: 'tv', box: rect(0, 400, 800, 400), clearance: 96, large: true, void: false, piece: true };
+  const beside = { mode: 'beside' as const, region: rect(900, 0, 700, 1600), axisX: 400, anchorY: 928, center: tv, side: 1 as const };
+  const around = { mode: 'centerpiece' as const, region: rect(0, 0, 1600, 1600), axisX: 400, anchorY: 928, center: tv };
+  const env = envOf();
+  const at = (key: string, boxes: ReadonlyArray<readonly [number, number, number, number]>): Ranked =>
+    ({ frames: boxes.map(([x, y, w, h], i) => ({ item: item(`${key}${i}`, w, h), x, y, w, h })), score: {} as Ranked['score'], key, banded: false, rank: 1 }) as Ranked;
+  // Two frames a gap apart, side by side, stacked, or of two sizes: three looks that hold together.
+  const row = at('row', [[1000, 600, 160, 160], [1192, 600, 160, 160]]);
+  const stack = at('stack', [[1000, 600, 160, 160], [1000, 792, 160, 160]]);
+  const pair = at('pair', [[1000, 600, 160, 160], [1192, 600, 200, 200]]);
+  // Frames either side of the TV, each 32 off its keep-out: apart, unless the piece joins them.
+  const flanks = at('flanks', [[-288, 600, 160, 160], [928, 600, 160, 160]]);
+
+  it('drops the layouts with a frame apart when POOL_KEEP looks hold together; beside a piece the piece joins nothing', () => {
+    expect(heldTogether([flanks, row, stack, pair], env, beside).map((l) => l.key)).toEqual(['row', 'stack', 'pair']);
+  });
+
+  it('with fewer looks that hold together, keeps the others behind them; with none, keeps the order', () => {
+    expect(heldTogether([flanks, row], env, beside).map((l) => l.key)).toEqual(['row', 'flanks']);
+    expect(heldTogether([flanks], env, beside).map((l) => l.key)).toEqual(['flanks']);
+  });
+
+  it('around a centerpiece the piece joins the blocks either side', () => {
+    const apart = at('apart', [[1000, 600, 160, 160], [1400, 600, 160, 160]]);
+    expect(heldTogether([apart, flanks], env, around).map((l) => l.key)).toEqual(['flanks', 'apart']);
+  });
+});
+
+describe('cleanFirst (low frames)', () => {
+  it('after the first layout, one with a frame at knee height moves behind the last centred one without that no rule moved', () => {
+    const env = envOf([], undefined, { anchorY: 912 }); // the low line at 912 - 288 = 624
+    const plan = { mode: 'region' as const, region: rect(0, 0, 1600, 1600), axisX: 800, anchorY: 912, center: null };
+    const at = (key: string, centres: readonly number[], rank: number): Ranked =>
+      ({ frames: centres.map((cy, i) => ({ item: item(`${key}${i}`, 160, 160), x: 200 * i, y: cy - 80, w: 160, h: 160 })), score: { total: rank } as Ranked['score'], key, banded: true, rank }) as Ranked;
+    // Centred on 912 either way; a pair 400 above and below hangs one frame at 512, under the low line.
+    const low0 = at('low0', [1312, 512], 0.9);
+    const low1 = at('low1', [1312, 512], 0.8);
+    const offLow = at('offLow', [1400, 600], 0.78); // off the line (centre 1000) with a frame at 600: moved all the same
+    const high = at('high', [1312, 1312], 0.75); // off the line, nothing low: neither clean nor moved
+    const clean1 = at('clean1', [912], 0.7);
+    const clean2 = at('clean2', [952, 872], 0.6);
+    // Clean too, but not an anchor: a pool rule already moved it.
+    const moved = { ...at('moved', [912, 912], 0.55), moved: true };
+    const out = cleanFirst([low0, low1, offLow, high, clean1, clean2, moved], env, plan);
+    expect(out.map((l) => l.key)).toEqual(['low0', 'high', 'clean1', 'clean2', 'low1', 'offLow', 'moved']);
+    // "Centred" is against the plan's anchor (clamped into its region), as the score measures it: with the plan's anchor
+    // at 992 the layouts centred on 912 are 80 off it, not centred, so no clean anchor is left and nothing moves.
+    expect(cleanFirst([low0, low1, clean1, clean2], env, { ...plan, anchorY: 992 }).map((l) => l.key)).toEqual(['low0', 'low1', 'clean1', 'clean2']);
+    expect(out.map((l) => l.rank)).toEqual([...out.map((l) => l.rank)].sort((a, b) => b - a));
+  });
+});
+
 describe('buildPool', () => {
   it.each([salonClear, salonTv, salonNarrow])('$name: distinct layouts, best first', (fixture) => {
     const { env, plan } = planOf(fixture);
@@ -62,7 +116,23 @@ describe('buildPool', () => {
     // Ranked by the score, a greedy layout's counting at GREEDY_HANDICAP (salon-r3: banded layouts rank first at equal scores).
     const ranks = pool.layouts.map((l) => l.rank);
     expect(ranks).toEqual([...ranks].sort((a, b) => b - a));
-    for (const l of pool.layouts) expect(l.rank).toBe(l.score.total * (l.banded ? 1 : GREEDY_HANDICAP));
+    // Task 11: a layout keeps its rank (score x handicap) unless a pool rule moved it behind another, which lowers it.
+    // Those not moved stay in rank order; each moved one is one a rule may move: `cleanFirst` (a frame under the low
+    // line, on the line or not) or `centredFirst` (banded, more than CENTRE_WARN further off the axis than the first greedy layout).
+    const own = (l: Ranked): number => l.score.total * (l.banded ? 1 : GREEDY_HANDICAP);
+    const unmoved = pool.layouts.filter((l) => l.rank === own(l)).map((l) => l.rank);
+    expect(unmoved).toEqual([...unmoved].sort((a, b) => b - a));
+    const axisOff = (l: Ranked): number => {
+      const bb = boundsOf(l.frames)!;
+      return Math.abs(bb.x + bb.w / 2 - plan.axisX);
+    };
+    const greedy = pool.layouts.find((l) => !l.banded);
+    for (const l of pool.layouts.filter((m) => m.rank !== own(m))) {
+      expect(l.rank).toBeLessThan(own(l));
+      const low = l.frames.some((f) => f.y + f.h / 2 < env.anchorY - LOW_REACH);
+      const offAxis = plan.mode === 'region' && l.banded && greedy !== undefined && axisOff(l) > axisOff(greedy) + CENTRE_WARN;
+      expect(low || offAxis, `moved layout ${l.key}`).toBe(true);
+    }
     // On the narrow wall a greedy layout ranks first since Task 6 (salon.walls GREEDY_FIRST, GREEDY_LEADS before Task 8).
     expect(pool.layouts[0]!.banded).toBe(fixture !== salonNarrow);
     expect(new Set(pool.layouts.map((l) => l.key)).size).toBe(pool.layouts.length);

@@ -27,6 +27,14 @@ export const clamp = (v: number, lo: number, hi: number): number => Math.min(Mat
 export const right = (b: Box): number => b.x + b.w;
 export const top = (b: Box): number => b.y + b.h;
 
+/**
+ * True when `f` lies under the piece `p`: within its width and below its top. Beside or around a staying piece a frame
+ * hung there is "under the piece" (the score's `besideHeight` and the pool's `clearOfPiece` both ask this).
+ */
+export function underPiece(f: Box, p: Box): boolean {
+  return f.x < right(p) && right(f) > p.x && f.y < top(p);
+}
+
 /** The box grown by `d` on every side. */
 export function grow(b: Box, d: number): Box {
   return { x: b.x - d, y: b.y - d, w: b.w + 2 * d, h: b.h + 2 * d };

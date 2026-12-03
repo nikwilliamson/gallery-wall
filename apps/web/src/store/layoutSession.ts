@@ -39,8 +39,9 @@
  *    always arranged in that mode, so its seed is always repeated; an area that follows the
  *    run's mode was last arranged in the wall's `zone.lastMode` (the only whole-wall run that
  *    writes such an area's seed), so its seed is repeated when that is the mode now, else 0;
- *  - Shuffle advances every area's seed by one, wrapping on that area's own pool size from the
- *    result on show (`seedFor`);
+ *  - Shuffle steps to the next combination of the areas' layouts (`doc/shuffleCombos.ts`) when no two areas come
+ *    close enough for one's pieces to be obstacles in the other (`areasCanCombine`); otherwise it advances every area's
+ *    seed by one, wrapping on that area's own pool size from the result on show (`seedFor`);
  *  - the commit writes each area's seed back (the `variants.index` the engine used, as for a
  *    group), and the wall's `zone.lastMode` and `gridGap` as for any whole-wall run. The wall's own `zone.seed` is
  *    written as 0 and never advanced: the areas use their own, and a large one left behind by Shuffle would be what
@@ -61,12 +62,13 @@ import { separation, sx, type Rect } from '@salon/geometry';
 import { validatePlacements, type AreasFailure, type AreasResult, type LayoutFailure, type LayoutResult, type Violation } from '@salon/layout';
 import { areaOf } from '../doc/areas';
 import { groupOf } from '../doc/groups';
-import { describeEngineError, layoutCommitLabel, type LayoutFitFailure, type LayoutGaps } from '../doc/layoutMessages';
+import { AREA_ABOVE_CEILING_MARGIN, describeEngineError, layoutCommitLabel, NO_LAYOUT_AREA, type LayoutFitFailure, type LayoutGaps } from '../doc/layoutMessages';
 import { itemName } from '../doc/items';
+import { areaCombo, comboCount, comboIndex, comboSeeds, type AreaShown } from '../doc/shuffleCombos';
 import { selectLayoutArea } from '../doc/selectors';
 import { shelfOf } from '../doc/shelves';
 import { buildLayoutRequest, memberPlacements, movablePieces, recenterOnBox, type BuiltLayoutRequest, type LayoutScope, type RowAlign } from '../doc/toLayoutRequest';
-import { areaOutcomes, usableAreas, validateAreasResult, type AreaOutcome, type AreaRun } from '../doc/toAreasRequest';
+import { areaOutcomes, areasCanCombine, usableAreas, validateAreasResult, type AreaOutcome, type AreaRun } from '../doc/toAreasRequest';
 import type { AreaId, LayoutMode, LayoutZone, Sx, WallDoc } from '../doc/types';
 import { isAreasDone, isSuperseded, type LayoutJob, type LayoutOutcome } from '../worker/protocol';
 import type { DocStore } from './docStore';
@@ -117,8 +119,8 @@ export const NOTHING_SELECTED_TO_ARRANGE = 'None of the selected pieces can move
 export const NOTHING_TO_ARRANGE_TV = 'There are no pieces to move: arranging leaves TVs and locked pieces where they are.';
 export const NOTHING_SELECTED_TO_ARRANGE_TV = 'None of the selected pieces can move: they are locked, or TVs, which arranging leaves where they are.';
 export const NOTHING_IN_AREA_TO_ARRANGE_TV = 'There are no pieces in this area to move: arranging leaves TVs and locked pieces where they are.';
-export const AREA_ABOVE_CEILING_MARGIN = 'This area is above the ceiling margin. Move it down or make the ceiling margin smaller.';
-export const NO_LAYOUT_AREA = 'The edge margin and trim leave no room on this wall. Make the edge margin smaller in the wall settings.';
+/** Kept here for the existing importers; they live in `doc/layoutMessages.ts`, which Fill the wall shares. */
+export { AREA_ABOVE_CEILING_MARGIN, NO_LAYOUT_AREA };
 export const GROUP_LOCKED = 'This group is locked, so its pieces stay where they are. Unlock it to arrange them.';
 export const NOTHING_IN_GROUP_TO_ARRANGE = 'None of this group’s pieces can move: they are locked.';
 export const SHELF_LOCKED = 'This shelf is locked, so its pieces stay where they are. Unlock it to arrange them.';
@@ -211,9 +213,31 @@ export function keepClearOf(request: Pick<BuiltLayoutRequest, 'obstacles' | 'zon
  * The seed each usable layout area starts from in a whole-wall run (see the header). `pools` is
  * how many layouts each area's last result said it has, by area id, for Shuffle to wrap on.
  */
-export function areaSeedsFor(doc: WallDoc, mode: LayoutMode, shuffle: boolean, pools: Readonly<Record<string, number>>): Record<string, number> {
+export function areaSeedsFor(
+  doc: WallDoc,
+  mode: LayoutMode,
+  shuffle: boolean,
+  pools: Readonly<Record<string, number>>,
+  shown?: ReadonlyArray<AreaShown & { readonly id: AreaId }>,
+  runGap: Sx = doc.constraints.minGap,
+): Record<string, number> {
+  const usable = usableAreas(doc);
+  // Shuffle steps to the next combination of the areas' layouts when the result on show says every usable
+  // area's pool and place (and each is following the mode Shuffle runs), and no two areas come close enough for one's
+  // pieces to be obstacles in the other (`areasCanCombine`: then an area's pool depends on its neighbour's layout, and
+  // "Layout k of N" would not be true); otherwise each area steps by one.
+  if (shuffle && shown !== undefined && areasCanCombine(doc, runGap)) {
+    const entries = usable.map(({ area }) => shown.find((entry) => entry.id === area.id));
+    const known = entries.every((entry) => entry !== undefined);
+    const following = usable.every(({ area }) => (area.layoutMode ?? doc.zone.lastMode) === (area.layoutMode ?? mode));
+    const combo = known && following && entries.length > 0 ? areaCombo(entries as AreaShown[], mode) : null;
+    if (combo !== null) {
+      const seeds = comboSeeds((comboIndex(combo.indices, combo.pools) + 1) % comboCount(combo.pools), combo.pools);
+      return Object.fromEntries(usable.map(({ area }, i) => [area.id, seeds[i] ?? 0]));
+    }
+  }
   return Object.fromEntries(
-    usableAreas(doc).map(({ area }) => {
+    usable.map(({ area }) => {
       const own = area.layoutMode;
       return [area.id, seedFor({ lastMode: own ?? doc.zone.lastMode, seed: area.layoutSeed }, own ?? mode, shuffle, pools[area.id])];
     }),
@@ -372,7 +396,7 @@ export function createLayoutSession(deps: LayoutSessionDeps): LayoutSession {
       // A whole-wall run over layout areas: each area's own seed, and the pool its last result had.
       const pools: Record<string, number> = {};
       if (same !== null && last.status === 'done') for (const entry of last.summary.areas ?? []) if (entry.variants !== undefined) pools[entry.id] = entry.variants.count;
-      const areaSeeds = scope.kind === 'wall' ? areaSeedsFor(before.doc, mode, options.shuffle === true, pools) : undefined;
+      const areaSeeds = scope.kind === 'wall' ? areaSeedsFor(before.doc, mode, options.shuffle === true, pools, same !== null && last.status === 'done' ? last.summary.areas : undefined, options.gap ?? before.doc.constraints.minGap) : undefined;
       const fail = (failMode: LayoutMode, message: string): void => {
         ui.getState().setLayout({ status: 'error', mode: failMode, message, revision: doc.getState().revision, ...tag });
       };
@@ -422,7 +446,12 @@ export function createLayoutSession(deps: LayoutSessionDeps): LayoutSession {
       const outcome = await runLayout(job);
 
       // A newer run owns the panel now; this one says nothing.
-      if (isSuperseded(outcome) || mine !== current) return 'superseded';
+      if (mine !== current) return 'superseded';
+      // A job this session did not start (a fill) took the worker: nothing else will clear "running".
+      if (isSuperseded(outcome)) {
+        ui.getState().setLayout({ status: 'idle' });
+        return 'superseded';
+      }
       // The doc changed while the engine was working: the answer is for a wall that is gone.
       // Or a drag is in flight: the pieces are not moved out from under it (run it again).
       if (doc.getState().revision !== before.revision || deps.gestureInFlight?.() === true) {

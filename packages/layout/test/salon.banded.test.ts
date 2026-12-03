@@ -80,7 +80,7 @@ describe('bandedLayouts', () => {
       expect(Math.abs(bb.x + bb.w / 2 - plan.axisX)).toBeLessThanOrEqual(2);
       // Its visual centre (Task 3) at the anchor height, unless it is too tall for that and sits on the region's edge.
       const onEdge = bb.y - plan.region.y <= 2 || top(plan.region) - top(bb) <= 2;
-      expect(onEdge || Math.abs(compositionCentreY(frames, null) - plan.anchorY) <= 2).toBe(true);
+      expect(onEdge || Math.abs(compositionCentreY(frames) - plan.anchorY) <= 2).toBe(true);
       // Straight cuts one way or the other separate the bands.
       expect(Math.max(cutApart(frames, true).length, cutApart(frames, false).length)).toBeGreaterThan(1);
     }

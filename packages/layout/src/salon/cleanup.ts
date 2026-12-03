@@ -36,7 +36,7 @@
 import { hold, probe, type Board, type Placed } from './board';
 import { framesOf } from './blocks';
 import { candidates } from './candidates';
-import { centreTarget, compositionCentreY, focalObject } from './centre';
+import { centreTarget, compositionCentreY } from './centre';
 import { lowCost, outside, pieceLowCost, reach } from './cost';
 import { boundsOf, clamp, inside, right, top, truncQ, type Box } from './box';
 import type { Env, Plan } from './plan';
@@ -204,7 +204,7 @@ export function recenter(env: Env, plan: Plan, boxes: Placed[]): void {
   const { zone, q } = env;
   const limit = inside(bb, plan.region) ? plan.region : zone;
   const frames = boxes.flatMap((b) => framesOf(b.piece, b.x, b.y));
-  const cy = compositionCentreY(frames, focalObject(env, plan, frames));
+  const cy = compositionCentreY(frames);
   const fullX = clamp(plan.axisX - (bb.x + bb.w / 2), limit.x - bb.x, right(limit) - right(bb));
   const fullY = slideDown(env, frames, clamp(centreTarget(env, plan) - cy, limit.y - bb.y, top(limit) - top(bb)));
   const clear = (b: Box): boolean =>

@@ -26,7 +26,7 @@ import { centreTarget, compositionCentreY } from './centre';
 import { justify, pocketFill, recenter } from './cleanup';
 import { placeAll } from './place';
 import type { Env, Plan } from './plan';
-import { scoreLayout } from './score';
+import { scoreLayout, type Score } from './score';
 import { REPACK_FILL_SLACK, REPACK_OFF, REPACKS } from './tuning';
 import type { Variant } from './variants';
 
@@ -36,10 +36,12 @@ export interface Packed {
   readonly unplaced: LayoutItem[];
   /** Candidate positions weighed, for the caller's budget. */
   readonly evaluations: number;
+  /** The frames' score, when `pack` computed it (region plans, to compare re-packs), so the pool need not score them again. */
+  readonly score?: Score;
 }
 
 /** How far the frames' visual centre is from the plan's target height, signed (above positive). */
-const offTarget = (env: Env, plan: Plan, frames: readonly PlacedItem[]): number => compositionCentreY(frames, null) - centreTarget(env, plan);
+const offTarget = (env: Env, plan: Plan, frames: readonly PlacedItem[]): number => compositionCentreY(frames) - centreTarget(env, plan);
 
 export function pack(env: Env, plan: Plan, variant: Variant, budget: number): Packed {
   const first = packOnce(env, plan, variant, budget);
@@ -68,7 +70,7 @@ export function pack(env: Env, plan: Plan, variant: Variant, budget: number): Pa
     }
     last = again;
   }
-  return { ...best, evaluations };
+  return { ...best, evaluations, score: bestScore };
 }
 
 /** The greedy pass and the clean-up passes, once. */

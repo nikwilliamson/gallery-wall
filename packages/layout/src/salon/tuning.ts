@@ -83,15 +83,6 @@ export const REPACKS = 2;
  */
 export const REPACK_FILL_SLACK = 0.05;
 
-/**
- * The focal staying object (a staying gallery piece, or a TV-like short centerpiece; never a door) counts
- * toward the visual centre at this multiple of its own area. 0 by owner-level ruling: "58 on centre" is
- * measured on the frames alone. Raising it lets frames stay beside a low TV, because the TV's own low
- * centre then counts as part of the group's, but a 28"-tall TV centred at 43" counted at 1 puts the line
- * out of reach unless frames are jammed under the ceiling.
- */
-export const FOCAL_PIECE_WEIGHT = 0;
-
 // --- Low frames ---------------------------------------------------------------
 
 /**
@@ -545,6 +536,13 @@ export const RANK_STEP = 1e-9;
 
 /** Distinct layouts kept, best first. Shuffle cycles through this many at most. */
 export const POOL_SIZE = 16;
+
+/**
+ * The pool drops layouts with a frame standing apart (pool.ts `heldTogether`) only while this many distinct layouts
+ * that hold together are left; with fewer, the others are kept behind them. Higher keeps more Shuffles on a crowded
+ * wall, some with a stray frame; lower hides every stray frame at the cost of a pool of one or two.
+ */
+export const POOL_KEEP = 3;
 
 /**
  * Two layouts that keep this share of their frame area in place (same size,

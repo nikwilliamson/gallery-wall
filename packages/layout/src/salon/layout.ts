@@ -48,12 +48,13 @@
  */
 import { sx } from '@salon/geometry';
 import { inchesText } from '../regions';
-import type { LayoutFn, LayoutItem, LayoutWarning, Placement } from '../types';
+import type { LayoutFn, LayoutItem, LayoutOptions, LayoutWarning, Obstacle, Placement } from '../types';
 import type { PlacedItem } from './blocks';
+import type { Box } from './box';
 import { compositionCentreY, focalObject } from './centre';
 import { explainFailure } from './fit';
 import { choosePlan, makeEnv } from './plan';
-import { buildPool } from './pool';
+import { buildPool, type Pool } from './pool';
 import { CENTRE_WARN } from './tuning';
 
 /** Maps any seed onto 0..count-1. Whole seeds count up through the pool; anything else is treated as 0. */
@@ -69,28 +70,57 @@ export function canonicalOrder(items: readonly LayoutItem[]): LayoutItem[] {
   return [...items].sort((a, b) => b.w * b.h - a.w * a.h || b.w - a.w || b.h - a.h || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 }
 
+/** How many pools `layoutSalon` remembers. Shuffle walks one pool; a few more cover the areas of a room and an undo. */
+const POOL_MEMO_SIZE = 8;
+
+/**
+ * Pools of recent calls, least recently used first. A pool depends on the request minus the seed (the seed only picks
+ * from it), so a Shuffle, which repeats the request with the next seed, need not build it again. Keyed on the pieces in
+ * canonical order (id, width, height: all Salon reads of them), the obstacles, the zone and the options other than the
+ * seed. Only pools with a layout are kept: the failure path matches pieces by identity.
+ */
+const poolMemo = new Map<string, Pool>();
+
+/** Forgets every remembered pool. Timing tests call it so each timed call builds its pool. */
+export function clearSalonPoolCache(): void {
+  poolMemo.clear();
+}
+
+function memoKey(ordered: readonly LayoutItem[], obstacles: readonly Obstacle[], zone: Box, opts: LayoutOptions): string {
+  return JSON.stringify([ordered.map((it) => [it.id, it.w, it.h]), obstacles, zone, { ...opts, seed: 0 }]);
+}
+
 export const layoutSalon: LayoutFn = (items, obstacles, zone, opts) => {
   if (items.length === 0) return { ok: true, placements: [], warnings: [], variants: { index: 0, count: 1 } };
   const ordered = canonicalOrder(items);
   const env = makeEnv(obstacles, zone, opts);
   const plan = choosePlan(env, ordered);
-  const pool = buildPool(env, plan, ordered);
+  const key = memoKey(ordered, obstacles, zone, opts);
+  let pool = poolMemo.get(key);
+  if (pool === undefined) {
+    pool = buildPool(env, plan, ordered);
+  } else {
+    poolMemo.delete(key); // re-inserted below, as the most recently used
+  }
   const count = pool.layouts.length;
   if (count === 0) {
     // The failure lists the pieces in the order the caller gave them, as it always has.
     const stuck = new Set(pool.unplaced);
     return explainFailure(items, obstacles, zone, opts, env, items.filter((it) => stuck.has(it)), pool.exhausted);
   }
+  poolMemo.set(key, pool);
+  if (poolMemo.size > POOL_MEMO_SIZE) poolMemo.delete(poolMemo.keys().next().value!);
 
   const index = variantIndex(opts.seed, count);
   const { frames } = pool.layouts[index]!;
-  const at = new Map(frames.map((f) => [f.item, f]));
+  // By id: a remembered pool's frames hold the items of the call that built it, not this call's objects.
+  const at = new Map(frames.map((f) => [f.item.id, f]));
   const placements: Placement[] = items.map((item) => {
-    const f = at.get(item)!;
+    const f = at.get(item.id)!;
     return { id: item.id, x: sx(f.x), y: sx(f.y) };
   });
   const focal = focalObject(env, plan, ordered);
-  const offset = (fs: readonly PlacedItem[]): number => compositionCentreY(fs, focal) - env.anchorY;
+  const offset = (fs: readonly PlacedItem[]): number => compositionCentreY(fs) - env.anchorY;
   // With a focal piece the piece is the base: the chosen layout may relate to it instead of the line, and only a pool
   // in which no layout is centred (none of the levels a block is tried at brings it there) warns. A door is no focal piece.
   const warn = plan.mode === 'region' || (focal !== null && pool.layouts.every((l) => Math.abs(offset(l.frames)) > CENTRE_WARN));

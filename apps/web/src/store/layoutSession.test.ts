@@ -7,10 +7,12 @@ import { selectCollisions } from '../doc/collisions';
 import { groupBounds, groupItems } from '../doc/groups';
 import { newGroupId } from '../doc/ids';
 import { createDefaultWall } from '../doc/defaultRoom';
-import { describeFailure, describeSummary, shownFor, shuffleHints } from '../doc/layoutMessages';
+import { describeFailure, describeSummary, shownFor, SHUFFLE_STEPS_AREAS, shuffleHints } from '../doc/layoutMessages';
 import { addFrames, corners, doorWall, itemId, mixedDozen, pile } from '../doc/layoutTesting';
 import { parseDoc } from '../doc/schema';
+import { comboCount, comboSeeds } from '../doc/shuffleCombos';
 import { selectArrangeArea } from '../doc/selectors';
+import { areasCanCombine } from '../doc/toAreasRequest';
 import { buildLayoutRequest, type LayoutScope } from '../doc/toLayoutRequest';
 import type { AreaId, GalleryItem, Group, GroupId, ItemId, WallDoc } from '../doc/types';
 import { retryWithGapThatFits, retryWithinWall } from './actions/layout';
@@ -18,6 +20,7 @@ import { handleRequest } from '../worker/handleRequest';
 import { isAreasDone, isSuperseded, type LayoutJob, type LayoutOutcome } from '../worker/protocol';
 import { createDocStore, type DocStore } from './docStore';
 import {
+  areaSeedsFor,
   blockersOf,
   createLayoutSession,
   gapUsed,
@@ -302,11 +305,11 @@ describe('layout session with a fake engine', () => {
     expect(labels(store)).toEqual(['Arrange 4 pieces: Row']);
   });
 
-  it('treats the client’s own superseded outcome the same way', async () => {
+  it('a job the client superseded for one this session did not start (a fill) moves nothing and goes idle', async () => {
     const { store, ui, session } = setup(addFrames(doorWall(), pile(2)), () => Promise.resolve({ jobId: 1, superseded: true }));
     expect(await session.run(WALL, 'grid')).toBe('superseded');
     expect(labels(store)).toEqual([]);
-    expect(ui.getState().layout.status).toBe('running');
+    expect(ui.getState().layout.status).toBe('idle');
   });
 
   it('refuses a result that breaks the contract, and reports it loudly', async () => {
@@ -1236,12 +1239,11 @@ describe('layout session: the whole wall over layout areas', () => {
     const summary = summaryOf(ui);
     const doc = store.getState().doc;
     expect(summary.areas?.map((area) => area.name)).toEqual([BETWEEN, RIGHT]);
-    // It is the wall's run, shown beside the wall scope, and its hint makes no single count claim.
+    // It is the wall's run, shown beside the wall scope, and its hint counts the combinations of the areas' layouts.
     expect(summary.scope).toEqual({ kind: 'wall', key: '' });
-    expect(shuffleHints('wall', doc.zone, shownFor(ui.getState().layout, store.getState().revision, summary.scope), 'never', true)).toMatchObject({
-      shuffleBlocked: null,
-      layoutHint: 'Shuffle steps each area to its next layout.',
-    });
+    const hints = shuffleHints('wall', doc.zone, shownFor(ui.getState().layout, store.getState().revision, summary.scope), 'never', true);
+    expect(hints.shuffleBlocked).toBeNull();
+    expect(hints.layoutHint).toMatch(/^Layout 1 of \d+$/);
     for (const entry of summary.areas ?? []) {
       expect(entry.pieces).toBeGreaterThan(0);
       expect(entry.variants).toBeDefined();
@@ -1262,7 +1264,7 @@ describe('layout session: the whole wall over layout areas', () => {
     expect(summary.areas?.reduce((n, area) => n + area.pieces, 0)).toBe(12);
   });
 
-  it('a plain re-run repeats each area’s layout; Shuffle changes at least one placement and moves every area’s seed on', async () => {
+  it('a plain re-run repeats each area’s layout; Shuffle changes at least one placement and sets the seeds of the next combination', async () => {
     const { store, ui, session } = setup(room(), realEngine);
     expect(await session.run(WALL, 'salon')).toBe('committed');
     const first = layoutOf(store.getState().doc);
@@ -1276,17 +1278,74 @@ describe('layout session: the whole wall over layout areas', () => {
 
     expect(await session.run(WALL, 'salon', { shuffle: true })).toBe('committed');
     expect(layoutOf(store.getState().doc)).not.toEqual(first);
-    const shuffled = areasOf(store.getState().doc);
-    shuffled.forEach((area, i) => {
-      const pool = pools[area.id] ?? 0;
-      expect(pool).toBeGreaterThan(1);
-      expect(area.layoutSeed).toBe(((seeded[i] ?? 0) + 1) % pool);
-    });
+    // Shuffle steps to the next combination of the two areas' layouts.
+    const poolList = areasOf(store.getState().doc).map((area) => pools[area.id] ?? 0);
+    poolList.forEach((pool) => expect(pool).toBeGreaterThan(1));
+    expect(seeded).toEqual(comboSeeds(0, poolList));
+    expect(seeds()).toEqual(comboSeeds(1, poolList));
     // One undo step for the first run and one for Shuffle; the repeat changed nothing, so it left none.
     expect(labels(store)).toEqual(['Arrange 12 pieces: Salon', 'Arrange 12 pieces: Salon']);
     expect(store.getState().doc.zone.lastMode).toBe('salon');
     // Every frame is still in an area.
     expect(homes(store.getState().doc).every((name) => name !== null)).toBe(true);
+  });
+
+  it('Shuffle over the areas shows every combination of their layouts once before the first comes back', async () => {
+    const { store, ui, session } = setup(room(), realEngine);
+    expect(await session.run(WALL, 'salon')).toBe('committed');
+    const pools = (summaryOf(ui).areas ?? []).map((area) => area.variants?.count ?? 1);
+    const count = comboCount(pools);
+    const seen: string[] = [areasOf(store.getState().doc).map((area) => area.layoutSeed).join(',')];
+    for (let i = 0; i < count; i++) {
+      expect(await session.run(WALL, 'salon', { shuffle: true })).toBe('committed');
+      seen.push(areasOf(store.getState().doc).map((area) => area.layoutSeed).join(','));
+    }
+    expect(new Set(seen.slice(0, count)).size).toBe(count);
+    expect(seen[count]).toBe(seen[0]);
+  });
+
+  it('areas close enough to affect each other: Shuffle steps each area by one, and the hint claims no count', async () => {
+    // The first area widened to end 1" short of the second: within the 2" gap, so pieces placed in one are obstacles for
+    // the other, and the second area's pool depends on the first's layout.
+    const base = room();
+    const [first, second] = base.areaOrder as [AreaId, AreaId];
+    const a = base.areas[first] as WallDoc['areas'][AreaId];
+    const b = base.areas[second] as WallDoc['areas'][AreaId];
+    const doc = { ...base, areas: { ...base.areas, [first]: { ...a, rect: { ...a.rect, w: sx(b.rect.x - a.rect.x - inches(1)) } } } };
+    expect(areasCanCombine(base)).toBe(true);
+    expect(areasCanCombine(doc)).toBe(false);
+    const { store, ui, session } = setup(doc, realEngine);
+    expect(await session.run(WALL, 'salon')).toBe('committed');
+    const shown = shownFor(ui.getState().layout, store.getState().revision, summaryOf(ui).scope);
+    expect(shuffleHints('wall', store.getState().doc.zone, shown, 'never', true, areasCanCombine(store.getState().doc)).layoutHint).toBe(SHUFFLE_STEPS_AREAS);
+    // Each Shuffle moves each area one on in its own pool (the pools of the result on show). Walked past the first
+    // area's wrap, where the next combination would instead step the second area by its own digit.
+    const steps = (summaryOf(ui).areas?.[0]?.variants?.count ?? 1) + 1;
+    for (let s = 0; s < steps; s++) {
+      const pools = (summaryOf(ui).areas ?? []).map((area) => Math.max(1, area.variants?.count ?? 1));
+      const before = areasOf(store.getState().doc).map((area) => area.layoutSeed);
+      expect(await session.run(WALL, 'salon', { shuffle: true })).toBe('committed');
+      expect(areasOf(store.getState().doc).map((area) => area.layoutSeed), `step ${s}`).toEqual(before.map((seed, i) => (seed + 1) % pools[i]!));
+      expect(selectCollisions(store.getState().doc)).toEqual([]);
+    }
+  });
+
+  it("the run's own gap decides whether areas can combine: a gap wider than the space between them steps each area by one", async () => {
+    const base = room();
+    const [first, second] = base.areaOrder as [AreaId, AreaId];
+    const a = base.areas[first] as WallDoc['areas'][AreaId];
+    const b = base.areas[second] as WallDoc['areas'][AreaId];
+    const wide = sx(b.rect.x - (a.rect.x + a.rect.w) + inches(1));
+    expect(areasCanCombine(base)).toBe(true);
+    expect(areasCanCombine(base, wide)).toBe(false);
+    const { store, ui, session } = setup(base, realEngine);
+    expect(await session.run(WALL, 'salon')).toBe('committed');
+    const doc = store.getState().doc;
+    const shown = summaryOf(ui).areas?.map((entry) => ({ ...entry }));
+    expect(shown).toBeDefined();
+    const pools = Object.fromEntries((shown ?? []).map((entry) => [entry.id, entry.variants?.count ?? 1]));
+    expect(areaSeedsFor(doc, 'salon', true, pools, shown, wide)).toEqual(areaSeedsFor(doc, 'salon', true, pools));
+    expect(shuffleHints('wall', doc.zone, shownFor(ui.getState().layout, store.getState().revision, summaryOf(ui).scope), 'never', true, areasCanCombine(doc, wide)).layoutHint).toBe(SHUFFLE_STEPS_AREAS);
   });
 
   it('another mode starts every area from its first layout again', async () => {

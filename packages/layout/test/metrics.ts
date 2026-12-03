@@ -51,7 +51,7 @@ const LOW_BOTTOM = 20 * IN;
 const NEAR_GAPS = 3;
 /** A bottom run shorter than this share of the layout's width is not a through-line. */
 const THROUGH_LINE = 0.8;
-/** In `centreOffsetWithFocal` the focal staying piece counts at this multiple of its own area (the plan's FOCAL_PIECE_WEIGHT, kept as its own copy). */
+/** In `centreOffsetWithFocal` the focal staying piece counts at this multiple of its own area (the engine counts the frames alone; this is the harness's own reported-only figure). */
 const FOCAL_WEIGHT = 1;
 /** Two layouts are the same when every piece is within this of a same-size piece. */
 const SAME_TOLERANCE = IN;

@@ -6,6 +6,7 @@
 import { createStore, type StoreApi } from 'zustand/vanilla';
 import type { Point, Viewport } from '../canvas/viewport';
 import { EMPTY_FILTER, type CatalogFilter } from '../doc/catalog';
+import type { FillRunState } from '../doc/fillMessages';
 import type { Orientation } from '../doc/framing';
 import type { LayoutFitFailure, LayoutSummary } from '../doc/layoutMessages';
 import type { RowAlign } from '../doc/toLayoutRequest';
@@ -82,6 +83,8 @@ export interface UiState {
   readonly lastDuplicateOffset: Point | null;
   /** The auto-distribute run in flight, or how the last one ended. */
   readonly layout: LayoutRunState;
+  /** The Fill the wall run in flight, or how the last one ended. */
+  readonly fill: FillRunState;
   /** The gap auto-distribute uses, when it is not the wall's minimum gap. It never changes the wall's own rule. */
   readonly layoutGap: Sx | null;
   /** Grid: a different gap across and up, or null for one gap. */
@@ -101,6 +104,7 @@ export interface UiState {
   setScaleCue(prefs: ScaleCuePrefs): void;
   setShortcutsOpen(open: boolean): void;
   setLayout(state: LayoutRunState): void;
+  setFill(state: FillRunState): void;
   setLayoutGap(gap: Sx | null): void;
   setLayoutGridGaps(gaps: { readonly x: Sx; readonly y: Sx } | null): void;
   setLayoutRowAlign(align: RowAlign): void;
@@ -148,6 +152,7 @@ export function createUiStore(): UiStore {
     chosenFinishes: {},
     lastDuplicateOffset: null,
     layout: LAYOUT_IDLE,
+    fill: { status: 'idle' },
     layoutGap: null,
     layoutGridGaps: null,
     layoutRowAlign: 'center',
@@ -163,6 +168,9 @@ export function createUiStore(): UiStore {
     },
     setLayout(state) {
       set({ layout: state });
+    },
+    setFill(state) {
+      set({ fill: state });
     },
     setLayoutGap(gap) {
       if (gap !== get().layoutGap) set({ layoutGap: gap });
@@ -231,6 +239,7 @@ export function createUiStore(): UiStore {
         enteredGroupId: null,
         lastDuplicateOffset: null,
         layout: LAYOUT_IDLE,
+        fill: { status: 'idle' },
         layoutGap: null,
         layoutGridGaps: null,
         shortcutsOpen: false,

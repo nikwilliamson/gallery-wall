@@ -16,7 +16,7 @@ describe('pack: re-packs for a region cluster left off the line', () => {
   const run = exampleRuns(exampleItems(EXAMPLE_MIXES[12][0]!)).find((r) => r.id === 'between-doors')!;
   const { env, plan } = run;
   const variants = makeVariants(env, plan, canonicalOrder(run.items), variantCount(run.items.length));
-  const off = (frames: Parameters<typeof compositionCentreY>[0]): number => compositionCentreY(frames, null) - centreTarget(env, plan);
+  const off = (frames: Parameters<typeof compositionCentreY>[0]): number => compositionCentreY(frames) - centreTarget(env, plan);
   const sw = env.fixtures.find((f) => f.id === 'switch')!;
 
   it('a cluster resting on the switch\'s keep-out ends within 1" of the line after the re-pack', () => {
@@ -39,7 +39,8 @@ describe('pack: re-packs for a region cluster left off the line', () => {
     const variant = variants[2]!;
     const once = packOnce(env, plan, variant, 1e9);
     expect(Math.abs(off(once.frames))).toBeLessThanOrEqual(REPACK_OFF);
-    expect(pack(env, plan, variant, 1e9)).toEqual(once);
+    // The same packing, with the score `pack` computed carried along for the pool.
+    expect(pack(env, plan, variant, 1e9)).toEqual({ ...once, score: scoreLayout(once.frames, env, plan) });
   });
 
   it('keeps the first packing when the re-pack scores no better', () => {

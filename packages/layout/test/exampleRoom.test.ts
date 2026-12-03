@@ -2,7 +2,19 @@
  * The example-room harness (docs/superpowers/plans/2026-12-02-salon-arrange-quality.md, Task 1): the
  * default room, its two layout areas and the locked TV, Salon, four mixes per frame count (the fixed one and
  * three random ones), every layout of each area's pool measured (metrics.ts). Later tasks tighten the bounds
- * below as the engine improves; these are the numbers on the engine after Task 9 (Salon values a region by whether the
+ * below as the engine improves; these are the numbers on the engine after Task 11 step 3 (after the first layout, a
+ * centred one with a frame under the low line moves behind the last centred one without, once look-alikes are cut: it
+ * reorders pools, so no number below moves; between the doors at 18 frames the fixed mix's entries 2 and 3 go to 5 and
+ * 6), and so after Task 11 step 2 (beside or around a staying
+ * object, a layout with a frame standing apart is dropped while three looks that hold together are left: right of the
+ * door 12 mix 0 6 -> 5, mix 3 10 -> 8, 18 mix 0 9 -> 8, 24 mix 1 16 -> 7). Before it, after step 1, the table read as
+ * below except: at 12 frames below 40" 0.62, none below 40" 0.71, banded TV 0.63, TV within 1" 0.66, TV within 3" 0.70;
+ * at 18 none below 40" 0.18, banded TV 0.21, TV within 1" 0.19, TV within 3" 0.73; at 24 below 40" 5.18, accidental
+ * 0.04, TV within 1" 0.10, TV within 3" 0.50. Step 1 was Task 11's pool extension (a pool with fewer
+ * than 8 looks packs as many variants again, ranked behind the first: four random-mix pools gain one or two layouts,
+ * 18 mix 1, 2 and 3 right of the door and 24 mix 1 between the doors; no first layout moves). Before it, after Task 9,
+ * the table read as below except, at 18 frames, below 40" 1.80, none below 40" 0.19, banded TV 0.24, TV within 1"
+ * 0.24, TV within 3" 0.71, distinct TV 3, and at 24 frames below 40" 5.16, cut off 0.63. Task 9: (Salon values a region by whether the
  * frames fit it, which changes no plan here; beside or around a staying piece a layout with a frame under the piece is
  * offered only when the pool has no other, which shrinks the 18-frame mix 1 pool right of the door from 7 to 3). After
  * Task 8 the table read as below except, at 18 frames, below 40" 2.08, none below 40" 0.14, TV within 1" 0.38. Task 8:
@@ -43,24 +55,48 @@
  * 0.58/0.66/0.77, distinct doors 7/8/5. (After Task 1, before Task 2: below 40" 1.40/4.08/7.19, accidental
  * 0.14/0.04/0.36, cut off 0.11/0.53/1.33, structure 0.75/0.38/0.43, lowest 17/13/9".)
  *
+ * Task 13 re-measured the tree: the table below agrees with it (accidental at 18 frames is 0.098, shown as 0.10), and every
+ * assertion in "prints the baseline" is now within 0.01 of the measured value (the final review removed the thin-pool
+ * extension and re-pinned: accidental at 24 frames 0.0556, below 40" at 18 frames 1.7972). The plan's final targets,
+ * met or not, are in docs/spikes/salon-arrange-quality.md. The final review's clean-up (tie-breaks, one helper for "under
+ * the piece", the pool memo, the focal-piece weight removed) changed no layout: every pool and every number is the same.
+ *
+ * Final review, Part B: `cleanFirst` holds an off-centre layout with a low frame to the same rule as a centred one, judges
+ * "centred" against the plan's clamped anchor, and the thin-pool extension is removed. No first three layouts of any pool
+ * and no Salon fixture's seeds 0-4 changed; between the doors at 12 frames mix 0 swaps its last two entries; six pools
+ * lose their extension layouts (18 mix 1, 2, 3 right of the door 4 -> 3, 7 -> 6, 4 -> 3; 24 mix 1 between the doors 7 -> 5
+ * and right of the door 7 -> 6). Numbers moved, old -> new: at 18 frames below 40" 1.8419 -> 1.7972, none below 40"
+ * 0.1953 -> 0.1977, accidental 0.0982 -> 0.1042, banded TV 0.2232 -> 0.25, TV within 1" 0.1607 -> 0.2083, TV within 3"
+ * 0.7054 -> 0.6875, distinct TV 4 -> 3, with-TV within 3" 0.11 -> 0.13; at 24 frames below 40" 4.8810 -> 4.8778, none
+ * below 40" 0.0136 -> 0.0222, accidental 0.0476 -> 0.0556, cut off 0.5952 -> 0.6333, TV within 1" 0.1905 -> 0.1667, TV
+ * within 3" 0.5238 -> 0.50, with-TV within 3" 0.05 -> 0.06. The table below is after Part B.
+ *
  * Baseline (printed by the "prints the baseline" tests, whole-wall numbers; areas are "between-doors" = doors,
  * "right-of-door" = TV). The centre is measured on the frames alone, by the controller's ruling, which deviates from
  * Part 1 "Centre" of the plan (it counts the TV); the with-TV numbers are printed as well, and no assertion uses them:
  *
  *   frames                                   12       18       24
- *   mean frames centred below 40"           0.62     1.80     5.16
- *   layouts with none below 40"             0.71     0.19     0.01
- *   layouts with an accidental bottom run   0.06     0.10     0.04    (0.104 at 18)
+ *   mean frames centred below 40"           0.66     1.80     4.88
+ *   layouts with none below 40"             0.72     0.20     0.02
+ *   layouts with an accidental bottom run   0.06     0.10     0.06    (18: 0.104)
  *   mean frames cut off from their cluster  0.02     0.39     0.63    (max 1 / 3 / 5)
  *   lowest bottom, fixed mix                17"      13"      11"
  *   structure at seed 0                     0.46     0.35     0.28
- *   banded share of the pool   doors / TV   0.18/0.63  0/0.24   0/0.33
- *   centre of frames within 1" doors / TV   0.59/0.66   0.59/0.24 0.61/0.10
- *   centre of frames within 3" doors / TV   0.76/0.70   0.85/0.71 0.67/0.50
+ *   banded share of the pool   doors / TV   0.18/0.71  0/0.25   0/0.33
+ *   centre of frames within 1" doors / TV   0.59/0.65   0.59/0.21 0.61/0.17
+ *   centre of frames within 3" doors / TV   0.76/0.68   0.85/0.69 0.67/0.50
  *   (with the TV counted, reported only)
  *   centre within 1"           doors / TV   0.59/0.03   0.59/0.04 0.61/0
- *   centre within 3"           doors / TV   0.76/0.05   0.85/0.13 0.67/0.06
+ *   centre within 3"           doors / TV   0.76/0.06   0.85/0.13 0.67/0.06
  *   distinct layouts (smallest over mixes)  10 / 3    6 / 3    3 / 1   (doors / TV; pool sizes are the same)
+ *   right of the door, 18 frames only: within 3" over the first three of each pool 0.67 (8 of 12); layouts within 1"
+ *   over the four mixes 3
+ *   (between the doors, the box off the plan's axis, horizontally; printed only, added after the final review)
+ *   seed 0 per mix                          13.1/3.3/0.3/13.6"  3.8/3.1/1.0/0.1"  0.0/0.8/0.0"
+ *   pool mean                               4.5"     1.7"     0.4"
+ *   pool within 3"                          0.40     0.76     1.00
+ *   (the plan's base, between the doors at 12: seed 0 3.6/0.0/0.0/0.1", mean 2.2", within 3" 0.57. Right of the door the
+ *   axis is the TV's centre line, which the frames stand beside: printed, but no centring measure.)
  *
  * Need against clear wall at or above 34" (centreline - 24"), square inches, "need" being the frames with
  * half a gap around each. Clear wall is 3,367 (doors) and 3,409 (TV), 6,776 together.
@@ -80,7 +116,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { sx } from '@salon/geometry';
 import { distribute, distributeAreas, validatePlacements, type LayoutItem, type Placement } from '../src';
-import { separation, type Box } from '../src/salon/box';
+import { boundsOf, separation, type Box } from '../src/salon/box';
 import { compositionCentreY } from '../src/salon/centre';
 import { lines } from '../src/salon/shape';
 import { CENTRE_WARN } from '../src/salon/tuning';
@@ -422,15 +458,34 @@ describe.each([12, 18, 24] as const)('example room, %i frames', (n) => {
         );
       }
     });
+    // The owner's "edge gaps the same": how far each layout's box sits off the plan's axis, printed, not asserted. Right
+    // of the door the axis is the TV's centre line (the frames stand beside it), so there it is no centring measure.
+    for (const id of EXAMPLE_SPECS.map((s) => s.id)) {
+      const areaRuns = runsPerMix.map((runs) => runs.find((r) => r.id === id)).filter((r) => r !== undefined);
+      const offOf = (run: AreaRun, l: AreaRun['pool']['layouts'][number]): number => {
+        const bb = boundsOf(l.frames)!;
+        return Math.abs(bb.x + bb.w / 2 - run.plan.axisX) / IN;
+      };
+      const seed0 = areaRuns.map((run) => offOf(run, run.pool.layouts[0]!).toFixed(1));
+      const all = areaRuns.flatMap((run) => run.pool.layouts.map((l) => offOf(run, l)));
+      const meanOff = all.reduce((a, b) => a + b, 0) / all.length;
+      const within3 = all.filter((o) => o <= 3).length / all.length;
+      lines.push(`  ${id}, box off the plan's axis: seed 0 per mix ${seed0.join(' / ')}"; pool mean ${meanOff.toFixed(1)}", within 3" ${within3.toFixed(2)}`);
+    }
     console.log(lines.join('\n'));
 
-    expect(s.meanCentreBelow40).toBeLessThanOrEqual({ 12: 3, 18: 6, 24: 9 }[n]);
+    // Task 13: every bound below is the value measured, rounded to 0.01 (ceilings up, floors down), unless a comment
+    // says it is looser; the plan's final target for each is named beside it and set out in docs/spikes/salon-arrange-quality.md.
+    // Mean frames centred below 40": the targets are at most 1.5 at 18 frames and 4 at 24 (not met: 1.80 and 4.88).
+    // After the final review (thin-pool extension removed) 1.7972 and 4.8778, pinned at 1.80 and 4.88 (were 1.85, 4.89).
+    expect(s.meanCentreBelow40).toBeLessThanOrEqual({ 12: 0.66, 18: 1.8, 24: 4.88 }[n]);
     // Task 5: the focal frame and gravity. The brief's target is a mean of at most 1.5 frames centred below 40" at 18
     // frames; this is the bound measured after Task 5 (2.29, rounded up to 2.5; it was 3.40). Task 7 measured 2.09 (1.99
     // after Task 6): at 18 frames right of the door the pools are greedy layouts and blocks too tall to centre beside the
     // TV, which the beside levels do not lift; Task 9 (fit) owns the rest. Task 9 measured 1.80 (layouts with frames
-    // under the TV are dropped from a pool that has others: mix 1 right of the door), asserted at 1.85.
-    if (n === 18) expect(s.meanCentreBelow40).toBeLessThanOrEqual(1.85);
+    // under the TV are dropped from a pool that has others: mix 1 right of the door), asserted at 1.85. Task 11's pool
+    // extension measured 1.84 (the layouts it adds at the end of three thin pools right of the door hang lower); the
+    // final review removed the extension, and it is 1.80 again (1.7972).
     // Task 9: plan by fit. The brief's targets are no frame's bottom under 20" in any layout of the fixed 18-frame mix, and
     // a mean of at most 4 frames centred below 40" at 24 frames. Task 9 committed only Salon's region choice by fit, which
     // changes no plan on the example room; sharing pieces between areas by eye-level wall moved both numbers the wrong way
@@ -439,24 +494,34 @@ describe.each([12, 18, 24] as const)('example room, %i frames', (n) => {
     // These are the values measured (13" and 5.16, rounded). The 24-frame target is accepted as unreachable in this room
     // (see the header); the split by eye-level wall stays out.
     if (n === 18) expect(s.lowestBottomFixed).toBeGreaterThanOrEqual(13 * IN);
-    if (n === 24) expect(s.meanCentreBelow40).toBeLessThanOrEqual(5.2);
+    // Task 11 measured 4.88 (beside the TV, layouts with a frame standing apart are dropped when three looks hold
+    // together: random mix 1 right of the door 16 -> 7), asserted at 4.9 then, 4.89 in Task 13 (in the line above).
     // Task 4, then Task 5, then Task 7: the brief's target is no frame centred below 40" in 90% of wall layouts at 12
     // frames; this is the floor measured after Task 7 (0.63, rounded down to 0.60; 0.51 after Task 6, 0.53 after Task 5's
     // fix round, 0.44 after Task 4). Right of the door the low layouts left are greedy ones and blocks too tall to
-    // centre; between the doors Task 8 (banded share) and Task 9 (fit) own the rest; Task 13 pins 0.9.
+    // centre; between the doors Task 8 (banded share) and Task 9 (fit) own the rest.
     // Task 8 measured 0.71 (banded clusters beside the switch lift clear of the low line; columns beside the TV may end
-    // under the row above instead of standing on the TV's bottom line), asserted at 0.70.
-    if (n === 12) expect(s.shareNoLow).toBeGreaterThanOrEqual(0.7);
+    // under the row above instead of standing on the TV's bottom line), asserted at 0.70; 0.71 in Task 13 (measured
+    // 0.7152). The target of 0.9 is not met.
+    if (n === 12) expect(s.shareNoLow).toBeGreaterThanOrEqual(0.71);
     // Task 6: lines that run through, not accidental ones. The brief's target is at most 0.10 of wall layouts with an
     // accidental bottom run at every frame count; these are the ceilings measured after Task 6, rounded up (0.08, 0.11
     // and 0.08; they were 0.11, 0.13 and 0.24), at 24 frames tightened to Task 7's 0.04 (blocks beside the TV no longer
     // stand on its bottom line). Task 8 (banded share: lined layouts in every pool; the runs left are greedy top rows
     // of small frames resting on the base) owns the rest.
-    // Task 8 measured 0.06, 0.104 and 0.04; at 18 frames the ceiling is tightened to 0.11, short of the target 0.10 by one
-    // layout in 96 (the runs left are greedy shelves between the doors, where no banded layout fits at 18 frames, and one
-    // greedy layout beside the TV); Task 13 pins 0.10.
-    expect(s.accidentalShare).toBeLessThanOrEqual({ 12: 0.1, 18: 0.11, 24: 0.05 }[n]);
-    expect(s.meanCutOff).toBeLessThanOrEqual({ 12: 6, 18: 8, 24: 10 }[n]);
+    // Task 8 measured 0.06, 0.104 and 0.04; at 18 frames the ceiling was 0.11, short of the target 0.10 by one layout in
+    // 96. Task 11's pools measure 0.098 there, so Task 13 pins the target, 0.10, at 18 frames (0.06 at 12, measured
+    // 0.056). At 24 frames 0.05 is the target and the value was 0.0476.
+    // Final review: the thin-pool extension is removed (its ruling: the layouts it added were mostly ones nobody would
+    // hang). Its layouts had no accidental run, so with them gone the share of layouts with one rises: 0.098 -> 0.104 at
+    // 18 (18 mix 1, 2, 3 right of the door lose a layout each) and 0.0476 -> 0.0556 at 24 (24 mix 1 loses two between the
+    // doors and one right of the door). Both targets are now missed by those fractions; no first three layouts changed.
+    expect(s.accidentalShare).toBeLessThanOrEqual({ 12: 0.06, 18: 0.11, 24: 0.06 }[n]);
+    // Frames cut off from their cluster: the targets are none in any layout at 12 frames (not met: one layout has one,
+    // max 1) and a mean of at most 1 at 18 (met: 0.39). At 24, 0.5952 -> 0.6333 after the final review removed the
+    // extension (its layouts in 24 mix 1 had few or none cut off), pinned at 0.64 (was 0.6).
+    expect(s.meanCutOff).toBeLessThanOrEqual({ 12: 0.02, 18: 0.4, 24: 0.64 }[n]);
+    expect(s.maxCutOff).toBeLessThanOrEqual({ 12: 1, 18: 3, 24: 5 }[n]);
     expect(Object.values(s.poolSize).every((p) => p >= 1)).toBe(true);
     // Layouts are measured on the boxes the pool holds.
     expect(boxesOf(runsPerMix[0]![0]!.pool.layouts[0]!)).toHaveLength(runsPerMix[0]![0]!.items.length);
@@ -471,28 +536,58 @@ describe.each([12, 18, 24] as const)('example room, %i frames', (n) => {
     // within 3" 0.76 and 0.85, within 1" 0.59 and 0.59 at 12 and 18, asserted rounded down. The brief's 0.8 within 1"
     // is not reached: between the doors a banded cluster on the line fits only left of the switch, and at 18 frames none
     // fits at all (9 frames need about 62" of height in the 38.75" left of the switch); Task 9 (fit) and Task 13 own it.
-    if (n === 24) expect(s.within3['between-doors']).toBeGreaterThanOrEqual(0.65);
+    // Task 13: within 3" at 12, 18 and 24 frames is asserted at 0.76, 0.85 and 0.66 (measured 0.7608, 0.8528, 0.6667), within
+    // 1" at 12 and 18 at 0.59 and 0.58 (0.5912, 0.5882). The targets are within 1" in 80% at 12 and 18 (not met) and
+    // within 3" in 70% at 24 (not met).
+    if (n === 24) expect(s.within3['between-doors']).toBeGreaterThanOrEqual(0.66);
     else {
-      expect(s.within3['between-doors']).toBeGreaterThanOrEqual({ 12: 0.75, 18: 0.85 }[n]);
-      expect(s.within1['between-doors']).toBeGreaterThanOrEqual(0.55);
+      expect(s.within3['between-doors']).toBeGreaterThanOrEqual({ 12: 0.76, 18: 0.85 }[n]);
+      expect(s.within1['between-doors']).toBeGreaterThanOrEqual({ 12: 0.59, 18: 0.58 }[n]);
     }
     // Task 8: banded layouts in both areas' pools at 12 frames, and structure at seed 0. The brief's targets are a banded
     // share of 0.25 in each area and structure 0.5. Measured 0.18 between the doors (0.06 before), 0.59 right of the
     // door; asserted rounded down. Between the doors the 7-frame mixes have at most one
     // banded layout that clears the switch without hanging a frame at knee height; Task 11 (pool diversity) owns the rest.
     if (n === 12) {
-      expect(s.bandedShare['between-doors']).toBeGreaterThanOrEqual(0.15);
-      expect(s.bandedShare['right-of-door']).toBeGreaterThanOrEqual(0.55);
+      // Task 13: 0.18 and 0.71 (measured 0.1838 and 0.7125); the target 0.25 is not met between the doors.
+      expect(s.bandedShare['between-doors']).toBeGreaterThanOrEqual(0.18);
+      expect(s.bandedShare['right-of-door']).toBeGreaterThanOrEqual(0.71);
       // By the Task 8 review's explicit ruling (centred beats lined) structure at seed 0 is asserted at its measured 0.46,
       // rounded down, under the brief's 0.5: a banded layout slid more than 3" further off the axis than the best greedy
       // one no longer leads (`centredFirst`), and on random mix 1 that puts a less structured greedy layout at seed 0.
-      expect(s.structureSeed0).toBeGreaterThanOrEqual(0.45);
+      expect(s.structureSeed0).toBeGreaterThanOrEqual(0.46); // Task 13: measured 0.4639
+      // The brief's target is at least 8 distinct layouts in every area pool at 12 frames, and lined and organic layouts
+      // in each. Between the doors the smallest pool is 10. Right of the door it is 3 (random mix 2: three 8x10s and two
+      // 24x30s, which no greedy variant fits beside the TV; the banded shapes give three): asserted at that. Task 13: not met beside the TV, and in that pool (mix 2)
+      // every layout is banded, so lined and organic layouts are not both there; at wall level (the product of the two
+      // areas' pools) the smallest is 16 x 3 = 48 layouts, over the fallback's 8. Between the doors 10 is measured.
+      expect(s.distinct['between-doors']).toBeGreaterThanOrEqual(10);
+      expect(s.distinct['right-of-door']).toBeGreaterThanOrEqual(3);
+      for (const share of Object.values(s.bandedShare)) expect(share).toBeLessThan(1);
     }
     // Task 7: right of the door (beside the TV) a block is also tried with the frames' visual centre on the centreline,
     // and the row above the TV centred as well as bottom-aligned; the score chooses. The brief's target is within 3" in
     // 60% of the area's layouts at 12 and 18 frames, measured on the frames alone; these are the floors measured after
-    // Task 7's fix round, rounded down to 0.05 (0.66 and 0.72).
-    if (n !== 24) expect(s.within3['right-of-door']).toBeGreaterThanOrEqual({ 12: 0.65, 18: 0.7 }[n]);
+    // Task 7's fix round, rounded down to 0.05 (0.66 and 0.72); Task 13 asserts 0.67 and 0.70 (measured 0.6792, 0.7054):
+    // the target is met. Final review: with the extension removed 0.7054 -> 0.6875 at 18 (the three layouts it added
+    // right of the door were all within 3"), pinned at 0.68; the target, 0.6, is still met.
+    if (n !== 24) expect(s.within3['right-of-door']).toBeGreaterThanOrEqual({ 12: 0.67, 18: 0.68 }[n]);
+    // Task 11 review: pool rules beside the TV (heldTogether, cleanFirst; the extension's tail until the final review)
+    // must not quietly take centring away there. At 18 frames: within 1" over every layout, within 3" over the first three
+    // of each pool (a share of 12), and layouts within 1" counted over the four mixes. Floors at the values measured after
+    // Task 11; within 1" tightened after the final review (0.1607 -> 0.2083: the extension's layouts were none within 1").
+    if (n === 18) {
+      const tvRuns = runsPerMix.map((runs) => runs.find((r) => r.id === 'right-of-door')).filter((r) => r !== undefined);
+      const off = (run: AreaRun, l: AreaRun['pool']['layouts'][number]): number => Math.abs(compositionCentreY(boxesOf(l)) - run.env.anchorY);
+      const firstThree = tvRuns.flatMap((run) => run.pool.layouts.slice(0, 3).map((l) => off(run, l)));
+      const all = tvRuns.flatMap((run) => run.pool.layouts.map((l) => off(run, l)));
+      const firstThreeWithin3 = firstThree.filter((o) => o <= 3 * IN).length / 12;
+      const within1Count = all.filter((o) => o <= IN).length;
+      console.log(`  right of the door: within 3" over the first three of each pool ${firstThreeWithin3.toFixed(2)}; layouts within 1" ${within1Count}`);
+      expect(s.within1['right-of-door']).toBeGreaterThanOrEqual(0.2); // final review: measured 0.2083 (Task 13: 0.1607)
+      expect(firstThreeWithin3).toBeGreaterThanOrEqual(0.66); // Task 13: measured 0.6667 (8 of 12)
+      expect(within1Count).toBeGreaterThanOrEqual(3);
+    }
   });
 
   it('right of the door (a plan beside the TV): warns off-centerline only when no layout in the pool is centred', { timeout: 300_000 }, () => {
@@ -503,7 +598,7 @@ describe.each([12, 18, 24] as const)('example room, %i frames', (n) => {
       const tv = runs.find((r) => r.id === 'right-of-door');
       if (tv === undefined) return;
       expect(tv.plan.mode).toBe('beside');
-      const offsets = tv.pool.layouts.map((l) => compositionCentreY(boxesOf(l), null) - tv.env.anchorY);
+      const offsets = tv.pool.layouts.map((l) => compositionCentreY(boxesOf(l)) - tv.env.anchorY);
       const centred = offsets.some((o) => Math.abs(o) <= CENTRE_WARN);
       const items = exampleItems(EXAMPLE_MIXES[n][mixOf[k]!]!);
       const count = tv.pool.layouts.length;
