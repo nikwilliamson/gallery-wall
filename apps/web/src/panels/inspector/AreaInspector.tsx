@@ -102,13 +102,13 @@ function AreaLayout({ area }: { area: LayoutAreaDoc }) {
       )}
       <div role="group" aria-label="Area layout" className="grid grid-cols-2 gap-1">
         {LAYOUT_MODES.map(({ mode, name, Icon, title }) => (
-          <span key={mode} title={blocked ?? title} className="contents">
+          <span key={mode} title={blocked ?? title} className="flex">
             <Button
               variant="outline"
               size="sm"
               // The mode this area was last arranged with.
               data-last={area.layoutMode === mode ? 'true' : undefined}
-              className={`px-1.5 ${LAST_USED}`}
+              className={`w-full px-1.5 ${LAST_USED}`}
               disabled={blocked !== null}
               onClick={() => run(mode)}
             >

@@ -59,7 +59,7 @@ function Choice<T extends string>({
       >
         {options.map((o) => (
           // The title sits on a wrapper, so it still shows when the option itself is disabled.
-          <span key={o.value} title={o.title} className="contents">
+          <span key={o.value} title={o.title} className="flex min-w-0 flex-1">
             <SegmentedItem value={o.value} disabled={o.disabled}>
               {o.text}
             </SegmentedItem>
@@ -90,20 +90,20 @@ function AreaButtons() {
         Areas
       </p>
       <div role="group" aria-labelledby={`${AUTO_ARRANGE_ID}-areas`} className="flex flex-col gap-1">
-        <span title={full ?? 'Mark out a part of the wall to arrange on its own'} className="contents">
-          <Button variant="outline" size="sm" className="justify-start" disabled={full !== null} onClick={() => add('layout')}>
+        <span title={full ?? 'Mark out a part of the wall to arrange on its own'} className="block">
+          <Button variant="outline" size="sm" className="w-full justify-start" disabled={full !== null} onClick={() => add('layout')}>
             <AreaGlyph kind="layout" data-icon="inline-start" />
             Add layout area
           </Button>
         </span>
-        <span title={full ?? 'Mark out a part of the wall that arranging keeps empty'} className="contents">
-          <Button variant="outline" size="sm" className="justify-start" disabled={full !== null} onClick={() => add('clear')}>
+        <span title={full ?? 'Mark out a part of the wall that arranging keeps empty'} className="block">
+          <Button variant="outline" size="sm" className="w-full justify-start" disabled={full !== null} onClick={() => add('clear')}>
             <AreaGlyph kind="clear" data-icon="inline-start" />
             Add keep-clear area
           </Button>
         </span>
-        <span title={nothingToSuggest ?? `Add ${suggested === 1 ? 'the layout area' : `${suggested} layout areas`} the doors and windows leave room for`} className="contents">
-          <Button variant="outline" size="sm" className="justify-start" disabled={nothingToSuggest !== null} data-blocked={nothingToSuggest ?? undefined} onClick={() => addSuggestedAreas(docStore, uiStore)}>
+        <span title={nothingToSuggest ?? `Add ${suggested === 1 ? 'the layout area' : `${suggested} layout areas`} the doors and windows leave room for`} className="block">
+          <Button variant="outline" size="sm" className="w-full justify-start" disabled={nothingToSuggest !== null} data-blocked={nothingToSuggest ?? undefined} onClick={() => addSuggestedAreas(docStore, uiStore)}>
             <Sparkles data-icon="inline-start" />
             Suggest areas
           </Button>
@@ -250,13 +250,13 @@ export function AutoArrangeSection({ collapsible }: { collapsible: boolean }) {
 
           <div role="group" aria-label="Layout" className="grid grid-cols-2 gap-1">
             {LAYOUT_MODES.map(({ mode, name, Icon, title }) => (
-              <span key={mode} title={nothing ?? title} className="contents">
+              <span key={mode} title={nothing ?? title} className="flex">
                 <Button
                   variant="outline"
                   size="sm"
                   // The mode this wall was last arranged with.
                   data-last={lastMode === mode ? 'true' : undefined}
-                  className={LAST_USED}
+                  className={`w-full ${LAST_USED}`}
                   disabled={nothing !== null}
                   onClick={() => run(mode)}
                 >

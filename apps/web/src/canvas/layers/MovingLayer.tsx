@@ -1,4 +1,4 @@
-import type { Ref } from 'react';
+import { useMemo, type Ref } from 'react';
 import { fixtureRect } from '@salon/geometry';
 import type { Severity } from '../../doc/collisions';
 import type { Fixture, GalleryItem, LayoutAreaDoc, Rect, Sx } from '../../doc/types';
@@ -62,6 +62,7 @@ export function MovingLayer({
   theme: CanvasTheme;
   pxPerUnit: number;
 }) {
+  const selectedAreas = useMemo(() => new Set(areas.map((area) => area.id)), [areas]);
   const shared = { wallHeight: bounds.h, theme, pxPerUnit };
   const fixtureLayer = { bounds, clearance, wallColor, labelFloor, interactive: true, theme, pxPerUnit };
   const onFloor = fixtures.filter((f) => floorBound.includes(f.id));
@@ -69,7 +70,7 @@ export function MovingLayer({
   const outline = (f: Fixture) => ({ id: f.id, rect: fixtureRect(f) });
   return (
     <g data-layer="moving" ref={groupRef}>
-      {areas.length > 0 && <AreasLayer areas={areas} overlapping={overlapping} selected={new Set(areas.map((area) => area.id))} part="moving-areas" interactive {...shared} />}
+      {areas.length > 0 && <AreasLayer areas={areas} overlapping={overlapping} selected={selectedAreas} part="moving-areas" interactive {...shared} />}
       {onFloor.length > 0 && (
         <g data-part="floor-bound">
           <FixturesLayer fixtures={onFloor} {...fixtureLayer} />

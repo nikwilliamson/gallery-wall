@@ -52,13 +52,13 @@ function GroupLayout({ group, pinned }: { group: Group; pinned: string | null })
       <p className="text-xs text-muted-foreground">Arranges this group’s {count(members.length, 'member', 'members')} where the group is now. The rest of the wall stays put.</p>
       <div role="group" aria-label="Group layout" className="grid grid-cols-2 gap-1">
         {LAYOUT_MODES.map(({ mode, name, Icon, title }) => (
-          <span key={mode} title={blocked ?? title} className="contents">
+          <span key={mode} title={blocked ?? title} className="flex">
             <Button
               variant="outline"
               size="sm"
               // The mode this group was last arranged with.
               data-last={group.layoutMode === mode ? 'true' : undefined}
-              className={`px-1.5 ${LAST_USED}`}
+              className={`w-full px-1.5 ${LAST_USED}`}
               disabled={blocked !== null}
               onClick={() => run(mode)}
             >

@@ -2,12 +2,13 @@ import { memo, useId } from 'react';
 import type { LayoutAreaDoc } from '../../doc/types';
 import type { CanvasTheme } from '../theme';
 import { rectToSvg } from '../viewport';
+import { CHAR_WIDTH } from '../items/itemGeometry';
 import { areaTabTop } from './areaTab';
 
 const NO_IDS: ReadonlySet<string> = new Set();
 
-/** A rough width for a line of the tab's text, in screen pixels: there is no measuring SVG text before it is drawn. */
-const textWidthPx = (text: string, fontPx: number): number => text.length * fontPx * 0.53;
+/** A rough width for a line of the tab's text, in screen pixels: there is no measuring SVG text before it is drawn, so it is the item labels' estimate of a character's width. */
+const textWidthPx = (text: string, fontPx: number): number => text.length * fontPx * CHAR_WIDTH;
 
 /** What the tab says: the area's name, after a warning sign when it overlaps another layout area. */
 export function areaTabText(area: Pick<LayoutAreaDoc, 'name'>, overlaps: boolean): string {

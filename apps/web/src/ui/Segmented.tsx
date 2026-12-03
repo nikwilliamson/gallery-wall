@@ -24,12 +24,13 @@ const SEGMENT_SIZE: Record<SegmentedSize, string> = {
 };
 const SizeContext = createContext<SegmentedSize>('panel');
 
+/** `Omit` that keeps a union of prop sets a union (single and multiple toggle groups). */
+type OmitEach<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
+
 /**
  * A row of segments on a track, one of which is on: it is raised out of the track as a
  * white thumb (`SEGMENT_ON`). The same look for text and icon segments, everywhere.
  */
-/** `Omit` that keeps a union of prop sets a union (single and multiple toggle groups). */
-type OmitEach<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
 
 export function Segmented({ className, size = 'panel', ...p }: OmitEach<ComponentProps<typeof ToggleGroup>, 'size'> & { size?: SegmentedSize }) {
   return (

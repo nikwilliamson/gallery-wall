@@ -373,7 +373,7 @@ export const canvasTheme: CanvasTheme = {
   areaStroke: '#8a8377',
   areaFill: '#8a8377',
   areaFillOpacity: 0.03,
-  clearAreaStroke: '#8b9098',
+  clearAreaStroke: '#7c8490',
   areaStrokePx: 1,
   areaDashPx: [5, 4],
   areaHitPx: 10,
@@ -386,8 +386,9 @@ export const canvasTheme: CanvasTheme = {
   areaTabPadPx: 5,
   areaTabRadiusPx: 3,
   areaTabStrokePx: 0.75,
-  // The selection outline runs 2.75px out and is 1.5px heavy.
-  areaTabGapPx: 4,
+  // Clear of a selected area's resize handles too: the selection outline runs 2.75px out and
+  // the 8px handle there reaches 6.75px above the corner.
+  areaTabGapPx: 7,
 
   ghostStroke: '#2447d6',
   ghostFill: '#2447d6',
