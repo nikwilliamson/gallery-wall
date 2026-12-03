@@ -692,10 +692,10 @@ function recentre(s: Setup, rows: readonly Row[]): void {
 }
 
 /**
- * Trims rows to the caps; returns the caps that bit. Whole menu rows go first, the one furthest from the anchor
- * line first across every panel (of equals, the later panel's), and what is left is moved back round the anchor
- * line. With one row of additions left (or only owned frames' rows), the slot furthest from that row's middle
- * goes, and the row is re-centred. Owned frames are never trimmed.
+ * Trims rows to the caps; returns the caps that bit. Whole menu bands go first, the one furthest from the anchor
+ * line first, with every panel's row on that band line at once, and what is left is moved back round the anchor
+ * line. With one band of additions left (or only owned frames' rows), the slot furthest from the middle of its
+ * furthest row goes, and the row is re-centred. Owned frames are never trimmed.
  */
 function trim(s: Setup, rows: Row[], caps: Caps): CapNote[] {
   const notes = new Set<CapNote>();
@@ -713,9 +713,11 @@ function trim(s: Setup, rows: Row[], caps: Caps): CapNote[] {
   while (over()) {
     const live = rows.filter(withAdds);
     const plain = live.filter((r) => r.band.forced.length === 0);
-    if (live.length > 1 && plain.length > 0) {
-      const far = plain.reduce((a, b) => (off(b) > off(a) || (off(b) === off(a) && b.panel > a.panel) ? b : a));
-      far.cells = far.cells.filter((c) => c.frame !== null);
+    // A band goes whole: every panel's row on its line (beside a TV, both sides), so what is left stays even.
+    const furthest = plain.length === 0 ? null : plain.reduce((a, b) => (off(b) > off(a) ? b : a));
+    const band = furthest === null ? [] : plain.filter((r) => r.band.y === furthest.band.y && r.band.h === furthest.band.h);
+    if (band.length > 0 && band.length < live.length) {
+      for (const r of band) r.cells = r.cells.filter((c) => c.frame !== null);
       stripped = true;
       continue;
     }
