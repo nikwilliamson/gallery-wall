@@ -244,7 +244,7 @@ test('a product\'s finishes share a tile: the search picks dark walnut, its size
   await expect(finishes.getByRole('radio')).toHaveCount(5);
   await expect(finishes.getByRole('radio', { name: 'dark walnut' })).toHaveAttribute('aria-checked', 'true');
   await expect(finishes.getByRole('radio', { name: 'dark walnut' })).toHaveAttribute('aria-posinset', '5');
-  await expect(tile.locator('[data-part="finish"]')).toHaveText('dark walnut');
+  await expect(tile.locator('[data-part="finish"]')).toHaveText('Dark walnut');
   // The picture is drawn in walnut.
   expect(await tile.locator('.size-8 > span').evaluate((el) => getComputedStyle(el).borderTopColor)).toBe('rgb(92, 61, 42)');
 
@@ -256,7 +256,7 @@ test('a product\'s finishes share a tile: the search picks dark walnut, its size
   // Black: its picture, its sizes, and what its chips add.
   await finishes.getByRole('radio', { name: 'black' }).click();
   await expect(finishes.getByRole('radio', { name: 'black' })).toHaveAttribute('aria-checked', 'true');
-  await expect(tile.locator('[data-part="finish"]')).toHaveText('black');
+  await expect(tile.locator('[data-part="finish"]')).toHaveText('Black');
   for (const id of await tile.locator('[data-product-size]').evaluateAll((els) => els.map((e) => e.getAttribute('data-product-size'))))
     expect(id).toContain('|black|');
   await tile.locator('[data-product-size]').first().click();
@@ -610,7 +610,14 @@ test('a product frame shows its product and a link; Other frames this size swaps
   const product = inspector(page).getByRole('region', { name: 'Product' });
   await expect(product.locator('[data-part="product-name"]')).toHaveText('Abel Black Picture Frame');
   await expect(product.locator('[data-part="product-meta"]')).toHaveText('CB2 · Black');
-  await expect(product.getByText('Sold as 8 × 10')).toBeVisible();
+  // A CB2 size is the art it holds, not the frame's outside.
+  await expect(product.locator('[data-part="product-size"]')).toHaveText('Holds an 8 × 10 picture');
+  await expect(product.getByTestId('product-edit-note')).toHaveText('Changing the size, moulding, colour or mat makes this your own frame.');
+  // The product leads the inspector, above the frame's own fields, and the Standard size says what it is sold as.
+  const above = await product.boundingBox();
+  const label = await inspector(page).getByRole('textbox', { name: 'Label', exact: true }).boundingBox();
+  expect(above?.y ?? 1e9).toBeLessThan(label?.y ?? 0);
+  await expect(inspector(page).getByRole('combobox', { name: 'Standard size' }).locator('option:checked')).toHaveText('8 × 10, as sold');
   await expect(product.locator('[data-part="price"]')).toHaveText(/^\$[\d.,]+/);
   const link = product.getByRole('link', { name: /View at CB2/ });
   await expect(link).toHaveAttribute('href', /^https:\/\/www\.cb2\.com\//);
@@ -621,16 +628,18 @@ test('a product frame shows its product and a link; Other frames this size swaps
 
   await product.getByRole('button', { name: /^Other frames this size/ }).click();
   const choices = product.getByRole('list', { name: 'Other frames this size' });
-  const current = choices.getByRole('button', { name: /^CB2 · Abel Black Picture Frame/ });
+  const current = choices.getByRole('button', { name: /^Abel Black Picture Frame CB2 · Black/ });
   await expect(current).toHaveAttribute('aria-current', 'true');
   await expect(current).toHaveAttribute('aria-disabled', 'true');
-  expect(await choices.getByRole('button').count()).toBeGreaterThan(5);
+  // Every frame of this outside size, once: 22 frames in 13 products, a row for each product.
+  await expect(choices.locator('[data-option]')).toHaveCount(22);
+  await expect(choices.locator(':scope > li')).toHaveCount(13);
   await expect(moulding(page, 0)).toHaveAttribute('fill', '#1f1f1f');
 
-  await choices.getByRole('button', { name: /^CB2 · Abel Brass Picture Frame/ }).click();
+  await choices.getByRole('button', { name: /^Abel Brass Picture Frame CB2 · Brass/ }).click();
   await expect(product.locator('[data-part="product-meta"]')).toHaveText('CB2 · Brass');
   await expect(product.locator('[data-part="product-name"]')).toHaveText('Abel Brass Picture Frame');
-  await expect(choices.getByRole('button', { name: /^CB2 · Abel Brass Picture Frame/ })).toHaveAttribute('aria-current', 'true');
+  await expect(choices.getByRole('button', { name: /^Abel Brass Picture Frame CB2 · Brass/ })).toHaveAttribute('aria-current', 'true');
   // The canvas redraws in the new moulding, and nothing else about the frame changes.
   await expect(moulding(page, 0)).not.toHaveAttribute('fill', '#1f1f1f');
   expect(await place()).toEqual(before);
@@ -659,7 +668,7 @@ test('a product no longer in the list shows its saved details, and still offers 
   await expect(product.getByRole('link', { name: /View at CB2/ })).toBeVisible();
   await product.getByRole('button', { name: /^Other frames this size/ }).click();
   const choices = product.getByRole('list', { name: 'Other frames this size' });
-  expect(await choices.getByRole('button').count()).toBeGreaterThan(5);
+  await expect(choices.locator('[data-option]')).toHaveCount(22);
   await expect(choices.locator('[aria-current]')).toHaveCount(0);
   expect(errors).toEqual([]);
 });
@@ -679,7 +688,13 @@ test('a finish from a shared listing says so; a frame with no product, or severa
   await expect(product.getByRole('link', { name: /View at Pottery Barn/ })).toBeVisible();
   // Natural is the row's own finish: no note.
   await product.getByRole('button', { name: /^Other frames this size/ }).click();
-  await product.getByRole('button', { name: /^Pottery Barn · Wood Gallery Frames · natural/ }).click();
+  await expect(product.locator('[data-part="product-meta"]')).toHaveText('Pottery Barn · Dark walnut');
+  // A product with several finishes at this size is one row of swatches; choosing one swaps to that finish.
+  const finishes = product.getByRole('radiogroup', { name: 'Wood Gallery Frames, finish' });
+  await expect(finishes.getByRole('radio')).toHaveCount(5);
+  await expect(finishes.getByRole('radio', { name: /· Dark walnut ·/ })).toHaveAttribute('aria-checked', 'true');
+  await finishes.getByRole('radio', { name: /· Natural ·/ }).click();
+  await expect(product.locator('[data-part="product-meta"]')).toHaveText('Pottery Barn · Natural');
   await expect(product.getByTestId('shared-listing-note')).toHaveCount(0);
 
   // A second, generic frame: no product; both selected: none either.
@@ -689,5 +704,37 @@ test('a finish from a shared listing says so; a frame with no product, or severa
   await expect(product).toHaveCount(0);
   await page.keyboard.press('ControlOrMeta+a');
   await expect(product).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test('an edit that makes the frame its own says so where the product was, until another piece is selected; one undo restores it', async ({ page }) => {
+  const errors = await openRealFrames(page);
+  await search(page).fill('abel black');
+  await chip(page, ABEL_8X10).click();
+  await showAnySizes(page);
+  await library(page).locator('[data-piece^="frame:"]').first().click();
+  await expect(items(page)).toHaveCount(2);
+  await items(page).first().click();
+  const product = inspector(page).getByRole('region', { name: 'Product' });
+  await expect(product).toBeVisible();
+
+  // Typing another width makes it a frame of its own.
+  const unlinked = inspector(page).getByTestId('unlinked-note');
+  await width(page).fill('10');
+  await width(page).press('Enter');
+  await expect(product).toHaveCount(0);
+  await expect(unlinked).toHaveText('No longer linked to Abel Black Picture Frame. Undo to restore.');
+  await expect(inspector(page).getByRole('combobox', { name: 'Standard size' })).not.toHaveValue('as-sold');
+  // Undo brings the product, and the line goes.
+  await page.getByRole('banner').getByRole('button', { name: /^Undo/ }).click();
+  await expect(product).toBeVisible();
+  await expect(unlinked).toHaveCount(0);
+  // Do it again, then select the other frame: the line is not carried over to it, nor back.
+  await page.getByRole('banner').getByRole('button', { name: /^Redo/ }).click();
+  await expect(unlinked).toBeVisible();
+  await items(page).nth(1).click();
+  await expect(unlinked).toHaveCount(0);
+  await items(page).first().click();
+  await expect(unlinked).toHaveCount(0);
   expect(errors).toEqual([]);
 });

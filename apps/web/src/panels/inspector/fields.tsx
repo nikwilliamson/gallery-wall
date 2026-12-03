@@ -83,10 +83,10 @@ export function CheckField({
 }
 
 /** A titled block of fields inside a panel. */
-export function Section({ title, children }: { title: string; children: ReactNode }) {
+export function Section({ title, children, className = '' }: { title: string; children: ReactNode; className?: string }) {
   const id = useId();
   return (
-    <section aria-labelledby={id} className={`${SECTION} border-t first:border-t-0`}>
+    <section aria-labelledby={id} className={`${SECTION} border-t first:border-t-0 ${className}`}>
       <h3 id={id} className={SECTION_TITLE}>
         {title}
       </h3>

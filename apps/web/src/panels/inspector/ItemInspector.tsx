@@ -16,7 +16,7 @@ import { FramePlacement, FrameStyle } from './FrameFields';
 import { LockedNote } from './itemFields';
 import { MirrorPlacement, MirrorStyle } from './MirrorFields';
 import { ObjectPlacement, ObjectStyle } from './ObjectFields';
-import { ProductFields } from './ProductFields';
+import { ProductFields, UnlinkedNote, useUnlinkedFrom } from './ProductFields';
 import { ShelfPlacement, ShelfStyle } from './ShelfFields';
 import { TvPlacement, TvStyle } from './TvFields';
 import { SECTION, SECTION_TITLE } from '../../ui/headings';
@@ -63,12 +63,20 @@ export function ItemInspector({ item }: { item: GalleryItem }) {
   const heldBy = useDocStore((s) => (item.locked || lockingGroup(s.doc, item.id) !== null ? null : lockedChild(s.doc, item.id)));
   const change = (c: ItemChange): void => updateItem(docStore, item.id, c);
   const fields = { unit, change };
+  // A product frame leads with its product. An edit that makes it a frame of its own says so, in the product's place, until another piece is selected.
+  const product = item.type === 'frame' ? item.productRef : undefined;
+  const unlinkedFrom = useUnlinkedFrom(item.id, product);
   // The position and size fields read `locked` to know whether they can be typed in.
   const placed = pinned && !item.locked ? { ...item, locked: true } : item;
 
   return (
     // Keyed so a draft typed for one piece never lands on the next one selected.
     <div key={item.id} data-inspector-for={item.id}>
+      {item.type === 'frame' && product !== undefined ? (
+        <ProductFields item={item} product={product} />
+      ) : (
+        unlinkedFrom !== null && <UnlinkedNote product={unlinkedFrom} />
+      )}
       <section aria-labelledby="item-heading" className={SECTION}>
         <div className="flex items-baseline justify-between gap-2">
           <h3 id="item-heading" className={`min-w-0 truncate ${SECTION_TITLE}`}>
@@ -143,7 +151,6 @@ export function ItemInspector({ item }: { item: GalleryItem }) {
           </p>
         )}
       </section>
-      {item.type === 'frame' && item.productRef !== undefined && <ProductFields item={item} product={item.productRef} />}
       <ArrangeSection ids={[item.id]} />
       {item.type === 'frame' && <FrameStyle item={item} {...fields} />}
       {item.type === 'canvas' && <CanvasStyle item={item} {...fields} />}

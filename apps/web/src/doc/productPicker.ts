@@ -8,6 +8,7 @@
  */
 import { EMPTY_FILTER, finishKey, formatPrice, sizeKey, type CatalogEntry, type CatalogFilter, type FinishFamily } from './catalog';
 import type { Orientation } from './framing';
+import { finishName } from './productEdit';
 import type { ChipCell } from './windowRange';
 
 // ── Inches ────────────────────────────────────────────────────────
@@ -134,8 +135,12 @@ export function entryPrices(entry: CatalogEntry): { now: string | null; was: str
 // ── Finish ────────────────────────────────────────────────────────
 
 /** A finish as it is read out and shown: `dark-walnut` is `dark walnut`. */
-export function finishName(finish: string): string {
-  return finish.replace(/-/g, ' ').replace(/\s+/g, ' ').trim();
+export { finishName } from './productEdit';
+
+/** A finish at the start of a line (`Dark walnut`, `Black`): `finishName` with its first letter in capitals. */
+export function finishLabel(finish: string): string {
+  const name = finishName(finish);
+  return name.charAt(0).toUpperCase() + name.slice(1);
 }
 
 /**

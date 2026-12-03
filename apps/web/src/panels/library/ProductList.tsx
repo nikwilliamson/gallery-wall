@@ -10,6 +10,7 @@ import {
   defaultFinish,
   distinctSizes,
   entryPrices,
+  finishLabel,
   finishName,
   outsideText,
   productPrices,
@@ -21,7 +22,7 @@ import type { UnitSystem } from '../../doc/types';
 import { chipGrid, tileHeight, tileOffsets, tileText, windowRange, type ChipCell, type TileText } from '../../doc/windowRange';
 import { uiStore, useUiStore } from '../../store/useUiStore';
 import { ENTRY } from './entryStyle';
-import { FinishDisc, FrameThumb, Price } from './ProductParts';
+import { FinishSwatch, FrameThumb, Price } from './ProductParts';
 import type { ChipProps } from './ProductBrowser';
 import { scrollParent } from './scrollParent';
 
@@ -156,7 +157,7 @@ function layoutTile(
   const keys = [...swatches.map(swatchKey), ...sizes.map((s) => s.entry.id)];
 
   const name = finishName(finish.finish);
-  const meta = name === '' ? product.retailer : `${product.retailer} · ${name}`;
+  const meta = name === '' ? product.retailer : `${product.retailer} · ${finishLabel(finish.finish)}`;
   const price = productPrices(finish.entries);
   // A Sale tag is about as wide as `Sale` set a size smaller, with its padding.
   const priceText = `${price.now ?? 'No price'}${price.was === null ? '' : ` ${price.was}`}${price.sale ? ' Sale' : ''}`;
@@ -260,7 +261,7 @@ function ProductTile({ layout, top, position, count, orientation, unit, current,
                 {finishName(finish.finish) !== '' && (
                   <>
                     {' · '}
-                    <span data-part="finish">{finishName(finish.finish)}</span>
+                    <span data-part="finish">{finishLabel(finish.finish)}</span>
                   </>
                 )}
               </>
@@ -278,10 +279,10 @@ function ProductTile({ layout, top, position, count, orientation, unit, current,
             const named = finishName(f.finish) || product.product;
             const onWallToo = layout.swatchOnWall[i] === true;
             return (
-              <button
+              <FinishSwatch
                 key={key}
-                type="button"
-                role="radio"
+                disc={f.entries[0]?.item.frameColor ?? ''}
+                onWall={onWallToo}
                 aria-checked={i === layout.chosen}
                 aria-posinset={i + 1}
                 aria-setsize={product.finishes.length}
@@ -290,13 +291,9 @@ function ProductTile({ layout, top, position, count, orientation, unit, current,
                 tabIndex={isStop(key) ? 0 : -1}
                 data-chip-key={key}
                 data-finish={f.finish}
-                className="relative flex size-6 shrink-0 items-center justify-center rounded-full border-[1.5px] border-transparent outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring aria-checked:border-foreground"
                 style={{ scrollMarginTop: scrollMargin, scrollMarginBottom: 8 }}
                 onClick={() => uiStore.getState().chooseFinish(product.key, f.finish)}
-              >
-                <FinishDisc color={f.entries[0]?.item.frameColor ?? ''} />
-                {onWallToo && <span aria-hidden data-part="on-wall" className="absolute -top-0.5 -right-0.5 size-2 rounded-full bg-foreground ring-2 ring-background" />}
-              </button>
+              />
             );
           })}
         </div>

@@ -5,12 +5,16 @@ import { describe, expect, it } from 'vitest';
 import { buildCatalog, entriesOfSize, sizeKey, type CatalogEntry } from '../../doc/catalog';
 import { createCanvas, createEmptyDoc } from '../../doc/defaults';
 import { parseFrameCatalog } from '../../doc/frameCatalog';
-import { productFrameItem } from '../../doc/product';
+import { productFrameItem, productRefOf } from '../../doc/product';
+import { shelfWall } from '../../doc/shelfTesting';
+import { parentShelf } from '../../doc/shelves';
 import { parseDoc } from '../../doc/schema';
 import type { FrameItem, ItemId, MatSpec, Pt } from '../../doc/types';
 import { createDocStore, type DocStore } from '../docStore';
+import { createUiStore } from '../uiStore';
 import { addItem, setOwned } from './items';
 import { swapProduct } from './products';
+import { groupSelection } from './groups';
 import { rotatePieces, setItemsLocked } from './selection';
 
 const csv = readFileSync(fileURLToPath(new URL('../../../../../items/frameInventory.csv', import.meta.url)), 'utf8');
@@ -139,5 +143,50 @@ describe('swapProduct', () => {
     expect((store.getState().doc.items[frame.id] as FrameItem).productRef?.sharedListing).toBe(true);
     expect(swapProduct(store, frame.id, wood('natural'))).toBe(true);
     expect((store.getState().doc.items[frame.id] as FrameItem).productRef).not.toHaveProperty('sharedListing');
+  });
+
+  it('names the finish in the undo label when the product is the same name in another finish', () => {
+    const wood = (finish: string): CatalogEntry => entry(`pottery barn|wood gallery frames|${finish}|6x8`);
+    const store = createDocStore(createEmptyDoc());
+    const frame = productFrameItem(store.getState().doc, wood('natural'), 'portrait', at(0, 0));
+    addItem(store, frame);
+    swapProduct(store, frame.id, wood('dark-walnut'));
+    expect(store.getState().undoStack.at(-1)?.label).toBe('Swap Frame 1 for Wood Gallery Frames, dark walnut');
+  });
+
+  it('keeps its group, its place in the stacking order and its neighbours', () => {
+    const store = createDocStore(createEmptyDoc());
+    const ui = createUiStore();
+    const frames = [0, 1, 2].map((i) => productFrameItem(store.getState().doc, abel8x10, 'portrait', at(40 * i, 640)));
+    for (const f of frames) addItem(store, f);
+    const [a, b, c] = frames as [FrameItem, FrameItem, FrameItem];
+    ui.getState().setSelection([a.id, b.id]);
+    expect(groupSelection(store, ui, () => 'g1').ok).toBe(true);
+    const before = store.getState().doc;
+    expect(swapProduct(store, a.id, other)).toBe(true);
+    const after = store.getState().doc;
+    expect(after.itemOrder).toEqual(before.itemOrder);
+    expect(after.groups).toEqual(before.groups);
+    expect((after.items[a.id] as FrameItem).groupId).toBe((before.items[a.id] as FrameItem).groupId);
+    expect(after.items[b.id]).toBe(before.items[b.id]);
+    expect(after.items[c.id]).toBe(before.items[c.id]);
+    expect(parseDoc(after)).toMatchObject({ ok: true });
+  });
+
+  it('keeps a frame on its shelf', () => {
+    const wall = shelfWall();
+    const [first, second] = entriesOfSize(catalog.entries, sizeKey(sx(80), sx(112))).slice(0, 2) as [CatalogEntry, CatalogEntry];
+    const a = wall.items['a' as ItemId] as FrameItem;
+    const store = createDocStore({ ...wall, items: { ...wall.items, [a.id]: { ...a, productRef: productRefOf(first) } } });
+    const shelfBefore = parentShelf(store.getState().doc, a.id);
+    expect(shelfBefore).toBeDefined();
+    const order = store.getState().doc.itemOrder;
+    expect(swapProduct(store, a.id, second)).toBe(true);
+    const doc = store.getState().doc;
+    expect(parentShelf(doc, a.id)?.id).toBe(shelfBefore?.id);
+    expect(doc.items[shelfBefore?.id as ItemId]).toEqual(shelfBefore);
+    expect(doc.itemOrder).toEqual(order);
+    expect((doc.items[a.id] as FrameItem).rect).toEqual(a.rect);
+    expect((doc.items[a.id] as FrameItem).productRef?.id).toBe(second.id);
   });
 });

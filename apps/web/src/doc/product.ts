@@ -10,7 +10,8 @@ import { FRAME_COLORS, oriented, resolveColor, sizePresetFor, type Orientation }
 import { newItemId } from './ids';
 import { nextItemLabel } from './items';
 import { productRefOf, turnedMat } from './productEdit';
-import { finishName } from './productPicker';
+import { parseSizePair } from './frameCatalog';
+import { chipLabel, finishName } from './productPicker';
 import type { FrameItem, ProductRef, Pt, WallDoc } from './types';
 
 export { detachesProduct, productRefOf } from './productEdit';
@@ -30,9 +31,37 @@ export function productKeyOf(ref: ProductRef): string {
   return `${ref.retailer}\u0000${ref.product}\u0000${ref.finish}`;
 }
 
-/** Where a person goes to buy it. Today the listed link; the one place tracking parameters will go. */
-export function productLink(ref: ProductRef): string {
-  return ref.url;
+/**
+ * Where a person goes to buy it: the listed link today, the one place tracking parameters
+ * will go. Null for anything that is not an https:// link, so none is ever shown or followed.
+ */
+export function productLink(ref: ProductRef): string | null {
+  return /^https:\/\//.test(ref.url) ? ref.url : null;
+}
+
+const KEY = (a: number, b: number): string => `${Math.min(a, b)}x${Math.max(a, b)}`;
+
+/**
+ * How a product frame's size label is said: `Holds an 8 × 10 picture` when the label is the
+ * size of the art it takes (the catalogue entry says which art sizes it holds, and the label
+ * is not simply the frame's own outside), else `Sold as 6 × 8`. The label is written the
+ * picker's way (`chipLabel`). Without the entry (a product no longer listed) nothing says
+ * the label is an art size, so it is `Sold as`.
+ */
+export function soldSizeLine(ref: ProductRef, entry: CatalogEntry | undefined, orientation: Orientation): string {
+  const said = chipLabel(ref.sizeLabel, orientation);
+  const pair = parseSizePair(ref.sizeLabel);
+  if (entry === undefined || pair === null) return `Sold as ${said}`;
+  const { w, h } = entry.item.rect;
+  const isOutside = KEY(pair.w, pair.h) === KEY(w / 16, h / 16);
+  if (isOutside || !entry.artSizes.includes(KEY(pair.w, pair.h))) return `Sold as ${said}`;
+  // `an 8`, `an 11`, `an 18`; `a 5`, `a 16`.
+  return `Holds ${/^(?:8|11|18)(?![0-9])/.test(said) ? 'an' : 'a'} ${said} picture`;
+}
+
+/** A product frame's size as the Standard size menu says it: `4 × 6, as sold`. */
+export function soldSizeOption(ref: ProductRef, orientation: Orientation): string {
+  return `${chipLabel(ref.sizeLabel, orientation)}, as sold`;
 }
 
 /**
@@ -122,4 +151,27 @@ export function swapOptions(sameSize: readonly CatalogEntry[], current: ProductR
     }
     return compare(a.id, b.id);
   });
+}
+
+/** One product among the frames of a size: its entries there, one per finish, in the order the list gives them. */
+export interface SwapRow {
+  readonly key: string;
+  readonly entries: readonly CatalogEntry[];
+}
+
+/**
+ * `swapOptions` as one row per product (`productKey` says which product an entry is of): a
+ * row stands where its first entry does, so the order of the options is kept, and its
+ * entries are its finishes in the list's own order (the picker's swatch order).
+ */
+export function swapRows(sameSize: readonly CatalogEntry[], current: ProductRef, productKey: (entry: CatalogEntry) => string): SwapRow[] {
+  const order = new Map(sameSize.map((e, i) => [e.id, i]));
+  const rows = new Map<string, CatalogEntry[]>();
+  for (const e of swapOptions(sameSize, current)) {
+    const key = productKey(e);
+    const row = rows.get(key);
+    if (row === undefined) rows.set(key, [e]);
+    else row.push(e);
+  }
+  return [...rows].map(([key, entries]) => ({ key, entries: [...entries].sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0)) }));
 }

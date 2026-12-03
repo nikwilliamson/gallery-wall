@@ -15,6 +15,7 @@ import {
   oriented,
 } from '../../doc/framing';
 import { resizedAboutCenter } from '../../doc/items';
+import { soldSizeOption } from '../../doc/product';
 import type { FrameItem, MatSpec, Sx } from '../../doc/types';
 import { checkLeavesOpening } from '../../doc/validate';
 import { CheckField, Section } from './fields';
@@ -23,6 +24,7 @@ import { LengthField } from './LengthField';
 import { PaletteField } from './PaletteField';
 
 const CUSTOM = 'custom';
+const AS_SOLD = 'as-sold';
 
 function Problem({ children }: { children: string }) {
   return (
@@ -39,6 +41,7 @@ export function FramePlacement({ item, unit, change }: ItemFieldsProps<FrameItem
 
   const choosePreset = (id: string): void => {
     setSizeError(null);
+    if (id === AS_SOLD) return;
     if (id === CUSTOM) return change({ sizePreset: null });
     const size = frameSize(id);
     if (size === null) return;
@@ -70,12 +73,13 @@ export function FramePlacement({ item, unit, change }: ItemFieldsProps<FrameItem
           <>
             <select
               aria-labelledby={labelId}
-              value={item.sizePreset ?? CUSTOM}
+              value={item.productRef !== undefined ? AS_SOLD : (item.sizePreset ?? CUSTOM)}
               disabled={item.locked}
               onChange={(e) => choosePreset(e.target.value)}
               className={SELECT_CLASS}
             >
-              <option value={CUSTOM}>Custom</option>
+              {/* A product frame is the size it is sold as (its outside is in the fields above); another standard size is a new frame. */}
+              {item.productRef !== undefined ? <option value={AS_SOLD}>{soldSizeOption(item.productRef, orientationOf(rect))}</option> : <option value={CUSTOM}>Custom</option>}
               {FRAME_SIZES.map((s) => (
                 <option key={s.id} value={s.id}>
                   {s.label}

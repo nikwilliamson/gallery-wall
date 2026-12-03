@@ -56,3 +56,19 @@ export function productRefOf(entry: CatalogEntry): ProductRef {
   const ref: ProductRef = { id: entry.id, retailer, product, finish, sizeLabel, priceCents: entry.priceCents, url };
   return entry.sharedListing ? { ...ref, sharedListing: true } : ref;
 }
+
+/** A finish as it is read out and shown: `dark-walnut` is `dark walnut`. */
+export function finishName(finish: string): string {
+  return finish.replace(/-/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+/**
+ * What a swap of a product frame is called in the undo list: `Swap Frame 1 for Abel Brass
+ * Picture Frame`, and when the product is the same name in another finish, which finish:
+ * `Swap Frame 1 for Wood Gallery Frames, dark walnut`.
+ */
+export function swapLabel(frameName: string, from: ProductRef | undefined, to: Pick<ProductRef, 'product' | 'finish'>): string {
+  const finish = finishName(to.finish);
+  const sameName = from !== undefined && from.product === to.product && finishName(from.finish) !== finish;
+  return `Swap ${frameName} for ${to.product}${sameName && finish !== '' ? `, ${finish}` : ''}`;
+}

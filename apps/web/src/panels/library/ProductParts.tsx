@@ -3,6 +3,7 @@
  * as a small framed picture, its price (with the sale forms), and a finish as a coloured disc.
  * One place, so a product reads alike wherever it is shown.
  */
+import type { ComponentProps } from 'react';
 import { resolveColor } from '../../doc/framing';
 import { artTint } from '../../canvas/items/artTint';
 import { canvasTheme } from '../../canvas/theme';
@@ -70,4 +71,23 @@ export function Price({ now, was, sale = false, shared = false }: { now: string 
 /** A finish as a disc in its frame colour: `size` is a Tailwind size class (`size-4`). */
 export function FinishDisc({ color, className = 'size-4' }: { color: string; className?: string }) {
   return <span aria-hidden className={`block shrink-0 rounded-full ${className}`} style={{ background: resolveColor(color), boxShadow: 'inset 0 0 0 1px var(--thumb-edge)' }} />;
+}
+
+/**
+ * One finish of a product as a pressable swatch: its disc in a ring that shows when it is the
+ * one chosen (`aria-checked`), with a dot on its corner while it is already on the wall. The
+ * caller gives the radio semantics, the name and what pressing does.
+ */
+export function FinishSwatch({ disc, onWall = false, ...button }: ComponentProps<'button'> & { disc: string; onWall?: boolean }) {
+  return (
+    <button
+      type="button"
+      role="radio"
+      className="relative flex size-6 shrink-0 items-center justify-center rounded-full border-[1.5px] border-transparent outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring aria-checked:border-foreground"
+      {...button}
+    >
+      <FinishDisc color={disc} />
+      {onWall && <span aria-hidden data-part="on-wall" className="absolute -top-0.5 -right-0.5 size-2 rounded-full bg-foreground ring-2 ring-background" />}
+    </button>
+  );
 }

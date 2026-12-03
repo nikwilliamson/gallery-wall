@@ -6,7 +6,8 @@ import { buildCatalog, entriesOfSize, finishFamily, sizeKey, type CatalogEntry }
 import { createEmptyDoc, createFrame } from './defaults';
 import { parseFrameCatalog } from './frameCatalog';
 import { newItemId } from './ids';
-import { detachesProduct, frameFamily, productFrameItem, productKeyOf, productLink, productRefOf, sharedListingNote, swapOptions, wallFinishes } from './product';
+import { detachesProduct, frameFamily, productFrameItem, productKeyOf, productLink, productRefOf, sharedListingNote, soldSizeLine, soldSizeOption, swapOptions, swapRows, wallFinishes } from './product';
+import { swapLabel } from './productEdit';
 import { parseDoc } from './schema';
 import type { FrameItem, Pt, WallDoc } from './types';
 
@@ -55,6 +56,12 @@ describe('productRefOf', () => {
       const result = parseDoc(JSON.parse(JSON.stringify(wall)));
       expect(result.ok ? [] : result.errors.slice(0, 5)).toEqual([]);
     }
+  });
+
+  it('productLink is the listed https link, and nothing for any other', () => {
+    expect(productLink({ ...productRefOf(abel8x10), url: 'http://www.cb2.com/x' })).toBeNull();
+    expect(productLink({ ...productRefOf(abel8x10), url: 'javascript:alert(1)' })).toBeNull();
+    expect(productLink({ ...productRefOf(abel8x10), url: '' })).toBeNull();
   });
 
   it('productKeyOf builds the key the catalogue groups a product by, and productLink is the link', () => {
@@ -271,5 +278,60 @@ describe('swapOptions', () => {
     expect(options).toHaveLength(sizeOf(abel8x10).length);
     // Black like the saved finish says: black frames come before the others.
     expect(options[0]?.family).toBe('black');
+  });
+});
+
+describe('how a product frame says its size', () => {
+  const wood = entry('pottery barn|wood gallery frames|natural|6x8');
+  it('Holds a picture when the label is the art it takes, Sold as when it is the frame\'s own outside or cannot be told', () => {
+    // CB2 sells the Abel by the art: an 8 × 10 picture in a 9 × 11 frame.
+    expect(soldSizeLine(productRefOf(abel8x10), abel8x10, 'portrait')).toBe('Holds an 8 × 10 picture');
+    expect(soldSizeLine(productRefOf(abel8x10), abel8x10, 'landscape')).toBe('Holds a 10 × 8 picture');
+    // Pottery Barn's 6x8 is the frame's own outside.
+    expect(soldSizeLine(productRefOf(wood), wood, 'portrait')).toBe('Sold as 6 × 8');
+    // With no entry (a product no longer listed) nothing says it is an art size.
+    expect(soldSizeLine(productRefOf(abel8x10), undefined, 'portrait')).toBe('Sold as 8 × 10');
+    expect(soldSizeLine({ ...productRefOf(abel8x10), sizeLabel: '3 round' }, abel8x10, 'portrait')).toBe('Sold as 3 round');
+    const five = catalog.entries.find((e) => e.row.sizeLabel === '5x7' && e.artSizes.includes('5x7') && e.item.rect.w !== 80);
+    if (five !== undefined) expect(soldSizeLine(productRefOf(five), five, 'portrait')).toBe('Holds a 5 × 7 picture');
+  });
+
+  it('the Standard size menu says the size as sold', () => {
+    expect(soldSizeOption(productRefOf(abel8x10), 'portrait')).toBe('8 × 10, as sold');
+    expect(soldSizeOption(productRefOf(abel8x10), 'landscape')).toBe('10 × 8, as sold');
+  });
+
+  it('every size label in the catalogue reads one way or the other', () => {
+    for (const e of catalog.entries) expect(soldSizeLine(productRefOf(e), e, 'portrait')).toMatch(/^(Holds an? [^ ]+ × [^ ]+ picture|Sold as .+)$/);
+  });
+});
+
+describe('swapLabel', () => {
+  it('names the finish when the product is the same name', () => {
+    const from = productRefOf(entry('pottery barn|wood gallery frames|natural|6x8'));
+    const to = productRefOf(entry('pottery barn|wood gallery frames|dark-walnut|6x8'));
+    expect(swapLabel('Frame 1', from, to)).toBe('Swap Frame 1 for Wood Gallery Frames, dark walnut');
+    expect(swapLabel('Frame 1', productRefOf(abel8x10), to)).toBe('Swap Frame 1 for Wood Gallery Frames');
+    expect(swapLabel('Frame 1', undefined, to)).toBe('Swap Frame 1 for Wood Gallery Frames');
+  });
+});
+
+describe('swapRows', () => {
+  const sizeOf = (e: CatalogEntry): CatalogEntry[] => entriesOfSize(catalog.entries, sizeKey(e.item.rect.w, e.item.rect.h));
+  const keyOfEntry = new Map(catalog.products.flatMap((p) => p.entries.map((e) => [e.id, p.key] as const)));
+  const rowsFor = (e: CatalogEntry) => swapRows(sizeOf(e), productRefOf(e), (x) => keyOfEntry.get(x.id) ?? x.lineKey);
+
+  it('one row per product, each entry once, the same product first with its finishes in the list\'s order', () => {
+    const wood = entry('pottery barn|wood gallery frames|dark-walnut|9x11');
+    const rows = rowsFor(wood);
+    expect(rows.flatMap((r) => r.entries)).toHaveLength(sizeOf(wood).length);
+    expect(new Set(rows.map((r) => r.key)).size).toBe(rows.length);
+    expect(rows[0]?.entries.map((e) => e.row.finish)).toEqual(['natural', 'black', 'gray', 'white', 'dark-walnut']);
+    expect(rows.length).toBeLessThan(sizeOf(wood).length);
+  });
+
+  it('a product with one finish at the size is a row of one, leading when it is the frame\'s own', () => {
+    const rows = rowsFor(abel8x10);
+    expect(rows[0]?.entries.map((e) => e.id)).toEqual([abel8x10.id]);
   });
 });

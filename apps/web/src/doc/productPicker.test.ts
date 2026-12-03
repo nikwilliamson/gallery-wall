@@ -13,6 +13,7 @@ import {
   effectiveFilter,
   entryPrices,
   defaultFinish,
+  finishLabel,
   finishName,
   searchNamesFinish,
   inchText,
@@ -114,6 +115,10 @@ describe('finishes', () => {
     expect(finishName('dark-walnut')).toBe('dark walnut');
     expect(finishName(' Black/Brass ')).toBe('Black/Brass');
     expect(finishName('')).toBe('');
+    expect(finishLabel('dark-walnut')).toBe('Dark walnut');
+    expect(finishLabel('black')).toBe('Black');
+    expect(finishLabel('Black/Brass')).toBe('Black/Brass');
+    expect(finishLabel('')).toBe('');
   });
 
   it('a search names a finish by the start of one of its words, a single letter only as a whole word', () => {
