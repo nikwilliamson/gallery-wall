@@ -6,7 +6,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { useCatalogStatus } from '../../app/useCatalog';
 import { filteredProducts, sortProducts, type CatalogEntry, type FinishFamily } from '../../doc/catalog';
 import { wallFinishes } from '../../doc/product';
-import { activeFilterCount, clearedFilters, countSentence } from '../../doc/productPicker';
+import { activeFilterCount, clearedFilters, countLine, effectiveFilter } from '../../doc/productPicker';
 import type { GalleryItem, ItemId } from '../../doc/types';
 import { docStore, useDocStore } from '../../store/useDocStore';
 import { uiStore, useUiStore } from '../../store/useUiStore';
@@ -78,26 +78,6 @@ function SearchBox({ id }: { id: string }) {
   );
 }
 
-/**
- * What the list shows, as one line: `235 products`, `60 products in black`, `7 products
- * matching “gallery frames walnut”`. A long search is cut short inside its quotes, never the line wrapped.
- */
-function CountLine({ lead, search }: { lead: string; search: string | null }) {
-  return (
-    <p aria-live="polite" data-part="count" className="flex min-h-4 min-w-0 text-xs leading-4 whitespace-nowrap text-muted-foreground">
-      {/* Only the search gives way: the count before it is whole unless it alone is wider than the line. */}
-      <span className="max-w-full shrink-0 truncate">{lead}</span>
-      {search !== null && (
-        <>
-          <span className="shrink-0">&nbsp;matching “</span>
-          <span className="min-w-0 truncate">{search}</span>
-          <span className="shrink-0">”</span>
-        </>
-      )}
-    </p>
-  );
-}
-
 /** A box the height of a few tiles, holding a sentence in the list's place: loading, failed, nothing found. */
 function ListPlaceholder({ children }: { children: ReactNode }) {
   return (
@@ -134,13 +114,10 @@ function countOnWall(items: Readonly<Record<ItemId, GalleryItem>>): Map<string, 
 export function ProductBrowser({
   chipProps,
   idPrefix,
-  toolbar,
   onOtherPieces,
 }: {
   chipProps: (entry: CatalogEntry) => ChipProps;
   idPrefix: string;
-  /** Shown at the right of the count, in the bar (the library's orientation toggle). */
-  toolbar?: ReactNode;
   /** Given, a search that finds nothing offers the pieces that are not retailers' frames. */
   onOtherPieces?: () => void;
 }) {
@@ -181,11 +158,46 @@ export function ProductBrowser({
     if (!held && finishesKey(applied) !== finishesKey(live)) setApplied(live);
   }, [held, live, applied]);
 
-  const products = useMemo(() => (catalog === null ? [] : sortProducts(filteredProducts(catalog, filter), applied)), [catalog, filter, applied]);
+  // As applied: a $0 minimum, or limits that cross, filter nothing (`effectiveFilter`).
+  const applying = useMemo(() => effectiveFilter(filter), [filter]);
+  const products = useMemo(() => (catalog === null ? [] : sortProducts(filteredProducts(catalog, applying), applied)), [catalog, applying, applied]);
   const onWallById = useMemo(() => countOnWall(items), [items]);
   const on = activeFilterCount(filter);
-  const { lead, search } = countSentence(filter, products.length);
-  const capitalised = lead.charAt(0).toUpperCase() + lead.slice(1);
+  const filtersButton = useRef<HTMLButtonElement>(null);
+  const popover = useRef<HTMLDivElement>(null);
+
+  // While the filters are open, a press on the wall only closes them: it must not place,
+  // select or start a drag there. Caught before the canvas hears it, with the click after it.
+  useEffect(() => {
+    if (!filtersOpen) return;
+    let swallowing = false;
+    const onWall = (e: Event): boolean => e.target instanceof Element && e.target.closest('[data-testid="canvas"]') !== null;
+    const press = (e: Event): void => {
+      if (!onWall(e)) return;
+      swallowing = true;
+      e.stopPropagation();
+      e.preventDefault();
+      setFiltersOpen(false);
+    };
+    const rest = (e: Event): void => {
+      if (!swallowing) return;
+      e.stopPropagation();
+      e.preventDefault();
+      if (e.type === 'click') swallowing = false;
+    };
+    window.addEventListener('pointerdown', press, true);
+    window.addEventListener('mousedown', rest, true);
+    window.addEventListener('pointerup', rest, true);
+    window.addEventListener('mouseup', rest, true);
+    window.addEventListener('click', rest, true);
+    return () => {
+      window.removeEventListener('pointerdown', press, true);
+      window.removeEventListener('mousedown', rest, true);
+      window.removeEventListener('pointerup', rest, true);
+      window.removeEventListener('mouseup', rest, true);
+      window.removeEventListener('click', rest, true);
+    };
+  }, [filtersOpen]);
 
   let body: ReactNode;
   if (catalog === null) {
@@ -242,6 +254,7 @@ export function ProductBrowser({
         onWallById={onWallById}
         stickyPx={stickyPx}
         resetKey={filter}
+        search={filter.text}
         chipProps={chipProps}
         onHold={setHeld}
       />
@@ -258,10 +271,11 @@ export function ProductBrowser({
       >
         <div className="flex items-center gap-1.5">
           <SearchBox id={`${idPrefix}-search`} />
-          {/* Modal: a click outside closes it and puts focus back on the button, as Escape does. */}
-          <Popover modal open={filtersOpen && catalog !== null} onOpenChange={setFiltersOpen}>
+          {/* Not modal: the list beside it scrolls and its sizes can be added while it is open. */}
+          <Popover open={filtersOpen && catalog !== null} onOpenChange={setFiltersOpen}>
             <PopoverTrigger asChild>
               <Button
+                ref={filtersButton}
                 type="button"
                 variant="outline"
                 size="sm"
@@ -279,7 +293,25 @@ export function ProductBrowser({
             </PopoverTrigger>
             {catalog !== null && (
               // To the right, over the wall: the list beside it stays in sight and changes as filters are set.
-              <PopoverContent side="right" align="start" sideOffset={16} collisionPadding={8} aria-label="Filters" className="flex flex-col p-0">
+              <PopoverContent
+                ref={popover}
+                side="right"
+                align="start"
+                sideOffset={16}
+                collisionPadding={8}
+                aria-label="Filters"
+                className="flex flex-col p-0"
+                // Working in the list (searching, scrolling, adding a size) leaves the filters open.
+                onInteractOutside={(e) => {
+                  if (e.target instanceof Element && e.target.closest('[data-part="real-frames"]') !== null) e.preventDefault();
+                }}
+                // Back to the button when focus was in the filters (Escape, or a click on nothing that takes focus).
+                onCloseAutoFocus={(e) => {
+                  e.preventDefault();
+                  const at = document.activeElement;
+                  if (at === null || at === document.body || popover.current?.contains(at) === true) filtersButton.current?.focus();
+                }}
+              >
                 <div className="p-3">
                   <CatalogFilters catalog={catalog} idPrefix={idPrefix} />
                 </div>
@@ -295,10 +327,9 @@ export function ProductBrowser({
             )}
           </Popover>
         </div>
-        <div className="flex min-h-8 items-center gap-2">
-          <div className="min-w-0 flex-1">{catalog === null ? <p className="min-h-4" /> : <CountLine lead={capitalised} search={search} />}</div>
-          {toolbar}
-        </div>
+        <p aria-live="polite" data-part="count" className="min-h-4 truncate text-xs leading-4 text-muted-foreground">
+          {catalog === null ? '' : countLine(filter, products.length)}
+        </p>
       </div>
       {body}
     </div>

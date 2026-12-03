@@ -1,29 +1,63 @@
 /**
- * The frame picker's rules, apart from how it is drawn: what a size chip says, which sizes of
- * a product are distinct frames, how a price reads, the sentence that counts what is shown,
- * how many filters are on, and where the arrow keys go among the chips. Pure TS: no React
+ * The frame picker's rules, apart from how it is drawn: how a length in inches reads, what a
+ * size chip says, which sizes of a product are distinct frames, how a price reads, the line
+ * that counts what is shown, which filters are in force, and where the arrow keys go among
+ * the chips. Pure TS: no React
  * and no catalogue data (entries come in as arguments). Lengths are sixteenths of an inch,
  * prices whole cents.
  */
-import { EMPTY_FILTER, FINISH_FAMILY_NAMES, formatPrice, sizeKey, type CatalogEntry, type CatalogFilter } from './catalog';
+import { EMPTY_FILTER, formatPrice, sizeKey, type CatalogEntry, type CatalogFilter } from './catalog';
 import type { Orientation } from './framing';
 import type { ChipCell } from './windowRange';
 
+// ── Inches ────────────────────────────────────────────────────────
+
+const EIGHTHS = ['', '⅛', '¼', '⅜', '½', '⅝', '¾', '⅞'];
+const SUPERSCRIPT = ['⁰', '¹', '²', '³', '⁴', '⁵', '⁶', '⁷', '⁸', '⁹'];
+const GLYPH_VALUE: Readonly<Record<string, number>> = { '¼': 0.25, '½': 0.5, '¾': 0.75, '⅛': 0.125, '⅜': 0.375, '⅝': 0.625, '⅞': 0.875 };
+
+/**
+ * Inches the picker's way, one style for the chips and the outside size alike: whole inches
+ * and a fraction glyph (`8¼`, `17⅜`, `¾`), an odd sixteenth as `¹⁄₁₆`-style (`9³⁄₁₆`), and
+ * anything that is not a sixteenth as a decimal (`16.4`). No unit: the caller adds one.
+ */
+export function inchText(inches: number): string {
+  const sixteenths = Math.round(inches * 16);
+  if (Math.abs(inches * 16 - sixteenths) > 1e-6) return String(Number(inches.toFixed(2)));
+  const whole = Math.floor(sixteenths / 16);
+  const rest = sixteenths - whole * 16;
+  const superscript = (n: number): string => [...String(n)].map((d) => SUPERSCRIPT[Number(d)] ?? '').join('');
+  const fraction = rest % 2 === 0 ? (EIGHTHS[rest / 2] ?? '') : `${superscript(rest)}⁄₁₆`;
+  return whole === 0 && fraction !== '' ? fraction : `${whole}${fraction}`;
+}
+
+/** A length as written in the retailer's list: `8`, `10.375`, `8¼`. NaN for anything else. */
+function inchesOf(text: string): number {
+  const glyph = GLYPH_VALUE[text.slice(-1)];
+  if (glyph === undefined) return Number(text);
+  return (text.length > 1 ? Number(text.slice(0, -1)) : 0) + glyph;
+}
+
 // ── Chips ─────────────────────────────────────────────────────────
 
-/** A size as the retailer writes it, `8x10`, `8¼x11¾`, read the app's way, `8 × 10`, and turned for landscape (`10 × 8`). A square, or a label that is not two sizes, stays as it is. */
+/**
+ * A size as the retailer writes it, `8x10`, `10.375x12.375`, read the app's way, `8 × 10`,
+ * `10⅜ × 12⅜` (`inchText`), and turned for landscape (`10 × 8`). A label that is not two
+ * sizes stays as it is.
+ */
 export function chipLabel(sizeLabel: string, orientation: Orientation): string {
   const match = /^\s*([\d.]+[¼½¾⅛⅜⅝⅞]?|[¼½¾⅛⅜⅝⅞])\s*[x×]\s*([\d.]+[¼½¾⅛⅜⅝⅞]?|[¼½¾⅛⅜⅝⅞])\s*$/i.exec(sizeLabel);
   if (match === null) return sizeLabel.trim();
-  const [a = '', b = ''] = [match[1], match[2]];
-  const value = (s: string): number => {
-    const frac: Record<string, number> = { '¼': 0.25, '½': 0.5, '¾': 0.75, '⅛': 0.125, '⅜': 0.375, '⅝': 0.625, '⅞': 0.875 };
-    const last = s.slice(-1);
-    const f = frac[last];
-    return f === undefined ? Number(s) : (s.length > 1 ? Number(s.slice(0, -1)) : 0) + f;
-  };
-  const [short, long] = value(a) <= value(b) ? [a, b] : [b, a];
-  return orientation === 'portrait' ? `${short} × ${long}` : `${long} × ${short}`;
+  const a = inchesOf(match[1] ?? '');
+  const b = inchesOf(match[2] ?? '');
+  if (!Number.isFinite(a) || !Number.isFinite(b)) return sizeLabel.trim();
+  const [short, long] = a <= b ? [a, b] : [b, a];
+  return orientation === 'portrait' ? `${inchText(short)} × ${inchText(long)}` : `${inchText(long)} × ${inchText(short)}`;
+}
+
+/** A frame's outside size in inches, in the chips' style with the unit once: `Outside 17¼ × 21¼ in`. Lengths in sixteenths. */
+export function outsideText(w: number, h: number): string {
+  return `Outside ${inchText(w / 16)} × ${inchText(h / 16)} in`;
 }
 
 /** One chip: the entry it hands out, and every entry of the product that is the same frame (one listed each way up). */
@@ -63,11 +97,13 @@ export function priceRange(min: number | null, max: number | null): string | nul
 }
 
 /**
- * What a product costs as the tile shows it: the range of what it sells for now, and, when
- * any of its sizes is on sale, the range it was (each size at its regular price, or its price
- * if not on sale) to be struck through. `now` is null with no price.
+ * What a product costs as the tile shows it: the range of what it sells for now, null with
+ * no price. When any of its sizes is on sale: one price throughout shows what it was, to be
+ * struck through (`$39.99`, was `$49.99`); a range shows the regular range struck through
+ * only when both its ends differ from the sale range, and otherwise a "Sale" tag (`sale`),
+ * so a range never reads as two that overlap.
  */
-export function productPrices(entries: readonly CatalogEntry[]): { now: string | null; was: string | null } {
+export function productPrices(entries: readonly CatalogEntry[]): { now: string | null; was: string | null; sale: boolean } {
   let min: number | null = null;
   let max: number | null = null;
   let wasMin: number | null = null;
@@ -83,8 +119,9 @@ export function productPrices(entries: readonly CatalogEntry[]): { now: string |
     wasMax = wasMax === null ? regular : Math.max(wasMax, regular);
   }
   const now = priceRange(min, max);
-  const was = onSale ? priceRange(wasMin, wasMax) : null;
-  return { now, was: was === now ? null : was };
+  if (!onSale || min === null || max === null || wasMin === null || wasMax === null) return { now, was: null, sale: false };
+  if (min === max) return { now, was: wasMax === max ? null : formatPrice(wasMax), sale: false };
+  return wasMin !== min && wasMax !== max ? { now, was: priceRange(wasMin, wasMax), sale: false } : { now, was: null, sale: true };
 }
 
 /** One size's price: `$40`, or null with none; `was` its regular price when it is on sale. */
@@ -98,23 +135,44 @@ export function entryPrices(entry: CatalogEntry): { now: string | null; was: str
 
 /**
  * The finish as a tile shows it. A list of the finishes it comes in (`black, gray, white,
- * natural, dark-walnut`) shows its first and how many more (`black +4`); `full` is the list.
- * One finish, two-tone ones too (`Black/Brass`), shows whole.
+ * natural, dark-walnut`) shows one and how many more (`black +4`): the first, or the first
+ * that a word of the search is in, so a match is explained (`walnut` shows `dark-walnut +4`);
+ * `full` is the list. One finish, two-tone ones too (`Black/Brass`), shows whole.
  */
-export function finishShown(finish: string): { shown: string; full: string } {
+export function finishShown(finish: string, search = ''): { shown: string; full: string } {
   const full = finish.trim();
   const parts = full.split(',').map((p) => p.trim()).filter(Boolean);
-  return parts.length > 1 ? { shown: `${parts[0]} +${parts.length - 1}`, full } : { shown: full, full };
+  if (parts.length < 2) return { shown: full, full };
+  const words = search.toLowerCase().split(/\s+/).filter(Boolean);
+  const first = parts.find((p) => words.some((w) => p.toLowerCase().includes(w))) ?? parts[0];
+  return { shown: `${first} +${parts.length - 1}`, full };
 }
 
 // ── Filters ───────────────────────────────────────────────────────
 
+/** A minimum price above the maximum: the two limits cannot both hold, so neither is used. */
+export function priceLimitsCross(filter: CatalogFilter): boolean {
+  return filter.minPriceCents !== null && filter.maxPriceCents !== null && filter.minPriceCents > filter.maxPriceCents;
+}
+
 /**
- * How many filters are on, counting each ticked retailer, finish and size once, and an art
- * size, a price limit (either end or both), "on sale" and a shape once each. The search is
- * not a filter: it has its own box.
+ * The filter as it is applied: a minimum of $0 is no limit, and limits that cross (min above
+ * max) are left out rather than leaving nothing. The picker lists, and the fill draws from,
+ * this; the filter as typed stays in the boxes.
  */
-export function activeFilterCount(filter: CatalogFilter): number {
+export function effectiveFilter(filter: CatalogFilter): CatalogFilter {
+  if (priceLimitsCross(filter)) return { ...filter, minPriceCents: null, maxPriceCents: null };
+  if (filter.minPriceCents === 0) return { ...filter, minPriceCents: null };
+  return filter;
+}
+
+/**
+ * How many filters are in force (`effectiveFilter`), counting each ticked retailer, finish
+ * and size once, and an art size, a price limit (either end or both), "on sale" and a shape
+ * once each. The search is not a filter: it has its own box.
+ */
+export function activeFilterCount(typed: CatalogFilter): number {
+  const filter = effectiveFilter(typed);
   return (
     filter.retailers.length +
     filter.families.length +
@@ -134,18 +192,13 @@ export function clearedFilters(filter: CatalogFilter): CatalogFilter {
 const plural = (n: number, one: string): string => `${n} ${one}${n === 1 ? '' : 's'}`;
 
 /**
- * What the list shows, as the start of a sentence, and the search to quote after it (the UI
- * may cut the quote short): `235 products`; `60 products in black` (one or two finishes and
- * nothing else); `12 products with 3 filters`; then ` matching “…”` for a search.
+ * How many products the list shows, and how many filters it is under: `235 products`,
+ * `16 products, 2 filters`, `No products match`. The search is not repeated: it is in its box.
  */
-export function countSentence(filter: CatalogFilter, productCount: number): { lead: string; search: string | null } {
+export function countLine(filter: CatalogFilter, productCount: number): string {
+  if (productCount === 0) return 'No products match';
   const on = activeFilterCount(filter);
-  const families = filter.families.length;
-  let lead = plural(productCount, 'product');
-  if (on > 0 && on === families && families <= 2) lead += ` in ${filter.families.map((f) => FINISH_FAMILY_NAMES[f].toLowerCase()).join(' or ')}`;
-  else if (on > 0) lead += ` with ${plural(on, 'filter')}`;
-  const text = filter.text.trim();
-  return { lead, search: text === '' ? null : text };
+  return on === 0 ? plural(productCount, 'product') : `${plural(productCount, 'product')}, ${plural(on, 'filter')}`;
 }
 
 // ── Arrow keys ────────────────────────────────────────────────────

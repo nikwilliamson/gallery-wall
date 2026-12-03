@@ -105,4 +105,13 @@ describe('tileHeight', () => {
     expect(tileHeight(2, 1)).toBe(79);
     expect(tileHeight(4, 3)).toBe(19 + 64 + 84);
   });
+
+  it('the brief’s five sizes four to a row, in today’s terms: two chip rows under a name and a retailer line', () => {
+    // Was productTileHeight(5, 4) === 128 (72 + 2 × 28) before tiles measured their text.
+    const { rows } = chipGrid([1, 1, 1, 1, 1], 4);
+    expect(rows).toBe(2);
+    expect(tileHeight(2, rows)).toBe(107);
+    expect(tileHeight(3, rows)).toBe(123);
+    expect(tileHeight(4, rows)).toBe(139);
+  });
 });

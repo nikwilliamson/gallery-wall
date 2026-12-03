@@ -798,7 +798,7 @@ test('at a 720 px high window the library has gallery pieces while planning and 
   const pieces = lib.getByRole('button', { name: 'Gallery pieces' });
   const features = lib.getByRole('button', { name: 'Wall features' });
   const pane = page.getByRole('complementary', { name: 'Library and layers' });
-  /** Layers get at least a third of the pane (three tenths while "Real frames" is open). */
+  /** Layers get three tenths of the pane, on either tab. */
   const layersShare = async (): Promise<number> => ((await layers(page).boundingBox())?.height ?? 0) / ((await pane.boundingBox())?.height ?? 1);
 
   // Planning, on the tab a page opens on, "Real frames": a whole product and one of its sizes show.
@@ -806,12 +806,12 @@ test('at a 720 px high window the library has gallery pieces while planning and 
   await expect(tile).toBeInViewport({ ratio: 1 });
   await expect(tile.locator('[data-product-size]').first()).toBeInViewport({ ratio: 1 });
   expect(await layersShare()).toBeGreaterThanOrEqual(0.28);
-  // "Other pieces": the gallery pieces only, the standard sizes, and layers back to a third.
+  // "Other pieces": the gallery pieces only, the standard sizes; layers keep the same share.
   await showAnySizes(page);
   await expect(pieces).toBeInViewport({ ratio: 1 });
   await expect(features).toHaveCount(0);
   await expect(lib.locator('[data-piece="frame:5x7"]')).toBeInViewport({ ratio: 1 });
-  expect(await layersShare()).toBeGreaterThanOrEqual(0.33);
+  expect(await layersShare()).toBeGreaterThanOrEqual(0.28);
 
   // Edit wall: the wall features come first and have the room; the gallery pieces are folded under them.
   await openEditWall(page);
@@ -822,7 +822,7 @@ test('at a 720 px high window the library has gallery pieces while planning and 
   await expect(lib.getByRole('radio', { name: 'Landscape' })).toHaveCount(0);
   await expect(lib.locator('[data-feature="door"]')).toBeInViewport({ ratio: 1 });
   await expect(lib.locator('[data-feature="outlet"]')).toBeInViewport({ ratio: 1 });
-  expect(await layersShare()).toBeGreaterThanOrEqual(0.33);
+  expect(await layersShare()).toBeGreaterThanOrEqual(0.28);
   const featureList = lib.locator('[data-library-group="Wall features"]');
   const alone = (await featureList.boundingBox())?.height ?? 0;
 
@@ -835,7 +835,7 @@ test('at a 720 px high window the library has gallery pieces while planning and 
   await expect(lib.locator('[data-piece="frame:5x7"]')).toBeInViewport({ ratio: 1 });
   await expect(lib.locator('[data-feature="door"]')).toBeInViewport({ ratio: 1 });
   expect((await featureList.boundingBox())?.height ?? 0).toBeLessThan(alone - 60);
-  expect(await layersShare()).toBeGreaterThanOrEqual(0.33);
+  expect(await layersShare()).toBeGreaterThanOrEqual(0.28);
 
   // Either folds away and comes back.
   await features.click();

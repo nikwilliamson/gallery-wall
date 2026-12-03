@@ -1,6 +1,7 @@
 import { useEffect, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { Input } from '@/components/ui/input';
 import { FINISH_FAMILIES, FINISH_FAMILY_NAMES, type Catalog, type CatalogFilter, type ShapeFilter, type SizeBand } from '../../doc/catalog';
+import { priceLimitsCross } from '../../doc/productPicker';
 import { uiStore, useUiStore } from '../../store/useUiStore';
 import { Segmented, SegmentedItem } from '../../ui/Segmented';
 import { CheckField } from '../inspector/fields';
@@ -143,6 +144,12 @@ export function CatalogFilters({ catalog, idPrefix }: { catalog: Catalog; idPref
           <PriceInput id={id('min-price')} label="Min $" cents={filter.minPriceCents} onChange={(cents) => set({ minPriceCents: cents })} />
           <PriceInput id={id('max-price')} label="Max $" cents={filter.maxPriceCents} onChange={(cents) => set({ maxPriceCents: cents })} />
         </div>
+        {/* Limits that cross filter nothing (`effectiveFilter`); this says why. */}
+        {priceLimitsCross(filter) && (
+          <p data-part="price-note" aria-live="polite" className="mt-1.5 text-xs text-muted-foreground">
+            Min is above max
+          </p>
+        )}
       </fieldset>
 
       <div className="grid grid-cols-2 gap-2">

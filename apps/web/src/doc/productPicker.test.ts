@@ -8,10 +8,14 @@ import {
   chipLabel,
   chipMove,
   clearedFilters,
-  countSentence,
+  countLine,
   distinctSizes,
+  effectiveFilter,
   entryPrices,
   finishShown,
+  inchText,
+  outsideText,
+  priceLimitsCross,
   priceRange,
   productPrices,
   type ChipAt,
@@ -21,6 +25,24 @@ import { chipGrid, tileHeight, tileOffsets } from './windowRange';
 const csv = readFileSync(fileURLToPath(new URL('../../../../items/frameInventory.csv', import.meta.url)), 'utf8');
 const catalog = buildCatalog(parseFrameCatalog(csv));
 
+describe('inchText', () => {
+  it('writes whole inches with a fraction glyph, an odd sixteenth small, anything else as a decimal', () => {
+    expect(inchText(8)).toBe('8');
+    expect(inchText(8.25)).toBe('8¼');
+    expect(inchText(17.375)).toBe('17⅜');
+    expect(inchText(0.75)).toBe('¾');
+    expect(inchText(9 + 3 / 16)).toBe('9³⁄₁₆');
+    expect(inchText(9 + 15 / 16)).toBe('9¹⁵⁄₁₆');
+    expect(inchText(16.4)).toBe('16.4');
+    expect(inchText(19.49)).toBe('19.49');
+  });
+
+  it('writes an outside size in the same style, the unit once at the end', () => {
+    expect(outsideText(276, 340)).toBe('Outside 17¼ × 21¼ in');
+    expect(outsideText(144, 176)).toBe('Outside 9 × 11 in');
+  });
+});
+
 describe('chipLabel', () => {
   it('reads a size the app’s way, short side first, and turns it for landscape', () => {
     expect(chipLabel('8x10', 'portrait')).toBe('8 × 10');
@@ -29,7 +51,8 @@ describe('chipLabel', () => {
     expect(chipLabel('7x5', 'landscape')).toBe('7 × 5');
     expect(chipLabel('8¼x11¾', 'portrait')).toBe('8¼ × 11¾');
     expect(chipLabel('19¾x27½', 'landscape')).toBe('27½ × 19¾');
-    expect(chipLabel('10.375x12.375', 'portrait')).toBe('10.375 × 12.375');
+    expect(chipLabel('10.375x12.375', 'portrait')).toBe('10⅜ × 12⅜');
+    expect(chipLabel('16.4x20.4', 'portrait')).toBe('16.4 × 20.4');
     expect(chipLabel('12x12', 'landscape')).toBe('12 × 12');
   });
 
@@ -66,11 +89,18 @@ describe('prices', () => {
     expect(priceRange(null, null)).toBeNull();
   });
 
-  it('a product on sale shows what it was, to strike through', () => {
-    expect(productPrices([entry(5600, 7000)])).toEqual({ now: '$56', was: '$70' });
-    expect(productPrices([entry(5600, 7000), entry(9000, null)])).toEqual({ now: '$56–$90', was: '$70–$90' });
-    expect(productPrices([entry(4000, null), entry(6300, null)])).toEqual({ now: '$40–$63', was: null });
-    expect(productPrices([entry(null, null)])).toEqual({ now: null, was: null });
+  it('a product at one price on sale shows what it was, to strike through', () => {
+    expect(productPrices([entry(3999, 4999)])).toEqual({ now: '$39.99', was: '$49.99', sale: false });
+    expect(productPrices([entry(3999, 4999), entry(3999, 4999)])).toEqual({ now: '$39.99', was: '$49.99', sale: false });
+    expect(productPrices([entry(4000, null), entry(6300, null)])).toEqual({ now: '$40–$63', was: null, sale: false });
+    expect(productPrices([entry(null, null)])).toEqual({ now: null, was: null, sale: false });
+  });
+
+  it('a range on sale shows the regular range only when both its ends differ, else a Sale tag', () => {
+    expect(productPrices([entry(6800, 8500), entry(10000, 12500)])).toEqual({ now: '$68–$100', was: '$85–$125', sale: false });
+    // The smallest size is not on sale: $4.99 at both ends' start would read as two ranges that overlap.
+    expect(productPrices([entry(499, null), entry(3999, 4999)])).toEqual({ now: '$4.99–$39.99', was: null, sale: true });
+    expect(productPrices([entry(5600, 7000), entry(9000, null)])).toEqual({ now: '$56–$90', was: null, sale: true });
     expect(entryPrices(entry(5600, 7000))).toEqual({ now: '$56', was: '$70' });
     expect(entryPrices(entry(5600, null))).toEqual({ now: '$56', was: null });
     expect(entryPrices(entry(null, null))).toEqual({ now: null, was: null });
@@ -84,24 +114,39 @@ describe('finishShown', () => {
     expect(finishShown(' dark gray-brown ')).toEqual({ shown: 'dark gray-brown', full: 'dark gray-brown' });
     expect(finishShown('')).toEqual({ shown: '', full: '' });
   });
+
+  it('shows the finish a search matched, when it is one of the others', () => {
+    expect(finishShown('black, gray, white, natural, dark-walnut', 'walnut')).toEqual({ shown: 'dark-walnut +4', full: 'black, gray, white, natural, dark-walnut' });
+    expect(finishShown('black, gray, white', 'wood gallery black')).toMatchObject({ shown: 'black +2' });
+    expect(finishShown('black, gray, white', 'oak')).toMatchObject({ shown: 'black +2' });
+    expect(finishShown('Walnut', 'black')).toMatchObject({ shown: 'Walnut' });
+  });
 });
 
 describe('filters and the count', () => {
   it('counts each ticked value, and a price limit once', () => {
     expect(activeFilterCount(EMPTY_FILTER)).toBe(0);
     expect(activeFilterCount({ ...EMPTY_FILTER, families: ['black', 'white'], minPriceCents: 1, maxPriceCents: 2, text: 'abel' })).toBe(3);
+  });
+
+  it('a $0 minimum is no limit, and a minimum above the maximum applies neither', () => {
+    expect(activeFilterCount({ ...EMPTY_FILTER, minPriceCents: 0 })).toBe(0);
+    expect(effectiveFilter({ ...EMPTY_FILTER, minPriceCents: 0, maxPriceCents: 5000 })).toEqual({ ...EMPTY_FILTER, maxPriceCents: 5000 });
+    const crossed = { ...EMPTY_FILTER, families: ['black' as const], minPriceCents: 9000, maxPriceCents: 2000 };
+    expect(priceLimitsCross(crossed)).toBe(true);
+    expect(effectiveFilter(crossed)).toEqual({ ...EMPTY_FILTER, families: ['black'] });
+    expect(activeFilterCount(crossed)).toBe(1);
+    expect(priceLimitsCross({ ...EMPTY_FILTER, minPriceCents: 2000, maxPriceCents: 2000 })).toBe(false);
+    expect(effectiveFilter(EMPTY_FILTER)).toBe(EMPTY_FILTER);
     expect(clearedFilters({ ...EMPTY_FILTER, families: ['black'], text: 'abel' })).toEqual({ ...EMPTY_FILTER, text: 'abel' });
   });
 
-  it('says what is shown as the start of a sentence', () => {
-    expect(countSentence(EMPTY_FILTER, 235)).toEqual({ lead: '235 products', search: null });
-    expect(countSentence(EMPTY_FILTER, 1)).toEqual({ lead: '1 product', search: null });
-    expect(countSentence({ ...EMPTY_FILTER, families: ['black'] }, 60)).toEqual({ lead: '60 products in black', search: null });
-    expect(countSentence({ ...EMPTY_FILTER, families: ['black', 'dark-wood'] }, 80).lead).toBe('80 products in black or dark wood');
-    expect(countSentence({ ...EMPTY_FILTER, families: ['black', 'white', 'other'] }, 80).lead).toBe('80 products with 3 filters');
-    expect(countSentence({ ...EMPTY_FILTER, families: ['black'], onSale: true }, 12).lead).toBe('12 products with 2 filters');
-    expect(countSentence({ ...EMPTY_FILTER, shape: 'square' }, 12).lead).toBe('12 products with 1 filter');
-    expect(countSentence({ ...EMPTY_FILTER, text: ' gallery frames walnut ' }, 7)).toEqual({ lead: '7 products', search: 'gallery frames walnut' });
+  it('counts what is shown, and the filters it is under, without the search', () => {
+    expect(countLine(EMPTY_FILTER, 235)).toBe('235 products');
+    expect(countLine(EMPTY_FILTER, 1)).toBe('1 product');
+    expect(countLine({ ...EMPTY_FILTER, families: ['black'], sizeBands: ['large'], text: 'walnut' }, 16)).toBe('16 products, 2 filters');
+    expect(countLine({ ...EMPTY_FILTER, shape: 'square' }, 12)).toBe('12 products, 1 filter');
+    expect(countLine({ ...EMPTY_FILTER, text: 'zzzz' }, 0)).toBe('No products match');
   });
 });
 

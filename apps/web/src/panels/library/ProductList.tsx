@@ -3,7 +3,7 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type Focu
 import type { CatalogEntry, CatalogProduct } from '../../doc/catalog';
 import { formatDocSize } from '../../doc/display';
 import { oriented, resolveColor, type Orientation } from '../../doc/framing';
-import { CHIP_KEYS, chipLabel, chipMove, distinctSizes, entryPrices, finishShown, productPrices, type ChipAt, type ChipKey, type SizeChoice } from '../../doc/productPicker';
+import { CHIP_KEYS, chipLabel, chipMove, distinctSizes, entryPrices, finishShown, outsideText, productPrices, type ChipAt, type ChipKey, type SizeChoice } from '../../doc/productPicker';
 import type { UnitSystem } from '../../doc/types';
 import { chipGrid, tileHeight, tileOffsets, tileText, windowRange, type ChipCell, type TileText } from '../../doc/windowRange';
 import { artTint } from '../../canvas/items/artTint';
@@ -92,11 +92,19 @@ interface TileLayout {
   readonly metaFull: string;
   readonly finish: { readonly shown: string; readonly full: string };
   readonly columns: number;
-  readonly price: { readonly now: string | null; readonly was: string | null };
+  readonly price: { readonly now: string | null; readonly was: string | null; readonly sale: boolean };
   readonly height: number;
 }
 
-function layoutTile(product: CatalogProduct, width: number, columns: number, orientation: Orientation, onWallById: ReadonlyMap<string, number>, family: string): TileLayout {
+function layoutTile(
+  product: CatalogProduct,
+  width: number,
+  columns: number,
+  orientation: Orientation,
+  onWallById: ReadonlyMap<string, number>,
+  family: string,
+  search: string,
+): TileLayout {
   const nameFont = `500 13px ${family}`;
   const smallFont = `12px ${family}`;
   const sizes = distinctSizes(product.entries);
@@ -108,11 +116,12 @@ function layoutTile(product: CatalogProduct, width: number, columns: number, ori
     return textWidth(label, smallFont) + CHIP_PAD_PX + SLACK_PX <= colWidth ? 1 : 2;
   });
   const { cells, rows } = chipGrid(spans, columns);
-  const finish = finishShown(product.finish);
+  const finish = finishShown(product.finish, search);
   const meta = finish.shown === '' ? product.retailer : `${product.retailer} · ${finish.shown}`;
   const metaFull = finish.full === '' ? product.retailer : `${product.retailer} · ${finish.full}`;
   const price = productPrices(product.entries);
-  const priceText = `${price.now ?? 'No price'}${price.was === null ? '' : ` ${price.was}`}`;
+  // A Sale tag is about as wide as `Sale` set a size smaller, with its padding.
+  const priceText = `${price.now ?? 'No price'}${price.was === null ? '' : ` ${price.was}`}${price.sale ? ' Sale' : ''}`;
   const column = width - 2 * TILE_PAD_X_PX - THUMB_BOX_PX - THUMB_GAP_PX - SLACK_PX;
   const text = tileText({ name: textWidth(product.product, nameFont), meta: textWidth(meta, smallFont), price: textWidth(priceText, smallFont) }, column, NAME_PRICE_GAP_PX);
   return { product, sizes, labels, onWall, cells, rows, text, meta, metaFull, finish, columns, price, height: tileHeight(text.lines, rows) };
@@ -138,20 +147,28 @@ function ProductThumb({ product, orientation }: { product: CatalogProduct; orien
   );
 }
 
-/** A price, and what it was struck through when it is on sale. */
-function Price({ now, was }: { now: string | null; was: string | null }) {
+/** A price; on sale, what it was struck through, or a small Sale tag (`productPrices`). */
+function Price({ now, was, sale = false }: { now: string | null; was: string | null; sale?: boolean }) {
   return (
     <span data-part="price" className="shrink-0 text-xs text-muted-foreground tabular-nums">
       {now === null ? (
         'No price'
       ) : (
         <>
-          <span className={was === null ? undefined : 'text-foreground'}>{now}</span>
+          <span className={was === null && !sale ? undefined : 'text-foreground'}>{now}</span>
           {was !== null && (
             <>
               {' '}
               <span className="sr-only">was </span>
               <s>{was}</s>
+            </>
+          )}
+          {sale && (
+            <>
+              {' '}
+              <span data-part="sale" className="rounded-sm border px-1 align-[1px] text-[10px] leading-3 font-medium text-foreground">
+                Sale
+              </span>
             </>
           )}
         </>
@@ -183,9 +200,9 @@ interface TileProps {
 function ProductTile({ layout, top, position, count, orientation, unit, current, active, scrollMargin, chipProps, onChipPointer }: TileProps) {
   const { product, sizes, labels, onWall, cells, text } = layout;
   const shown = active !== null && active.product === product.key ? sizes.find((s) => s.entry.id === active.chip) : undefined;
-  const price = shown === undefined ? layout.price : entryPrices(shown.entry);
+  const price = shown === undefined ? layout.price : { ...entryPrices(shown.entry), sale: false };
   const outer = shown === undefined ? null : oriented(shown.entry.item.rect, orientation);
-  const priceEl = <Price now={price.now} was={price.was} />;
+  const priceEl = <Price now={price.now} was={price.was} sale={price.sale} />;
   return (
     <div
       role="listitem"
@@ -214,7 +231,8 @@ function ProductTile({ layout, top, position, count, orientation, unit, current,
           {/* The retailer and finish, or, while a size is pointed at or in focus, its outside size. */}
           <span className={`text-muted-foreground ${text.metaLines === 2 ? 'line-clamp-2' : 'truncate'}`} title={layout.metaFull}>
             {outer !== null ? (
-              <span data-part="outside">Outside {formatDocSize(outer.w, outer.h, unit)}</span>
+              // In inches, the chips' style (`17¼ × 21¼`); in millimetres, the app's.
+              <span data-part="outside">{unit === 'imperial' ? outsideText(outer.w, outer.h) : `Outside ${formatDocSize(outer.w, outer.h, unit)}`}</span>
             ) : (
               <>
                 <span data-part="retailer">{product.retailer}</span>
@@ -315,6 +333,7 @@ export function ProductList({
   onWallById,
   stickyPx,
   resetKey,
+  search,
   chipProps,
   onHold,
 }: {
@@ -325,6 +344,8 @@ export function ProductList({
   /** How tall the sticky search bar over the list is: a chip brought into view clears it. */
   stickyPx: number;
   resetKey: unknown;
+  /** The search typed, so a finish it matched shows in the tile. */
+  search: string;
   chipProps: (entry: CatalogEntry) => ChipProps;
   onHold: (held: boolean) => void;
 }) {
@@ -338,11 +359,23 @@ export function ProductList({
   const [hovered, setHovered] = useState<ActiveChip | null>(null);
   const [touched, setTouched] = useState<ActiveChip | null>(null);
   const pendingFocus = useRef(false);
+  /** While the tab is hidden the list has no width: it keeps its layout, and on its return puts the same tile at the top. */
+  const hidden = useRef(false);
+  const restoreAnchor = useRef(false);
+  const anchor = useRef<{ index: number; delta: number } | null>(null);
 
   const measure = (): void => {
     const el = listRef.current;
     const box = el === null ? null : scrollParent(el);
     if (el === null || box === null) return;
+    if (el.clientWidth === 0) {
+      hidden.current = true;
+      return;
+    }
+    if (hidden.current) {
+      hidden.current = false;
+      restoreAnchor.current = true;
+    }
     const listTop = el.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop;
     const next: View = { scrollTop: box.scrollTop, height: box.clientHeight, listTop, width: el.clientWidth };
     setView((v) => (v.scrollTop === next.scrollTop && v.height === next.height && v.listTop === next.listTop && v.width === next.width ? v : next));
@@ -383,8 +416,8 @@ export function ProductList({
   const family = useMemo(() => (fontsVersion >= 0 ? getComputedStyle(document.body).fontFamily : 'sans-serif'), [fontsVersion]);
   const columns = chipColumnsFor(view.width);
   const layouts = useMemo(
-    () => products.map((p) => layoutTile(p, view.width, columns, orientation, onWallById, family)),
-    [products, view.width, columns, orientation, onWallById, family],
+    () => products.map((p) => layoutTile(p, view.width, columns, orientation, onWallById, family, search)),
+    [products, view.width, columns, orientation, onWallById, family, search],
   );
   const offsets = useMemo(() => tileOffsets(layouts.map((l) => l.height)), [layouts]);
   const total = offsets[offsets.length - 1] ?? 0;
@@ -421,6 +454,27 @@ export function ProductList({
   });
 
   useEffect(() => onHold(pointerInside || focusInside), [pointerInside, focusInside, onHold]);
+
+  // Which tile is at the top of the view, and how far into it, kept while the list shows; on
+  // coming back from a hidden tab (perhaps at another width), that tile is put back at the top.
+  useLayoutEffect(() => {
+    const el = listRef.current;
+    const box = el === null ? null : scrollParent(el);
+    if (box === null || hidden.current) return;
+    if (restoreAnchor.current) {
+      restoreAnchor.current = false;
+      const a = anchor.current;
+      if (a !== null && offsets[a.index] !== undefined) {
+        box.scrollTop = view.listTop + (offsets[a.index] ?? 0) + a.delta - stickyPx;
+        measure();
+        return;
+      }
+    }
+    const y = view.scrollTop + stickyPx - view.listTop;
+    let index = 0;
+    while (index < layouts.length - 1 && (offsets[index + 1] ?? 0) <= y) index += 1;
+    anchor.current = { index, delta: Math.max(0, y - (offsets[index] ?? 0)) };
+  });
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>): void => {
     if (!CHIP_KEYS.includes(e.key) || !(e.target instanceof HTMLElement) || e.target.dataset.chipKey === undefined) return;

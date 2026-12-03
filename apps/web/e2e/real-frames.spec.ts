@@ -79,21 +79,23 @@ test('Real frames opens first and lists products; the search narrows them', asyn
 
   await search(page).fill('abel');
   await expect(tiles(page).filter({ hasText: 'Abel Black Picture Frame' }).first()).toBeVisible();
-  await expect(count(page)).toHaveText(/^\d+ products?\smatching “abel”$/);
+  // The count does not repeat the search: it is in its box.
+  await expect(count(page)).toHaveText(/^\d+ products?$/);
   const abel = tiles(page).filter({ hasText: 'Abel Black Picture Frame' }).first();
   await expect(abel).toContainText('CB2');
-  await expect(abel.locator('[data-part="price"]')).toHaveText(/^\$[\d.,]+(–\$[\d.,]+)?|^No price$/);
+  await expect(abel.locator('[data-part="price"]')).toHaveText(/^(\$[\d.,]+(–\$[\d.,]+)?( was \$[\d.,]+(–\$[\d.,]+)?| Sale)?|No price)$/);
   await expect(chip(page, ABEL_8X10)).toHaveAccessibleName(/^Abel Black Picture Frame, 8 × 10, (\$[\d.,]+|No price)$/);
   await expect(chip(page, ABEL_8X10)).toHaveText('8 × 10');
 
-  // A long search is cut short inside its quotes; the line never wraps.
+  // However long the search, the count is one line, the full width of the panel.
   await search(page).fill('black wood wall picture frame with interchangeable mats');
-  const line = await count(page).boundingBox();
-  expect(line?.height ?? 0).toBeLessThanOrEqual(17);
+  expect((await count(page).boundingBox())?.height ?? 0).toBeLessThanOrEqual(17);
+  expect((await count(page).boundingBox())?.width ?? 0).toBeGreaterThan(200);
 
   // Nothing found: the sentence, and a way back.
   await search(page).fill('zzzz');
   await expect(tiles(page)).toHaveCount(0);
+  await expect(count(page)).toHaveText('No products match');
   await expect(library(page).getByText('No frames match. Clear a filter or change the search.')).toBeVisible();
   await library(page).getByRole('button', { name: 'Clear search' }).last().click();
   await expect(search(page)).toHaveValue('');
@@ -115,7 +117,7 @@ test('Real frames opens first and lists products; the search narrows them', asyn
   expect(errors).toEqual([]);
 });
 
-test('filters open in a popover beside the list, which changes behind it; Escape or a click outside closes it', async ({ page }) => {
+test('filters open in a popover beside the list, which changes behind it; Escape or a click outside closes it, focus back on the button', async ({ page }) => {
   const errors = await openRealFrames(page);
   const all = await count(page).textContent();
   await filtersButton(page).click();
@@ -136,7 +138,7 @@ test('filters open in a popover beside the list, which changes behind it; Escape
 
   await filters(page).getByRole('checkbox', { name: 'Black' }).check();
   await expect(filtersTrigger(page)).toHaveAttribute('aria-label', 'Filters, 1 on');
-  await expect(count(page)).toHaveText(/^\d+ products in black$/);
+  await expect(count(page)).toHaveText(/^\d+ products, 1 filter$/);
   await expect(filters(page).locator('[data-part="filter-count"]')).toHaveText(/^\d+ products$/);
   const shown = tiles(page);
   await expect(shown.first()).toBeVisible();
@@ -151,17 +153,30 @@ test('filters open in a popover beside the list, which changes behind it; Escape
   await filters(page).getByRole('button', { name: 'Large' }).click();
   await filters(page).getByRole('spinbutton', { name: 'Max $' }).fill('100');
   await expect(filtersTrigger(page)).toHaveAttribute('aria-label', 'Filters, 3 on');
-  await expect(count(page)).toHaveText(/^\d+ products? with 3 filters$/);
+  await expect(count(page)).toHaveText(/^\d+ products?, 3 filters$/);
+
+  // A minimum above the maximum says so, and filters nothing by price; a $0 minimum is no filter.
+  const priced = await count(page).textContent();
+  await filters(page).getByRole('spinbutton', { name: 'Min $' }).fill('500');
+  await expect(filters(page).getByText('Min is above max')).toBeVisible();
+  await expect(filtersTrigger(page)).toHaveAttribute('aria-label', 'Filters, 2 on');
+  await expect(count(page)).toHaveText(/^\d+ products?, 2 filters$/);
+  expect(await count(page).textContent()).not.toBe(priced);
+  await filters(page).getByRole('spinbutton', { name: 'Min $' }).fill('0');
+  await expect(filters(page).getByText('Min is above max')).toHaveCount(0);
+  await expect(count(page)).toHaveText(priced ?? '');
 
   // Escape closes it, and focus is back on the button.
   await page.keyboard.press('Escape');
   await expect(filters(page)).toHaveCount(0);
   await expect(filtersButton(page)).toBeFocused();
 
-  // A click outside closes it too.
+  // A click outside closes it too. The popover starts listening for one a timer tick after it
+  // opens; a person is never that quick, a script under load can be, so wait out one tick.
   await filtersButton(page).click();
   await expect(filters(page)).toBeVisible();
-  // On the Layers heading, by where it is: while the popover is open the page behind it takes no pointer events itself.
+  await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 0)));
+  // On the Layers heading, which takes no focus itself.
   const layersHeading = await page.locator('section[aria-label="Layers"] h2').boundingBox();
   await page.mouse.click((layersHeading?.x ?? 0) + 20, (layersHeading?.y ?? 0) + 10);
   await expect(filters(page)).toHaveCount(0);
@@ -174,6 +189,53 @@ test('filters open in a popover beside the list, which changes behind it; Escape
   await expect(filters(page).getByRole('checkbox', { name: 'Black' })).not.toBeChecked();
   await expect(filters(page).getByRole('spinbutton', { name: 'Max $' })).toHaveValue('');
   expect(errors).toEqual([]);
+});
+
+test('while the filters are open the list scrolls and its sizes add; a click on the wall only closes them', async ({ page }) => {
+  const errors = await openRealFrames(page);
+  await filtersButton(page).click();
+  await filters(page).getByRole('checkbox', { name: 'Black' }).check();
+  await expect(count(page)).toHaveText(/^\d+ products, 1 filter$/);
+
+  // The wheel over the list scrolls it, the popover still open.
+  const list = await library(page).locator('[data-part="product-list"]').boundingBox();
+  await page.mouse.move((list?.x ?? 0) + 120, (list?.y ?? 0) + 60);
+  await page.mouse.wheel(0, 600);
+  await expect.poll(() => scroller(page).evaluate((el) => el.scrollTop)).toBeGreaterThan(300);
+  await expect(filters(page)).toBeVisible();
+
+  // A size clicked behind it is added, and the filters stay open for the next.
+  const size = tiles(page).filter({ has: page.locator('[data-product-size]') }).nth(1).locator('[data-product-size]').first();
+  await size.click();
+  await expect(items(page)).toHaveCount(1);
+  await expect(inspector(page).getByRole('heading', { name: 'Frame 1' })).toBeVisible();
+  await expect(filters(page)).toBeVisible();
+
+  // A click on the wall closes them, and does nothing on the wall: Frame 1 stays selected.
+  const canvas = await page.getByTestId('canvas').boundingBox();
+  await page.mouse.click((canvas?.x ?? 0) + 40, (canvas?.y ?? 0) + 40);
+  await expect(filters(page)).toHaveCount(0);
+  await expect(inspector(page).getByRole('heading', { name: 'Frame 1' })).toBeVisible();
+  await expect(items(page)).toHaveCount(1);
+  // The next click on the wall is the wall's again.
+  await page.mouse.click((canvas?.x ?? 0) + 40, (canvas?.y ?? 0) + 40);
+  await expect(inspector(page).getByRole('heading', { name: 'Frame 1' })).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test('a product on sale over a range of prices shows a Sale tag when the ranges would read as overlapping', async ({ page }) => {
+  await openRealFrames(page);
+  await search(page).fill('rödalm red');
+  const tile = tiles(page).first();
+  await expect(tile.locator('[data-part="sale"]')).toHaveText('Sale');
+  await expect(tile.locator('[data-part="price"] s')).toHaveCount(0);
+  await expect(tile.locator('[data-part="price"]')).toHaveText(/^(\$[\d.,]+(–\$[\d.,]+)?( was \$[\d.,]+(–\$[\d.,]+)?| Sale)?|No price)$/);
+});
+
+test('a search that matches a finish behind "+n" shows that finish in the tile', async ({ page }) => {
+  await openRealFrames(page);
+  await search(page).fill('walnut');
+  await expect(tiles(page).filter({ hasText: 'Wood Gallery Frames' }).first().locator('[data-part="finish"]')).toHaveText(/^dark-walnut \+\d+$/);
 });
 
 test('clicking a size adds that product and marks it on the wall; dragging one drops it where it lands', async ({ page }) => {
@@ -241,13 +303,14 @@ test('the list scrolls with the library, under a search bar that stays; only the
   expect(errors).toEqual([]);
 });
 
-test('the library takes seven tenths of the column on Real frames, and three fifths on Other pieces', async ({ page }) => {
+test('the library takes seven tenths of the column on either tab', async ({ page }) => {
   await openRealFrames(page);
   const pane = await page.getByRole('complementary', { name: 'Library and layers' }).boundingBox();
   const share = async (): Promise<number> => ((await library(page).boundingBox())?.height ?? 0) / (pane?.height ?? 1);
   expect(await share()).toBeCloseTo(0.7, 1);
   await library(page).getByRole('tab', { name: 'Other pieces' }).click();
-  expect(await share()).toBeCloseTo(0.6, 1);
+  // The same split on both tabs: layers never move.
+  expect(await share()).toBeCloseTo(0.7, 1);
 });
 
 test('Edit wall opens Other pieces, where the wall features are, and closing it goes back to Real frames', async ({ page }) => {
@@ -269,14 +332,12 @@ test('Edit wall opens Other pieces, where the wall features are, and closing it 
 
 test('keyboard: the list is one Tab stop; arrows, Home, End, Page Up and Page Down move between sizes; Enter and Space add', async ({ page }) => {
   const errors = await openRealFrames(page);
-  // From the tabs: the search, the Filters button, the orientation toggle, then the list's one stop, its first chip.
+  // From the tabs: the search, the Filters button, then the list's one stop, its first chip. (The orientation toggle is by the heading, before the tabs.)
   await library(page).getByRole('tab', { name: 'Real frames' }).focus();
   await page.keyboard.press('Tab');
   await expect(search(page)).toBeFocused();
   await page.keyboard.press('Tab');
   await expect(filtersButton(page)).toBeFocused();
-  await page.keyboard.press('Tab');
-  await expect(library(page).getByRole('radio', { name: 'Portrait' })).toBeFocused();
   await page.keyboard.press('Tab');
   expect(await focused(page)).toMatchObject({ tile: 1, chip: 0 });
   // Tab leaves the list, and the Library, for the next control.
@@ -331,7 +392,7 @@ test('keyboard: the list is one Tab stop; arrows, Home, End, Page Up and Page Do
 
 test('focus stays on its size when the library is scrolled away from it, and the arrows carry on from there', async ({ page }) => {
   const errors = await openRealFrames(page);
-  await library(page).getByRole('radio', { name: 'Portrait' }).focus();
+  await filtersButton(page).focus();
   await page.keyboard.press('Tab');
   await page.keyboard.press('ArrowRight');
   const start = await focused(page);
@@ -375,18 +436,20 @@ test('a size on sale shows its regular price struck through; pointing at or focu
   const tile = tiles(page).first();
   await expect(tile.locator('[data-part="price"] s')).toBeVisible();
   await expect(tile.locator('[data-part="price"]')).toHaveText(/^\$[\d.]+–\$[\d.]+ was \$[\d.]+–\$[\d.]+$/);
+  await expect(tile.locator('[data-part="price"]')).toHaveText(/^(\$[\d.,]+(–\$[\d.,]+)?( was \$[\d.,]+(–\$[\d.,]+)?| Sale)?|No price)$/);
 
   // Pointing at a size: the tile shows its outside size and its own price.
   const first = tile.locator('[data-product-size]').first();
   await first.hover();
-  await expect(tile.locator('[data-part="outside"]')).toHaveText(/^Outside \d+(?: \d+\/\d+)?" × \d+(?: \d+\/\d+)?"$/);
+  // In the chips' style: glyph fractions, the unit once at the end.
+  await expect(tile.locator('[data-part="outside"]')).toHaveText(/^Outside \d+[¼½¾⅛⅜⅝⅞]? × \d+[¼½¾⅛⅜⅝⅞]? in$/);
   await expect(tile.locator('[data-part="price"]')).toHaveText(/^\$[\d.]+( was \$[\d.]+)?$/);
   await page.mouse.move(800, 300);
   await expect(tile.locator('[data-part="outside"]')).toHaveCount(0);
   await expect(tile.locator('[data-part="retailer"]')).toHaveText('West Elm');
 
   // Focus shows it too.
-  await library(page).getByRole('radio', { name: 'Portrait' }).focus();
+  await filtersButton(page).focus();
   await page.keyboard.press('Tab');
   await expect(tile.locator('[data-part="outside"]')).toBeVisible();
   expect(errors).toEqual([]);
@@ -419,6 +482,26 @@ test('switching to Other pieces and back keeps the place in the list', async ({ 
   await library(page).getByRole('tab', { name: 'Real frames' }).click();
   await expect(tiles(page).first()).toBeAttached();
   await expect.poll(() => scroller(page).evaluate((el) => el.scrollTop)).toBe(2000);
+  expect(errors).toEqual([]);
+});
+
+test('away on Other pieces while the window changes size, the list comes back with the same tile at the top', async ({ page }) => {
+  const errors = await openRealFrames(page);
+  await scroller(page).evaluate((el) => (el.scrollTop = 1500));
+  const topTile = (): Promise<number> =>
+    page.evaluate(() => {
+      const box = document.querySelector('[data-part="real-frames"]') as HTMLElement;
+      const bar = (document.querySelector('[data-part="product-search"]') as HTMLElement).getBoundingClientRect().bottom;
+      const tiles = [...document.querySelectorAll('[data-testid="product-tile"]')] as HTMLElement[];
+      const first = tiles.filter((t) => t.getBoundingClientRect().bottom > Math.max(bar, box.getBoundingClientRect().top)).sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top)[0];
+      return Number(first?.getAttribute('aria-posinset') ?? 0);
+    });
+  await expect.poll(topTile).toBeGreaterThan(5);
+  const before = await topTile();
+  await library(page).getByRole('tab', { name: 'Other pieces' }).click();
+  await page.setViewportSize({ width: 1200, height: 640 });
+  await library(page).getByRole('tab', { name: 'Real frames' }).click();
+  await expect.poll(topTile).toBe(before);
   expect(errors).toEqual([]);
 });
 

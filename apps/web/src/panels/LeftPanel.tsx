@@ -86,23 +86,11 @@ export function LeftPanel() {
   const layers = useRef<HTMLElement>(null);
   const rowKeys = useLayerRowKeys(layers);
   const tab = useUiStore((s) => s.libraryFrameTab);
-  const realScroller = useRef<HTMLDivElement>(null);
-  const realScroll = useRef<number | null>(null);
 
-  /** Opens a tab, remembering how far down the real frames were so coming back finds the same place. */
+  /** Opens a tab. Coming back to "Real frames" finds the list where it was: the list keeps its own place (`ProductList`). */
   const showTab = (next: 'real' | 'any'): void => {
-    const ui = uiStore.getState();
-    if (next === ui.libraryFrameTab) return;
-    if (next === 'any' && realScroller.current !== null) realScroll.current = realScroller.current.scrollTop;
-    ui.setLibraryFrameTab(next);
+    if (next !== uiStore.getState().libraryFrameTab) uiStore.getState().setLibraryFrameTab(next);
   };
-
-  // Back on "Real frames": the list where it was left (a hidden box loses its scroll position).
-  useLayoutEffect(() => {
-    if (tab !== 'real' || realScroller.current === null || realScroll.current === null) return;
-    realScroller.current.scrollTop = realScroll.current;
-    realScroll.current = null;
-  }, [tab]);
 
   // Edit wall adds wall features, which are under "Other pieces": it opens that tab, and leaving it goes back.
   // Only on the way in and out: an effect run again with nothing changed (React's strict mode) does nothing.
@@ -120,9 +108,10 @@ export function LeftPanel() {
 
   return (
     <aside aria-label="Library and layers" className="flex min-h-0 flex-col border-r bg-background">
-      {/* Shopping the retailers' frames wants the room: the library takes seven tenths, however few frames a search leaves, and layers scroll in the rest. */}
-      <section aria-label="Library" className={`flex min-h-0 shrink-0 flex-col ${tab === 'real' ? 'h-[70%]' : 'max-h-[60%]'}`}>
-        <PanelHeading>Library</PanelHeading>
+      {/* Seven tenths of the column for the library on either tab, however few frames a search leaves, so layers never move; they scroll in the rest. */}
+      <section aria-label="Library" className="flex h-[70%] min-h-0 shrink-0 flex-col">
+        {/* On "Real frames" the orientation toggle sits by the heading; on "Other pieces" in the gallery pieces' group, as it always has. */}
+        <PanelHeading meta={tab === 'real' ? <OrientationToggle /> : undefined}>Library</PanelHeading>
         <Tabs
           value={tab}
           onValueChange={(value) => {
@@ -138,7 +127,6 @@ export function LeftPanel() {
           </div>
           {/* Each panel stays mounted, hidden while the other shows, and takes no Tab stop of its own. */}
           <TabsContent
-            ref={realScroller}
             value="real"
             tabIndex={-1}
             forceMount
