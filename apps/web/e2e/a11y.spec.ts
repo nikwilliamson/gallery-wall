@@ -196,15 +196,24 @@ test('axe: the keyboard shortcuts dialog', async ({ page }) => {
   await audit(page, 'the keyboard shortcuts dialog');
 });
 
-test('axe: the fill setup step, and the summary after a fill', async ({ page }) => {
+test('axe: every step of the fill wizard, and the summary after a fill', async ({ page }) => {
   await openPlanner(page, { wall: 'example' });
   const inspector = page.getByRole('complementary', { name: 'Inspector' });
   await inspector.getByTestId('fill-wall').click();
   const setup = page.getByTestId('fill-setup');
   await expect(setup).toBeVisible();
+  const next = setup.getByRole('button', { name: 'Next', exact: true });
+  await audit(page, 'the fill wizard, what you have');
+  await next.click();
+  await expect(setup.getByRole('heading', { name: 'What goes on the wall' })).toBeFocused();
+  await audit(page, 'the fill wizard, what goes on the wall');
+  await next.click();
   await expect(setup.getByTestId('fill-pool')).toContainText('products');
+  await setup.getByRole('checkbox', { name: 'White' }).click();
   await setup.getByRole('button', { name: 'Edit filters' }).click();
-  await audit(page, 'the fill setup step, its filters open');
+  await audit(page, 'the fill wizard, frames, a second colour picked and its filters open');
+  await next.click();
+  await audit(page, 'the fill wizard, arrangement');
   await setup.getByRole('button', { name: 'Fill', exact: true }).click();
   await expect(inspector.getByTestId('fill-summary')).toBeVisible({ timeout: 20_000 });
   await audit(page, 'the summary after a fill');

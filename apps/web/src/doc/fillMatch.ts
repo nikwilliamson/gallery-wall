@@ -31,11 +31,30 @@
  *     - Then, largest addition first (ties by the additions' order), each addition the line
  *       does not supply upgrades to its preferred candidate while the total stays within
  *       the budget. The total never exceeds the budget.
+ *
+ * A fill in several colours, part photographs and part art (`matchFill`), decides first what
+ * each addition is for and which colour it is in, then matches each colour's photo frames and
+ * art frames by the rules above, each as a set of its own:
+ *  4. Photo or art: the share of photographs the person asked for, given first to the
+ *     additions some colour has a photo frame for (`isPhotoEntry`: a mat, and a print in a
+ *     photo proportion), then spread over the wall (`spreadOrder`). A photo frame is matched
+ *     among the photo frames of its size when there are any; an art frame among the unmatted
+ *     ones when there are any.
+ *  5. Colour: the main colour (the first picked) takes about two thirds of the additions and
+ *     the accents share the rest, spread over the wall; each addition takes, of the colours
+ *     that offer its size (for a photo frame, with a photo frame of that size, when any
+ *     does), the one furthest short of its share. So no addition goes unmatched while any
+ *     picked colour offers its size, and one colour picked is the rules above unchanged.
+ *     Under a budget only priced entries are used; if the total still comes to more than
+ *     the budget, the additions are matched again across the picked colours together by
+ *     rule 3, which keeps to the budget and no longer holds the colours to their shares.
  * Lengths are sixteenths of an inch; prices are whole cents.
  */
 import { createRng, type FillAddition } from '@salon/layout';
 import { sizeKey, type CatalogEntry, type FinishFamily } from './catalog';
-import { choosable, priceSetters } from './fillMenu';
+import { choosable, isPhotoEntry, priceSetters } from './fillMenu';
+import { MAIN_COLOUR_SHARE, spreadOrder } from './fillMix';
+import type { FrameHolds } from './types';
 
 export interface ProductMatch {
   readonly additionId: string;
@@ -176,4 +195,88 @@ export function matchProducts(
     }
   }
   return matched(chosen);
+}
+
+/** The product for one addition, and what the frame is for. */
+export interface FrameMatch extends ProductMatch {
+  readonly holds: FrameHolds;
+}
+
+export type FillMatchResult = FrameMatch[] | { readonly missing: string } | { readonly overBudget: number };
+
+/**
+ * The product and the use (photo or art) for each addition, in the additions' order, by rules
+ * 4 and 5 above: `families` are the fill's colours, the main one first, and `photoShare` the
+ * share of the frames that are for photographs (0 to 1). Fails as `matchProducts` does.
+ */
+export function matchFill(
+  additions: readonly FillAddition[],
+  entries: readonly CatalogEntry[],
+  families: readonly FinishFamily[],
+  photoShare: number,
+  seed: number,
+  budgetCents: number | null,
+): FillMatchResult {
+  const n = additions.length;
+  if (n === 0) return [];
+  const usable = entries.filter((e) => families.includes(e.family) && (budgetCents === null || e.priceCents !== null));
+  const byFamily = new Map<FinishFamily, Map<string, CatalogEntry[]>>();
+  for (const e of usable) {
+    const bySize = byFamily.get(e.family) ?? new Map<string, CatalogEntry[]>();
+    bySize.set(keyOf(e), [...(bySize.get(keyOf(e)) ?? []), e]);
+    byFamily.set(e.family, bySize);
+  }
+  const keys = additions.map((a) => sizeKey(a.w, a.h));
+  const at = (family: FinishFamily, i: number): readonly CatalogEntry[] => byFamily.get(family)?.get(keys[i] as string) ?? [];
+  const order = spreadOrder(n, seed);
+
+  // Rule 4: what each addition is for.
+  const suits = (i: number): boolean => families.some((f) => at(f, i).some(isPhotoEntry));
+  const holds: FrameHolds[] = additions.map(() => 'art');
+  const photoFirst = [...order].sort((a, b) => Number(suits(b)) - Number(suits(a)));
+  for (const i of photoFirst.slice(0, Math.round(n * Math.min(1, Math.max(0, photoShare))))) holds[i] = 'photo';
+  /** The entries a frame is matched among, in one colour: rule 4's narrowing. */
+  const suited = (family: FinishFamily, i: number): readonly CatalogEntry[] => {
+    const all = at(family, i);
+    const narrowed = holds[i] === 'photo' ? all.filter(isPhotoEntry) : all.filter((e) => e.item.mat === null);
+    return narrowed.length > 0 ? narrowed : all;
+  };
+
+  // Rule 5: which colour each addition is in.
+  const offering = additions.map((_, i) => {
+    const any = families.filter((f) => at(f, i).length > 0);
+    const forPhoto = holds[i] === 'photo' ? any.filter((f) => at(f, i).some(isPhotoEntry)) : [];
+    return forPhoto.length > 0 ? forPhoto : any;
+  });
+  const unmatched = offering.findIndex((list) => list.length === 0);
+  if (unmatched >= 0) return { missing: (additions[unmatched] as FillAddition).id };
+  const share = (f: FinishFamily): number => (families.length === 1 ? 1 : f === families[0] ? MAIN_COLOUR_SHARE : (1 - MAIN_COLOUR_SHARE) / (families.length - 1));
+  const count = new Map<FinishFamily, number>();
+  const familyOf: FinishFamily[] = [];
+  // Additions only one colour offers first, so the others are shared out around them.
+  for (const i of [...order].sort((a, b) => Number((offering[b] as FinishFamily[]).length === 1) - Number((offering[a] as FinishFamily[]).length === 1))) {
+    const short = (f: FinishFamily): number => 1 - (count.get(f) ?? 0) / (n * share(f));
+    const family = (offering[i] as FinishFamily[]).reduce((top, f) => (short(f) > short(top) ? f : top));
+    familyOf[i] = family;
+    count.set(family, (count.get(family) ?? 0) + 1);
+  }
+
+  // Each colour's photo frames, and its art frames, as a set of their own.
+  const entryOf: CatalogEntry[] = [];
+  for (const family of families) {
+    for (const use of ['photo', 'art'] as const) {
+      const members = additions.map((_, i) => i).filter((i) => familyOf[i] === family && holds[i] === use);
+      if (members.length === 0) continue;
+      const pool = new Map<string, readonly CatalogEntry[]>();
+      for (const i of members) pool.set(keys[i] as string, suited(family, i));
+      const matched = matchProducts(members.map((i) => additions[i] as FillAddition), [...pool.values()].flat(), 'mixed', seed, null);
+      if (!Array.isArray(matched)) return matched;
+      members.forEach((i, k) => (entryOf[i] = (matched[k] as ProductMatch).entry));
+    }
+  }
+  const result = (chosen: readonly CatalogEntry[]): FrameMatch[] => additions.map((a, i) => ({ additionId: a.id, entry: chosen[i] as CatalogEntry, holds: holds[i] as FrameHolds }));
+  if (budgetCents === null || entryOf.reduce((sum, e) => sum + (e.priceCents ?? 0), 0) <= budgetCents) return result(entryOf);
+
+  const cheaper = matchProducts(additions, usable, 'mixed', seed, budgetCents);
+  return Array.isArray(cheaper) ? result(cheaper.map((m) => m.entry)) : cheaper;
 }

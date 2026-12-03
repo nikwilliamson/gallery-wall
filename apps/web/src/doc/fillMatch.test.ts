@@ -4,8 +4,8 @@ import { sx } from '@salon/geometry';
 import type { FillAddition } from '@salon/layout';
 import { describe, expect, it } from 'vitest';
 import { buildCatalog, FINISH_FAMILIES, sizeKey, type CatalogEntry } from './catalog';
-import { buildFillMenu } from './fillMenu';
-import { distinctLines, matchProducts, type ProductMatch } from './fillMatch';
+import { buildFillMenu, isPhotoEntry } from './fillMenu';
+import { distinctLines, matchFill, matchProducts, type FrameMatch, type ProductMatch } from './fillMatch';
 import { parseFrameCatalog, type CatalogFrame } from './frameCatalog';
 
 const csv = readFileSync(fileURLToPath(new URL('../../../../items/frameInventory.csv', import.meta.url)), 'utf8');
@@ -120,5 +120,67 @@ describe('matchProducts', () => {
       const matches = matchProducts(twelve, catalog.entries, 'black', seed, null) as ProductMatch[];
       expect(distinctLines(matches)).toBe(2);
     }
+  });
+});
+
+describe('matchFill: colours, and photo or art', () => {
+  // Sixty frames over the sizes black, white and natural wood all offer.
+  const families = ['black', 'white', 'natural-wood'] as const;
+  const inAll = buildFillMenu(catalog.entries, 'black', true).filter((m) =>
+    families.every((f) => catalog.entries.some((e) => e.family === f && e.priceCents !== null && sizeKey(e.item.rect.w, e.item.rect.h) === m.id)),
+  );
+  const sixty = Array.from({ length: 60 }, (_, k) => {
+    const s = inAll[k % inAll.length] as (typeof inAll)[number];
+    return added(`add-wall-${k}`, s.w, s.h);
+  });
+  const run = (colours: readonly (typeof families)[number][], photoShare: number, seed = 3): FrameMatch[] => {
+    const matches = matchFill(sixty, catalog.entries, colours, photoShare, seed, null);
+    if (!Array.isArray(matches)) throw new Error(`no match: ${JSON.stringify(matches)}`);
+    return matches;
+  };
+  const count = <T,>(list: readonly T[], is: (x: T) => boolean): number => list.filter(is).length;
+
+  it('the main colour takes about two thirds of the frames and the accents share the rest; one colour is every frame', () => {
+    expect(inAll.length).toBeGreaterThan(3);
+    const matches = run(families, 0.5);
+    expect(matches.map((m) => m.additionId)).toEqual(sixty.map((a) => a.id));
+    matches.forEach((m, k) => expect(sizeKey(m.entry.item.rect.w, m.entry.item.rect.h)).toBe(sizeKey((sixty[k] as FillAddition).w, (sixty[k] as FillAddition).h)));
+    expect(families.map((f) => count(matches, (m) => m.entry.family === f))).toEqual([40, 10, 10]);
+    // Spread, not bunched: no long run without the main colour, and the accents are not all at one end.
+    const firstHalf = matches.slice(0, 30);
+    expect(count(firstHalf, (m) => m.entry.family !== 'black')).toBeGreaterThanOrEqual(7);
+    expect(count(run(['white'], 0.5), (m) => m.entry.family === 'white')).toBe(60);
+    expect(run(families, 0.5)).toEqual(matches);
+    // The first picked is the main one, whichever it is.
+    expect(count(run(['natural-wood', 'black'], 0.5), (m) => m.entry.family === 'natural-wood')).toBe(40);
+  });
+
+  it('gives the share of photographs asked for, in matted photo frames where the size has one', () => {
+    for (const [share, photos] of [[1, 60], [0.75, 45], [0.5, 30], [0.25, 15], [0, 0]] as const) {
+      expect(count(run(['black'], share), (m) => m.holds === 'photo'), `share ${share}`).toBe(photos);
+    }
+    const even = run(['black'], 0.5);
+    const black = catalog.entries.filter((e) => e.family === 'black');
+    const sameSize = (m: FrameMatch): CatalogEntry[] => black.filter((e) => sizeKey(e.item.rect.w, e.item.rect.h) === sizeKey(m.entry.item.rect.w, m.entry.item.rect.h));
+    for (const m of even) {
+      // A photo frame is a photo frame whenever its size offers one; an art frame has no mat whenever its size offers that.
+      if (m.holds === 'photo' && sameSize(m).some(isPhotoEntry)) expect(isPhotoEntry(m.entry), m.additionId).toBe(true);
+      if (m.holds === 'art' && sameSize(m).some((e) => e.item.mat === null)) expect(m.entry.item.mat, m.additionId).toBeNull();
+    }
+    // Photographs come at large sizes too: no size ceiling.
+    const all = run(['black'], 1);
+    expect(Math.max(...all.map((m) => Math.max(m.entry.item.rect.w, m.entry.item.rect.h)))).toBeGreaterThan(384);
+  });
+
+  it('never leaves a frame unmatched while a picked colour offers its size, and keeps to a budget', () => {
+    const onlyBlack = buildFillMenu(catalog.entries, 'black', true).find((m) => !catalog.entries.some((e) => e.family === 'white' && sizeKey(e.item.rect.w, e.item.rect.h) === m.id));
+    if (onlyBlack === undefined) throw new Error('every black size is also white');
+    const lone = [added('add-wall-0', onlyBlack.w, onlyBlack.h)];
+    const matched = matchFill(lone, catalog.entries, ['white', 'black'], 0.5, 0, null) as FrameMatch[];
+    expect(matched[0]?.entry.family).toBe('black');
+    expect(matchFill(lone, catalog.entries, ['white'], 0.5, 0, null)).toEqual({ missing: 'add-wall-0' });
+    const cheapest = sixty.reduce((sum, a) => sum + (inAll.find((m) => m.id === sizeKey(a.w, a.h))?.priceCents ?? 0), 0);
+    const capped = matchFill(sixty, catalog.entries, ['black', 'white', 'natural-wood'], 0.5, 3, cheapest + 20000) as FrameMatch[];
+    expect(capped.reduce((sum, m) => sum + (m.entry.priceCents ?? 0), 0)).toBeLessThanOrEqual(cheapest + 20000);
   });
 });

@@ -48,7 +48,7 @@ export interface FillOptions {
   readonly seed: number;
   /** A hard cap on what the additions cost, or null for none. */
   readonly budgetCents: number | null;
-  /** The most frames the fill may add. The app passes the pieces it has left, or the person's limit when that is lower. */
+  /** The most frames the fill may add. The app passes the pieces the wall has left. */
   readonly maxAdditions: number;
   /**
    * The lowest an addition's bottom edge may be, in wall coordinates (the same sense as `anchorY`); absent, no limit.

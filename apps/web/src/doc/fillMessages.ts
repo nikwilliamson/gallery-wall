@@ -3,16 +3,21 @@
  * way a fill can fail, so the person knows what to change. Pure; no React.
  */
 import type { FillFailure } from '@salon/layout';
-import { formatPrice } from './catalog';
+import { FINISH_FAMILY_NAMES, formatPrice, type FinishFamily } from './catalog';
 import { formatDocSize } from './display';
 import { AREA_ABOVE_CEILING_MARGIN, NO_LAYOUT_AREA } from './layoutMessages';
 import { MAX_ITEMS } from './limits';
-import type { FillRequestProblem, FillScope } from './toFillRequest';
+import type { FillAmount, FillAnswers, FillRequestProblem, FillScope } from './toFillRequest';
 import type { UnitSystem } from './types';
 
 /** What a fill that landed did, for the summary and the Shuffle count. */
 export interface FillSummary {
+  /** Frames added. */
   readonly added: number;
+  /** Generic pieces added in places of the fill (`doc/fillMix.ts`). They have no price. */
+  readonly canvases: number;
+  readonly mirrors: number;
+  readonly objects: number;
   /** What the matched products cost, in whole cents (the unpriced count nothing). */
   readonly costCents: number;
   /** How many of the added frames have no price. */
@@ -26,8 +31,6 @@ export interface FillSummary {
   readonly variants: { readonly index: number; readonly count: number };
   readonly limitedBy: readonly ('items' | 'budget')[];
   readonly budgetCents: number | null;
-  /** The person's "Up to how many frames" when it, not the wall's own limit, held the fill back; else null. */
-  readonly frameCap: number | null;
   /** What the fill covered (`fillScopeKey`). */
   readonly scopeKey: string;
   readonly addedIds: readonly string[];
@@ -58,6 +61,9 @@ export const FILL_NOT_A_LAYOUT_AREA = 'Only a layout area can be filled. Choose 
 
 const plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
 
+/** `a`, `a and b`, `a, b and c`. */
+export const listed = (parts: readonly string[]): string => (parts.length <= 1 ? parts.join('') : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`);
+
 /** The engine threw, or the worker failed. The error's own words go in the failed state's `detail`, for a details line. */
 export const FILL_ERROR = 'The fill could not be worked out, so nothing was changed.';
 
@@ -68,17 +74,24 @@ export function fillOverBudgetMessage(totalCents: number, budgetCents: number): 
 
 /** The summary's lines, in order, each only when it applies. */
 export function describeFillSummary(summary: FillSummary): string[] {
-  const { added, costCents, unpriced, shared, moved, removed, variants, limitedBy, budgetCents, frameCap } = summary;
+  const { added, canvases, mirrors, objects, costCents, unpriced, shared, moved, removed, variants, limitedBy, budgetCents } = summary;
   const lines: string[] = [];
-  const frames = plural(added, 'frame', 'frames');
-  if (added === 0) lines.push('No frames were added.');
+  const kinds = [
+    ...(added > 0 ? [plural(added, 'frame', 'frames')] : []),
+    ...(canvases > 0 ? [plural(canvases, 'canvas', 'canvases')] : []),
+    ...(mirrors > 0 ? [plural(mirrors, 'mirror', 'mirrors')] : []),
+    ...(objects > 0 ? [plural(objects, 'object', 'objects')] : []),
+  ];
+  const others = canvases + mirrors + objects > 0;
   // A shared listing's price is another finish's, so the total is hedged as the shopping list hedges it.
-  else lines.push(unpriced >= added ? `Added ${frames}.` : `Added ${frames}, ${shared > 0 ? 'about ' : ''}${formatPrice(costCents)}.`);
-  if (unpriced > 0) lines.push(unpriced === 1 ? '1 of them has no price.' : `${unpriced} of them have no price.`);
+  const price = unpriced >= added ? '' : `, ${shared > 0 ? 'about ' : ''}${formatPrice(costCents)}${others ? ' for the frames' : ''}`;
+  if (kinds.length === 0) lines.push('No frames were added.');
+  else lines.push(`Added ${listed(kinds)}${price}.`);
+  if (unpriced > 0) lines.push(others ? (unpriced === 1 ? '1 of the frames has no price.' : `${unpriced} of the frames have no price.`) : unpriced === 1 ? '1 of them has no price.' : `${unpriced} of them have no price.`);
   if (moved > 0) lines.push(`${moved} of your frames moved.`);
   if (removed > 0) lines.push(`Removed ${plural(removed, 'frame', 'frames')}.`);
   if (limitedBy.includes('items'))
-    lines.push(frameCap !== null ? `More would fit with a higher limit than ${frameCap} frames.` : `Fewer frames were added than would fit: a wall holds at most ${MAX_ITEMS} pieces.`);
+    lines.push(`Fewer frames were added than would fit: a wall holds at most ${MAX_ITEMS} pieces.`);
   if (budgetCents !== null) lines.push(`Kept under your ${formatPrice(budgetCents)} budget.`);
   if (variants.count > 1) lines.push(`Fill ${variants.index + 1} of ${variants.count}.`);
   return lines;
@@ -121,4 +134,38 @@ export function describeFillProblem(reason: FillRequestProblem['reason']): strin
     case 'not-a-layout-area':
       return FILL_NOT_A_LAYOUT_AREA;
   }
+}
+
+const AMOUNT_WORDS: Readonly<Record<Exclude<FillAmount, 'none'>, string>> = { few: 'a few', some: 'some', many: 'many' };
+const CONTENTS_WORDS: Readonly<Record<FillAnswers['contents'], string>> = {
+  photos: 'all for photographs',
+  'mostly-photos': 'mostly for photographs',
+  even: 'half for photographs and half for artwork',
+  'mostly-art': 'mostly for artwork',
+  art: 'all for artwork',
+};
+
+/** A finish family as an adjective, where its name is not one. */
+const FAMILY_WORDS: Readonly<Partial<Record<FinishFamily, string>>> = { 'brass-gold': 'brass', 'silver-chrome': 'silver', colour: 'coloured', other: 'other-finish' };
+
+/**
+ * What a fill with these answers will do, in one sentence, for the wizard's last step: `Fills
+ * the whole wall with mostly larger black frames and white accents, half for photographs and
+ * half for artwork, plus a few mirrors.` `where` names what is filled (`the whole wall`, an
+ * area's name) and `families` are the colours picked, the main one first (none: Salon chooses).
+ */
+export function describeFillAnswers(answers: FillAnswers, families: readonly FinishFamily[], where: string): string {
+  const name = (f: FinishFamily): string => FAMILY_WORDS[f] ?? FINISH_FAMILY_NAMES[f].toLowerCase();
+  const [main, ...accents] = families;
+  const frames = main === undefined ? 'frames in a colour Salon chooses' : `${name(main)} frames`;
+  const accent = accents.length === 0 ? '' : ` and ${listed(accents.map(name))} accents`;
+  const size = answers.sizePreference === 'larger' ? 'mostly larger' : answers.sizePreference === 'smaller' ? 'mostly smaller' : 'mostly medium';
+  const others = (
+    [
+      [answers.canvases, 'canvases'],
+      [answers.mirrors, 'mirrors'],
+      [answers.objects, 'objects'],
+    ] as const
+  ).flatMap(([amount, kind]) => (amount === 'none' ? [] : [`${AMOUNT_WORDS[amount]} ${kind}`]));
+  return `Fills ${where} with ${size} ${frames}${accent}, ${CONTENTS_WORDS[answers.contents]}${others.length === 0 ? '' : `, plus ${listed(others)}`}.`;
 }

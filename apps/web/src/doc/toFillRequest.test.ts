@@ -20,7 +20,8 @@ function listed(line: number, w: number, h: number, price: number | null): Catal
 const catalog = buildCatalog([listed(2, 9, 11, 30), listed(3, 11, 14, 40), listed(4, 12, 12, null)]);
 
 const [L, O, P, C, T] = [itemId('L'), itemId('O'), itemId('P'), itemId('C'), itemId('T')];
-const no: FillAnswers = { ...DEFAULT_FILL_ANSWERS, keepLayout: false };
+/** Packed hangs at the wall's own gap, so the gaps below are the ones given. */
+const no: FillAnswers = { ...DEFAULT_FILL_ANSWERS, keepLayout: false, density: 'packed' };
 const gap = sx(32);
 
 /** A bare 144" x 96" wall: frames L (locked), O (owned), P (plain), canvas C and TV T, all at the top level. */
@@ -55,9 +56,19 @@ describe('buildFillRequest', () => {
     expect(built.request.obstacles.filter((o) => o.role === 'piece').map((o) => o.id)).toEqual([L, O, P, C, T]);
     expect(built.request.menu.every((m) => m.priceCents !== null)).toBe(true);
     expect(checkFillRequest(built.request)).toBeNull();
-    // Above 24" and up to 40 are still choices.
-    const held = buildFillRequest(wall(), { kind: 'wall' }, { ...DEFAULT_FILL_ANSWERS, aboveFloor: true, maxFrames: 40 }, catalog, EMPTY_FILTER, 0, gap);
-    expect(held.ok && [held.request.options.maxAdditions, held.request.options.floorY]).toEqual([40, FILL_FLOOR_DEFAULT]);
+    // Above 24" is still a choice; there is no frame limit to give.
+    const held = buildFillRequest(wall(), { kind: 'wall' }, { ...DEFAULT_FILL_ANSWERS, aboveFloor: true }, catalog, EMPTY_FILTER, 0, gap);
+    expect(held.ok && [held.request.options.maxAdditions, held.request.options.floorY]).toEqual([495, FILL_FLOOR_DEFAULT]);
+  });
+
+  it('density opens the gap up from the wall\'s: packed at it, balanced a quarter more, airy half as much again, never under 1"', () => {
+    const at = (density: FillAnswers['density'], wallGap = gap): number | false => {
+      const built = buildFillRequest(wall(), { kind: 'wall' }, { ...DEFAULT_FILL_ANSWERS, density }, catalog, EMPTY_FILTER, 0, wallGap);
+      return built.ok && built.request.options.gap;
+    };
+    expect([at('packed'), at('balanced'), at('airy')]).toEqual([32, 40, 48]);
+    expect(at('packed', sx(8))).toBe(16);
+    expect(DEFAULT_FILL_ANSWERS.density).toBe('balanced');
   });
 
   it('by default sends no floor line and no frame limit below the piece limit', () => {

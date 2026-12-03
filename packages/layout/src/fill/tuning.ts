@@ -9,7 +9,7 @@ import { sx, type Sx } from '@salon/geometry';
  * the app sends none, and the engine applies no default itself.
  */
 export const FILL_FLOOR_DEFAULT: Sx = sx(384);
-/** The frame cap the fill harness runs at, and one of the setup step's limits (by default the app sends only the pieces left): higher fills big walls with more, smaller frames and costs more. */
+/** The frame cap the fill harness runs at (the app sends only the pieces the wall has left): higher fills big walls with more, smaller frames and costs more. */
 export const FILL_ADDITIONS_DEFAULT = 40;
 /** Share of a space's capacity a fill aims to cover: higher packs tighter, lower leaves more wall showing. */
 export const TARGET_COVERAGE = { mosaic: 0.8, salon: 0.55 } as const;

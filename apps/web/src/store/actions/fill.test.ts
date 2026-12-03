@@ -3,7 +3,8 @@ import type { FillAddition, FillSuccess } from '@salon/layout';
 import { describe, expect, it } from 'vitest';
 import { buildCatalog, EMPTY_FILTER } from '../../doc/catalog';
 import { createEmptyDoc, createFrame } from '../../doc/defaults';
-import { matchProducts, type ProductMatch } from '../../doc/fillMatch';
+import { matchFill, type FrameMatch } from '../../doc/fillMatch';
+import type { OtherPiece } from '../../doc/fillMix';
 import type { CatalogFrame } from '../../doc/frameCatalog';
 import { newGroupId } from '../../doc/ids';
 import { itemId } from '../../doc/layoutTesting';
@@ -60,11 +61,47 @@ function filled(store: DocStore): { built: BuiltFillRequest; application: FillAp
     spaces: [],
     limitedBy: [],
   };
-  const matches = matchProducts(additions, built.entries, built.family, 0, null) as ProductMatch[];
-  return { built, application: fillApplication(doc, built, result, matches, revision) };
+  const matches = matchFill(additions, built.entries, built.families, 1, 0, null) as FrameMatch[];
+  return { built, application: fillApplication(doc, built, result, matches, [], revision) };
 }
 
 describe('applying a fill', () => {
+  it('frames say what they hold, and places given to a canvas, a mirror or an object become generic pieces in the same undo step', () => {
+    const doc = wall();
+    const store = createDocStore(doc);
+    const { built } = filled(store);
+    const additions = [0, 1, 2, 3].map((k) => addition(k, inches(11), inches(14), inches(60 + 20 * k), inches(20)));
+    const result: FillSuccess = { ok: true, placements: [], additions, costCents: 0, unpriced: 0, variants: { index: 0, count: 1 }, spaces: [], limitedBy: [] };
+    const cell = (k: number) => rect(additions[k]!.x, additions[k]!.y, additions[k]!.w, additions[k]!.h);
+    const others: OtherPiece[] = [
+      { additionId: 'add-wall-1', kind: 'canvas', rect: cell(1) },
+      { additionId: 'add-wall-2', kind: 'mirror', shape: 'oval', rect: cell(2) },
+      { additionId: 'add-wall-3', kind: 'object', shape: 'ellipse', rect: cell(3) },
+    ];
+    const matches = matchFill(additions.slice(0, 1), built.entries, built.families, 1, 0, null) as FrameMatch[];
+    const application = fillApplication(doc, built, result, matches, others, store.getState().revision);
+    const applied = applyFill(store, application, fillCommitLabel(4, undefined, false));
+    if (!applied.ok) throw new Error(applied.reason);
+    expect(store.getState().undoStack.map((e) => e.label)).toEqual(['Fill the wall with 4 pieces']);
+    const after = store.getState().doc;
+    expectValid(after);
+    const made = applied.added.map((id) => after.items[id] as GalleryItem);
+    expect(made.map((item) => [item.type, item.label, item.rect.x])).toEqual([
+      ['frame', 'Frame 1', inches(60)],
+      ['canvas', 'Canvas 1', inches(80)],
+      ['mirror', 'Mirror 1', inches(100)],
+      ['object', 'Object 1', inches(120)],
+    ]);
+    const frame = made[0] as FrameItem;
+    expect([frame.holds, frame.productRef !== undefined]).toEqual(['photo', true]);
+    // Generic pieces: no product on any of them.
+    for (const item of made.slice(1)) expect('productRef' in item).toBe(false);
+    // The frames already on the wall, and every other frame ever made, say nothing.
+    for (const item of Object.values(doc.items)) expect('holds' in item).toBe(false);
+    store.getState().undo();
+    expect(store.getState().doc).toEqual({ ...doc, updatedAt: expect.any(String) });
+  });
+
   it('lands as one undo step: frames moved, removed and added; undo restores the wall and redo reapplies it', () => {
     const doc = wall();
     const store = createDocStore(doc);

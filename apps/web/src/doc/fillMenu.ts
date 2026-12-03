@@ -1,7 +1,8 @@
 /**
  * What Fill the wall may add, as the engine sees it: the menu of outer sizes the catalogue
- * offers in one finish family (`buildFillMenu`), and which family that is for a wall
- * (`chooseFillFamily`). The engine works in sizes; `fillMatch.ts` turns the sizes it adds
+ * offers (`buildFillMenu`), which finish families a wall's fill is in (`fillFamilies`: the
+ * person's colours, or the one `chooseFillFamily` picks), and which frames suit a photograph
+ * (`isPhotoEntry`). The engine works in sizes; `fillMatch.ts` turns the sizes it adds
  * back into products. Pure TS: it reads only the entries it is given. Lengths are
  * sixteenths of an inch; prices are whole cents.
  */
@@ -91,8 +92,8 @@ export function buildFillMenu(entries: readonly CatalogEntry[], family: FinishFa
 const LAST_RESORT: ReadonlySet<FinishFamily> = new Set(['colour', 'other']);
 
 /**
- * The finish family a fill adds frames in, so the additions read as a set. `'mixed'` when
- * the person allows mixed finishes. A family's size count is its menu's length
+ * The finish family a fill adds frames in when the person has picked no colours, so the
+ * additions read as a set. A family's size count is its menu's length
  * (`buildFillMenu` with `budgetSet`, so under a budget only priced sizes count).
  *  - The family most frames on the wall are in (`frameFamily`; generic frames count by
  *    their palette colour), ties by `FINISH_FAMILIES` order, among those with any size, or
@@ -104,8 +105,7 @@ const LAST_RESORT: ReadonlySet<FinishFamily> = new Set(['colour', 'other']);
  *  - Else the family with most sizes (ties by `FINISH_FAMILIES` order; the first family
  *    when there are none, whose menu is then empty).
  */
-export function chooseFillFamily(doc: WallDoc, entries: readonly CatalogEntry[], mixed: boolean, budgetSet: boolean): FinishFamily | 'mixed' {
-  if (mixed) return 'mixed';
+export function chooseFillFamily(doc: WallDoc, entries: readonly CatalogEntry[], budgetSet: boolean): FinishFamily {
   const sizes = new Map(FINISH_FAMILIES.map((f) => [f, buildFillMenu(entries, f, budgetSet).length]));
   const count = (f: FinishFamily): number => sizes.get(f) ?? 0;
   const enough = (f: FinishFamily): boolean => count(f) >= FILL_FAMILY_MIN_SIZES;
@@ -122,4 +122,48 @@ export function chooseFillFamily(doc: WallDoc, entries: readonly CatalogEntry[],
   const eligible = preferred.length > 0 ? preferred : FINISH_FAMILIES.filter(enough);
   if (eligible.length > 0) return eligible[hashString(doc.id) % eligible.length] as FinishFamily;
   return most(count);
+}
+
+/**
+ * The finish families a fill is in, the main one first: the person's colours, in the order
+ * they picked them, less any `entries` has no frame in (the Library's filter may leave a
+ * colour out); with none left, the one `chooseFillFamily` picks.
+ */
+export function fillFamilies(doc: WallDoc, entries: readonly CatalogEntry[], picked: readonly FinishFamily[], budgetSet: boolean): FinishFamily[] {
+  const offered = new Set(entries.filter((e) => !budgetSet || e.priceCents !== null).map((e) => e.family));
+  const families = [...new Set(picked)].filter((f) => offered.has(f));
+  return families.length > 0 ? families : [chooseFillFamily(doc, entries, budgetSet)];
+}
+
+/** The proportions a photograph is printed in, short side over long: 2:3, 3:4, 4:5 and 5:7. Any size, large prints included. */
+const PHOTO_PROPORTIONS: readonly number[] = [2 / 3, 3 / 4, 4 / 5, 5 / 7];
+/** How far a size may be from a photo proportion and still count: 8.5 × 11 does not, 11 × 14 (close to 4:5) does. */
+const PHOTO_PROPORTION_SLACK = 0.02;
+
+/**
+ * Whether an entry suits a photograph: it has a mat, and it holds a print in a photo
+ * proportion (an art size as `artSizes` writes it, `8x10`). Size does not come into it: a
+ * 24 × 36 print is a photograph as much as a 4 × 6 is.
+ */
+export function isPhotoEntry(entry: CatalogEntry): boolean {
+  if (entry.item.mat === null) return false;
+  return entry.artSizes.some((key) => {
+    const [a, b] = key.split('x').map(Number);
+    if (a === undefined || b === undefined || !(a > 0 && b > 0)) return false;
+    const ratio = Math.min(a, b) / Math.max(a, b);
+    return PHOTO_PROPORTIONS.some((p) => Math.abs(ratio - p) <= PHOTO_PROPORTION_SLACK);
+  });
+}
+
+/**
+ * `menu` cut down to the sizes some entry suits a photograph in (`isPhotoEntry`), for a wall of
+ * photographs. A fill has to close rows and corners, so the whole menu comes back when that
+ * would leave fewer than `FILL_FAMILY_MIN_SIZES` sizes or none of the menu's smaller half.
+ */
+export function photoMenu(menu: readonly MenuSize[], entries: readonly CatalogEntry[]): MenuSize[] {
+  const suited = new Set(entries.filter(isPhotoEntry).map(keyOf));
+  const narrowed = menu.filter((m) => suited.has(m.id));
+  const middle = menu[Math.floor(menu.length / 2)];
+  const hasSmall = middle !== undefined && narrowed.some((m) => m.w * m.h <= middle.w * middle.h);
+  return narrowed.length >= FILL_FAMILY_MIN_SIZES && hasSmall ? narrowed : [...menu];
 }
