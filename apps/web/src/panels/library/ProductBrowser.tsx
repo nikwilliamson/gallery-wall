@@ -1,10 +1,11 @@
 import { Search, SlidersHorizontal, X } from 'lucide-react';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type PointerEvent, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type PointerEvent, type ReactNode, type RefObject } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { useCatalogStatus } from '../../app/useCatalog';
 import { filteredProducts, sortProducts, type CatalogEntry, type FinishFamily } from '../../doc/catalog';
+import type { Orientation } from '../../doc/framing';
 import { wallFinishes } from '../../doc/product';
 import { activeFilterCount, clearedFilters, countLine, effectiveFilter } from '../../doc/productPicker';
 import type { GalleryItem, ItemId } from '../../doc/types';
@@ -106,6 +107,10 @@ function countOnWall(items: Readonly<Record<ItemId, GalleryItem>>): Map<string, 
  * change as they are set; and the products as a windowed list whose size chips hand out the
  * frame (`chipProps`).
  *
+ * Onboarding shows it too, in a panel of its own (`orientation` is then its own, the
+ * filters open to the left, and the sizes' marks count what has been chosen, not what is on
+ * the wall).
+ *
  * Products already on the wall come first, then those in a finish the wall has, then the
  * cheapest (`sortProducts`). When the wall's finishes change the list is sorted again, but
  * not while the pointer is over it or focus is in it: then it waits until they leave, so
@@ -115,18 +120,33 @@ export function ProductBrowser({
   chipProps,
   idPrefix,
   onOtherPieces,
+  orientation: orientationOverride,
+  filtersSide = 'right',
+  filtersAnchor,
+  counted,
 }: {
   chipProps: (entry: CatalogEntry) => ChipProps;
   idPrefix: string;
+  /** Which way up the sizes read; the library's own toggle when not given. */
+  orientation?: Orientation;
+  /** Which side of the list the filters open on: away from the wall's edge the list is next to. */
+  filtersSide?: 'left' | 'right';
+  /** Given, the filters open clear of this box (the panel the list is in) rather than just beside their button, which sits inside it. */
+  filtersAnchor?: RefObject<HTMLElement | null>;
+  /** Given, the marks on the sizes count these (by catalogue id) in place of the frames on the wall, said as `phrase` (`chosen`). */
+  counted?: { readonly byId: ReadonlyMap<string, number>; readonly phrase: string };
   /** Given, a search that finds nothing offers the pieces that are not retailers' frames. */
   onOtherPieces?: () => void;
 }) {
   const { status, catalog, retry } = useCatalogStatus();
   const filter = useUiStore((s) => s.catalogFilter);
-  const orientation = useUiStore((s) => s.libraryOrientation);
+  const libraryOrientation = useUiStore((s) => s.libraryOrientation);
+  const orientation = orientationOverride ?? libraryOrientation;
   const unit = useDocStore((s) => s.doc.displayUnit);
   const items = useDocStore((s) => s.doc.items);
   const [filtersOpen, setFiltersOpen] = useState(false);
+  /** How far from the Filters button the popover stands to clear the anchor box: across, and along (so it starts level with the box's top). */
+  const [clear, setClear] = useState({ side: 16, align: 0 });
   const sticky = useRef<HTMLDivElement>(null);
   const [stickyPx, setStickyPx] = useState(88);
   const [stuck, setStuck] = useState(false);
@@ -161,10 +181,18 @@ export function ProductBrowser({
   // As applied: a $0 minimum, or limits that cross, filter nothing (`effectiveFilter`).
   const applying = useMemo(() => effectiveFilter(filter), [filter]);
   const products = useMemo(() => (catalog === null ? [] : sortProducts(filteredProducts(catalog, applying), applied)), [catalog, applying, applied]);
-  const onWallById = useMemo(() => countOnWall(items), [items]);
+  const onWallById = useMemo(() => counted?.byId ?? countOnWall(items), [counted, items]);
   const finishContext = useMemo(() => ({ families: applying.families, wallFamilies: applied.families }), [applying.families, applied.families]);
   const on = activeFilterCount(filter);
   const filtersButton = useRef<HTMLButtonElement>(null);
+  const openFilters = (open: boolean): void => {
+    const box = filtersAnchor?.current?.getBoundingClientRect();
+    const button = filtersButton.current?.getBoundingClientRect();
+    if (open && box !== undefined && button !== undefined) {
+      setClear({ side: Math.round(filtersSide === 'left' ? button.left - box.left : box.right - button.right) + 16, align: Math.round(box.top - button.top) });
+    }
+    setFiltersOpen(open);
+  };
   const popover = useRef<HTMLDivElement>(null);
 
   // While the filters are open, a press on the wall only closes them: it must not place,
@@ -258,6 +286,7 @@ export function ProductBrowser({
         search={filter.text}
         finishContext={finishContext}
         chipProps={chipProps}
+        markPhrase={counted?.phrase}
         onHold={setHeld}
       />
     );
@@ -274,7 +303,7 @@ export function ProductBrowser({
         <div className="flex items-center gap-1.5">
           <SearchBox id={`${idPrefix}-search`} />
           {/* Not modal: the list beside it scrolls and its sizes can be added while it is open. */}
-          <Popover open={filtersOpen && catalog !== null} onOpenChange={setFiltersOpen}>
+          <Popover open={filtersOpen && catalog !== null} onOpenChange={openFilters}>
             <PopoverTrigger asChild>
               <Button
                 ref={filtersButton}
@@ -294,18 +323,19 @@ export function ProductBrowser({
               </Button>
             </PopoverTrigger>
             {catalog !== null && (
-              // To the right, over the wall: the list beside it stays in sight and changes as filters are set.
+              // Beside the list, over the wall: the list stays in sight and changes as filters are set.
               <PopoverContent
                 ref={popover}
-                side="right"
+                side={filtersSide}
                 align="start"
-                sideOffset={16}
+                sideOffset={clear.side}
+                alignOffset={clear.align}
                 collisionPadding={8}
                 aria-label="Filters"
                 className="flex flex-col p-0"
                 // Working in the list (searching, scrolling, adding a size) leaves the filters open.
                 onInteractOutside={(e) => {
-                  if (e.target instanceof Element && e.target.closest('[data-part="real-frames"]') !== null) e.preventDefault();
+                  if (e.target instanceof Element && e.target.closest('[data-part="product-browser"]') !== null) e.preventDefault();
                 }}
                 // Back to the button when focus was in the filters (Escape, or a click on nothing that takes focus).
                 onCloseAutoFocus={(e) => {

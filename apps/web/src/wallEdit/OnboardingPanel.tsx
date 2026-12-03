@@ -126,10 +126,12 @@ function RoomStep() {
 
 function FramesStep() {
   return (
-    <div className="flex flex-col gap-3 p-3">
-      <p className="text-sm text-muted-foreground">Say how many of each size you have. You can add, remove and resize pieces later, from the library.</p>
+    <>
+      <p className="shrink-0 px-3 pt-2.5 pb-3 text-sm text-muted-foreground">
+        Choose real frames, or say how many of each size you already have. You can add, remove and resize pieces later, from the library.
+      </p>
       <FramePicker />
-    </div>
+    </>
   );
 }
 
@@ -175,8 +177,9 @@ export function OnboardingPanel() {
       >
         New wall
       </PanelHeading>
-      <div ref={body} data-step={step} className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-        <h3 ref={heading} tabIndex={-1} className="px-3 pt-3 text-base leading-snug font-medium outline-none">
+      {/* The room step scrolls as one page; on the frames step the tabs' panels scroll, each by itself. */}
+      <div ref={body} data-step={step} className={`flex min-h-0 flex-1 flex-col ${step === 'room' ? 'overflow-y-auto' : 'overflow-hidden'}`}>
+        <h3 ref={heading} tabIndex={-1} className="shrink-0 px-3 pt-3 text-base leading-snug font-medium outline-none">
           {TITLES[step]}
         </h3>
         {step === 'room' ? <RoomStep /> : <FramesStep />}

@@ -133,6 +133,11 @@ test('axe: a brand-new wall in onboarding, on both of its steps', async ({ page 
   await panel.getByRole('button', { name: 'Next: choose your frames' }).click();
   await expect(panel.getByRole('heading', { name: 'Choose your frames' })).toBeVisible();
   await audit(page, 'onboarding, the frames, nothing chosen');
+  // Real frames: one chosen, and its row in the chosen list.
+  await panel.getByRole('button', { name: /^.*, \$[\d.]+$/ }).first().click();
+  await expect(panel.getByRole('region', { name: 'Chosen frames' })).toBeVisible();
+  await audit(page, 'onboarding, the real frames, one chosen');
+  await panel.getByRole('tab', { name: /^Any size/ }).click();
   // Some chosen, one turned, a custom size, the other kinds unfolded, and over the cap so its message shows.
   const row = (name: string): Locator => panel.getByRole('group', { name, exact: true });
   for (const name of ['5 × 7 frame', '8 × 10 frame', '11 × 14 frame']) {

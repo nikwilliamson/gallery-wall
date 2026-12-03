@@ -164,6 +164,7 @@ test('a new wall arranged from onboarding puts the frames in both default areas,
 
   await panel.getByRole('button', { name: 'Next: choose your frames' }).click();
   await expect(panel.getByRole('heading', { name: 'Choose your frames' })).toBeVisible();
+  await panel.getByRole('tab', { name: /^Any size/ }).click();
   const eight = panel.getByRole('group', { name: '8 × 10 frame', exact: true });
   for (let i = 0; i < 6; i++) await eight.getByRole('button', { name: 'More' }).click();
   await expect(eight.getByRole('textbox', { name: 'Quantity' })).toHaveValue('6');

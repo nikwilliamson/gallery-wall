@@ -1,7 +1,10 @@
 import { ChevronDown, ChevronRight, Minus, Plus, RectangleHorizontal, RectangleVertical, X } from 'lucide-react';
-import { useId, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { inches } from '@salon/geometry';
 import { Button } from '@/components/ui/button';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { useCatalog } from '../app/useCatalog';
+import type { Catalog, CatalogEntry, CatalogProduct } from '../doc/catalog';
 import { formatDocLength, formatDocSize } from '../doc/display';
 import {
   addCustomRow,
@@ -10,21 +13,29 @@ import {
   parseQuantity,
   PICKER_MAX_QUANTITY,
   PICKER_SECTIONS,
+  pickedEntries,
   pickerProblem,
   pickerTotal,
+  productQuantityOf,
+  productRowKey,
   quantityOf,
   removeCustomRow,
   setCustomQuantity,
   setOrientation,
+  setProductQuantity,
   setQuantity,
+  type PickedEntry,
   type PickerSection,
   type PickerState,
 } from '../doc/framePicker';
-import type { Orientation } from '../doc/framing';
+import { oriented, type Orientation } from '../doc/framing';
 import { pieceName, pieceSize, type LibraryPiece } from '../doc/library';
+import { chipLabel, entryPrices, finishLabel } from '../doc/productPicker';
 import type { Sx, UnitSystem } from '../doc/types';
 import { CheckField } from '../panels/inspector/fields';
 import { LengthField } from '../panels/inspector/LengthField';
+import { ProductBrowser } from '../panels/library/ProductBrowser';
+import { FrameThumb, Price } from '../panels/library/ProductParts';
 import { useDocStore } from '../store/useDocStore';
 import { useWallEditStore, wallEditStore } from './useWallEditStore';
 import { SEGMENT_ON } from '../ui/states';
@@ -32,11 +43,11 @@ import { SEGMENT_ON } from '../ui/states';
 const STEP_BUTTON =
   'flex size-6 shrink-0 items-center justify-center rounded-md border bg-background text-foreground outline-none hover:bg-muted focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/70 disabled:pointer-events-none disabled:opacity-40';
 
-/** A quantity from 0 to 20: minus, a box to type in, plus. */
-function Stepper({ value, onChange }: { value: number; onChange: (value: number) => void }) {
+/** A quantity from `min` (0 unless said) to 20: minus, a box to type in, plus. */
+function Stepper({ value, onChange, min = 0 }: { value: number; onChange: (value: number) => void; min?: number }) {
   return (
     <div className="flex shrink-0 items-center gap-1">
-      <button type="button" aria-label="Fewer" className={STEP_BUTTON} disabled={value <= 0} onClick={() => onChange(value - 1)}>
+      <button type="button" aria-label="Fewer" className={STEP_BUTTON} disabled={value <= min} onClick={() => onChange(value - 1)}>
         <Minus className="size-3" aria-hidden />
       </button>
       <input
@@ -46,9 +57,9 @@ function Stepper({ value, onChange }: { value: number; onChange: (value: number)
         value={String(value)}
         onFocus={(e) => e.currentTarget.select()}
         onChange={(e) => {
-          // Digits only; anything else is not typed. The store holds it to the range.
+          // Digits only; anything else is not typed, nor a number under the least. The store holds it to the range.
           const parsed = parseQuantity(e.target.value);
-          if (parsed !== null) onChange(parsed);
+          if (parsed !== null && parsed >= min) onChange(parsed);
         }}
         className={`h-6 w-8 rounded-md border border-input bg-transparent text-center text-xs tabular-nums outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/70 ${
           value > 0 ? 'font-medium text-foreground' : 'text-muted-foreground'
@@ -185,48 +196,204 @@ function CustomSize({ picker, unit }: { picker: PickerState; unit: UnitSystem })
   );
 }
 
+/** A real frame chosen, as `pickedEntries` lists it. */
+type ProductEntry = Extract<PickedEntry, { kind: 'product' }>;
+
 /**
- * Onboarding's frame picker: a quantity for every piece the library has, frames first with
- * a portrait/landscape toggle each, then custom frame sizes, and the other kinds folded
- * under "More pieces". Every rule is in `doc/framePicker.ts`; the state is in the wall-edit
- * store, so Back and Next do not empty it. The running total is `FramePickerSummary`, which
- * the panel keeps in view under the list.
+ * One real frame chosen: its picture, its name and price as the library's tile gives them, its
+ * retailer and finish, and its size with the way up it hangs and how many. Taking the last one
+ * off is the cross's job: the count stops at one.
+ */
+function ChosenRow({ picked, product }: { picked: ProductEntry; product: CatalogProduct | undefined }) {
+  const { entry, orientation, quantity } = picked;
+  const name = product?.product ?? entry.row.product;
+  const finish = finishLabel(entry.row.finish);
+  const size = chipLabel(entry.row.sizeLabel, orientation);
+  const outside = oriented(entry.item.rect, orientation);
+  const prices = entryPrices(entry);
+  const update = (next: PickerState): void => wallEditStore.getState().setPicker(next);
+  const picker = (): PickerState => wallEditStore.getState().picker;
+  return (
+    <li>
+      {/* Named for the frame as it is chosen, finish and size included: two sizes or two finishes of one product are two rows. */}
+      <div
+        role="group"
+        aria-label={[name, finish, size].filter((part) => part !== '').join(', ')}
+        data-row={productRowKey(entry.id)}
+        data-quantity={quantity}
+        className="flex gap-2.5 border-b py-1.5 last:border-b-0"
+      >
+        <span className="flex size-8 shrink-0 items-center justify-center">
+          <FrameThumb w={outside.w} h={outside.h} frameColor={entry.item.frameColor} matColor={entry.item.mat?.color ?? null} artKey={product?.key ?? entry.lineKey} />
+        </span>
+        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <div className="flex items-baseline gap-2 text-xs leading-4">
+            <span title={name} className="min-w-0 flex-1 truncate text-[13px] leading-4 font-medium text-foreground">
+              {name}
+            </span>
+            <Price now={prices.now} was={prices.was} sale={false} shared={entry.sharedListing} />
+          </div>
+          <span title={finish === '' ? entry.row.retailer : `${entry.row.retailer} · ${finish}`} className="truncate text-xs leading-4 text-muted-foreground">
+            {entry.row.retailer}
+            {finish !== '' && ` · ${finish}`}
+          </span>
+          <div className="mt-1 flex items-center gap-2">
+            <span data-part="size" className="min-w-0 flex-1 truncate text-xs text-foreground tabular-nums">
+              {size}
+            </span>
+            {/* A square frame has no other way up. */}
+            {entry.item.rect.w !== entry.item.rect.h && (
+              <Turn value={orientation} onChange={(next) => update(setOrientation(picker(), productRowKey(entry.id), next))} />
+            )}
+            <Stepper min={1} value={quantity} onChange={(next) => update(setProductQuantity(picker(), entry.id, next))} />
+            <button
+              type="button"
+              aria-label="Remove"
+              title="Remove this frame"
+              className={`${STEP_BUTTON} border-transparent text-muted-foreground`}
+              onClick={() => update(setProductQuantity(picker(), entry.id, 0))}
+            >
+              <X className="size-3" aria-hidden />
+            </button>
+          </div>
+        </div>
+      </div>
+    </li>
+  );
+}
+
+/** The real frames chosen so far, under the list they were chosen from, in the order they were chosen. */
+function ChosenFrames({ picker, catalog }: { picker: PickerState; catalog: Catalog | null }) {
+  const headingId = useId();
+  const list = useRef<HTMLUListElement>(null);
+  const rows = useMemo(() => pickedEntries(picker, catalog).filter((e): e is ProductEntry => e.kind === 'product'), [picker, catalog]);
+  const productOf = useMemo(() => {
+    const byEntry = new Map<string, CatalogProduct>();
+    for (const product of catalog?.products ?? []) for (const entry of product.entries) byEntry.set(entry.id, product);
+    return byEntry;
+  }, [catalog]);
+  // A frame added is the last row: if the list is scrolled, bring it into view.
+  const count = useRef(rows.length);
+  useEffect(() => {
+    if (rows.length > count.current) list.current?.scrollTo({ top: list.current.scrollHeight });
+    count.current = rows.length;
+  }, [rows.length]);
+  if (rows.length === 0) return null;
+  return (
+    <section aria-labelledby={headingId} data-part="chosen-frames" className="flex max-h-[max(45%,7rem)] min-h-0 shrink-0 flex-col border-t bg-background">
+      <h4 id={headingId} className="shrink-0 border-b px-3 py-1.5 text-xs font-medium text-muted-foreground">
+        Chosen frames
+      </h4>
+      <ul ref={list} className="min-h-0 flex-1 overflow-y-auto px-3">
+        {rows.map((row) => (
+          <ChosenRow key={row.entry.id} picked={row} product={productOf.get(row.entry.id)} />
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+/** How many of a tab's pieces are chosen, as a small count after its name. */
+function TabCount({ n }: { n: number }) {
+  if (n === 0) return null;
+  return (
+    <>
+      <span aria-hidden className="min-w-4 rounded-full bg-foreground px-1 text-center text-[11px] leading-4 font-semibold text-background tabular-nums">
+        {n}
+      </span>
+      <span className="sr-only">, {n} chosen</span>
+    </>
+  );
+}
+
+/**
+ * Onboarding's frame picker, in two tabs. "Real frames" (first) is the retailers' frames, the
+ * library's own list of them: a size is clicked to choose one, and the ones chosen are listed
+ * under it, each with its way up and its count. "Any size" is every piece the library has, by
+ * quantity: the frame sizes first with a portrait/landscape toggle each, then custom frame
+ * sizes, and the other kinds folded under "More pieces". Every rule is in `doc/framePicker.ts`;
+ * the state is in the wall-edit store, so Back and Next do not empty it. The running total is
+ * `FramePickerSummary`, which the panel keeps in view under the picker.
  */
 export function FramePicker() {
   const picker = useWallEditStore((s) => s.picker);
   const unit = useDocStore((s) => s.doc.displayUnit);
+  const catalog = useCatalog();
+  const [tab, setTab] = useState<'real' | 'any'>('real');
+  // The panel's own edge: the filters open to its left, over the wall, not over the list they filter.
+  const panel = useRef<HTMLDivElement>(null);
   const [moreOpen, setMoreOpen] = useState(false);
   const moreId = useId();
   const more = PICKER_SECTIONS.filter((s) => s.more);
   const moreCount = more.reduce((sum, s) => sum + s.pieces.reduce((n, p) => n + quantityOf(picker, p.id), 0), 0);
+  const realCount = Object.values(picker.products).reduce((sum, n) => sum + n, 0);
+  const anyCount = pickerTotal(picker) - realCount;
   const Chevron = moreOpen ? ChevronDown : ChevronRight;
   return (
-    <div data-part="frame-picker" className="flex flex-col gap-3">
-      {PICKER_SECTIONS.filter((s) => !s.more).map((section) => (
-        <SectionRows key={section.id} section={section} picker={picker} unit={unit} />
-      ))}
-      <CustomSize picker={picker} unit={unit} />
-      <div className="flex flex-col gap-2 border-t pt-2">
-        <button
-          type="button"
-          aria-expanded={moreOpen}
-          aria-controls={moreId}
-          onClick={() => setMoreOpen(!moreOpen)}
-          className="-ml-1 flex items-center gap-1 self-start rounded-sm pr-1 text-left text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        >
-          <Chevron aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
-          More pieces
-          {moreCount > 0 && <span className="text-xs font-normal text-muted-foreground tabular-nums">({moreCount} chosen)</span>}
-        </button>
-        {moreOpen && (
-          <div id={moreId} className="flex flex-col gap-3">
-            {more.map((section) => (
-              <SectionRows key={section.id} section={section} picker={picker} unit={unit} />
-            ))}
-          </div>
-        )}
+    <Tabs
+      value={tab}
+      onValueChange={(value) => {
+        if (value === 'real' || value === 'any') setTab(value);
+      }}
+      data-part="frame-picker"
+      className="min-h-0 flex-1 gap-0"
+      ref={panel}
+    >
+      <div className="shrink-0 px-3 pb-2">
+        <TabsList aria-label="Frames" className="w-full">
+          <TabsTrigger value="real">
+            Real frames
+            <TabCount n={realCount} />
+          </TabsTrigger>
+          <TabsTrigger value="any">
+            Any size
+            <TabCount n={anyCount} />
+          </TabsTrigger>
+        </TabsList>
       </div>
-    </div>
+      {/* Both stay mounted, hidden while the other shows, so each keeps its place and its folds. */}
+      <TabsContent value="real" tabIndex={-1} forceMount data-part="real-frames-picker" className="flex min-h-0 flex-1 flex-col data-[state=inactive]:hidden">
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          <ProductBrowser
+            idPrefix="onboarding"
+            orientation="portrait"
+            filtersSide="left"
+            filtersAnchor={panel}
+            counted={{ byId: new Map(Object.entries(picker.products)), phrase: 'chosen' }}
+            chipProps={(entry: CatalogEntry) => ({
+              onClick: () => wallEditStore.getState().setPicker(setProductQuantity(wallEditStore.getState().picker, entry.id, productQuantityOf(wallEditStore.getState().picker, entry.id) + 1)),
+            })}
+          />
+        </div>
+        <ChosenFrames picker={picker} catalog={catalog} />
+      </TabsContent>
+      <TabsContent value="any" tabIndex={-1} forceMount className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-3 pb-3 data-[state=inactive]:hidden">
+        {PICKER_SECTIONS.filter((s) => !s.more).map((section) => (
+          <SectionRows key={section.id} section={section} picker={picker} unit={unit} />
+        ))}
+        <CustomSize picker={picker} unit={unit} />
+        <div className="flex flex-col gap-2 border-t pt-2">
+          <button
+            type="button"
+            aria-expanded={moreOpen}
+            aria-controls={moreId}
+            onClick={() => setMoreOpen(!moreOpen)}
+            className="-ml-1 flex items-center gap-1 self-start rounded-sm pr-1 text-left text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <Chevron aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+            More pieces
+            {moreCount > 0 && <span className="text-xs font-normal text-muted-foreground tabular-nums">({moreCount} chosen)</span>}
+          </button>
+          {moreOpen && (
+            <div id={moreId} className="flex flex-col gap-3">
+              {more.map((section) => (
+                <SectionRows key={section.id} section={section} picker={picker} unit={unit} />
+              ))}
+            </div>
+          )}
+        </div>
+      </TabsContent>
+    </Tabs>
   );
 }
 
