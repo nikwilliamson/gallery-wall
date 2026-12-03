@@ -1,6 +1,7 @@
 /**
- * The Library's "Real frames" tab: the retailers' frames, searched, filtered and listed by
- * product, each size a chip that adds that product by a click, a drag or the keyboard.
+ * The Library's "Real frames" tab: the retailers' frames, searched, filtered (in a popover
+ * beside the list) and listed by product in the library's own scroller, each distinct size a
+ * chip that adds that product by a click, a drag or the keyboard.
  */
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { clearSavedWalls, openPlanner } from './helpers';
@@ -13,6 +14,7 @@ const WALL = { w: 144, h: 96 };
 const ABEL_8X10 = 'cb2|abel black picture frame|black|8x10';
 
 const library = (page: Page): Locator => page.getByRole('region', { name: 'Library' });
+const scroller = (page: Page): Locator => library(page).locator('[data-library-group="Gallery pieces"]');
 const inspector = (page: Page): Locator => page.getByRole('complementary', { name: 'Inspector' });
 const items = (page: Page): Locator => page.locator('svg [data-kind="item"]');
 const wallRect = (page: Page): Locator => page.locator('svg [data-layer="wall"] [data-part="surface"]');
@@ -24,9 +26,12 @@ const fromLeft = field('Left edge, from left wall');
 const fromFloor = field('Bottom edge, from floor');
 const search = (page: Page): Locator => library(page).getByRole('searchbox', { name: 'Search frames' });
 const tiles = (page: Page): Locator => library(page).getByTestId('product-tile');
-const list = (page: Page): Locator => library(page).locator('[data-part="product-list"]');
-const count = (page: Page): Locator => library(page).getByText(/: \d+ products?$/);
+const tileAt = (page: Page, position: number): Locator => library(page).locator(`[data-testid="product-tile"][aria-posinset="${position}"]`);
+const count = (page: Page): Locator => library(page).locator('[data-part="count"]');
 const filtersButton = (page: Page): Locator => library(page).getByRole('button', { name: /^Filters/ });
+/** The Filters button while its popover is open: the popover is modal, so the rest of the page is hidden from the accessibility tree. */
+const filtersTrigger = (page: Page): Locator => library(page).locator('[data-slot="popover-trigger"]');
+const filters = (page: Page): Locator => page.getByRole('dialog', { name: 'Filters' });
 const chip = (page: Page, id: string): Locator => library(page).locator(`[data-product-size="${id}"]`);
 
 /** Inches from a length the inspector shows: `9"`, `95 1/2"`. */
@@ -51,21 +56,35 @@ async function openRealFrames(page: Page): Promise<string[]> {
   return errors;
 }
 
+/** The chip in focus: its catalogue id, its tile's place in the list, and its place among its tile's chips. */
+const focused = (page: Page): Promise<{ id: string | null; tile: number; chip: number }> =>
+  page.evaluate(() => {
+    const el = document.activeElement as HTMLElement | null;
+    const tile = el?.closest('[data-testid="product-tile"]');
+    const chips = tile === null || tile === undefined ? [] : [...tile.querySelectorAll('[data-product-size]')];
+    return { id: el?.getAttribute('data-product-size') ?? null, tile: Number(tile?.getAttribute('aria-posinset') ?? 0), chip: el === null ? -1 : chips.indexOf(el) };
+  });
+
 test('Real frames opens first and lists products; the search narrows them', async ({ page }) => {
   const errors = await openRealFrames(page);
   await expect(library(page).getByRole('tablist', { name: 'Frames' })).toBeVisible();
   await expect(library(page).getByRole('tab', { name: 'Real frames' })).toHaveAttribute('aria-selected', 'true');
   await expect(library(page).getByRole('tab', { name: 'Any size' })).toHaveAttribute('aria-selected', 'false');
-  await expect(count(page)).toHaveText(/^All frames: \d+ products$/);
+  await expect(count(page)).toHaveText(/^\d+ products$/);
 
   await search(page).fill('abel');
   await expect(tiles(page).filter({ hasText: 'Abel Black Picture Frame' }).first()).toBeVisible();
-  await expect(count(page)).toHaveText(/: \d+ products?$/);
-  await expect(count(page)).toContainText('matching "abel"');
+  await expect(count(page)).toHaveText(/^\d+ products?\smatching “abel”$/);
   const abel = tiles(page).filter({ hasText: 'Abel Black Picture Frame' }).first();
   await expect(abel).toContainText('CB2');
-  await expect(abel.locator('[data-part="price"]')).toHaveText(/^\$[\d.,]+(-\$[\d.,]+)?$|^No price$/);
-  await expect(chip(page, ABEL_8X10)).toHaveAccessibleName(/^Abel Black Picture Frame, 8x10, (\$[\d.,]+|No price)$/);
+  await expect(abel.locator('[data-part="price"]')).toHaveText(/^\$[\d.,]+(–\$[\d.,]+)?|^No price$/);
+  await expect(chip(page, ABEL_8X10)).toHaveAccessibleName(/^Abel Black Picture Frame, 8 × 10, (\$[\d.,]+|No price)$/);
+  await expect(chip(page, ABEL_8X10)).toHaveText('8 × 10');
+
+  // A long search is cut short inside its quotes; the line never wraps.
+  await search(page).fill('black wood wall picture frame with interchangeable mats');
+  const line = await count(page).boundingBox();
+  expect(line?.height ?? 0).toBeLessThanOrEqual(17);
 
   // Nothing found: the sentence, and a way back.
   await search(page).fill('zzzz');
@@ -73,32 +92,38 @@ test('Real frames opens first and lists products; the search narrows them', asyn
   await expect(library(page).getByText('No frames match. Clear a filter or change the search.')).toBeVisible();
   await library(page).getByRole('button', { name: 'Clear search' }).last().click();
   await expect(search(page)).toHaveValue('');
-  await expect(count(page)).toHaveText(/^All frames: /);
+  await expect(count(page)).toHaveText(/^\d+ products$/);
 
   // The generic sizes are a tab away.
   await library(page).getByRole('tab', { name: 'Any size' }).click();
   await expect(library(page).getByRole('list', { name: 'Frame sizes' })).toBeVisible();
-  await expect(tiles(page)).toHaveCount(0);
+  await expect(tiles(page).first()).toBeHidden();
   expect(errors).toEqual([]);
 });
 
-test('filters are labelled and narrow the list; Clear filters brings it back', async ({ page }) => {
+test('filters open in a popover beside the list, which changes behind it; Escape or a click outside closes it', async ({ page }) => {
   const errors = await openRealFrames(page);
   const all = await count(page).textContent();
   await filtersButton(page).click();
-  await expect(filtersButton(page)).toHaveAttribute('aria-expanded', 'true');
-  const finish = library(page).getByRole('group', { name: 'Finish' });
-  await expect(library(page).getByRole('group', { name: 'Retailer' })).toBeVisible();
-  await expect(library(page).getByRole('toolbar', { name: 'Size' })).toBeVisible();
-  await expect(library(page).getByRole('combobox', { name: 'Art size' })).toBeVisible();
-  await expect(library(page).getByRole('combobox', { name: 'Shape' })).toBeVisible();
-  await expect(library(page).getByRole('spinbutton', { name: 'Min $' })).toBeVisible();
-  await expect(library(page).getByRole('spinbutton', { name: 'Max $' })).toBeVisible();
-  await expect(library(page).getByRole('checkbox', { name: 'On sale' })).toBeVisible();
+  await expect(filtersTrigger(page)).toHaveAttribute('aria-expanded', 'true');
+  await expect(filters(page).getByRole('group', { name: 'Finish' })).toBeVisible();
+  await expect(filters(page).getByRole('group', { name: 'Retailer' })).toBeVisible();
+  await expect(filters(page).getByRole('toolbar', { name: 'Size' })).toBeVisible();
+  await expect(filters(page).getByRole('combobox', { name: 'Art size' })).toBeVisible();
+  await expect(filters(page).getByRole('combobox', { name: 'Shape' })).toBeVisible();
+  await expect(filters(page).getByRole('spinbutton', { name: 'Min $' })).toBeVisible();
+  await expect(filters(page).getByRole('spinbutton', { name: 'Max $' })).toBeVisible();
+  await expect(filters(page).getByRole('checkbox', { name: 'On sale' })).toBeVisible();
+  // Beside the library, over the wall: the list stays in sight.
+  const panel = await library(page).boundingBox();
+  const pop = await filters(page).boundingBox();
+  expect(pop?.x ?? 0).toBeGreaterThanOrEqual((panel?.x ?? 0) + (panel?.width ?? 0) - 1);
+  await expect(tiles(page).first()).toBeInViewport();
 
-  await finish.getByRole('checkbox', { name: 'Black' }).check();
-  await expect(filtersButton(page)).toHaveAccessibleName(/1 on/);
-  await expect(count(page)).toHaveText(/^black: \d+ products$/);
+  await filters(page).getByRole('checkbox', { name: 'Black' }).check();
+  await expect(filtersTrigger(page)).toHaveAttribute('aria-label', 'Filters, 1 on');
+  await expect(count(page)).toHaveText(/^\d+ products in black$/);
+  await expect(filters(page).locator('[data-part="filter-count"]')).toHaveText(/^\d+ products$/);
   const shown = tiles(page);
   await expect(shown.first()).toBeVisible();
   for (const tile of await shown.all()) {
@@ -106,22 +131,38 @@ test('filters are labelled and narrow the list; Clear filters brings it back', a
     const named = tile.locator('[data-part="finish"]');
     if ((await named.count()) > 0) await expect(named).toHaveText(/black|graphite/i);
   }
+  // "Silver and chrome" stays on one line.
+  expect((await filters(page).getByText('Silver and chrome').boundingBox())?.height ?? 99).toBeLessThanOrEqual(17);
 
-  // Two more: a size and a price limit.
-  await library(page).getByRole('button', { name: 'Large' }).click();
-  await library(page).getByRole('spinbutton', { name: 'Max $' }).fill('100');
-  await expect(filtersButton(page)).toHaveAccessibleName('Filters, 3 on');
-  await expect(count(page)).toHaveText(/^black, large, under \$100: \d+ products?$/);
+  await filters(page).getByRole('button', { name: 'Large' }).click();
+  await filters(page).getByRole('spinbutton', { name: 'Max $' }).fill('100');
+  await expect(filtersTrigger(page)).toHaveAttribute('aria-label', 'Filters, 3 on');
+  await expect(count(page)).toHaveText(/^\d+ products? with 3 filters$/);
 
-  await library(page).getByRole('button', { name: 'Clear filters' }).click();
+  // Escape closes it, and focus is back on the button.
+  await page.keyboard.press('Escape');
+  await expect(filters(page)).toHaveCount(0);
+  await expect(filtersButton(page)).toBeFocused();
+
+  // A click outside closes it too.
+  await filtersButton(page).click();
+  await expect(filters(page)).toBeVisible();
+  // On the Layers heading, by where it is: while the popover is open the page behind it takes no pointer events itself.
+  const layersHeading = await page.locator('section[aria-label="Layers"] h2').boundingBox();
+  await page.mouse.click((layersHeading?.x ?? 0) + 20, (layersHeading?.y ?? 0) + 10);
+  await expect(filters(page)).toHaveCount(0);
+  await expect(filtersButton(page)).toBeFocused();
+
+  await filtersButton(page).click();
+  await filters(page).getByRole('button', { name: 'Clear filters' }).click();
   await expect(count(page)).toHaveText(all ?? '');
-  await expect(filtersButton(page)).toHaveAccessibleName('Filters');
-  await expect(finish.getByRole('checkbox', { name: 'Black' })).not.toBeChecked();
-  await expect(library(page).getByRole('spinbutton', { name: 'Max $' })).toHaveValue('');
+  await expect(filtersTrigger(page)).not.toHaveAttribute('aria-label');
+  await expect(filters(page).getByRole('checkbox', { name: 'Black' })).not.toBeChecked();
+  await expect(filters(page).getByRole('spinbutton', { name: 'Max $' })).toHaveValue('');
   expect(errors).toEqual([]);
 });
 
-test('clicking a size adds that product; dragging one drops it where it lands', async ({ page }) => {
+test('clicking a size adds that product and marks it on the wall; dragging one drops it where it lands', async ({ page }) => {
   const errors = await openRealFrames(page);
   await search(page).fill('abel black');
   await chip(page, ABEL_8X10).click();
@@ -130,6 +171,11 @@ test('clicking a size adds that product; dragging one drops it where it lands', 
   // The Abel 8 × 10 is 9" × 11" outside.
   await expect(width(page)).toHaveValue('9"');
   await expect(height(page)).toHaveValue('11"');
+  await expect(chip(page, ABEL_8X10)).toHaveAccessibleName(/, on your wall$/);
+  await expect(chip(page, ABEL_8X10).locator('[data-part="on-wall"]')).toBeVisible();
+  await chip(page, ABEL_8X10).click();
+  await expect(chip(page, ABEL_8X10)).toHaveAccessibleName(/, 2 on your wall$/);
+  await expect(chip(page, ABEL_8X10).locator('[data-part="on-wall"]')).toHaveText('2');
 
   // Another of its sizes, dragged onto the wall: the ghost follows, and it lands centred on the drop.
   const other = tiles(page).filter({ hasText: 'Abel Black Picture Frame' }).first().locator('[data-product-size]').nth(1);
@@ -142,11 +188,11 @@ test('clicking a size adds that product; dragging one drops it where it lands', 
   await page.mouse.move(from.x + 80, from.y, { steps: 4 });
   await page.mouse.move(target.x, target.y, { steps: 8 });
   await expect(ghost(page)).toHaveCount(1);
-  await expect(items(page)).toHaveCount(1);
+  await expect(items(page)).toHaveCount(2);
   await page.mouse.up();
   await expect(ghost(page)).toHaveCount(0);
-  await expect(items(page)).toHaveCount(2);
-  await expect(inspector(page).getByRole('heading', { name: 'Frame 2' })).toBeVisible();
+  await expect(items(page)).toHaveCount(3);
+  await expect(inspector(page).getByRole('heading', { name: 'Frame 3' })).toBeVisible();
   const w = inchesOf(await width(page).inputValue());
   const h = inchesOf(await height(page).inputValue());
   const left = inchesOf(await fromLeft(page).inputValue());
@@ -156,58 +202,206 @@ test('clicking a size adds that product; dragging one drops it where it lands', 
 
   // One undo step takes it away again.
   await page.getByRole('button', { name: 'Undo' }).click();
-  await expect(items(page)).toHaveCount(1);
+  await expect(items(page)).toHaveCount(2);
   expect(errors).toEqual([]);
 });
 
-test('only the tiles on screen are rendered, and the last product can be reached', async ({ page }) => {
+test('the list scrolls with the library, under a search bar that stays; only the tiles near the view are rendered', async ({ page }) => {
   const errors = await openRealFrames(page);
+  // One scroller: the list has no box of its own.
+  expect(await library(page).locator('[data-part="product-list"]').evaluate((el) => getComputedStyle(el).overflowY)).toBe('visible');
   const total = Number((await tiles(page).first().getAttribute('aria-setsize')) ?? 0);
   expect(total).toBeGreaterThan(100);
   expect(await tiles(page).count()).toBeLessThan(40);
-  await list(page).evaluate((el) => el.scrollTo({ top: el.scrollHeight }));
-  const last = tiles(page).and(page.locator(`[aria-posinset="${total}"]`));
-  await expect(last).toBeVisible();
-  await expect(last).toBeInViewport();
+
+  // To the end of the list: the last product shows, the search bar and the tabs are still there.
+  await scroller(page).evaluate((box) => {
+    const list = box.querySelector('[data-part="product-list"]') as HTMLElement;
+    const top = list.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop;
+    box.scrollTop = top + list.offsetHeight - box.clientHeight + 4;
+  });
+  await expect(tileAt(page, total)).toBeInViewport();
+  await expect(search(page)).toBeInViewport({ ratio: 1 });
+  await expect(library(page).getByRole('tab', { name: 'Any size' })).toBeInViewport({ ratio: 1 });
   expect(await tiles(page).count()).toBeLessThan(40);
   expect(errors).toEqual([]);
 });
 
-test('keyboard: Tab reaches the search, the filters and the chips; Enter on a chip adds it', async ({ page }) => {
-  const errors = await openRealFrames(page);
-  const focusedTile = (): Promise<number> =>
-    page.evaluate(() => Number(document.activeElement?.closest('[data-testid="product-tile"]')?.getAttribute('aria-posinset') ?? 0));
+test('the library takes seven tenths of the column on Real frames, and three fifths on Any size', async ({ page }) => {
+  await openRealFrames(page);
+  const pane = await page.getByRole('complementary', { name: 'Library and layers' }).boundingBox();
+  const share = async (): Promise<number> => ((await library(page).boundingBox())?.height ?? 0) / (pane?.height ?? 1);
+  expect(await share()).toBeCloseTo(0.7, 1);
+  await library(page).getByRole('tab', { name: 'Any size' }).click();
+  expect(await share()).toBeCloseTo(0.6, 1);
+});
 
-  // From the tabs: the search, the Filters button, then the first chip.
+test('keyboard: the list is one Tab stop; arrows, Home, End, Page Up and Page Down move between sizes; Enter and Space add', async ({ page }) => {
+  const errors = await openRealFrames(page);
+  // From the tabs: the search, the Filters button, then the list's one stop, its first chip.
   await library(page).getByRole('tab', { name: 'Real frames' }).focus();
   await page.keyboard.press('Tab');
   await expect(search(page)).toBeFocused();
   await page.keyboard.press('Tab');
   await expect(filtersButton(page)).toBeFocused();
   await page.keyboard.press('Tab');
-  await expect(page.locator(':focus')).toHaveAttribute('data-product-size', /\|/);
-  expect(await focusedTile()).toBe(1);
+  expect(await focused(page)).toMatchObject({ tile: 1, chip: 0 });
+  // Tab leaves the list for the next control: the first canvas size.
+  await page.keyboard.press('Tab');
+  await expect(library(page).locator('[data-piece="canvas:12x16"]')).toBeFocused();
+  // Shift+Tab comes back to the same chip.
+  await page.keyboard.press('Shift+Tab');
+  expect(await focused(page)).toMatchObject({ tile: 1, chip: 0 });
 
-  // Tab walks on down the list, past the tiles that were rendered at first.
-  let deepest = 1;
-  for (let i = 0; i < 40; i++) {
-    await page.keyboard.press('Tab');
-    deepest = Math.max(deepest, await focusedTile());
-  }
-  expect(deepest).toBeGreaterThan(12);
+  await page.keyboard.press('ArrowRight');
+  expect(await focused(page)).toMatchObject({ tile: 1, chip: 1 });
+  await page.keyboard.press('ArrowLeft');
+  expect(await focused(page)).toMatchObject({ tile: 1, chip: 0 });
+  await page.keyboard.press('ArrowLeft');
+  expect(await focused(page)).toMatchObject({ tile: 1, chip: 0 });
+  await page.keyboard.press('ArrowDown');
+  expect((await focused(page)).tile).toBe(2);
+  await page.keyboard.press('ArrowUp');
+  expect(await focused(page)).toMatchObject({ tile: 1, chip: 0 });
+
+  await page.keyboard.press('PageDown');
+  const down = await focused(page);
+  expect(down.tile).toBeGreaterThan(2);
+  await expect(page.locator(':focus')).toBeInViewport();
+  await page.keyboard.press('PageUp');
+  expect((await focused(page)).tile).toBeLessThan(down.tile);
+
+  const total = Number((await tiles(page).first().getAttribute('aria-setsize')) ?? 0);
+  await page.keyboard.press('End');
+  expect((await focused(page)).tile).toBe(total);
+  await expect(page.locator(':focus')).toBeInViewport();
+  await page.keyboard.press('Home');
+  expect(await focused(page)).toMatchObject({ tile: 1, chip: 0 });
   await expect(page.locator(':focus')).toBeInViewport();
 
-  // Enter adds the size in focus.
+  // The arrows move in the list only: the selected piece on the wall stays where it is.
   await page.keyboard.press('Enter');
   await expect(items(page)).toHaveCount(1);
-
-  // The filters open from the keyboard, and a finish ticks with Space.
-  await filtersButton(page).focus();
-  await page.keyboard.press('Enter');
-  await expect(filtersButton(page)).toHaveAttribute('aria-expanded', 'true');
-  await page.keyboard.press('Tab');
-  await expect(library(page).getByRole('checkbox', { name: 'Black' })).toBeFocused();
+  await page.keyboard.press('ArrowRight');
   await page.keyboard.press('Space');
-  await expect(filtersButton(page)).toHaveAccessibleName('Filters, 1 on');
+  await expect(items(page)).toHaveCount(2);
+  const before = await fromLeft(page).inputValue();
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('ArrowUp');
+  expect(await focused(page)).toMatchObject({ tile: 1, chip: 0 });
+  // The second frame is selected; the arrows that moved focus did not move it.
+  await expect(inspector(page).getByRole('heading', { name: 'Frame 2' })).toBeVisible();
+  await expect(fromLeft(page)).toHaveValue(before);
   expect(errors).toEqual([]);
+});
+
+test('focus stays on its size when the library is scrolled away from it, and the arrows carry on from there', async ({ page }) => {
+  const errors = await openRealFrames(page);
+  await filtersButton(page).focus();
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('ArrowRight');
+  const start = await focused(page);
+  expect(start).toMatchObject({ tile: 1, chip: 1 });
+
+  // A wheel far down the library: the tile with focus is far out of view, but focus stays on it.
+  const list = await library(page).locator('[data-part="product-list"]').boundingBox();
+  await page.mouse.move((list?.x ?? 0) + 100, (list?.y ?? 0) + 40);
+  await page.mouse.wheel(0, 4000);
+  await expect.poll(() => scroller(page).evaluate((el) => el.scrollTop)).toBeGreaterThan(2000);
+  await expect(tileAt(page, 1)).not.toBeInViewport();
+  expect(await focused(page)).toEqual(start);
+  expect(await page.evaluate(() => document.activeElement !== document.body && document.activeElement?.isConnected)).toBe(true);
+
+  // The next arrow goes on from that chip, and brings it back into view.
+  await page.keyboard.press('ArrowDown');
+  expect((await focused(page)).tile).toBe(2);
+  await expect(page.locator(':focus')).toBeInViewport();
+  expect(errors).toEqual([]);
+});
+
+test('a chip reads the size the app’s way and turns with landscape; a frame listed both ways up is one chip', async ({ page }) => {
+  const errors = await openRealFrames(page);
+  await search(page).fill('abel black');
+  await expect(chip(page, ABEL_8X10)).toHaveText('8 × 10');
+  await library(page).getByRole('radio', { name: 'Landscape' }).click();
+  await expect(chip(page, ABEL_8X10)).toHaveText('10 × 8');
+  await library(page).getByRole('radio', { name: 'Portrait' }).click();
+
+  // Simply Framed's thin frame is listed as 16x20 and 20x16, 18x24 and 24x18, and so on: four frames, four chips.
+  await search(page).fill('simply framed thin frame antique bronze');
+  const thin = tiles(page).first();
+  await expect(thin).toContainText('Thin Frame');
+  await expect(thin.locator('[data-product-size]')).toHaveText(['16 × 20', '18 × 24', '20 × 30', '24 × 30']);
+  expect(errors).toEqual([]);
+});
+
+test('a size on sale shows its regular price struck through; pointing at or focusing a size shows its outside size', async ({ page }) => {
+  const errors = await openRealFrames(page);
+  await search(page).fill('west elm metal gallery frames black');
+  const tile = tiles(page).first();
+  await expect(tile.locator('[data-part="price"] s')).toBeVisible();
+  await expect(tile.locator('[data-part="price"]')).toHaveText(/^\$[\d.]+–\$[\d.]+ was \$[\d.]+–\$[\d.]+$/);
+
+  // Pointing at a size: the tile shows its outside size and its own price.
+  const first = tile.locator('[data-product-size]').first();
+  await first.hover();
+  await expect(tile.locator('[data-part="outside"]')).toHaveText(/^Outside \d+(?: \d+\/\d+)?" × \d+(?: \d+\/\d+)?"$/);
+  await expect(tile.locator('[data-part="price"]')).toHaveText(/^\$[\d.]+( was \$[\d.]+)?$/);
+  await page.mouse.move(800, 300);
+  await expect(tile.locator('[data-part="outside"]')).toHaveCount(0);
+  await expect(tile.locator('[data-part="retailer"]')).toHaveText('West Elm');
+
+  // Focus shows it too.
+  await filtersButton(page).focus();
+  await page.keyboard.press('Tab');
+  await expect(tile.locator('[data-part="outside"]')).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test('the list waits to re-sort for a new finish on the wall until the pointer and focus have left it', async ({ page }) => {
+  const errors = await openRealFrames(page);
+  const name = (position: number): Promise<string | null> => tileAt(page, position).locator('[data-part="name"]').textContent();
+  const firstBefore = await name(1);
+  const third = await name(3);
+  // Adding the third product puts it on the wall: sorted now, it would come first.
+  await tileAt(page, 3).locator('[data-product-size]').first().click();
+  await expect(items(page)).toHaveCount(1);
+  expect(await name(1)).toBe(firstBefore);
+  // The pointer leaves, but focus is still on the chip: still held.
+  await page.mouse.move(800, 300);
+  await page.waitForTimeout(200);
+  expect(await name(1)).toBe(firstBefore);
+  // Focus leaves too: the list sorts again, the product on the wall first.
+  await search(page).focus();
+  await expect.poll(() => name(1)).toBe(third);
+  expect(errors).toEqual([]);
+});
+
+test('switching to Any size and back keeps the place in the list', async ({ page }) => {
+  const errors = await openRealFrames(page);
+  await scroller(page).evaluate((el) => (el.scrollTop = 2000));
+  await library(page).getByRole('tab', { name: 'Any size' }).click();
+  await expect(library(page).locator('[data-piece="frame:8x10"]')).toBeVisible();
+  await library(page).getByRole('tab', { name: 'Real frames' }).click();
+  await expect(tiles(page).first()).toBeAttached();
+  await expect.poll(() => scroller(page).evaluate((el) => el.scrollTop)).toBe(2000);
+  expect(errors).toEqual([]);
+});
+
+test('a frame list that fails to load once loads when Retry is pressed', async ({ page }) => {
+  let failed = 0;
+  // The chunk the picker imports for the catalogue, which nothing loads until it asks. The browser asks again
+  // after a failed import (it does not replay the failure), so Retry needs nothing more than a second import.
+  await page.route(/\/assets\/catalogData-[^/]+\.js$/, async (route) => {
+    if (failed === 0) {
+      failed += 1;
+      await route.abort();
+    } else await route.continue();
+  });
+  await openPlanner(page);
+  await expect(library(page).getByText('The frame list did not load.')).toBeVisible();
+  await library(page).getByRole('button', { name: 'Retry' }).click();
+  await expect(tiles(page).first()).toBeVisible();
+  expect(failed).toBe(1);
 });

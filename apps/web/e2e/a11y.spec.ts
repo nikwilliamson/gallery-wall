@@ -80,10 +80,14 @@ test('axe: the Library with Real frames open and the filters unfolded', async ({
   await page.getByRole('button', { name: 'Skip setup' }).click();
   await expect(page.getByRole('tab', { name: 'Real frames' })).toHaveAttribute('aria-selected', 'true');
   await expect(library(page).getByTestId('product-tile').first()).toBeVisible();
+  await audit(page, 'the Library, Real frames');
   await library(page).getByRole('button', { name: /^Filters/ }).click();
-  await library(page).getByRole('group', { name: 'Finish' }).getByLabel('Black').check();
-  await expect(library(page).getByRole('button', { name: 'Filters, 1 on' })).toBeVisible();
+  const filters = page.getByRole('dialog', { name: 'Filters' });
+  await filters.getByRole('group', { name: 'Finish' }).getByLabel('Black').check();
+  await expect(filters.locator('[data-part="filter-count"]')).toHaveText(/^\d+ products$/);
   await audit(page, 'the Library, Real frames with the filters open');
+  await page.keyboard.press('Escape');
+  await expect(library(page).getByRole('button', { name: 'Filters, 1 on' })).toBeFocused();
   // Nothing found: the sentence and its button.
   await library(page).getByRole('searchbox', { name: 'Search frames' }).fill('zzzz');
   await expect(library(page).getByText('No frames match. Clear a filter or change the search.')).toBeVisible();

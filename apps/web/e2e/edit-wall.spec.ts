@@ -16,7 +16,9 @@ import {
   openPlanner,
   pressAndDrag,
   screenshot,
-  type ScreenPoint, showAnySizes } from './helpers';
+  type ScreenPoint,
+  showAnySizes,
+} from './helpers';
 
 test.beforeEach(async ({ page }) => {
   await clearSavedWalls(page);

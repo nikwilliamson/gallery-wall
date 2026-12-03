@@ -1,14 +1,17 @@
 import { Search, SlidersHorizontal, X } from 'lucide-react';
-import { useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type PointerEvent, type ReactNode, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type PointerEvent, type ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { useCatalogStatus } from '../../app/useCatalog';
-import { describeFilter, filteredProducts, sortProducts, type CatalogEntry } from '../../doc/catalog';
+import { filteredProducts, sortProducts, type CatalogEntry, type FinishFamily } from '../../doc/catalog';
 import { wallFinishes } from '../../doc/product';
+import { activeFilterCount, clearedFilters, countSentence } from '../../doc/productPicker';
+import type { GalleryItem, ItemId } from '../../doc/types';
 import { docStore, useDocStore } from '../../store/useDocStore';
 import { uiStore, useUiStore } from '../../store/useUiStore';
 import { Callout } from '../../ui/Callout';
-import { activeFilterCount, CatalogFilters, clearedFilters } from './CatalogFilters';
+import { CatalogFilters } from './CatalogFilters';
 import { ProductList } from './ProductList';
 
 /** What a size chip does when it is clicked or dragged. */
@@ -20,45 +23,8 @@ export interface ChipProps {
   onPointerCancel?(e: PointerEvent<HTMLElement>): void;
 }
 
-/** The list is never shorter than this: on a short window the library scrolls to show it whole. */
-const LIST_MIN_PX = 240;
-const LIST_MAX_PX = 560;
-/** Left under the list when it is fitted to the library, so the next group's heading shows there is more below. */
-const LIST_ROOM_BELOW_PX = 34;
-
-/** The nearest ancestor that scrolls vertically. */
-function scrollParent(el: HTMLElement): HTMLElement | null {
-  for (let at = el.parentElement; at !== null; at = at.parentElement) {
-    const { overflowY } = getComputedStyle(at);
-    if (overflowY === 'auto' || overflowY === 'scroll') return at;
-  }
-  return null;
-}
-
-/**
- * How tall the list can be and still fit the scrolling box it sits in, from where it starts
- * in that box: what is left under it, within the limits. Measured again when the box or what
- * is above the list (`above`, the search and the filters) changes size.
- */
-function useFittedHeight(list: RefObject<HTMLElement | null>, above: RefObject<HTMLElement | null>): number {
-  const [height, setHeight] = useState(LIST_MIN_PX);
-  useLayoutEffect(() => {
-    const el = list.current;
-    const box = el === null ? null : scrollParent(el);
-    if (el === null || box === null) return;
-    const measure = (): void => {
-      const top = el.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop;
-      const room = box.clientHeight - top - LIST_ROOM_BELOW_PX;
-      setHeight(Math.round(Math.min(LIST_MAX_PX, Math.max(LIST_MIN_PX, room))));
-    };
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(box);
-    if (above.current !== null) observer.observe(above.current);
-    return () => observer.disconnect();
-  }, [list, above]);
-  return height;
-}
+/** How tall the loading, failed and nothing-found messages stand, so the groups under them do not jump. */
+const PLACEHOLDER_PX = 240;
 
 function SearchBox({ id }: { id: string }) {
   const text = useUiStore((s) => s.catalogFilter.text);
@@ -92,64 +58,118 @@ function SearchBox({ id }: { id: string }) {
         className={`${text === '' ? 'pr-2' : 'pr-7'} pl-7 [&::-webkit-search-cancel-button]:appearance-none`}
       />
       {text !== '' && (
-        <button
+        <Button
           type="button"
+          variant="ghost"
+          size="icon-xs"
           aria-label="Clear search"
           title="Clear search"
           onClick={() => {
             setText('');
             input.current?.focus();
           }}
-          className="absolute top-1/2 right-1 flex size-6 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+          className="absolute top-1/2 right-1 -translate-y-1/2 text-muted-foreground"
         >
-          <X aria-hidden className="size-3.5" />
-        </button>
+          <X aria-hidden />
+        </Button>
       )}
     </div>
   );
 }
 
-/** A box the list's height, holding a sentence in its place: loading, failed, nothing found. */
-function ListPlaceholder({ height, children }: { height: number; children: ReactNode }) {
+/**
+ * What the list shows, as one line: `235 products`, `60 products in black`, `7 products
+ * matching “gallery frames walnut”`. A long search is cut short inside its quotes, never the line wrapped.
+ */
+function CountLine({ lead, search }: { lead: string; search: string | null }) {
   return (
-    <div className="-mx-3 flex flex-col items-center justify-center gap-3 border-y px-6 text-center" style={{ height }}>
+    <p aria-live="polite" data-part="count" className="flex min-h-4 min-w-0 text-xs leading-4 whitespace-nowrap text-muted-foreground">
+      {/* Only the search gives way: the count before it is whole unless it alone is wider than the line. */}
+      <span className="max-w-full shrink-0 truncate">{lead}</span>
+      {search !== null && (
+        <>
+          <span className="shrink-0">&nbsp;matching “</span>
+          <span className="min-w-0 truncate">{search}</span>
+          <span className="shrink-0">”</span>
+        </>
+      )}
+    </p>
+  );
+}
+
+/** A box the height of a few tiles, holding a sentence in the list's place: loading, failed, nothing found. */
+function ListPlaceholder({ children }: { children: ReactNode }) {
+  return (
+    <div className="-mx-3 flex flex-col items-center justify-center gap-3 px-6 text-center" style={{ height: PLACEHOLDER_PX }}>
       {children}
     </div>
   );
 }
 
+type Finishes = { readonly productKeys: ReadonlySet<string>; readonly families: ReadonlySet<FinishFamily> };
+const finishesKey = (f: Finishes): string => `${[...f.productKeys].sort().join('\u0001')}\u0002${[...f.families].sort().join(',')}`;
+
+/** How many frames of each catalogue entry are on the wall. */
+function countOnWall(items: Readonly<Record<ItemId, GalleryItem>>): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const item of Object.values(items)) {
+    if (item.type === 'frame' && item.productRef !== undefined) counts.set(item.productRef.id, (counts.get(item.productRef.id) ?? 0) + 1);
+  }
+  return counts;
+}
+
 /**
- * The retailers' frames: a search box, the filters folded under a button that says how
- * many are on, a sentence saying what is shown, and the products as a windowed list of
- * tiles whose size chips hand out the frame (`chipProps`). Products already on the wall
- * come first, then those in a finish the wall has, then the cheapest (`sortProducts`): the
- * wall is read when the list is made (a new search, filter or wall), not on every edit, so
- * the list does not reorder under the pointer as frames are added from it.
+ * The retailers' frames: a search box and a Filters button (with how many are on) that stick
+ * to the top of the library while the list is in view, with a line saying what is shown;
+ * the filters in a popover to the right, over the wall, so the results stay in sight and
+ * change as they are set; and the products as a windowed list whose size chips hand out the
+ * frame (`chipProps`).
+ *
+ * Products already on the wall come first, then those in a finish the wall has, then the
+ * cheapest (`sortProducts`). When the wall's finishes change the list is sorted again, but
+ * not while the pointer is over it or focus is in it: then it waits until they leave, so
+ * nothing moves under the hand.
  */
 export function ProductBrowser({ chipProps, idPrefix }: { chipProps: (entry: CatalogEntry) => ChipProps; idPrefix: string }) {
   const { status, catalog, retry } = useCatalogStatus();
   const filter = useUiStore((s) => s.catalogFilter);
   const orientation = useUiStore((s) => s.libraryOrientation);
   const unit = useDocStore((s) => s.doc.displayUnit);
-  const wallId = useDocStore((s) => s.doc.id);
+  const items = useDocStore((s) => s.doc.items);
   const [filtersOpen, setFiltersOpen] = useState(false);
-  const above = useRef<HTMLDivElement>(null);
-  const listTop = useRef<HTMLDivElement>(null);
-  const height = useFittedHeight(listTop, above);
+  const sticky = useRef<HTMLDivElement>(null);
+  const [stickyPx, setStickyPx] = useState(104);
 
-  const products = useMemo(
-    () => (catalog === null ? [] : sortProducts(filteredProducts(catalog, filter), wallFinishes(docStore.getState().doc))),
-    // The wall's id stands for the wall: a different wall sorts afresh, edits to this one do not.
-    [catalog, filter, wallId],
-  );
+  useLayoutEffect(() => {
+    const el = sticky.current;
+    if (el === null) return;
+    // Where the bar sticks (under the frame tabs) and how tall it is: a chip brought into view clears both.
+    const measure = (): void => setStickyPx((parseFloat(getComputedStyle(el).top) || 0) + el.offsetHeight);
+    const observer = new ResizeObserver(measure);
+    measure();
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  // The wall's finishes now, and the ones the list is sorted by: they differ only while the list is held.
+  const live = useMemo(() => wallFinishes({ ...docStore.getState().doc, items }), [items]);
+  const [applied, setApplied] = useState(live);
+  const [held, setHeld] = useState(false);
+  useEffect(() => {
+    if (!held && finishesKey(applied) !== finishesKey(live)) setApplied(live);
+  }, [held, live, applied]);
+
+  const products = useMemo(() => (catalog === null ? [] : sortProducts(filteredProducts(catalog, filter), applied)), [catalog, filter, applied]);
+  const onWallById = useMemo(() => countOnWall(items), [items]);
   const on = activeFilterCount(filter);
-  const filtersId = `${idPrefix}-filters`;
+  const { lead, search } = countSentence(filter, products.length);
+  const capitalised = lead.charAt(0).toUpperCase() + lead.slice(1);
 
   let body: ReactNode;
   if (catalog === null) {
     body =
       status === 'failed' ? (
-        <ListPlaceholder height={height}>
+        <ListPlaceholder>
           <Callout role="alert" className="flex w-full flex-col items-center gap-2 rounded-lg px-3 py-3 text-[13px]">
             <p>The frame list did not load.</p>
             <Button type="button" variant="outline" size="sm" onClick={retry}>
@@ -158,7 +178,7 @@ export function ProductBrowser({ chipProps, idPrefix }: { chipProps: (entry: Cat
           </Callout>
         </ListPlaceholder>
       ) : (
-        <ListPlaceholder height={height}>
+        <ListPlaceholder>
           <p role="status" className="text-[13px] text-muted-foreground">
             Loading frames…
           </p>
@@ -166,7 +186,7 @@ export function ProductBrowser({ chipProps, idPrefix }: { chipProps: (entry: Cat
       );
   } else if (products.length === 0) {
     body = (
-      <ListPlaceholder height={height}>
+      <ListPlaceholder>
         <p className="text-[13px] text-muted-foreground">No frames match. Clear a filter or change the search.</p>
         <Button
           type="button"
@@ -179,44 +199,65 @@ export function ProductBrowser({ chipProps, idPrefix }: { chipProps: (entry: Cat
       </ListPlaceholder>
     );
   } else {
-    body = <ProductList products={products} height={height} orientation={orientation} unit={unit} chipProps={chipProps} />;
+    body = (
+      <ProductList
+        products={products}
+        orientation={orientation}
+        unit={unit}
+        onWallById={onWallById}
+        stickyPx={stickyPx}
+        resetKey={filter}
+        chipProps={chipProps}
+        onHold={setHeld}
+      />
+    );
   }
 
   return (
     <div data-part="product-browser" className="flex flex-col px-3">
-      <div ref={above} className="flex flex-col gap-2 pb-2">
+      <div ref={sticky} data-part="product-search" className="sticky top-10 z-10 -mx-3 flex flex-col gap-2 border-b bg-background px-3 pb-2">
         <div className="flex items-center gap-1.5">
           <SearchBox id={`${idPrefix}-search`} />
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            aria-expanded={filtersOpen}
-            aria-controls={filtersOpen ? filtersId : undefined}
-            // "Filters, 2 on" to a screen reader; to the eye, the count is a badge. The space after
-            // "Filters" keeps the words seen ("Filters 2") inside the name heard.
-            aria-label={on > 0 ? `Filters, ${on} on` : undefined}
-            disabled={catalog === null}
-            onClick={() => setFiltersOpen(!filtersOpen)}
-          >
-            <SlidersHorizontal aria-hidden />
-            Filters{' '}
-            {on > 0 && (
-              <span className="min-w-4 rounded-full bg-foreground px-1 text-center text-[11px] leading-4 font-semibold text-background tabular-nums">{on}</span>
+          {/* Modal: a click outside closes it and puts focus back on the button, as Escape does. */}
+          <Popover modal open={filtersOpen && catalog !== null} onOpenChange={setFiltersOpen}>
+            <PopoverTrigger asChild>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                // "Filters, 2 on" to a screen reader; to the eye, the count is a badge. The space after
+                // "Filters" keeps the words seen ("Filters 2") inside the name heard.
+                aria-label={on > 0 ? `Filters, ${on} on` : undefined}
+                disabled={catalog === null}
+              >
+                <SlidersHorizontal aria-hidden />
+                Filters{' '}
+                {on > 0 && (
+                  <span className="min-w-4 rounded-full bg-foreground px-1 text-center text-[11px] leading-4 font-semibold text-background tabular-nums">{on}</span>
+                )}
+              </Button>
+            </PopoverTrigger>
+            {catalog !== null && (
+              // To the right, over the wall: the list beside it stays in sight and changes as filters are set.
+              <PopoverContent side="right" align="start" sideOffset={16} collisionPadding={8} aria-label="Filters" className="flex flex-col p-0">
+                <div className="p-3">
+                  <CatalogFilters catalog={catalog} idPrefix={idPrefix} />
+                </div>
+                <div className="sticky bottom-0 flex items-center justify-between gap-2 border-t bg-popover py-1.5 pr-1.5 pl-3">
+                  <span data-part="filter-count" aria-live="polite" className="text-xs text-muted-foreground tabular-nums">
+                    {products.length} {products.length === 1 ? 'product' : 'products'}
+                  </span>
+                  <Button type="button" variant="ghost" size="sm" disabled={on === 0} onClick={() => uiStore.getState().setCatalogFilter(clearedFilters(filter))}>
+                    Clear filters
+                  </Button>
+                </div>
+              </PopoverContent>
             )}
-          </Button>
+          </Popover>
         </div>
-        {filtersOpen && catalog !== null && (
-          // Full width, as a band of its own: two columns of options need every pixel the panel has.
-          <div id={filtersId} className="-mx-3 border-y bg-muted/30 px-3 pt-2.5 pb-3">
-            <CatalogFilters catalog={catalog} idPrefix={idPrefix} />
-          </div>
-        )}
-        <p aria-live="polite" className="min-h-4 text-xs leading-4 text-muted-foreground">
-          {catalog === null ? '' : describeFilter(filter, products.length)}
-        </p>
+        {catalog === null ? <p className="min-h-4" /> : <CountLine lead={capitalised} search={search} />}
       </div>
-      <div ref={listTop}>{body}</div>
+      {body}
     </div>
   );
 }

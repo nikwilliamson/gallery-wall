@@ -1,7 +1,6 @@
 import { useEffect, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { EMPTY_FILTER, FINISH_FAMILIES, FINISH_FAMILY_NAMES, type Catalog, type CatalogFilter, type ShapeFilter, type SizeBand } from '../../doc/catalog';
+import { FINISH_FAMILIES, FINISH_FAMILY_NAMES, type Catalog, type CatalogFilter, type ShapeFilter, type SizeBand } from '../../doc/catalog';
 import { uiStore, useUiStore } from '../../store/useUiStore';
 import { Segmented, SegmentedItem } from '../../ui/Segmented';
 import { CheckField } from '../inspector/fields';
@@ -22,28 +21,6 @@ const SHAPES: readonly { readonly shape: ShapeFilter; readonly name: string }[] 
 
 /** A group's name over its controls. */
 const GROUP_TITLE = 'mb-1.5 text-xs font-medium text-foreground';
-
-/**
- * How many filters are on, counting each ticked retailer, finish and size once, and an art
- * size, a price limit (either end or both), "on sale" and a shape once each. The search is
- * not a filter: it has its own box.
- */
-export function activeFilterCount(filter: CatalogFilter): number {
-  return (
-    filter.retailers.length +
-    filter.families.length +
-    filter.sizeBands.length +
-    (filter.artSize !== null ? 1 : 0) +
-    (filter.minPriceCents !== null || filter.maxPriceCents !== null ? 1 : 0) +
-    (filter.onSale ? 1 : 0) +
-    (filter.shape !== 'any' ? 1 : 0)
-  );
-}
-
-/** Every filter off, the search kept. */
-export function clearedFilters(filter: CatalogFilter): CatalogFilter {
-  return { ...EMPTY_FILTER, text: filter.text };
-}
 
 /** An art size key as it is read: `8x10` is `8 × 10`. */
 const artSizeName = (key: string): string => key.replace('x', ' × ');
@@ -109,7 +86,7 @@ const keepArrows = (e: KeyboardEvent): void => {
 
 /**
  * The catalogue's filters: finish family, size, retailer, price, art size, shape and "on
- * sale", and a way to clear them. Reads and writes `uiStore.catalogFilter`, so the picker
+ * sale". Whoever shows them gives the way to clear them (`clearedFilters`). Reads and writes `uiStore.catalogFilter`, so the picker
  * and Fill the wall see the same filters. `idPrefix` keeps the ids of two copies apart.
  */
 export function CatalogFilters({ catalog, idPrefix }: { catalog: Catalog; idPrefix: string }) {
@@ -201,12 +178,7 @@ export function CatalogFilters({ catalog, idPrefix }: { catalog: Catalog; idPref
         </div>
       </div>
 
-      <div className="flex items-center justify-between gap-2">
-        <CheckField label="On sale" checked={filter.onSale} onChange={(on) => set({ onSale: on })} />
-        <Button type="button" variant="ghost" size="sm" disabled={activeFilterCount(filter) === 0} onClick={() => uiStore.getState().setCatalogFilter(clearedFilters(filter))}>
-          Clear filters
-        </Button>
-      </div>
+      <CheckField label="On sale" checked={filter.onSale} onChange={(on) => set({ onSale: on })} />
     </div>
   );
 }

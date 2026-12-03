@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CHIP_ROW_PX, productTileHeight, TILE_BASE_PX, tileOffsets, windowRange } from './windowRange';
+import { CHIP_ROW_PX, chipGrid, TEXT_LINE_PX, TILE_CHROME_PX, tileHeight, tileOffsets, tileText, windowRange } from './windowRange';
 
 describe('tileOffsets', () => {
   it('is the running total of the heights, from 0, one longer than the list', () => {
@@ -36,17 +36,73 @@ describe('windowRange', () => {
     expect(windowRange(mixed, 210, 100, 0)).toEqual({ start: 2, end: 4 });
     expect(windowRange(mixed, 210, 100, 20)).toEqual({ start: 1, end: 4 });
   });
+
+  it('measures from where the list starts in the scroller', () => {
+    // The list starts 250px down: scrolled 150px, a 200px view shows only its first 100px.
+    expect(windowRange(off, 150, 200, 0, 250)).toEqual({ start: 0, end: 1 });
+    expect(windowRange(off, 400, 200, 0, 250)).toEqual({ start: 1, end: 4 });
+    // Not yet scrolled to the list at all.
+    expect(windowRange(off, 0, 200, 0, 250)).toEqual({ start: 0, end: 0 });
+    expect(windowRange(off, 0, 200, 100, 250)).toEqual({ start: 0, end: 1 });
+    // The same band as a list at the top, moved by its offset.
+    expect(windowRange(off, 150 + 250, 200, 100, 250)).toEqual(windowRange(off, 150, 200, 100));
+  });
 });
 
-describe('productTileHeight', () => {
-  it('is the tile without chips and one chip row per row of sizes', () => {
-    expect(productTileHeight(5, 4)).toBe(128);
-    expect(productTileHeight(1, 3)).toBe(TILE_BASE_PX + CHIP_ROW_PX);
-    expect(productTileHeight(3, 3)).toBe(TILE_BASE_PX + CHIP_ROW_PX);
-    expect(productTileHeight(8, 3)).toBe(TILE_BASE_PX + 3 * CHIP_ROW_PX);
+describe('chipGrid', () => {
+  it('fills rows in order', () => {
+    expect(chipGrid([1, 1, 1, 1, 1], 3)).toEqual({
+      cells: [
+        { row: 0, col: 0, span: 1 },
+        { row: 0, col: 1, span: 1 },
+        { row: 0, col: 2, span: 1 },
+        { row: 1, col: 0, span: 1 },
+        { row: 1, col: 1, span: 1 },
+      ],
+      rows: 2,
+    });
   });
 
-  it('never puts fewer than one chip on a row', () => {
-    expect(productTileHeight(2, 0)).toBe(TILE_BASE_PX + 2 * CHIP_ROW_PX);
+  it('a wide chip that does not fit on the row starts the next, and nothing goes back into the gap', () => {
+    const { cells, rows } = chipGrid([1, 1, 2, 1], 3);
+    expect(cells.map((c) => [c.row, c.col])).toEqual([
+      [0, 0],
+      [0, 1],
+      [1, 0],
+      [1, 2],
+    ]);
+    expect(rows).toBe(2);
+  });
+
+  it('keeps spans within the grid', () => {
+    expect(chipGrid([5, 0], 2).cells).toEqual([
+      { row: 0, col: 0, span: 2 },
+      { row: 1, col: 0, span: 1 },
+    ]);
+    expect(chipGrid([1, 1], 0).rows).toBe(2);
+    expect(chipGrid([], 3)).toEqual({ cells: [], rows: 0 });
+  });
+});
+
+describe('tileText', () => {
+  it('puts the price beside a name that fits with it on one line', () => {
+    expect(tileText({ name: 100, meta: 150, price: 60 }, 200, 8)).toEqual({ nameLines: 1, metaLines: 1, priceBesideName: true, lines: 2 });
+  });
+
+  it('gives the price a line of its own rather than let it make the name wrap', () => {
+    expect(tileText({ name: 180, meta: 150, price: 60 }, 200, 8)).toEqual({ nameLines: 1, metaLines: 1, priceBesideName: false, lines: 3 });
+    expect(tileText({ name: 300, meta: 150, price: 60 }, 200, 8)).toEqual({ nameLines: 2, metaLines: 1, priceBesideName: false, lines: 4 });
+  });
+
+  it('lets a long retailer and finish take a second line', () => {
+    expect(tileText({ name: 100, meta: 230, price: 60 }, 200, 8)).toMatchObject({ metaLines: 2, lines: 3 });
+  });
+});
+
+describe('tileHeight', () => {
+  it('is the chrome, the lines of text and the rows of chips', () => {
+    expect(tileHeight(2, 1)).toBe(TILE_CHROME_PX + 2 * TEXT_LINE_PX + CHIP_ROW_PX);
+    expect(tileHeight(2, 1)).toBe(79);
+    expect(tileHeight(4, 3)).toBe(19 + 64 + 84);
   });
 });

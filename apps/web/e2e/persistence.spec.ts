@@ -10,7 +10,9 @@ import {
   openEditWall,
   openPlanner,
   pieceRects,
-  skipSetup, showAnySizes } from './helpers';
+  showAnySizes,
+  skipSetup,
+} from './helpers';
 
 /**
  * Data safety: the last edit survives a reload or a closed tab (B1), two tabs on one wall

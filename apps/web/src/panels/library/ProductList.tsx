@@ -1,38 +1,124 @@
-import { useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { formatPrice, type CatalogEntry, type CatalogProduct } from '../../doc/catalog';
+import { Check } from 'lucide-react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type PointerEvent } from 'react';
+import type { CatalogEntry, CatalogProduct } from '../../doc/catalog';
 import { formatDocSize } from '../../doc/display';
 import { oriented, resolveColor, type Orientation } from '../../doc/framing';
+import { CHIP_KEYS, chipLabel, chipMove, distinctSizes, entryPrices, finishShown, productPrices, type ChipAt, type ChipKey, type SizeChoice } from '../../doc/productPicker';
 import type { UnitSystem } from '../../doc/types';
-import { productTileHeight, tileOffsets, windowRange } from '../../doc/windowRange';
+import { chipGrid, tileHeight, tileOffsets, tileText, windowRange, type ChipCell, type TileText } from '../../doc/windowRange';
 import { artTint } from '../../canvas/items/artTint';
 import { canvasTheme } from '../../canvas/theme';
 import { PieceThumb } from '../../ui/PieceThumb';
 import { ENTRY } from './entryStyle';
 import type { ChipProps } from './ProductBrowser';
+import { scrollParent } from './scrollParent';
 
-/** How far past the visible part of the list tiles are kept rendered, above and below: Tab and a quick scroll find them there. */
+/** How far past the part of the library in view tiles are kept rendered, above and below. */
 const OVERSCAN_PX = 400;
-/** A size chip is never narrower than this; the row's width decides how many fit. */
+/** A size chip is never narrower than this; the list's width decides how many columns fit. */
 const CHIP_MIN_PX = 72;
 /** Between chips, across and down (the down gap is part of `CHIP_ROW_PX`). */
 const CHIP_GAP_PX = 4;
 /** A tile's padding at each side (`px-3`). */
 const TILE_PAD_X_PX = 12;
+/** The picture's box (`size-8`) and the gap after it (`gap-2.5`). */
+const THUMB_BOX_PX = 32;
+const THUMB_GAP_PX = 10;
 /** The picture's longer side. */
-const THUMB_LONG_PX = 38;
+const THUMB_LONG_PX = 30;
+/** Between a one-line name and the price beside it (`gap-2`). */
+const NAME_PRICE_GAP_PX = 8;
+/** A chip's padding (`px-1.5`). */
+const CHIP_PAD_PX = 12;
+/** Text measured in a canvas is allowed this much over, for what the page sets differently (kerning, tabular figures). */
+const SLACK_PX = 4;
 
-/** How many chips fit on a row of a tile in a list `width` pixels wide. */
-export function chipsPerRowFor(width: number): number {
+/** How many chip columns fit across a list `width` pixels wide. */
+export function chipColumnsFor(width: number): number {
   return Math.max(1, Math.floor((width - 2 * TILE_PAD_X_PX + CHIP_GAP_PX) / (CHIP_MIN_PX + CHIP_GAP_PX)));
 }
 
-/** A price or a price range: `$40`, `$40-$63`, `No price`. */
-export function priceRangeText(min: number | null, max: number | null): string {
-  if (min === null || max === null) return 'No price';
-  return min === max ? formatPrice(min) : `${formatPrice(min)}-${formatPrice(max)}`;
+// ── Measuring text before it is drawn ─────────────────────────────
+
+let canvas: HTMLCanvasElement | null = null;
+const widths = new Map<string, number>();
+
+/** How wide `text` is set in `font` (a CSS font shorthand), from a canvas, remembered. */
+function textWidth(text: string, font: string): number {
+  const key = `${font}\u0000${text}`;
+  const known = widths.get(key);
+  if (known !== undefined) return known;
+  canvas ??= document.createElement('canvas');
+  const ctx = canvas.getContext('2d');
+  if (ctx === null) return text.length * 7;
+  ctx.font = font;
+  const w = ctx.measureText(text).width;
+  widths.set(key, w);
+  return w;
 }
 
-const entryPrice = (entry: CatalogEntry): string => (entry.priceCents === null ? 'No price' : formatPrice(entry.priceCents));
+/** A number that changes when the page's fonts finish loading, so text is measured again in the real face. */
+function useFontsVersion(): number {
+  const [version, setVersion] = useState(0);
+  useEffect(() => {
+    let live = true;
+    const bump = (): void => {
+      if (!live) return;
+      widths.clear();
+      setVersion((v) => v + 1);
+    };
+    void document.fonts.ready.then(bump);
+    document.fonts.addEventListener('loadingdone', bump);
+    return () => {
+      live = false;
+      document.fonts.removeEventListener('loadingdone', bump);
+    };
+  }, []);
+  return version;
+}
+
+// ── A tile, laid out ──────────────────────────────────────────────
+
+interface TileLayout {
+  readonly product: CatalogProduct;
+  readonly sizes: readonly SizeChoice[];
+  readonly labels: readonly string[];
+  /** How many of each size's frames are on the wall. */
+  readonly onWall: readonly number[];
+  readonly cells: readonly ChipCell[];
+  readonly rows: number;
+  readonly text: TileText;
+  readonly meta: string;
+  readonly metaFull: string;
+  readonly finish: { readonly shown: string; readonly full: string };
+  readonly columns: number;
+  readonly price: { readonly now: string | null; readonly was: string | null };
+  readonly height: number;
+}
+
+function layoutTile(product: CatalogProduct, width: number, columns: number, orientation: Orientation, onWallById: ReadonlyMap<string, number>, family: string): TileLayout {
+  const nameFont = `500 13px ${family}`;
+  const smallFont = `12px ${family}`;
+  const sizes = distinctSizes(product.entries);
+  const labels = sizes.map((s) => chipLabel(s.entry.row.sizeLabel, orientation));
+  const onWall = sizes.map((s) => s.entries.reduce((n, e) => n + (onWallById.get(e.id) ?? 0), 0));
+  const colWidth = (width - 2 * TILE_PAD_X_PX - (columns - 1) * CHIP_GAP_PX) / columns;
+  const spans = labels.map((label) => {
+    // The on-the-wall mark sits on the chip's corner, so it never changes how wide the chip is.
+    return textWidth(label, smallFont) + CHIP_PAD_PX + SLACK_PX <= colWidth ? 1 : 2;
+  });
+  const { cells, rows } = chipGrid(spans, columns);
+  const finish = finishShown(product.finish);
+  const meta = finish.shown === '' ? product.retailer : `${product.retailer} · ${finish.shown}`;
+  const metaFull = finish.full === '' ? product.retailer : `${product.retailer} · ${finish.full}`;
+  const price = productPrices(product.entries);
+  const priceText = `${price.now ?? 'No price'}${price.was === null ? '' : ` ${price.was}`}`;
+  const column = width - 2 * TILE_PAD_X_PX - THUMB_BOX_PX - THUMB_GAP_PX - SLACK_PX;
+  const text = tileText({ name: textWidth(product.product, nameFont), meta: textWidth(meta, smallFont), price: textWidth(priceText, smallFont) }, column, NAME_PRICE_GAP_PX);
+  return { product, sizes, labels, onWall, cells, rows, text, meta, metaFull, finish, columns, price, height: tileHeight(text.lines, rows) };
+}
+
+// ── Drawing a tile ────────────────────────────────────────────────
 
 /** The product in its own frame and mat colours, its smallest size's shape, turned with the library. */
 function ProductThumb({ product, orientation }: { product: CatalogProduct; orientation: Orientation }) {
@@ -52,21 +138,54 @@ function ProductThumb({ product, orientation }: { product: CatalogProduct; orien
   );
 }
 
-interface TileProps {
-  product: CatalogProduct;
-  position: number;
-  count: number;
-  height: number;
-  chipsPerRow: number;
-  orientation: Orientation;
-  unit: UnitSystem;
-  chipProps: (entry: CatalogEntry) => ChipProps;
-  onChipFocus: (chip: HTMLElement) => void;
+/** A price, and what it was struck through when it is on sale. */
+function Price({ now, was }: { now: string | null; was: string | null }) {
+  return (
+    <span data-part="price" className="shrink-0 text-xs text-muted-foreground tabular-nums">
+      {now === null ? (
+        'No price'
+      ) : (
+        <>
+          <span className={was === null ? undefined : 'text-foreground'}>{now}</span>
+          {was !== null && (
+            <>
+              {' '}
+              <span className="sr-only">was </span>
+              <s>{was}</s>
+            </>
+          )}
+        </>
+      )}
+    </span>
+  );
 }
 
-function ProductTile({ product, position, count, height, chipsPerRow, orientation, unit, chipProps, onChipFocus }: TileProps) {
-  const price = priceRangeText(product.minPriceCents, product.maxPriceCents);
-  const finish = product.finish.trim();
+/** The chip a tile is showing the details of: pointed at, in focus, or last pressed on a touch screen. */
+interface ActiveChip {
+  readonly product: string;
+  readonly chip: string;
+}
+
+interface TileProps {
+  layout: TileLayout;
+  top: number;
+  position: number;
+  count: number;
+  orientation: Orientation;
+  unit: UnitSystem;
+  current: ActiveChip | null;
+  active: ActiveChip | null;
+  scrollMargin: number;
+  chipProps: (entry: CatalogEntry) => ChipProps;
+  onChipPointer: (chip: ActiveChip | null, touch: boolean) => void;
+}
+
+function ProductTile({ layout, top, position, count, orientation, unit, current, active, scrollMargin, chipProps, onChipPointer }: TileProps) {
+  const { product, sizes, labels, onWall, cells, text } = layout;
+  const shown = active !== null && active.product === product.key ? sizes.find((s) => s.entry.id === active.chip) : undefined;
+  const price = shown === undefined ? layout.price : entryPrices(shown.entry);
+  const outer = shown === undefined ? null : oriented(shown.entry.item.rect, orientation);
+  const priceEl = <Price now={price.now} was={price.was} />;
   return (
     <div
       role="listitem"
@@ -74,49 +193,90 @@ function ProductTile({ product, position, count, height, chipsPerRow, orientatio
       data-family={product.family}
       aria-setsize={count}
       aria-posinset={position}
-      className="box-border flex flex-col border-b px-3 pt-2.5"
-      style={{ height }}
+      className="absolute inset-x-0 box-border flex flex-col overflow-hidden border-b px-3 pt-2"
+      style={{ top, height: layout.height }}
     >
-      <div className="flex h-12 items-center gap-2.5">
-        <span className="flex h-12 w-10 shrink-0 items-center justify-center">
+      <div className="flex gap-2.5">
+        <span className="flex size-8 shrink-0 items-center justify-center">
           <ProductThumb product={product} orientation={orientation} />
         </span>
-        <div className="flex min-w-0 flex-1 flex-col">
-          <span data-part="name" title={product.product} className="line-clamp-2 text-[13px] leading-4 font-medium text-foreground">
-            {product.product}
-          </span>
-          <span className="flex items-baseline gap-2 text-xs leading-4 text-muted-foreground">
-            <span className="min-w-0 flex-1 truncate" title={finish === '' ? product.retailer : `${product.retailer}, ${finish}`}>
-              <span data-part="retailer">{product.retailer}</span>
-              {finish !== '' && (
-                <>
-                  {' · '}
-                  <span data-part="finish">{finish}</span>
-                </>
-              )}
+        <div className="flex min-w-0 flex-1 flex-col text-xs leading-4">
+          <div className="flex items-baseline gap-2">
+            <span
+              data-part="name"
+              title={product.product}
+              className={`min-w-0 flex-1 text-[13px] leading-4 font-medium text-foreground ${text.nameLines === 2 ? 'line-clamp-2' : 'truncate'}`}
+            >
+              {product.product}
             </span>
-            <span data-part="price" className="shrink-0 tabular-nums">
-              {price}
-            </span>
+            {text.priceBesideName && priceEl}
+          </div>
+          {/* The retailer and finish, or, while a size is pointed at or in focus, its outside size. */}
+          <span className={`text-muted-foreground ${text.metaLines === 2 ? 'line-clamp-2' : 'truncate'}`} title={layout.metaFull}>
+            {outer !== null ? (
+              <span data-part="outside">Outside {formatDocSize(outer.w, outer.h, unit)}</span>
+            ) : (
+              <>
+                <span data-part="retailer">{product.retailer}</span>
+                {layout.finish.shown !== '' && (
+                  <>
+                    {' · '}
+                    {/* A list of finishes shows its first and how many more; a screen reader hears the list. */}
+                    <span data-part="finish" aria-hidden={layout.finish.shown !== layout.finish.full || undefined}>
+                      {layout.finish.shown}
+                    </span>
+                    {layout.finish.shown !== layout.finish.full && <span className="sr-only">{layout.finish.full}</span>}
+                  </>
+                )}
+              </>
+            )}
           </span>
+          {!text.priceBesideName && priceEl}
         </div>
       </div>
-      <div className="mt-2 grid gap-1" style={{ gridTemplateColumns: `repeat(${chipsPerRow}, minmax(0, 1fr))` }}>
-        {product.entries.map((entry) => {
-          const outer = oriented(entry.item.rect, orientation);
-          const each = entryPrice(entry);
+      <div className="mt-1.5 grid gap-1" style={{ gridTemplateColumns: `repeat(${layout.columns}, minmax(0, 1fr))` }}>
+        {sizes.map((size, i) => {
+          const cell = cells[i] ?? { row: 0, col: 0, span: 1 };
+          const each = entryPrices(size.entry);
+          const n = onWall[i] ?? 0;
+          const handlers = chipProps(size.entry);
+          const me = { product: product.key, chip: size.entry.id };
+          const isCurrent = current !== null && current.product === me.product && current.chip === me.chip;
           return (
             <button
-              key={entry.id}
+              key={size.entry.id}
               type="button"
-              data-product-size={entry.id}
-              aria-label={`${product.product}, ${entry.row.sizeLabel}, ${each}`}
-              title={`${entry.row.sizeLabel} frame, ${formatDocSize(outer.w, outer.h, unit)} outside, ${each}`}
-              className={`h-6 min-w-0 cursor-grab truncate rounded-md bg-muted/50 px-1.5 text-xs text-muted-foreground tabular-nums hover:text-foreground active:cursor-grabbing active:bg-muted ${ENTRY}`}
-              onFocus={(e) => onChipFocus(e.currentTarget)}
-              {...chipProps(entry)}
+              tabIndex={isCurrent ? 0 : -1}
+              data-product-size={size.entry.id}
+              data-chip-key={size.entry.id}
+              data-on-wall={n > 0 || undefined}
+              // Named by the size as it is shown (the label is in the name); `data-product-size` keeps the retailer's own.
+              aria-label={`${product.product}, ${labels[i]}, ${each.now ?? 'No price'}${n === 0 ? '' : n === 1 ? ', on your wall' : `, ${n} on your wall`}`}
+              className={`relative flex h-6 min-w-0 cursor-grab items-center justify-center rounded-md bg-muted/50 px-1.5 text-xs text-muted-foreground tabular-nums hover:text-foreground active:cursor-grabbing active:bg-muted ${ENTRY}`}
+              style={{ gridColumn: `${cell.col + 1} / span ${cell.span}`, gridRow: cell.row + 1, scrollMarginTop: scrollMargin, scrollMarginBottom: 8 }}
+              onPointerEnter={(e) => {
+                if (e.pointerType !== 'touch') onChipPointer(me, false);
+              }}
+              onPointerLeave={(e) => {
+                if (e.pointerType !== 'touch') onChipPointer(null, false);
+              }}
+              {...handlers}
+              onPointerDown={(e: PointerEvent<HTMLElement>) => {
+                if (e.pointerType === 'touch') onChipPointer(me, true);
+                handlers.onPointerDown?.(e);
+              }}
             >
-              {entry.row.sizeLabel}
+              <span className="min-w-0 truncate">{labels[i]}</span>
+              {/* On the wall: a tick on the chip's corner, or how many when more than one. */}
+              {n > 0 && (
+                <span
+                  aria-hidden
+                  data-part="on-wall"
+                  className="absolute -top-1 -right-1 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-foreground px-0.5 text-[9px] leading-none font-semibold text-background"
+                >
+                  {n === 1 ? <Check className="size-2.5" strokeWidth={3} /> : n}
+                </span>
+              )}
             </button>
           );
         })}
@@ -125,87 +285,214 @@ function ProductTile({ product, position, count, height, chipsPerRow, orientatio
   );
 }
 
+// ── The list ──────────────────────────────────────────────────────
+
+interface View {
+  readonly scrollTop: number;
+  readonly height: number;
+  readonly listTop: number;
+  readonly width: number;
+}
+
 /**
- * The products as a windowed list: one tile each (picture, name, retailer, finish, price,
- * a chip per size), in a box `height` pixels tall that scrolls on its own. Only the tiles
- * near the part scrolled into view are rendered; spacers keep the scrollbar honest. Tile
- * heights are known before they render (`productTileHeight`), from how many chips fit on a
- * row at the list's width. A new set of products starts at the top.
+ * The products as a windowed list inside the library's own scroller: one tile each (picture,
+ * name, retailer and finish, price, a chip per distinct size), absolutely placed at heights
+ * worked out before they are drawn (text measured in the page's font). Only the tiles near
+ * the part of the scroller in view are rendered, and the one holding the list's Tab stop.
+ *
+ * The list is one Tab stop (a roving tabindex): the arrow keys, Home, End, Page Up and Page
+ * Down move between chips (`chipMove`), Enter or Space adds the one in focus. The tile with
+ * focus stays mounted however far the library is scrolled, so focus never drops to the page.
+ *
+ * `onHold` says whether the pointer is over the list or focus is inside it, so the picker
+ * can hold back a re-sort until neither is. `resetKey` changing (a new search or filter)
+ * brings the top of the list back into view if it was scrolled past.
  */
 export function ProductList({
   products,
-  height,
   orientation,
   unit,
+  onWallById,
+  stickyPx,
+  resetKey,
   chipProps,
+  onHold,
 }: {
   products: readonly CatalogProduct[];
-  height: number;
   orientation: Orientation;
   unit: UnitSystem;
+  onWallById: ReadonlyMap<string, number>;
+  /** How tall the sticky search bar over the list is: a chip brought into view clears it. */
+  stickyPx: number;
+  resetKey: unknown;
   chipProps: (entry: CatalogEntry) => ChipProps;
+  onHold: (held: boolean) => void;
 }) {
-  const scroller = useRef<HTMLDivElement>(null);
-  const [scrollTop, setScrollTop] = useState(0);
-  const [width, setWidth] = useState(0);
+  const helpId = useId();
+  const listRef = useRef<HTMLDivElement>(null);
+  const [view, setView] = useState<View>({ scrollTop: 0, height: 900, listTop: 0, width: 280 });
+  const fontsVersion = useFontsVersion();
+  const [current, setCurrent] = useState<ActiveChip | null>(null);
+  const [focusInside, setFocusInside] = useState(false);
+  const [pointerInside, setPointerInside] = useState(false);
+  const [hovered, setHovered] = useState<ActiveChip | null>(null);
+  const [touched, setTouched] = useState<ActiveChip | null>(null);
+  const pendingFocus = useRef(false);
 
-  useLayoutEffect(() => {
-    const el = scroller.current;
-    if (el === null) return;
-    setWidth(el.clientWidth);
-    const observer = new ResizeObserver(() => setWidth(el.clientWidth));
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, []);
-
-  // Another search or filter: back to the top of the new list.
-  useLayoutEffect(() => {
-    if (scroller.current !== null) scroller.current.scrollTop = 0;
-    setScrollTop(0);
-  }, [products]);
-
-  /**
-   * Tab walks the whole list: the chip it lands on comes into view, and the window is moved
-   * to where that left the list at once, not at the next scroll event, so the tiles past the
-   * chip are there before the next Tab looks for them.
-   */
-  const onChipFocus = (chip: HTMLElement): void => {
-    chip.scrollIntoView({ block: 'nearest' });
-    if (scroller.current !== null) setScrollTop(scroller.current.scrollTop);
+  const measure = (): void => {
+    const el = listRef.current;
+    const box = el === null ? null : scrollParent(el);
+    if (el === null || box === null) return;
+    const listTop = el.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop;
+    const next: View = { scrollTop: box.scrollTop, height: box.clientHeight, listTop, width: el.clientWidth };
+    setView((v) => (v.scrollTop === next.scrollTop && v.height === next.height && v.listTop === next.listTop && v.width === next.width ? v : next));
   };
 
-  const chipsPerRow = chipsPerRowFor(width);
-  const offsets = useMemo(() => tileOffsets(products.map((p) => productTileHeight(p.entries.length, chipsPerRow))), [products, chipsPerRow]);
-  const { start, end } = windowRange(offsets, scrollTop, height, OVERSCAN_PX);
+  useLayoutEffect(() => {
+    const el = listRef.current;
+    const box = el === null ? null : scrollParent(el);
+    if (el === null || box === null) return;
+    measure();
+    box.addEventListener('scroll', measure, { passive: true });
+    const observer = new ResizeObserver(measure);
+    observer.observe(box);
+    observer.observe(el);
+    return () => {
+      box.removeEventListener('scroll', measure);
+      observer.disconnect();
+    };
+    // `measure` reads only refs and the state setter, so the first one serves.
+  }, []);
+
+  // A new search or filter: if the list was scrolled past its top, show its top again (not on the first render).
+  const firstReset = useRef(true);
+  useLayoutEffect(() => {
+    if (firstReset.current) {
+      firstReset.current = false;
+      return;
+    }
+    const el = listRef.current;
+    const box = el === null ? null : scrollParent(el);
+    if (el === null || box === null) return;
+    const top = el.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop - stickyPx;
+    if (box.scrollTop > top) box.scrollTop = top;
+    setCurrent(null);
+  }, [resetKey]);
+
+  // Read again once the fonts have loaded (`fontsVersion`).
+  const family = useMemo(() => (fontsVersion >= 0 ? getComputedStyle(document.body).fontFamily : 'sans-serif'), [fontsVersion]);
+  const columns = chipColumnsFor(view.width);
+  const layouts = useMemo(
+    () => products.map((p) => layoutTile(p, view.width, columns, orientation, onWallById, family)),
+    [products, view.width, columns, orientation, onWallById, family],
+  );
+  const offsets = useMemo(() => tileOffsets(layouts.map((l) => l.height)), [layouts]);
   const total = offsets[offsets.length - 1] ?? 0;
+  const indexOf = useMemo(() => new Map(products.map((p, i) => [p.key, i])), [products]);
+
+  // Where the Tab stop is: the chip last moved to or focused, else the first chip of the list.
+  const at: ChipAt = (() => {
+    const tile = current === null ? undefined : indexOf.get(current.product);
+    const chip = tile === undefined ? -1 : (layouts[tile]?.sizes.findIndex((s) => s.entry.id === current?.chip) ?? -1);
+    return tile === undefined || chip < 0 ? { tile: 0, chip: 0 } : { tile, chip };
+  })();
+  const stop: ActiveChip | null = (() => {
+    const layout = layouts[at.tile];
+    const size = layout?.sizes[at.chip];
+    return layout === undefined || size === undefined ? null : { product: layout.product.key, chip: size.entry.id };
+  })();
+
+  const { start, end } = windowRange(offsets, view.scrollTop, view.height, OVERSCAN_PX, view.listTop);
+  const shown: number[] = [];
+  for (let i = start; i < end; i++) shown.push(i);
+  // The tile with the Tab stop is always there: Tab must find it, and focus in it must not fall to the page.
+  if (layouts.length > 0 && (at.tile < start || at.tile >= end)) shown.push(at.tile);
+  shown.sort((a, b) => a - b);
+
+  // After a key has moved the Tab stop: focus that chip and bring it into view, clear of the sticky bar.
+  useLayoutEffect(() => {
+    if (!pendingFocus.current) return;
+    pendingFocus.current = false;
+    const chip = stop === null ? null : listRef.current?.querySelector<HTMLElement>(`[data-chip-key="${CSS.escape(stop.chip)}"]`);
+    if (chip == null) return;
+    chip.focus({ preventScroll: true });
+    chip.scrollIntoView({ block: 'nearest' });
+    measure();
+  });
+
+  useEffect(() => onHold(pointerInside || focusInside), [pointerInside, focusInside, onHold]);
+
+  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>): void => {
+    if (!CHIP_KEYS.includes(e.key) || !(e.target instanceof HTMLElement) || e.target.dataset.chipKey === undefined) return;
+    // The list's own keys: they must not also scroll the library or nudge the selected piece.
+    e.preventDefault();
+    e.stopPropagation();
+    const page = Math.max(80, view.height - stickyPx - 40);
+    const next = chipMove(layouts, offsets, at, e.key as ChipKey, page);
+    const layout = layouts[next.tile];
+    const size = layout?.sizes[next.chip];
+    if (layout === undefined || size === undefined) return;
+    setCurrent({ product: layout.product.key, chip: size.entry.id });
+    pendingFocus.current = true;
+  };
+
+  const onFocus = (e: FocusEvent<HTMLDivElement>): void => {
+    setFocusInside(true);
+    const key = e.target instanceof HTMLElement ? e.target.dataset.chipKey : undefined;
+    const tile = e.target instanceof HTMLElement ? e.target.closest<HTMLElement>('[data-testid="product-tile"]') : null;
+    const index = tile === null ? undefined : Number(tile.getAttribute('aria-posinset')) - 1;
+    const product = index === undefined ? undefined : products[index];
+    if (key !== undefined && product !== undefined) setCurrent({ product: product.key, chip: key });
+  };
+
+  const onBlur = (e: FocusEvent<HTMLDivElement>): void => {
+    if (!(e.relatedTarget instanceof Node) || !e.currentTarget.contains(e.relatedTarget)) setFocusInside(false);
+  };
+
+  const onChipPointer = (chip: ActiveChip | null, touch: boolean): void => {
+    if (touch) setTouched(chip);
+    else setHovered(chip);
+  };
 
   return (
     <div
-      ref={scroller}
+      ref={listRef}
       data-part="product-list"
-      // The box is closed top and bottom; the last tile's own rule would double the bottom one.
-      className="-mx-3 overflow-y-auto border-y [&_[role=listitem]:last-child]:border-b-0"
-      style={{ height }}
-      onScroll={(e) => setScrollTop(e.currentTarget.scrollTop)}
+      className="relative -mx-3"
+      style={{ height: total }}
+      onPointerEnter={() => setPointerInside(true)}
+      onPointerLeave={() => {
+        setPointerInside(false);
+        setHovered(null);
+      }}
     >
-      <div aria-hidden style={{ height: offsets[start] ?? 0 }} />
-      <div role="list" aria-label="Real frames">
-        {products.slice(start, end).map((product, i) => (
-          <ProductTile
-            key={product.key}
-            product={product}
-            position={start + i + 1}
-            count={products.length}
-            height={(offsets[start + i + 1] ?? 0) - (offsets[start + i] ?? 0)}
-            chipsPerRow={chipsPerRow}
-            orientation={orientation}
-            unit={unit}
-            chipProps={chipProps}
-            onChipFocus={onChipFocus}
-          />
-        ))}
+      <p id={helpId} className="sr-only">
+        The arrow keys move between sizes; Enter adds the size in focus to the wall.
+      </p>
+      <div role="list" aria-label="Real frames" aria-describedby={helpId} onKeyDown={onKeyDown} onFocus={onFocus} onBlur={onBlur}>
+        {shown.map((i) => {
+          const layout = layouts[i];
+          if (layout === undefined) return null;
+          const inTile = (c: ActiveChip | null): ActiveChip | null => (c !== null && c.product === layout.product.key ? c : null);
+          const active = inTile(hovered) ?? (focusInside ? inTile(stop) : null) ?? inTile(touched);
+          return (
+            <ProductTile
+              key={layout.product.key}
+              layout={layout}
+              top={offsets[i] ?? 0}
+              position={i + 1}
+              count={products.length}
+              orientation={orientation}
+              unit={unit}
+              current={stop}
+              active={active}
+              scrollMargin={stickyPx + 8}
+              chipProps={chipProps}
+              onChipPointer={onChipPointer}
+            />
+          );
+        })}
       </div>
-      <div aria-hidden style={{ height: total - (offsets[end] ?? total) }} />
     </div>
   );
 }

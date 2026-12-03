@@ -1,4 +1,5 @@
 import { RectangleHorizontal, RectangleVertical } from 'lucide-react';
+import { useLayoutEffect, useRef } from 'react';
 import { formatDocLength, formatDocSize } from '../../doc/display';
 import type { Orientation } from '../../doc/framing';
 import {
@@ -20,6 +21,7 @@ import { uiStore, useUiStore } from '../../store/useUiStore';
 import { useLibraryDrag, type LibraryDragHandlers } from './useLibraryDrag';
 import { ENTRY } from './entryStyle';
 import { ProductBrowser } from './ProductBrowser';
+import { scrollParent } from './scrollParent';
 import { Segmented, SegmentedItem } from '../../ui/Segmented';
 import { SubHeading } from '../../ui/headings';
 import { PieceThumb, type ThumbLook } from '../../ui/PieceThumb';
@@ -154,25 +156,43 @@ export function GalleryPieces() {
   const frameTab = useUiStore((s) => s.libraryFrameTab);
   const { dragging, handlersFor } = useLibraryDrag(orientation);
   const shared = { orientation, unit, dragging, handlersFor };
+  const root = useRef<HTMLDivElement>(null);
+  const realScroll = useRef<number | null>(null);
+
+  // Back on "Real frames": the library where it was left, not at the top.
+  useLayoutEffect(() => {
+    const box = root.current === null ? null : scrollParent(root.current);
+    if (frameTab !== 'real' || box === null || realScroll.current === null) return;
+    box.scrollTop = realScroll.current;
+    realScroll.current = null;
+  }, [frameTab]);
 
   return (
-    <div data-part="gallery-pieces" className="pb-1">
+    <div ref={root} data-part="gallery-pieces" className="pb-1">
       <p className="px-3 text-xs text-muted-foreground">Click to add, or drag onto the wall.</p>
 
-      <SubHeading>Frames</SubHeading>
+      {/* The tabs are the frames' heading ("Frames" to a screen reader). */}
       <Tabs
         value={frameTab}
         onValueChange={(value) => {
-          if (value === 'real' || value === 'any') uiStore.getState().setLibraryFrameTab(value);
+          if (value !== 'real' && value !== 'any') return;
+          // Leaving the retailers' frames: remember how far down the library was, to come back to it.
+          const box = root.current === null ? null : scrollParent(root.current);
+          if (value === 'any' && box !== null) realScroll.current = box.scrollTop;
+          uiStore.getState().setLibraryFrameTab(value);
         }}
-        className="gap-2"
+        className="mt-1.5 gap-0"
       >
-        <TabsList aria-label="Frames" className="mx-3 w-auto">
-          <TabsTrigger value="real">Real frames</TabsTrigger>
-          <TabsTrigger value="any">Any size</TabsTrigger>
-        </TabsList>
-        {/* The panel itself takes no Tab stop: the search box or the first size is the next one. */}
-        <TabsContent value="real" tabIndex={-1}>
+        {/* The tabs stay at the top of the library while the frames scroll under them, so either is a click away. */}
+        <div data-part="frame-tabs" className="sticky top-0 z-20 bg-background px-3 pb-2">
+          <TabsList aria-label="Frames" className="w-full">
+            <TabsTrigger value="real">Real frames</TabsTrigger>
+            <TabsTrigger value="any">Any size</TabsTrigger>
+          </TabsList>
+        </div>
+        {/* The panel itself takes no Tab stop: the search box or the first size is the next one. It
+            stays mounted while "Any size" is open, hidden, so coming back finds the list as it was left. */}
+        <TabsContent value="real" tabIndex={-1} forceMount className="data-[state=inactive]:hidden">
           <ProductBrowser chipProps={(entry) => handlersFor(productPiece(entry))} idPrefix="library" />
         </TabsContent>
         <TabsContent value="any" tabIndex={-1}>

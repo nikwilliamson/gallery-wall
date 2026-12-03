@@ -1,6 +1,7 @@
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { useId, useRef, useState, type ReactNode } from 'react';
 import { canEditFixtures } from '../interaction/selection';
+import { useUiStore } from '../store/useUiStore';
 import { useWallEditStore } from '../wallEdit/useWallEditStore';
 import { AreaLayers, useHasAreas } from './layers/AreaLayers';
 import { FixtureLayers, useHasFixtures } from './layers/FixtureLayers';
@@ -67,7 +68,7 @@ function LibraryGroup({
  * the one place they are added from. The gallery pieces start folded then, to give that list
  * the room; one click unfolds them. Layers always lists both, and the wall's areas when it
  * has any, so a wall feature or an area can be found and selected at any time. The library takes what it needs up to three fifths of
- * the height, and layers get the rest.
+ * the height (seven tenths while "Real frames" is open), and layers get the rest.
  */
 export function LeftPanel() {
   const wallSetup = useWallEditStore(canEditFixtures);
@@ -76,9 +77,11 @@ export function LeftPanel() {
   const hasAreas = useHasAreas();
   const layers = useRef<HTMLElement>(null);
   const rowKeys = useLayerRowKeys(layers);
+  // Shopping the retailers' frames wants the room: the library takes seven tenths, and layers scroll in the rest.
+  const shopping = useUiStore((s) => s.libraryFrameTab === 'real');
   return (
     <aside aria-label="Library and layers" className="flex min-h-0 flex-col border-r bg-background">
-      <section aria-label="Library" className="flex max-h-[60%] min-h-0 shrink-0 flex-col">
+      <section aria-label="Library" className={`flex min-h-0 shrink-0 flex-col ${shopping ? 'max-h-[70%]' : 'max-h-[60%]'}`}>
         <PanelHeading>Library</PanelHeading>
         {wallSetup && (
           <LibraryGroup title="Wall features">

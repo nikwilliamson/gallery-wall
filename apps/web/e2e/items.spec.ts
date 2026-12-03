@@ -95,6 +95,7 @@ async function openPlanner(page: Page): Promise<string[]> {
   await page.getByRole('button', { name: 'Skip setup' }).click();
   await expect(inspector(page)).toBeVisible();
   await canvasSettled(page);
+  await showAnySizes(page);
   return errors;
 }
 
@@ -102,7 +103,6 @@ test('clicking a size adds a frame and selects it, and the inspector shows the o
   const errors = await openPlanner(page);
   const panel = inspector(page);
 
-  await showAnySizes(page);
   await library(page).getByRole('list', { name: 'Frame sizes' }).getByRole('button', { name: '16 × 20', exact: true }).click();
   await expect(items(page)).toHaveCount(1);
   await expect(items(page)).toHaveAttribute('data-type', 'frame');
@@ -183,7 +183,6 @@ test('clicking a size adds a frame and selects it, and the inspector shows the o
 
 test('the library lists every standard and A-series frame size, the canvases and the mirrors', async ({ page }) => {
   await openPlanner(page);
-  await showAnySizes(page);
   const frames = library(page).getByRole('list', { name: 'Frame sizes' });
 
   expect(FRAME_SIZES.map((s) => s.id)).toEqual([
@@ -192,12 +191,9 @@ test('the library lists every standard and A-series frame size, the canvases and
   ]);
   await expect(frames.getByRole('button')).toHaveCount(FRAME_SIZES.length);
   await expect(frames.getByRole('button')).toHaveText(FRAME_SIZES.map((s) => s.name));
-  await showAnySizes(page);
   for (const size of FRAME_SIZES) await expect(piece(page, `frame:${size.id}`)).toHaveAttribute('title', new RegExp(`^${size.label.replace(/[()]/g, '\\$&')} frame, `));
   // A-series entries carry the true millimetre size, and the stored size beside it.
-  await showAnySizes(page);
   await expect(piece(page, 'frame:a4')).toHaveAttribute('title', 'A4 (210 × 297 mm) frame, 8 1/4" × 11 11/16"');
-  await showAnySizes(page);
   await expect(piece(page, 'frame:24x36')).toHaveAttribute('title', '24 × 36 frame, 24" × 36"');
 
   await expect(library(page).getByRole('list', { name: 'Canvas sizes' }).getByRole('button')).toHaveText(CANVAS_PIECES.map((p) => p.name));
@@ -210,12 +206,9 @@ test('the library lists every standard and A-series frame size, the canvases and
 
   // Landscape turns the whole section, and what it hands out.
   await library(page).getByRole('radio', { name: 'Landscape' }).click();
-  await showAnySizes(page);
   await expect(piece(page, 'frame:16x20')).toHaveText('20 × 16');
-  await showAnySizes(page);
   await expect(piece(page, 'frame:a4')).toHaveText('A4');
   await expect(piece(page, 'mirror:oval').locator('[data-part="size"]')).toHaveText('30" × 20"');
-  await showAnySizes(page);
   await piece(page, 'frame:a4').click();
   await expect(field(inspector(page), 'Width')).toHaveValue('11 11/16"');
   await expect(field(inspector(page), 'Height')).toHaveValue('8 1/4"');
@@ -230,7 +223,6 @@ test('the library lists every standard and A-series frame size, the canvases and
 
 test('dragging a size from the library drops it centred on the cursor in one undo step, and off the canvas adds nothing', async ({ page }) => {
   const errors = await openPlanner(page);
-  await showAnySizes(page);
   const source = await centre(piece(page, 'frame:8x10'));
 
   // Dropped with the cursor at 100" from the left and 60" up: an 8 × 10 frame's corner is at 96", 55".
@@ -289,7 +281,6 @@ test('dragging a size from the library drops it centred on the cursor in one und
   await expect(undo(page)).toBeDisabled();
 
   // A plain click still adds, after all that.
-  await showAnySizes(page);
   await piece(page, 'frame:8x10').click();
   await expect(items(page)).toHaveCount(1);
   expect(errors).toEqual([]);
@@ -357,7 +348,6 @@ test('a frame dragged onto a switch is marked red, within its clearance amber, a
   const errors = await openPlanner(page);
   // The switch plate is 2 3/4" × 4 1/2", centred 72" along and 48" up.
   await addWallFeature(page, 'switch-single');
-  await showAnySizes(page);
   await piece(page, 'frame:8x10').click();
   const frame = items(page);
   const outline = page.locator('svg [data-collision-for]');
@@ -406,7 +396,6 @@ test('a frame dragged onto a switch is marked red, within its clearance amber, a
   await expect(fromFloor(page)).toHaveValue(start[1] ?? '');
 
   // Two pieces closer than the 2" gap warn about each other.
-  await showAnySizes(page);
   await piece(page, 'frame:5x7').click();
   await type(fromLeft(page), String(inchesOf(start[0] ?? '') + 9));
   await type(fromFloor(page), start[1] ?? '');
@@ -504,13 +493,11 @@ test('a wall with a matted frame, a floated canvas, a round mirror and a collisi
   await closeEditWall(page);
 
   // A matted 16 × 20 in walnut beside the door, with a small landscape frame above the door.
-  await showAnySizes(page);
   await piece(page, 'frame:16x20').click();
   await place('64', '44');
   await panel.getByRole('group', { name: 'Frame colour' }).getByRole('button', { name: 'Walnut' }).click();
   await type(field(panel, 'Label'), 'Harbour print');
   await library(page).getByRole('radio', { name: 'Landscape' }).click();
-  await showAnySizes(page);
   await piece(page, 'frame:5x7').click();
   await place('20', '87');
   await library(page).getByRole('radio', { name: 'Portrait' }).click();
@@ -525,7 +512,6 @@ test('a wall with a matted frame, a floated canvas, a round mirror and a collisi
   await panel.getByRole('group', { name: 'Frame colour' }).getByRole('button', { name: 'Gold' }).click();
 
   // One collision: a small frame hung over the switch.
-  await showAnySizes(page);
   await piece(page, 'frame:5x7').click();
   await place('53', '46');
   await expect(warnings(page).getByRole('listitem')).toHaveText(['Overlaps Single switch']);
