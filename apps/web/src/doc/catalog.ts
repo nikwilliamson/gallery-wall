@@ -70,14 +70,26 @@ const FAMILY_KEYWORDS: readonly (readonly [keyword: string, family: FinishFamily
   ] as const satisfies readonly (readonly [string, FinishFamily])[]
 ).map(([keyword, family]) => [keyword, family, new RegExp(`\\b${keyword}\\b`)] as const);
 
+const keywordFamily = (text: string): FinishFamily | undefined => FAMILY_KEYWORDS.find(([, , pattern]) => pattern.test(text))?.[1];
+
 /**
  * The family of a finish. A list of finishes (`brass, black, silver`, `Black/Brass`) counts
  * as its first; anything not recognised (gray, acrylic, clear, blank) is `other`.
  */
 export function finishFamily(finish: string): FinishFamily {
   const first = (finish.split(/[,/&]/)[0] ?? '').trim().toLowerCase();
-  if (first === '') return 'other';
-  return FAMILY_KEYWORDS.find(([, , pattern]) => pattern.test(first))?.[1] ?? 'other';
+  return first === '' ? 'other' : (keywordFamily(first) ?? 'other');
+}
+
+/**
+ * The family of a listed row: its finish's, except that a blank finish reads the product
+ * name the same way (`Antique Brass Rope Gallery Frame`). A finish that is there is never
+ * overridden by the name.
+ */
+export function rowFamily(row: Pick<CatalogFrame, 'finish' | 'product'>): FinishFamily {
+  const family = finishFamily(row.finish);
+  if (row.finish.trim() !== '') return family;
+  return keywordFamily(row.product.trim().toLowerCase()) ?? 'other';
 }
 
 // ── Ids, sizes and prices ─────────────────────────────────────────
@@ -177,7 +189,8 @@ export function buildCatalog(rows: readonly CatalogFrame[]): Catalog {
       continue;
     }
     const id = catalogId(row);
-    if (byId.has(id)) throw new Error(`Duplicate catalogue id: ${id}`);
+    const twin = byId.get(id);
+    if (twin !== undefined) throw new Error(`Duplicate catalogue id: ${id} (lines ${twin.row.line} and ${row.line})`);
     const artSizes = new Set<string>();
     if (row.art !== null) artSizes.add(artKey(row.art));
     const mat = parseSizePair(row.matText);
@@ -185,7 +198,7 @@ export function buildCatalog(rows: readonly CatalogFrame[]): Catalog {
     const entry: CatalogEntry = {
       id,
       row,
-      family: finishFamily(row.finish),
+      family: rowFamily(row),
       item: drawing.item,
       productKey: `${row.retailer}\u0000${row.product}\u0000${row.finish}`,
       lineKey: `${row.retailer}\u0000${row.product}`,
@@ -238,13 +251,23 @@ export function entriesOfSize(entries: readonly CatalogEntry[], key: string): Ca
 
 // ── Loading ───────────────────────────────────────────────────────
 
-let loading: Promise<Catalog> | null = null;
+/** A loader that runs `load` once and hands every caller the same promise; a failure is forgotten, so the next call tries again. */
+export function loadOnce<T>(load: () => Promise<T>): () => Promise<T> {
+  let loading: Promise<T> | null = null;
+  return () => {
+    if (loading === null) {
+      const attempt: Promise<T> = load().catch((error: unknown) => {
+        if (loading === attempt) loading = null;
+        throw error;
+      });
+      loading = attempt;
+    }
+    return loading;
+  };
+}
 
 /** The catalogue, fetched as its own chunk on first use and the same object after that. */
-export function loadCatalog(): Promise<Catalog> {
-  loading ??= import('./catalogData').then((m) => m.CATALOG);
-  return loading;
-}
+export const loadCatalog: () => Promise<Catalog> = loadOnce(() => import('./catalogData').then((m) => m.CATALOG));
 
 // ── Filter ────────────────────────────────────────────────────────
 

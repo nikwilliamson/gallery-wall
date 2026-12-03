@@ -15,6 +15,8 @@ import {
   FINISH_FAMILY_NAMES,
   formatPrice,
   loadCatalog,
+  loadOnce,
+  rowFamily,
   sizeBand,
   sizeKey,
   sortProducts,
@@ -48,7 +50,8 @@ describe('the catalogue', () => {
   it('refuses two rows with one id', () => {
     const row = rows[0];
     if (row === undefined) throw new Error('no rows');
-    expect(() => buildCatalog([row, row])).toThrow(/^Duplicate catalogue id: /);
+    expect(() => buildCatalog([row, row])).toThrow(/^Duplicate catalogue id: .+ \(lines 2 and 2\)$/);
+    expect(() => buildCatalog([row, { ...row, line: 99 }])).toThrow(`(lines ${row.line} and 99)`);
   });
 
   it("today's file: 224 outer sizes either way up, 495 priced, 115 on sale", () => {
@@ -129,6 +132,21 @@ describe('finish families', () => {
     ]);
   });
 
+  it('reads a blank finish from the product name, and never overrides a finish that is there', () => {
+    expect(rowFamily({ finish: '', product: 'Antique Brass Rope Gallery Frame' })).toBe('brass-gold');
+    expect(rowFamily({ finish: '', product: 'Walnut Carved Wood Frames' })).toBe('dark-wood');
+    expect(rowFamily({ finish: '', product: 'Plain Gallery Frame' })).toBe('other');
+    expect(rowFamily({ finish: 'Black', product: 'Antique Brass Rope Gallery Frame' })).toBe('black');
+    expect(rowFamily({ finish: 'Acrylic', product: 'Walnut Carved Wood Frames' })).toBe('other');
+    expect(finishFamily('')).toBe('other');
+  });
+
+  it('keeps a blank finish blank on the entry while giving it the name’s family', () => {
+    const blank = catalog.entries.filter((e) => e.row.finish === '');
+    expect(blank.length).toBe(65);
+    expect(blank.filter((e) => e.family !== 'other').length).toBe(18);
+  });
+
   it('names every family', () => {
     expect(FINISH_FAMILIES.map((f) => FINISH_FAMILY_NAMES[f])).toEqual([
       'Black',
@@ -145,7 +163,7 @@ describe('finish families', () => {
   it("spreads today's file over the families", () => {
     const counts: Record<string, number> = {};
     for (const e of catalog.entries) counts[e.family] = (counts[e.family] ?? 0) + 1;
-    expect(counts).toEqual({ black: 157, white: 60, 'natural-wood': 68, 'dark-wood': 76, 'brass-gold': 113, 'silver-chrome': 30, colour: 19, other: 78 });
+    expect(counts).toEqual({ black: 157, white: 60, 'natural-wood': 68, 'dark-wood': 86, 'brass-gold': 117, 'silver-chrome': 34, colour: 19, other: 60 });
   });
 });
 
@@ -200,6 +218,25 @@ describe('the filter', () => {
     expect(filteredProducts(catalog, { ...EMPTY_FILTER, text: 'zebra' })).toEqual([]);
   });
 
+  it('recomputes a product’s price range over its matching entries', () => {
+    const product = catalog.products.find((p) => new Set(p.entries.map((e) => e.priceCents)).size > 2);
+    if (product === undefined) throw new Error('no product with several prices');
+    const prices = product.entries.map((e) => e.priceCents).filter((c): c is number => c !== null);
+    const top = Math.max(...prices);
+    const bottom = Math.min(...prices);
+    expect(product.minPriceCents).toBe(bottom);
+    expect(product.maxPriceCents).toBe(top);
+    const narrowed = filteredProducts(catalog, { ...EMPTY_FILTER, retailers: [product.retailer], text: product.product, minPriceCents: bottom + 1 }).find(
+      (p) => p.key === product.key,
+    );
+    expect(narrowed).toBeDefined();
+    const kept = narrowed?.entries.map((e) => e.priceCents) ?? [];
+    expect(kept.every((c) => c !== null && c > bottom)).toBe(true);
+    expect(narrowed?.minPriceCents).toBe(Math.min(...(kept as number[])));
+    expect(narrowed?.maxPriceCents).toBe(top);
+    expect(narrowed?.minPriceCents).toBeGreaterThan(bottom);
+  });
+
   it('describes the filter as the setup step shows it', () => {
     expect(describeFilter({ ...EMPTY_FILTER, retailers: ['West Elm', 'CB2'], families: ['black'], maxPriceCents: 8000 }, 41)).toBe(
       'West Elm and CB2, black, under $80: 41 products',
@@ -239,10 +276,49 @@ describe('sorting products', () => {
   });
 });
 
+describe('sorting ties', () => {
+  const item = (retailer: string, name: string, finish: string, minPriceCents: number | null): CatalogProduct => ({
+    key: `${retailer}|${name}|${finish}`,
+    retailer,
+    product: name,
+    finish,
+    family: 'black',
+    entries: [],
+    minPriceCents,
+    maxPriceCents: minPriceCents,
+  });
+  const none = { productKeys: new Set<string>(), families: new Set<never>() };
+
+  it('breaks a price tie by retailer, then product, then finish', () => {
+    const list = [item('West Elm', 'A', 'x', 5000), item('CB2', 'B', 'x', 5000), item('CB2', 'A', 'y', 5000), item('CB2', 'A', 'x', 5000)];
+    expect(sortProducts(list, none).map((p) => p.key)).toEqual(['CB2|A|x', 'CB2|A|y', 'CB2|B|x', 'West Elm|A|x']);
+  });
+
+  it('puts unpriced products last, ordered by name among themselves', () => {
+    const list = [item('Z', 'A', 'x', null), item('A', 'A', 'x', null), item('M', 'A', 'x', 9900), item('B', 'A', 'x', null)];
+    expect(sortProducts(list, none).map((p) => p.retailer)).toEqual(['M', 'A', 'B', 'Z']);
+  });
+});
+
 describe('loading', () => {
   it('loads once', async () => {
     const a = await loadCatalog();
     expect(await loadCatalog()).toBe(a);
     expect(a.entries.length).toBe(601);
+  });
+
+  it('shares one attempt and tries again after a failure', async () => {
+    let calls = 0;
+    const load = loadOnce(async () => {
+      calls++;
+      if (calls === 1) throw new Error('chunk failed');
+      return calls;
+    });
+    const first = load();
+    expect(load()).toBe(first);
+    await expect(first).rejects.toThrow('chunk failed');
+    expect(await load()).toBe(2);
+    expect(await load()).toBe(2);
+    expect(calls).toBe(2);
   });
 });
