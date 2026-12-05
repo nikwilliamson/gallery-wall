@@ -1,7 +1,9 @@
 import { inches, sx } from '@salon/geometry';
 import type { FillFailure } from '@salon/layout';
 import { describe, expect, it } from 'vitest';
-import { describeFillFailure, describeFillProblem, describeFillSummary, type FillSummary } from './fillMessages';
+import { describeFillAnswers, describeFillFailure, describeFillProblem, describeFillSummary, type FillSummary } from './fillMessages';
+import { DEFAULT_LOOK } from './look';
+import { DEFAULT_FILL_ANSWERS } from './toFillRequest';
 import { AREA_ABOVE_CEILING_MARGIN, NO_LAYOUT_AREA } from './layoutMessages';
 
 const summary = (over: Partial<FillSummary> = {}): FillSummary => ({
@@ -58,11 +60,26 @@ describe('fill failures', () => {
       describeFillFailure(failure({ reason: 'nothing-fits', largestClear: { w: inches(6), h: sx(130) }, smallestSize: { w: inches(8), h: inches(10) } }), ctx),
     ).toBe('No frame in your pool fits here: the largest clear space is 6" × 8 1/8", and the smallest frame is 8" × 10". Widen the filter in the Library, or make the area bigger.');
     expect(describeFillFailure(failure({ reason: 'no-room-for-frame', frameId: 'item1' }), { ...ctx, frameName: 'Frame 3' })).toBe(
-      'Frame 3 is one of your frames, and there is no room for it here. Make room for it, or untick "I already have this".',
+      'Frame 3 is one of your frames, and there is no room for it here. Make room for it, or untick "I have this".',
     );
     expect(describeFillFailure(failure({ reason: 'over-budget', cheapestCents: 4250 }), { ...ctx, budgetCents: 4000 })).toBe('Nothing fits a $40 budget: the cheapest frame in your pool is $42.50. Raise the budget, or widen the filter in the Library.');
     expect(describeFillFailure(failure({ reason: 'no-items-left' }), ctx)).toBe('This wall already holds 500 pieces, the most a wall can.');
     expect(describeFillProblem('area-above-ceiling')).toBe(AREA_ABOVE_CEILING_MARGIN);
     expect(describeFillProblem('no-layout-area')).toBe(NO_LAYOUT_AREA);
+  });
+});
+
+describe('describeFillAnswers', () => {
+  it("names the owner's colour families in lower case, the main one first", () => {
+    const answers = { ...DEFAULT_FILL_ANSWERS, contents: 'even' as const, canvases: 'none' as const, mirrors: 'none' as const, objects: 'none' as const };
+    const look = { ...DEFAULT_LOOK, size: 'larger' as const };
+    expect(describeFillAnswers(answers, look, ['Light Wood', 'Gold', 'Natural Fiber'], 'the whole wall')).toBe(
+      'Fills the whole wall with mostly larger light wood frames and gold and natural fiber accents, half for photographs and half for artwork.',
+    );
+    expect(describeFillAnswers(answers, look, [], 'the whole wall')).toMatch(/^Fills the whole wall with mostly larger frames in a colour Salon chooses,/);
+  });
+
+  it("takes the size from the wall's look", () => {
+    expect(describeFillAnswers(DEFAULT_FILL_ANSWERS, { ...DEFAULT_LOOK, size: 'smaller' }, [], 'Left')).toMatch(/^Fills Left with mostly smaller frames/);
   });
 });

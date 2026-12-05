@@ -36,7 +36,7 @@ function Problem({ children }: { children: string }) {
 }
 
 /** Position and size, and the standard-size menu. */
-export function FramePlacement({ item, unit, change }: ItemFieldsProps<FrameItem>) {
+export function FramePlacement({ item, unit, change, position }: ItemFieldsProps<FrameItem>) {
   const [sizeError, setSizeError] = useState<string | null>(null);
   const { rect, frameWidth, mat, rotation } = item;
 
@@ -66,6 +66,7 @@ export function FramePlacement({ item, unit, change }: ItemFieldsProps<FrameItem
         item={item}
         unit={unit}
         change={change}
+        position={position}
         checkWidth={checkLeavesOpening('that width', (w) => ({ outer: { w, h: rect.h }, frameWidth, mat, rotation }))}
         checkHeight={checkLeavesOpening('that height', (h) => ({ outer: { w: rect.w, h }, frameWidth, mat, rotation }))}
       />

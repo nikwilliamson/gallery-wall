@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { canvasSettled, clearSavedWalls, gotoBlankWall, pieceRects, pressAndDrag, seedWall, type ScreenPoint, type SeedFrame, showAnySizes } from './helpers';
+import { arrangeButton, canvasSettled, clearSavedWalls, gotoBlankWall, lookLayout, pieceRects, pressAndDrag, seedWall, type ScreenPoint, type SeedFrame, showAnySizes } from './helpers';
 
 /**
  * G1: a pointer gesture works from the wall as it was when the pointer went down. Nothing
@@ -155,7 +155,9 @@ test('an auto-arrange result that lands in the middle of a drag is dropped: the 
   const at = await wallPoint(page, 28, 50);
   await page.mouse.click(at.x, at.y);
   await panel(page).getByRole('button', { name: 'Arrange automatically' }).click();
-  const row = panel(page).getByRole('group', { name: 'Layout' }).getByRole('button', { name: 'Row', exact: true });
+  // The wall's layout is Row (an undo step of its own); Arrange runs it.
+  await lookLayout(page, 'Row').click();
+  const row = arrangeButton(page);
   await expect(row).toBeVisible();
 
   // Drag it 10" right and 20" up, and with the button still down start a Row over the whole wall.
@@ -175,7 +177,11 @@ test('an auto-arrange result that lands in the middle of a drag is dropped: the 
   // One step, the move. The same Row afterwards runs as usual.
   await undo(page).click();
   expect(await byId(page)).toEqual(before);
+  // The step before it is choosing Row, not a piece of the run: undoing it moves nothing, and that is all.
+  await undo(page).click();
+  expect(await byId(page)).toEqual(before);
   await expect(undo(page)).toBeDisabled();
+  await lookLayout(page, 'Row').click();
   await row.click();
   await expect(status(page)).toHaveAttribute('data-status', 'done');
   expect(errors).toEqual([]);

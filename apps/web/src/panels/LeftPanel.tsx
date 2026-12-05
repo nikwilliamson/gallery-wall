@@ -1,21 +1,17 @@
 import { ChevronDown, ChevronRight } from 'lucide-react';
-import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { ownedPieces } from '../doc/myFrames';
 import { canEditFixtures } from '../interaction/selection';
+import type { LibraryFrameTab } from '../store/uiStore';
+import { useDocStore } from '../store/useDocStore';
 import { uiStore, useUiStore } from '../store/useUiStore';
 import { useWallEditStore } from '../wallEdit/useWallEditStore';
-import { AreaLayers, useHasAreas } from './layers/AreaLayers';
-import { FixtureLayers, useHasFixtures } from './layers/FixtureLayers';
-import { ItemLayers, useHasItems } from './layers/ItemLayers';
-import { useLayerRowKeys } from './layers/useLayerRowKeys';
 import { GalleryPieces, OrientationToggle } from './library/GalleryPieces';
+import { MyFrames } from './library/MyFrames';
 import { RealFrames } from './library/RealFrames';
-import { WallFeatures } from './library/WallFeatures';
-import { GroupHeading, PanelHeading } from '../ui/headings';
-
-function EmptyState({ children }: { children: string }) {
-  return <p className="px-3 py-3 text-sm text-muted-foreground">{children}</p>;
-}
+import { WALL_FEATURES_HEADING_ID, WallFeatures } from './library/WallFeatures';
+import { PanelHeading } from '../ui/headings';
 
 /**
  * One group of the library. Its heading is a button that folds the group away and is never
@@ -63,69 +59,77 @@ function LibraryGroup({
   );
 }
 
+/** The Library's tabs: equal shares of the strip, tight padding and 12px text, so the three names fit the panel whole. */
+const LIBRARY_TAB = 'basis-0 gap-0.5 px-0.5 text-xs';
+
 /**
- * The left pane: the library on top, layers below. Two tabs under the library's heading
- * choose what it shows. "Real frames", first, is the retailers' frames and nothing else: a
- * bar that stays at the top (orientation, search, filters, the count) over the products, in
- * one scroller; the library takes seven tenths of the height then. "Other pieces" is
- * everything else, as groups: while planning the gallery pieces (the standard frame sizes,
- * canvases, mirrors and the rest); in Edit wall also the wall features (doors, windows,
- * fixtures), first, since they are what that state is for: it is the one place they are added
- * from, so Edit wall opens this tab, and closing it goes back to the tab that was open. The
- * gallery pieces start folded then, to give that list the room; one click unfolds them. There
- * the library takes what it needs up to three fifths of the height. Both tabs stay mounted,
- * so each keeps its place and its folds. Layers always lists both, and the wall's areas when
- * it has any, so a wall feature or an area can be found and selected at any time; layers get
- * the rest of the height.
+ * The left pane: the library, the full height of the column. Three tabs under its heading
+ * choose what it shows. "My frames" is every piece the person owns, hung or not. "Real
+ * frames" is the retailers' frames and nothing else: a bar that stays at the top
+ * (orientation, search, filters, the count) over the products, in one scroller. "Other
+ * pieces" is the gallery pieces (the standard frame sizes, canvases, mirrors and the rest).
+ * "Real frames" and "Other pieces" stay mounted, so each keeps its place and its folds; "My
+ * frames" is drawn afresh each time it opens.
+ *
+ * While the wall-features step is open (`canEditFixtures`), in onboarding or on its own, the
+ * pane shows the wall-features library alone (doors, windows, fixtures), the one place they
+ * are added from. The tabs are hidden meanwhile, not unmounted, so they come back as they
+ * were. What is on the wall is reached from the canvas (see `interaction/canvasFocus.ts`).
  */
 export function LeftPanel() {
-  const wallSetup = useWallEditStore(canEditFixtures);
-  const hasFixtures = useHasFixtures();
-  const hasItems = useHasItems();
-  const hasAreas = useHasAreas();
-  const layers = useRef<HTMLElement>(null);
-  const rowKeys = useLayerRowKeys(layers);
+  const features = useWallEditStore(canEditFixtures);
   const tab = useUiStore((s) => s.libraryFrameTab);
+  const ownedCount = useDocStore((s) => ownedPieces(s.doc).length);
 
   /** Opens a tab. Coming back to "Real frames" finds the list where it was: the list keeps its own place (`ProductList`). */
-  const showTab = (next: 'real' | 'any'): void => {
+  const showTab = (next: LibraryFrameTab): void => {
     if (next !== uiStore.getState().libraryFrameTab) uiStore.getState().setLibraryFrameTab(next);
   };
 
-  // Edit wall adds wall features, which are under "Other pieces": it opens that tab, and leaving it goes back.
-  // Only on the way in and out: an effect run again with nothing changed (React's strict mode) does nothing.
-  const wasSetup = useRef(false);
-  const tabBeforeSetup = useRef<'real' | 'any'>('real');
-  useLayoutEffect(() => {
-    if (wallSetup === wasSetup.current) return;
-    wasSetup.current = wallSetup;
-    if (wallSetup) {
-      tabBeforeSetup.current = uiStore.getState().libraryFrameTab;
-      showTab('any');
-    } else showTab(tabBeforeSetup.current);
-    // `showTab` reads the store and refs only.
-  }, [wallSetup]);
-
   return (
-    <aside aria-label="Library and layers" className="flex min-h-0 flex-col border-r bg-background">
-      {/* Seven tenths of the column for the library on either tab, however few frames a search leaves, so layers never move; they scroll in the rest. */}
-      <section aria-label="Library" className="flex h-[70%] min-h-0 shrink-0 flex-col">
+    <aside aria-label="Library" className="flex min-h-0 flex-col border-r bg-background">
+      {features && (
+        // Named once, by its heading: the section and the list under it both point at it.
+        <section
+          aria-labelledby={WALL_FEATURES_HEADING_ID}
+          data-part="wall-features-library"
+          className="flex min-h-0 flex-1 flex-col"
+        >
+          <PanelHeading id={WALL_FEATURES_HEADING_ID}>Wall features</PanelHeading>
+          <div className="min-h-0 flex-1 overflow-y-auto">
+            <WallFeatures />
+          </div>
+        </section>
+      )}
+      <section aria-label="Library" className={`min-h-0 flex-1 flex-col ${features ? 'hidden' : 'flex'}`}>
         {/* On "Real frames" the orientation toggle sits by the heading; on "Other pieces" in the gallery pieces' group, as it always has. */}
         <PanelHeading meta={tab === 'real' ? <OrientationToggle /> : undefined}>Library</PanelHeading>
         <Tabs
           value={tab}
           onValueChange={(value) => {
-            if (value === 'real' || value === 'any') showTab(value);
+            if (value === 'mine' || value === 'real' || value === 'any') showTab(value);
           }}
           className="min-h-0 flex-1 gap-0"
         >
-          <div className="shrink-0 px-3 py-2">
-            <TabsList aria-label="Library" className="w-full">
-              <TabsTrigger value="real">Real frames</TabsTrigger>
-              <TabsTrigger value="any">Other pieces</TabsTrigger>
+          {/* All three tabs fit the 260px panel on one line: a narrower margin, tight padding, 12px text and a small raised
+              count (about 57 + 68 + 72px of text, 12-17px of count, 12px of padding: 229px at most in 239px). */}
+          <div className="shrink-0 px-2 py-2">
+            <TabsList aria-label="Library lists" className="w-full">
+              <TabsTrigger value="mine" className={LIBRARY_TAB}>
+                My frames <span className="relative -top-1 text-[10px] leading-none font-normal tabular-nums">{ownedCount}</span>
+              </TabsTrigger>
+              <TabsTrigger value="real" className={LIBRARY_TAB}>
+                Real frames
+              </TabsTrigger>
+              <TabsTrigger value="any" className={LIBRARY_TAB}>
+                Other pieces
+              </TabsTrigger>
             </TabsList>
           </div>
-          {/* Each panel stays mounted, hidden while the other shows, and takes no Tab stop of its own. */}
+          <TabsContent value="mine" tabIndex={-1} data-part="my-frames" className="min-h-0 flex-1 overflow-y-auto">
+            <MyFrames />
+          </TabsContent>
+          {/* These two stay mounted, hidden while another tab shows, and take no Tab stop of their own. */}
           <TabsContent
             value="real"
             tabIndex={-1}
@@ -136,45 +140,11 @@ export function LeftPanel() {
             <RealFrames onOtherPieces={() => showTab('any')} />
           </TabsContent>
           <TabsContent value="any" tabIndex={-1} forceMount className="flex min-h-0 flex-1 flex-col data-[state=inactive]:hidden">
-            {wallSetup && (
-              <LibraryGroup title="Wall features">
-                <WallFeatures />
-              </LibraryGroup>
-            )}
-            {/* Keyed on the state, so the group goes back to its default fold on the way in and on the way out. */}
-            <LibraryGroup key={wallSetup ? 'wall-setup' : 'planning'} title="Gallery pieces" defaultOpen={!wallSetup} actions={<OrientationToggle />}>
+            <LibraryGroup title="Gallery pieces" actions={<OrientationToggle />}>
               <GalleryPieces />
             </LibraryGroup>
           </TabsContent>
         </Tabs>
-      </section>
-      {/* The keyboard's way to the pieces on the wall: see `layers/rowKeys.ts`. The handler is on the section because it serves every list. */}
-      <section ref={layers} aria-label="Layers" className="min-h-0 flex-1 overflow-y-auto border-t" onKeyDown={rowKeys.onKeyDown}>
-        <PanelHeading>Layers</PanelHeading>
-        {(hasItems || hasFixtures || hasAreas) && (
-          <p className="sr-only">
-            Up and Down move between rows. Enter selects a row; the arrow keys then move that piece, and Escape lets go of it.
-          </p>
-        )}
-        {hasItems && (
-          <>
-            <GroupHeading>Gallery pieces</GroupHeading>
-            <ItemLayers />
-          </>
-        )}
-        {hasAreas && (
-          <>
-            <GroupHeading>Areas</GroupHeading>
-            <AreaLayers />
-          </>
-        )}
-        {hasFixtures && (
-          <>
-            <GroupHeading>Wall features</GroupHeading>
-            <FixtureLayers />
-          </>
-        )}
-        {!hasItems && !hasFixtures && !hasAreas && <EmptyState>Nothing is on this wall yet.</EmptyState>}
       </section>
     </aside>
   );

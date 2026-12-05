@@ -1,4 +1,4 @@
-import { inches, rect } from '@salon/geometry';
+import { fixtureRect, inches, rect } from '@salon/geometry';
 import { describe, expect, it } from 'vitest';
 import { formatShapeSize, formatDocLength } from './display';
 import { newFixtureId } from './ids';
@@ -7,6 +7,7 @@ import {
   createCustomFixture,
   createDoor,
   createFixtureFromPreset,
+  createStairs,
   createWindow,
   DOOR_DEFAULTS,
   DOOR_STYLE_DEFAULTS,
@@ -90,10 +91,17 @@ describe('fixture presets', () => {
       'folding-door',
       'double-folding-door',
       'window',
+      'stairs',
       ...FIXTURE_PRESETS.map((p) => p.id),
       'custom-rect',
       'custom-circle',
     ]);
+  });
+
+  it('gives the Stairs entry the width of the default flight, first riser to last', () => {
+    const stairs = WALL_FEATURES.find((f) => f.id === 'stairs');
+    expect(stairs?.width).toBe(fixtureRect(createStairs(inches(0))).w);
+    expect(stairs?.width).toBe(inches(120));
   });
 });
 

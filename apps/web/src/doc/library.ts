@@ -13,11 +13,12 @@ import { productFrameItem } from './product';
 import { DEFAULT_POLYGON_SIDES, OBJECT_SHAPE_NAMES, regularPolygonPoints, type ObjectShape } from './objects';
 import { DEFAULT_TV_BEZEL, TV_PRESETS, tvDiagonalName, tvOuterSize } from './tv';
 import type { GalleryItem, MirrorItem, Pt, Sx, WallDoc } from './types';
+import { wallObjectItem, type WallObjectEntry } from './wallObjects';
 
 export type PieceKind = 'frame' | 'canvas' | 'mirror' | 'tv' | 'object' | 'shelf';
 
 export interface LibraryPiece {
-  /** `frame:16x20`, `canvas:12x16`, `mirror:round`, `tv:65`, `object:circle`, `shelf:36`, `product:<catalogue id>`. */
+  /** `frame:16x20`, `canvas:12x16`, `mirror:round`, `tv:65`, `object:circle`, `shelf:36`, `product:<catalogue id>`, `catalogue:<wall-object id>`. */
   readonly id: string;
   readonly kind: PieceKind;
   /** Short name for the library: `16 × 20`, `A4`, `Round`, `65"`. */
@@ -38,6 +39,8 @@ export interface LibraryPiece {
   readonly objectShape?: ObjectShape;
   /** A retailer's frame in one size: the piece makes that product. Left out for the generic pieces. */
   readonly product?: CatalogEntry;
+  /** A wall-objects catalogue piece: the piece makes that object. Left out for the generic pieces. */
+  readonly wallObject?: WallObjectEntry;
 }
 
 export const FRAME_PIECES: readonly LibraryPiece[] = FRAME_SIZES.map((s) => ({
@@ -154,6 +157,25 @@ export function productPiece(entry: CatalogEntry): LibraryPiece {
   };
 }
 
+/**
+ * A wall-objects catalogue piece as a library piece, at its listed size (it does not turn
+ * with the library). Not one of `LIBRARY_PIECES`: the Library makes these from the catalogue as it shows them.
+ */
+export function wallObjectPiece(entry: WallObjectEntry): LibraryPiece {
+  return {
+    id: `catalogue:${entry.id}`,
+    kind: 'object',
+    name: entry.name,
+    label: entry.name,
+    w: entry.w,
+    h: entry.h,
+    sizeId: null,
+    shape: null,
+    objectShape: entry.shape,
+    wallObject: entry,
+  };
+}
+
 export function libraryPiece(id: string): LibraryPiece | null {
   return LIBRARY_PIECES.find((p) => p.id === id) ?? null;
 }
@@ -164,10 +186,10 @@ export function pieceSize(piece: LibraryPiece, orientation: Orientation): Size {
   return oriented(piece, orientation);
 }
 
-/** The outline a piece is dragged out of the library as: a circle and an ellipse show round, everything else as its box. */
+/** The outline a piece is dragged out of the library as: a circle shows round, an ellipse, sunburst and freeform blob oval, everything else as its box. */
 export function pieceOutline(piece: LibraryPiece): 'rect' | 'round' | 'oval' {
   if (piece.objectShape === 'circle') return 'round';
-  if (piece.objectShape === 'ellipse') return 'oval';
+  if (piece.objectShape === 'ellipse' || piece.objectShape === 'radial' || piece.objectShape === 'freeform') return 'oval';
   return piece.shape ?? 'rect';
 }
 
@@ -187,6 +209,7 @@ export function pieceName(piece: LibraryPiece, orientation: Orientation): string
  */
 export function createPiece(doc: WallDoc, piece: LibraryPiece, orientation: Orientation, corner: Pt): GalleryItem {
   if (piece.product !== undefined) return productFrameItem(doc, piece.product, orientation, corner);
+  if (piece.wallObject !== undefined) return wallObjectItem(doc, piece.wallObject, corner);
   const size = pieceSize(piece, orientation);
   const box = rect(corner.x, corner.y, size.w, size.h);
   const label = nextItemLabel(doc, piece.kind);

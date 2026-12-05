@@ -83,7 +83,7 @@ test('axe: the Library with Real frames open and the filters unfolded', async ({
   await audit(page, 'the Library, Real frames');
   await library(page).getByRole('button', { name: /^Filters/ }).click();
   const filters = page.getByRole('dialog', { name: 'Filters' });
-  await filters.getByRole('group', { name: 'Finish' }).getByLabel('Black').check();
+  await filters.getByRole('group', { name: 'Colour' }).getByLabel('Black').check();
   await expect(filters.locator('[data-part="filter-count"]')).toHaveText(/^\d+ products$/);
   await audit(page, 'the Library, Real frames with the filters open');
   await page.keyboard.press('Escape');
@@ -208,6 +208,7 @@ test('axe: every step of the fill wizard, and the summary after a fill', async (
   await expect(setup.getByRole('heading', { name: 'What goes on the wall' })).toBeFocused();
   await audit(page, 'the fill wizard, what goes on the wall');
   await next.click();
+  await setup.getByRole('button', { name: 'Change colours' }).click();
   await setup.getByRole('checkbox', { name: 'White' }).click();
   await audit(page, 'the fill wizard, frames, a second colour picked');
   await next.click();
@@ -290,7 +291,7 @@ test('Tab reaches every control in reading order, and each shows where focus is'
   expect(seen.filter((s) => !s.ring)).toEqual([]);
   // The stops that matter are all there.
   const names = seen.map((s) => s.name);
-  for (const expected of ['File', 'Wall name', 'Edit wall', 'Arrange automatically', 'Undo', 'Imperial', 'Portrait', 'Wall canvas', 'Person', 'Zoom in', 'Fit wall to view', 'Salon']) {
+  for (const expected of ['File', 'Wall name', 'Edit wall', 'Arrange automatically', 'Undo', 'Imperial', 'Portrait', 'Wall canvas', 'Person', 'Zoom in', 'Fit wall to view', 'Style', 'Arrange']) {
     expect(names, expected).toContain(expected);
   }
   // Each piece's row, and its lock, in Layers.

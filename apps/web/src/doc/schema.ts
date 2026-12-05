@@ -7,13 +7,14 @@
  * Three rules a reader might expect are deliberately NOT here, because the app itself
  * saves walls that break them, and a saved wall must always open again:
  *  - trim no taller than the wall: lowering the wall's height does not touch the trim;
- *  - `mountFixed` implies `locked`: a piece marked "already on the wall" can be unlocked;
+ *  - `mountFixed` implies `locked`: a piece marked "already hung" can be unlocked;
  *  - a group has two members or more: one made before one-member groups were dissolved,
  *    or one in an import, still loads, and is left as it is.
  */
 import { z } from 'zod';
+import { COLOR_FAMILIES, WALL_OBJECT_CATEGORIES } from '../../../../items/types';
 import { FRAME_COLORS, MAT_COLORS } from './framing';
-import { MAX_BAND, MAX_CONSTRAINT, MAX_DIAGONAL_INCHES, MAX_AREAS, MAX_FIXTURES, MAX_GROUPS, MAX_ITEMS, MAX_LABEL_LENGTH, MAX_LENGTH, MAX_PHOTO_LENGTH, MAX_POSITION } from './limits';
+import { MAX_BAND, MAX_CONSTRAINT, MAX_DIAGONAL_INCHES, MAX_AREAS, MAX_FIXTURES, MAX_GROUPS, MAX_ITEMS, MAX_LABEL_LENGTH, MAX_LENGTH, MAX_PHOTO_LENGTH, MAX_POSITION, STAIRS_LIMITS } from './limits';
 import type {
   AreaId,
   DocId,
@@ -110,7 +111,15 @@ const looseRectSchema = z.strictObject({ x: sxSchema, y: sxSchema, w: sizeSchema
 
 const timestampSchema = z.iso.datetime({ error: 'expected an ISO 8601 UTC timestamp' });
 const seedSchema = z.int({ error: 'expected a whole number' });
-const layoutModeSchema = z.enum(['grid', 'row', 'salon', 'symmetric']);
+const layoutModeSchema = z.enum(['grid', 'row', 'salon', 'symmetric', 'mixed', 'organic']);
+const lookIdSchema = z.enum(['mid-century-modern', 'minimal', 'japandi', 'organic-modern', 'eclectic-salon', 'industrial', 'boho', 'traditional-grandmillennial', 'modern-farmhouse']);
+const wallLookSchema = z.strictObject({
+  styleId: lookIdSchema.nullable(),
+  layout: z.enum(['grid', 'mixed', 'organic', 'row', 'symmetric']),
+  size: z.enum(['smaller', 'medium', 'larger']),
+  density: z.enum(['airy', 'balanced', 'packed']).nullable(),
+  gap: sxSchema,
+});
 
 // ── Wall, constraints, fixtures ───────────────────────────────────
 
@@ -144,7 +153,7 @@ const constraintsSchema = z.strictObject({
 // Geometry's `Fixture.id` is a plain string; the record key is what carries the `FixtureId` brand.
 const fixtureOwnIdSchema = z.string().min(1, { error: 'expected a non-empty id string' });
 
-const FIXTURE_TYPES = ['door', 'window', 'fixture'] as const;
+const FIXTURE_TYPES = ['door', 'window', 'fixture', 'stairs'] as const;
 const DOOR_STYLES = ['hinged', 'folding', 'double-folding'] as const;
 
 const fixtureSchema = z.discriminatedUnion(
@@ -178,6 +187,24 @@ const fixtureSchema = z.discriminatedUnion(
       preset: z.string(),
       shape: z.enum(['rect', 'circle']),
       rect: rectSchema,
+    }),
+    z.strictObject({
+      type: z.literal('stairs'),
+      id: fixtureOwnIdSchema,
+      label: labelSchema,
+      rises: z.enum(['right', 'left']),
+      x: sxSchema,
+      baseHeight: sizeSchema,
+      riserHeight: extentSchema,
+      treadDepth: extentSchema,
+      nosing: sizeSchema,
+      steps: z.int({ error: 'expected a whole number' }).min(1).max(STAIRS_LIMITS.steps.max),
+      landings: z
+        .array(z.strictObject({ afterStep: z.int({ error: 'expected a whole number' }).min(1), depth: extentSchema }))
+        .max(STAIRS_LIMITS.steps.max)
+        .readonly(),
+      skirt: z.strictObject({ height: extentSchema }).nullable(),
+      rail: z.strictObject({ height: extentSchema }).nullable(),
     }),
   ],
   { error: (issue) => unknownTypeMessage('fixture', FIXTURE_TYPES, issue) },
@@ -306,9 +333,18 @@ const itemSchema = z.discriminatedUnion(
     z.strictObject({
       ...itemBase,
       type: z.literal('object'),
-      shape: z.enum(['rect', 'circle', 'ellipse', 'roundedRect', 'polygon']),
+      shape: z.enum(['rect', 'circle', 'ellipse', 'roundedRect', 'polygon', 'arch', 'capsule', 'radial', 'freeform']),
       cornerRadius: sizeSchema.nullable(),
       points: z.array(z.tuple([unitFraction, unitFraction]).readonly()).readonly().nullable(),
+      catalogRef: z
+        .strictObject({
+          id: z.string().min(1).max(200),
+          category: z.enum(WALL_OBJECT_CATEGORIES),
+          name: labelSchema,
+          coreRatio: z.number().min(0).max(1).nullable(),
+        })
+        .nullable(),
+      colorFamily: z.enum(COLOR_FAMILIES).nullable(),
     }),
   ],
   { error: (issue) => unknownTypeMessage('item', ITEM_TYPES, issue) },
@@ -356,6 +392,7 @@ const zoneSchema = z.strictObject({
   lastMode: layoutModeSchema.nullable(),
   seed: seedSchema,
   gridGap: z.strictObject({ x: sizeSchema, y: sizeSchema }).nullable(),
+  followStairs: z.boolean().optional(),
 });
 
 const REFERENCE_EDGE = /^(wall:(left|right)|.+:casing-(left|right))$/;
@@ -382,17 +419,21 @@ const positionRefsSchema = z.record(
 // ── Document ──────────────────────────────────────────────────────
 
 const docShape = z.strictObject({
-  schemaVersion: z.literal(5),
+  schemaVersion: z.literal(10),
+  setup: z.enum(['pending', 'done'], { error: 'expected "pending" or "done"' }),
   id: docIdSchema,
   name: labelSchema,
   createdAt: timestampSchema,
   updatedAt: timestampSchema,
   displayUnit: z.enum(['imperial', 'metric']),
+  look: wallLookSchema,
   wall: wallSchema,
   constraints: constraintsSchema,
   fixtures: z.record(fixtureIdSchema, fixtureSchema).superRefine(atMost(MAX_FIXTURES, 'wall features')),
   items: z.record(itemIdSchema, itemSchema).superRefine(atMost(MAX_ITEMS, 'pieces')),
   itemOrder: z.array(itemIdSchema),
+  unplaced: z.record(itemIdSchema, itemSchema).superRefine(atMost(MAX_ITEMS, 'pieces')),
+  unplacedOrder: z.array(itemIdSchema),
   groups: z.record(groupIdSchema, groupSchema).superRefine(atMost(MAX_GROUPS, 'groups')),
   areas: z.record(areaIdSchema, areaSchema).superRefine(atMost(MAX_AREAS, 'areas')),
   areaOrder: z.array(areaIdSchema),
@@ -445,7 +486,7 @@ export function integrityIssues(doc: WallDoc): IntegrityIssue[] {
   const groups: Readonly<Record<string, Group>> = doc.groups;
 
   // Record keys repeat each entry's id.
-  for (const name of ['fixtures', 'items', 'groups', 'areas'] as const) {
+  for (const name of ['fixtures', 'items', 'unplaced', 'groups', 'areas'] as const) {
     for (const [key, entry] of Object.entries(doc[name])) {
       if (entry.id !== key) {
         add([name, key, 'id'], `id "${entry.id}" does not match its key "${key}"`);
@@ -453,12 +494,30 @@ export function integrityIssues(doc: WallDoc): IntegrityIssue[] {
     }
   }
 
+  // Stairs: at most one flight on a wall, and its landings each on a step of their own between the first and the last.
+  const flights = Object.entries(doc.fixtures).filter(([, f]) => f.type === 'stairs');
+  for (const [key] of flights.slice(1)) add(['fixtures', key], 'a wall has at most one flight of stairs');
+  for (const [key, f] of flights) {
+    if (f.type !== 'stairs') continue;
+    const seen = new Set<number>();
+    f.landings.forEach((l, i) => {
+      if (l.afterStep >= f.steps) add(['fixtures', key, 'landings', i, 'afterStep'], `a landing comes after step 1 to ${f.steps - 1} of ${f.steps}`);
+      else if (seen.has(l.afterStep)) add(['fixtures', key, 'landings', i, 'afterStep'], `two landings after step ${l.afterStep}`);
+      seen.add(l.afterStep);
+    });
+  }
+
   // One id names one thing: `positionRefs` and a group's `memberIds` are keyed by an id of
   // any kind, and could not tell a piece from a wall feature or a group that shared one.
-  const KINDS = { items: 'a piece', fixtures: 'a wall feature', groups: 'a group' } as const;
-  for (const name of ['fixtures', 'groups', 'areas'] as const) {
+  const KINDS = { items: 'a piece', unplaced: 'a piece', fixtures: 'a wall feature', groups: 'a group' } as const;
+  for (const name of ['fixtures', 'groups', 'areas', 'unplaced'] as const) {
     for (const key of Object.keys(doc[name])) {
-      const others = name === 'areas' ? (['items', 'fixtures', 'groups'] as const) : (['items', 'fixtures'] as const);
+      const others =
+        name === 'areas'
+          ? (['items', 'unplaced', 'fixtures', 'groups'] as const)
+          : name === 'unplaced'
+            ? (['fixtures', 'groups'] as const)
+            : (['items', 'unplaced', 'fixtures'] as const);
       const clash = others.find((other) => other !== name && Object.hasOwn(doc[other], key));
       if (clash !== undefined) add([name, key, 'id'], `"${key}" is also the id of ${KINDS[clash]}; ids must be unique across pieces, wall features, groups and areas`);
     }
@@ -473,6 +532,29 @@ export function integrityIssues(doc: WallDoc): IntegrityIssue[] {
   for (const id of repeated) add(['itemOrder'], `lists item "${id}" more than once`);
   for (const id of Object.keys(items)) {
     if (!inOrder.has(id)) add(['itemOrder'], `is missing item "${id}"`);
+  }
+
+  // My frames: a piece is on the wall or not, never both; each one not on the wall is owned,
+  // in no group, on no shelf and not locked; unplacedOrder is exactly the unplaced ids, once
+  // each; and pieces on and off the wall are counted together against the limit.
+  for (const [key, item] of Object.entries(doc.unplaced)) {
+    if (lookup(items, key) !== undefined) add(['unplaced', key], `"${key}" is also on the wall; a piece is in items or unplaced, not both`);
+    if (item.owned !== true) add(['unplaced', key, 'owned'], 'a piece that is not on the wall must be owned');
+    if (item.groupId !== null) add(['unplaced', key, 'groupId'], 'a piece that is not on the wall cannot be in a group');
+    if (item.parentId !== null) add(['unplaced', key, 'parentId'], 'a piece that is not on the wall cannot stand on a shelf');
+    if (item.locked) add(['unplaced', key, 'locked'], 'a piece that is not on the wall cannot be locked');
+  }
+  const heldCount = Object.keys(items).length + Object.keys(doc.unplaced).length;
+  if (heldCount > MAX_ITEMS && Object.keys(items).length <= MAX_ITEMS && Object.keys(doc.unplaced).length <= MAX_ITEMS) {
+    add(['unplaced'], `a wall holds at most ${MAX_ITEMS} pieces, on the wall and off it together`);
+  }
+  const unplacedIds = new Set<string>(doc.unplacedOrder);
+  doc.unplacedOrder.forEach((id, i) => {
+    if (lookup(doc.unplaced, id) === undefined) add(['unplacedOrder', i], `refers to "${id}", which is not an unplaced piece`);
+  });
+  for (const id of duplicates(doc.unplacedOrder)) add(['unplacedOrder'], `lists unplaced piece "${id}" more than once`);
+  for (const id of Object.keys(doc.unplaced)) {
+    if (!unplacedIds.has(id)) add(['unplacedOrder'], `is missing unplaced piece "${id}"`);
   }
 
   // areaOrder is exactly the area ids, once each.

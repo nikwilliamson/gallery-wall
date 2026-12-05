@@ -281,7 +281,7 @@ export function restingReadouts(doc: WallDoc, id: string): MarkedReadouts | null
   const item = doc.items[id as ItemId];
   const fixture = doc.fixtures[id as FixtureId];
   if (item === undefined && fixture === undefined) return null;
-  const casingOf = (f: Fixture): number => (f.type === 'fixture' ? 0 : f.casingWidth);
+  const casingOf = (f: Fixture): number => (f.type === 'door' || f.type === 'window' ? f.casingWidth : 0);
   const statics: Target[] = [
     ...itemList(doc)
       .filter((other) => other.id !== id)

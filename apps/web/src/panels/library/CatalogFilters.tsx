@@ -1,8 +1,9 @@
-import { useEffect, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { Input } from '@/components/ui/input';
-import { FINISH_FAMILIES, FINISH_FAMILY_NAMES, SIZE_CLASS_NAMES, type Catalog, type CatalogFilter, type ShapeFilter } from '../../doc/catalog';
+import { applyFilter, SIZE_CLASS_NAMES, type Catalog, type CatalogFilter, type ShapeFilter } from '../../doc/catalog';
+import { COLOR_FAMILIES, COLOR_FAMILY_SWATCH, familiesByCount, type ColorFamily } from '../../doc/colorFamilies';
 import { SIZE_CLASSES, type SizeClass } from '../../doc/frameCatalog';
-import { priceLimitsCross } from '../../doc/productPicker';
+import { effectiveFilter, priceLimitsCross } from '../../doc/productPicker';
 import { Segmented, SegmentedItem } from '../../ui/Segmented';
 import { CheckField } from '../inspector/fields';
 import { SELECT_CLASS } from '../inspector/itemFields';
@@ -83,31 +84,61 @@ function CheckGroup({ title, children }: { title: string; children: ReactNode })
   );
 }
 
+/** A colour family's tick box, with its swatch: `CheckField`'s look. */
+function FamilyCheck({ family, checked, onChange }: { family: ColorFamily; checked: boolean; onChange: (checked: boolean) => void }) {
+  return (
+    <label className="flex items-start gap-2 text-sm text-muted-foreground select-none">
+      <input
+        type="checkbox"
+        checked={checked}
+        onChange={(e) => onChange(e.target.checked)}
+        className="mt-px size-3.5 shrink-0 rounded-sm accent-primary outline-none focus-visible:ring-3 focus-visible:ring-ring/70"
+      />
+      <span aria-hidden data-part="swatch" className="mt-0.5 size-3 shrink-0 rounded-full border border-foreground/20" style={{ background: COLOR_FAMILY_SWATCH[family] }} />
+      <span className="text-xs">{family}</span>
+    </label>
+  );
+}
+
 /** Arrow keys on the size toggles move between them; they must not also nudge the selected piece on the wall. */
 const keepArrows = (e: KeyboardEvent): void => {
   if (e.key.startsWith('Arrow')) e.stopPropagation();
 };
 
 /**
- * The catalogue's filters: finish family, size, retailer, price, art size, shape and "on
+ * The catalogue's filters: colour family, size, retailer, price, art size, shape and "on
  * sale". Whoever shows them gives the way to clear them (`clearedFilters`). Reads and writes the browser's filter (`browseState`: the
  * ui store's for the Library, so the picker and Fill the wall see the same filters). `idPrefix` keeps the ids of two copies apart.
+ * `retailers` false leaves out the retailer choice: a browser that lists one retailer only.
  */
-export function CatalogFilters({ catalog, idPrefix }: { catalog: Catalog; idPrefix: string }) {
+export function CatalogFilters({
+  catalog,
+  idPrefix,
+  retailers = true,
+}: {
+  catalog: Catalog;
+  idPrefix: string;
+  retailers?: boolean;
+}) {
   const filter = useBrowse((s) => s.catalogFilter);
   const now = useBrowseNow();
   const set = (change: Partial<CatalogFilter>): void => now().setCatalogFilter({ ...filter, ...change });
   const id = (name: string): string => `${idPrefix}-filter-${name}`;
+  // The families the other filters leave any frame in, most frames first; a ticked one stays, to be unticked.
+  const families = useMemo(() => {
+    const offered = familiesByCount(applyFilter(catalog, { ...effectiveFilter(filter), families: [] }));
+    return [...offered, ...filter.families.filter((f) => !offered.includes(f))];
+  }, [catalog, filter]);
 
   return (
     <div className="flex flex-col gap-3.5">
-      <CheckGroup title="Finish">
-        {FINISH_FAMILIES.map((family) => (
-          <CheckField
+      <CheckGroup title="Colour">
+        {families.map((family) => (
+          <FamilyCheck
             key={family}
-            label={FINISH_FAMILY_NAMES[family]}
+            family={family}
             checked={filter.families.includes(family)}
-            onChange={(on) => set({ families: toggled(filter.families, family, on, FINISH_FAMILIES) })}
+            onChange={(on) => set({ families: toggled(filter.families, family, on, COLOR_FAMILIES) })}
           />
         ))}
       </CheckGroup>
@@ -132,16 +163,18 @@ export function CatalogFilters({ catalog, idPrefix }: { catalog: Catalog; idPref
         </Segmented>
       </div>
 
-      <CheckGroup title="Retailer">
-        {catalog.retailers.map((retailer) => (
-          <CheckField
-            key={retailer}
-            label={retailer}
-            checked={filter.retailers.includes(retailer)}
-            onChange={(on) => set({ retailers: toggled(filter.retailers, retailer, on, catalog.retailers) })}
-          />
-        ))}
-      </CheckGroup>
+      {retailers && (
+        <CheckGroup title="Retailer">
+          {catalog.retailers.map((retailer) => (
+            <CheckField
+              key={retailer}
+              label={retailer}
+              checked={filter.retailers.includes(retailer)}
+              onChange={(on) => set({ retailers: toggled(filter.retailers, retailer, on, catalog.retailers) })}
+            />
+          ))}
+        </CheckGroup>
+      )}
 
       <fieldset className="min-w-0">
         <legend className={GROUP_TITLE}>Price</legend>

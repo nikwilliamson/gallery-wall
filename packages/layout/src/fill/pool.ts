@@ -3,6 +3,7 @@
  */
 import type { Placement } from '../types';
 import type { FillBox, FillTerms } from './score';
+import { walkPool } from '../look/pool';
 import { FILL_POOL_SIZE, SAME_FILL_TOLERANCE } from './tuning';
 import type { FillAddition } from './types';
 
@@ -64,14 +65,23 @@ const keyOf = (frames: readonly FillBox[]): string =>
     .sort()
     .join(';');
 
-/** Score descending, ties by the canonical key; a candidate that looks like one already kept is dropped; at most FILL_POOL_SIZE. */
+/** How many of `b`'s boxes have no match in `a`: how much of the wall changes going from one to the other. */
+const changed = (a: FillCandidate, b: FillCandidate): number => unmatched(a.frames, b.frames, SAME_FILL_TOLERANCE).b.length;
+
+/**
+ * The pool: score descending, ties by the canonical key; a candidate that looks like one already kept is dropped; at most
+ * FILL_POOL_SIZE. Then the order Shuffle walks it: the best first, and after each, of the POOL_WALK_FROM (look/pool.ts) best not yet
+ * walked, the one that changes most of the wall from it (the better score of equals), so a Shuffle seldom shows a fill
+ * that differs from the last in a corner only.
+ */
 export function rankPool(candidates: readonly FillCandidate[]): FillCandidate[] {
   const keyed = candidates.map((c) => ({ c, k: keyOf(c.frames) }));
   keyed.sort((p, q) => q.c.score - p.c.score || (p.k < q.k ? -1 : p.k > q.k ? 1 : 0));
-  const pool: FillCandidate[] = [];
+  const kept: FillCandidate[] = [];
   for (const { c } of keyed) {
-    if (pool.length === FILL_POOL_SIZE) break;
-    if (!pool.some((kept) => lookAlike(kept, c))) pool.push(c);
+    if (kept.length === FILL_POOL_SIZE) break;
+    if (!kept.some((other) => lookAlike(other, c))) kept.push(c);
   }
-  return pool;
+  if (kept.length === 0) return kept;
+  return walkPool(kept, changed);
 }

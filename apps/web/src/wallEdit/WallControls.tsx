@@ -2,6 +2,8 @@ import { useEffect, useRef } from 'react';
 import { Button } from '@/components/ui/button';
 import { wallBounds } from '@salon/geometry';
 import { isFeatureOffWall } from '../doc/offWall';
+import { featureIdOf } from '../featureArt/art';
+import { FeatureGlyph } from '../featureArt/FeatureGlyph';
 import type { FixtureId } from '../doc/types';
 import { Section } from '../panels/inspector/fields';
 import { FixtureFields } from '../panels/inspector/FixtureFields';
@@ -15,8 +17,8 @@ import { SELECTED_CARD } from '../ui/states';
 /**
  * The wall features on this wall, one row each: name, type and Remove. The selected one,
  * picked here or on the wall, unfolds to every one of its fields. They are added from
- * "Wall features" in the library, on the left, which is there while the wall is open for
- * editing (one add list, not two).
+ * "Wall features" in the library, on the left, which takes the library's place while the
+ * wall-features step is open (one add list, not two).
  */
 function WallFeatureList() {
   const fixturesById = useDocStore((s) => s.doc.fixtures);
@@ -26,8 +28,8 @@ function WallFeatureList() {
   const bounds = wallBounds(wall);
   const list = useRef<HTMLUListElement>(null);
   const selectedId = fixtures.find((f) => selection.includes(f.id as FixtureId))?.id;
-  // A feature just added, picked on the wall, or brought here by "Edit wall" in the inspector
-  // may be further down the column than fits.
+  // A feature just added, picked on the wall, or brought here by "Edit wall features" in the
+  // inspector may be further down the column than fits.
   useEffect(() => {
     if (selectedId === undefined) return;
     list.current?.querySelector(`[data-added="${CSS.escape(selectedId)}"]`)?.scrollIntoView({ block: 'nearest' });
@@ -35,7 +37,7 @@ function WallFeatureList() {
   if (fixtures.length === 0) {
     return (
       <p className="rounded-md border border-dashed px-3 py-4 text-center text-xs text-muted-foreground">
-        Nothing added yet. Pick from Wall features, on the left.
+        Nothing added yet.
       </p>
     );
   }
@@ -59,6 +61,7 @@ function WallFeatureList() {
                 className="flex flex-col"
               >
                 <div className="flex items-center gap-2 pr-1 pl-2.5">
+                  <FeatureGlyph feature={featureIdOf(f)} className="text-muted-foreground" />
                   <button
                     type="button"
                     aria-pressed={selected}
@@ -100,11 +103,10 @@ function WallFeatureList() {
 }
 
 /**
- * Every wall control in one column: size and colour, trim, spacing, then the wall features.
- * It is the body of the Edit wall panel and of onboarding's first step: the same component,
- * so the two cannot drift apart. Each edit is an ordinary undoable commit.
+ * The room step's wall controls: size and colour, trim, spacing. Each edit is an ordinary
+ * undoable commit.
  */
-export function WallControls() {
+export function RoomSections() {
   return (
     <div data-part="wall-controls" className="flex flex-col">
       <Section title="Size">
@@ -112,16 +114,24 @@ export function WallControls() {
         <WallColorField />
       </Section>
       <Section title="Trim">
+        <p className="text-xs text-muted-foreground">Arrange and Fill keep pieces off trim that counts as keep-out.</p>
         <TrimFields />
       </Section>
       <Section title="Spacing">
+        <p className="text-xs text-muted-foreground">How far pieces stay from each other, the wall’s edges and its features.</p>
         <SpacingFields />
       </Section>
-      <Section title="Wall features">
-        <p className="text-xs text-muted-foreground">Doors, windows, switches and vents. Add them from Wall features in the library, on the left.</p>
-        <WallFeatureList />
-      </Section>
     </div>
+  );
+}
+
+/** The wall-features step's list of the wall's features, with the line that says where they are added from. */
+export function FeatureSection() {
+  return (
+    <Section title="Wall features">
+      <p className="text-xs text-muted-foreground">Doors, windows, switches and vents. Add them from Wall features in the library, on the left.</p>
+      <WallFeatureList />
+    </Section>
   );
 }
 

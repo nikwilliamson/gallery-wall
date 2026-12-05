@@ -4,16 +4,29 @@ import { createEmptyDoc, createObject } from './defaults';
 import { nextItemLabel, rotatedItem } from './items';
 import { createPiece, libraryPiece, OBJECT_PIECES, pieceOutline, pieceSize, SHELF_PIECES } from './library';
 import {
+  archPoints,
   checkPolygonSides,
+  coreRatioOf,
   cornerRadiusOf,
+  DEFAULT_CORE_RATIO,
   defaultCornerRadius,
+  FREEFORM_POINTS,
+  freeformPoints,
+  freeformSeedOf,
+  MAX_CORE_RATIO,
   maxCornerRadius,
+  MIN_CORE_RATIO,
+  OBJECT_SHAPE_NAMES,
+  OBJECT_SHAPES,
   polygonPointsOf,
   polygonSides,
+  RADIAL_RAYS,
+  radialPoints,
   regularPointsFor,
   regularPolygonPoints,
   rotatedPoints,
   shapeChange,
+  type UnitPoint,
 } from './objects';
 import { parseDoc } from './schema';
 import { checkBracketInset, checkCornerRadius } from './validate';
@@ -155,7 +168,7 @@ describe('what an object is drawn from', () => {
     expect(cornerRadiusOf({ rect: rect(0, 0, inches(12), inches(16)), cornerRadius: null })).toBe(inches(1));
     const check = checkCornerRadius(size, 'imperial');
     expect(check(inches(6))).toBeNull();
-    expect(check((inches(6) + 1) as never)).toBe('The radius can\'t be more than half the shorter side (6")');
+    expect(check((inches(6) + 1) as never)).toBe('The radius cannot be more than half the shorter side (6")');
   });
 
   it('a bracket inset is held to less than half the shelf', () => {
@@ -238,5 +251,77 @@ describe('the library’s objects and shelves', () => {
       [4, 24, 44],
     ]);
     expect(shelves.every((shelf) => shelf.hangPoints.every((p) => p.kind === 'bracket' && p.drop === 12))).toBe(true);
+  });
+});
+
+/** Whether every point is inside the unit box and the outline touches all four of its sides. */
+function fillsTheBox(points: readonly UnitPoint[]): boolean {
+  const xs = points.map((p) => p[0]);
+  const ys = points.map((p) => p[1]);
+  const inside = points.every(([x, y]) => x >= 0 && x <= 1 && y >= 0 && y <= 1);
+  return inside && Math.min(...xs) === 0 && Math.max(...xs) === 1 && Math.min(...ys) === 0 && Math.max(...ys) === 1;
+}
+
+describe('the catalogue shapes', () => {
+  it('there are nine shapes, each with a name', () => {
+    expect(OBJECT_SHAPES).toHaveLength(9);
+    expect(OBJECT_SHAPES.slice(5)).toEqual(['arch', 'capsule', 'radial', 'freeform']);
+    expect(OBJECT_SHAPES.map((shape) => OBJECT_SHAPE_NAMES[shape]).slice(5)).toEqual(['Arch', 'Capsule', 'Sunburst', 'Freeform']);
+  });
+
+  it('a sunburst has two points per ray, starts with a tip at the top, and fills its box', () => {
+    const points = radialPoints(DEFAULT_CORE_RATIO);
+    expect(points).toHaveLength(2 * RADIAL_RAYS);
+    expect(points).toHaveLength(32);
+    expect(points[0]).toEqual([0.5, 1]);
+    expect(fillsTheBox(points)).toBe(true);
+    // A valley sits nearer the centre than a tip.
+    const dist = ([x, y]: UnitPoint): number => Math.hypot(x - 0.5, y - 0.5);
+    expect(dist(points[1]!)).toBeLessThan(dist(points[0]!));
+  });
+
+  it('a freeform outline is the same for the same seed, different for another, and fills its box', () => {
+    const a = freeformPoints('mirror-organic-24');
+    expect(freeformPoints('mirror-organic-24')).toEqual(a);
+    expect(freeformPoints('mirror-organic-36')).not.toEqual(a);
+    expect(a).toHaveLength(FREEFORM_POINTS);
+    expect(a).toHaveLength(48);
+    expect(fillsTheBox(a)).toBe(true);
+  });
+
+  it('a freeform outline is seeded by its catalogue piece, else by its own id', () => {
+    const generic = createObject(rect(0, 0, inches(10), inches(10)), { id: 'item9' as GalleryItem['id'] });
+    expect(freeformSeedOf(generic)).toBe('item9');
+    const catalogue = { ...generic, catalogRef: { id: 'mirror-organic-24', category: 'mirror' as const, name: 'Organic mirror', coreRatio: null } };
+    expect(freeformSeedOf(catalogue)).toBe('mirror-organic-24');
+  });
+
+  it('an arch starts at the bottom left, ends at the bottom right, and reaches the top', () => {
+    for (const [w, h] of [[24, 36], [36, 12], [20, 20]] as const) {
+      const points = archPoints(w, h);
+      expect(points[0]).toEqual([0, 0]);
+      expect(points.at(-1)).toEqual([1, 0]);
+      expect(Math.max(...points.map((p) => p[1]))).toBe(1);
+      expect(fillsTheBox(points)).toBe(true);
+    }
+    // A tall arch keeps straight sides up to where the half-circle starts.
+    const tall = archPoints(24, 36);
+    expect(tall[1]).toEqual([0, 0.666667]);
+  });
+
+  it('the centre disc of a sunburst is the catalogue’s, else the default, held to a drawable range', () => {
+    const ref = (coreRatio: number | null) => ({ catalogRef: { id: 'x', category: 'mirror' as const, name: 'x', coreRatio } });
+    expect(coreRatioOf({ catalogRef: null })).toBe(DEFAULT_CORE_RATIO);
+    expect(coreRatioOf(ref(null))).toBe(DEFAULT_CORE_RATIO);
+    expect(coreRatioOf(ref(0.5))).toBe(0.5);
+    expect(coreRatioOf(ref(0))).toBe(MIN_CORE_RATIO);
+    expect(coreRatioOf(ref(1))).toBe(MAX_CORE_RATIO);
+  });
+
+  it('a generic object has no catalogue piece and no colour', () => {
+    const item = createObject(rect(0, 0, inches(4), inches(4)));
+    expect(item.catalogRef).toBeNull();
+    expect(item.colorFamily).toBeNull();
+    valid(item);
   });
 });

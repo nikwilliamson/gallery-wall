@@ -1,11 +1,12 @@
 import { useMemo, useState } from 'react';
-import csv from '../../../../items/frameInventory.csv?raw';
-import { catalogFrameItem, groupCatalog, parseFrameCatalog, type CatalogFrame } from '../doc/frameCatalog';
+import { catalogFrameItem, groupCatalog, type CatalogFrame } from '../doc/frameCatalog';
+import { inventoryRows } from '../doc/inventory';
+import { inventory } from '../doc/inventoryData';
 import { FrameTile, type CatalogEntry } from './FrameTile';
 
 type Show = 'all' | 'flagged' | 'not-drawn';
 
-const rows = parseFrameCatalog(csv);
+const rows = inventoryRows(inventory);
 const drawings = new Map(rows.map((row) => [row, catalogFrameItem(row)] as const));
 const retailers = [...new Set(rows.map((r) => r.retailer))];
 
@@ -24,7 +25,7 @@ function shown(entry: CatalogEntry, show: Show): boolean {
 const selectClass = 'h-7 rounded-md border bg-background px-2 text-sm';
 
 /**
- * QA for the retailer frame list (`items/frameInventory.csv`): every row drawn as the planner
+ * QA for the retailer frame list (`items/frameInventory.json`): every row drawn as the planner
  * would draw it, by retailer and product, all at one scale. Reached at `#/frames` only.
  */
 export function FramesPage() {

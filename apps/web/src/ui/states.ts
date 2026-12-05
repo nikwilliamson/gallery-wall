@@ -3,7 +3,7 @@
  * on" takes its classes from here, so a restyle is a change to this file.
  */
 
-/** A selected row in a list (Layers, wall features). */
+/** A selected row in a list (a product's sizes and finishes). */
 export const SELECTED_ROW = 'bg-primary/10 font-medium text-foreground';
 
 /** A selected card in a list: the wall feature that is selected. Blue, like every selection. */

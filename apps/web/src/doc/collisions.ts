@@ -132,7 +132,9 @@ function otherName(doc: WallDoc, otherId: string | undefined): string {
   if (item !== undefined) return itemName(item);
   const area = areaOf(doc, otherId);
   if (area !== undefined) return area.name;
-  const fixture = Object.values(doc.fixtures).find((f) => f.id === otherId);
+  // A flight of stairs keeps out with one column per step, `stairs:<fixtureId>:<n>`: each is called by the flight's name.
+  const fixtureId = /^stairs:(.+):\d+$/.exec(otherId)?.[1] ?? otherId;
+  const fixture = Object.values(doc.fixtures).find((f) => f.id === fixtureId);
   return fixture === undefined || fixture.label === '' ? 'a fixture' : fixture.label;
 }
 

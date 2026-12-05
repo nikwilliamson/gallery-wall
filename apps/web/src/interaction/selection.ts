@@ -50,8 +50,8 @@ export interface ClickResolution {
  * - At wall level an item in a group selects its OUTERMOST group, and an item in no
  *   group selects itself.
  *
- * Null for an id the doc does not have. Every click, on the canvas or in the Layers
- * panel's flat lists, goes through here.
+ * Null for an id the doc does not have. Every click on a piece, on the canvas or in a list
+ * (My frames), goes through here.
  */
 export function resolveClick(doc: WallDoc, ui: { readonly enteredGroupId: string | null }, id: string): ClickResolution | null {
   if (Object.hasOwn(doc.fixtures, id)) return { target: id as FixtureId, enteredGroupId: null };
@@ -85,9 +85,9 @@ export function resolveDoubleClick(doc: WallDoc, ui: { readonly enteredGroupId: 
 }
 
 /**
- * A click on a row of the Layers tree. A row names its item or group exactly, so the
- * click selects that and enters the group the row is inside (none for a top-level row):
- * a member's row selects the member and enters its group. With Shift or Cmd/Ctrl it
+ * A click on a row of a tree of the wall's pieces (nothing calls this now). A row names its
+ * item or group exactly, so the click selects that and enters the group the row is inside
+ * (none for a top-level row): a member's row selects the member and enters its group. With Shift or Cmd/Ctrl it
  * toggles the row in or out of a selection made at the same level; from another level it
  * starts a new selection. A selected area gives way: it is never selected with pieces.
  */
@@ -118,7 +118,7 @@ export function addIds<T extends string>(selection: readonly T[], ids: readonly 
 /**
  * The selection after a click on `id`: a plain click selects just that; with Shift or
  * Cmd/Ctrl (`additive`) it toggles `id` in or out and keeps the rest. Used where a click
- * cannot turn into a drag (the Layers panel); the canvas decides the same way, press by
+ * cannot turn into a drag (a list row); the canvas decides the same way, press by
  * release, in the state machine.
  */
 export function clickSelection<T extends string>(selection: readonly T[], id: T, additive: boolean): T[] {
@@ -189,7 +189,7 @@ export function selectedAreaIds(doc: WallDoc, selection: readonly string[]): Are
 }
 
 /**
- * The selection after a click on the area `id` (a Layers row; the canvas decides the same
+ * The selection after a click on the area `id` (a list row; the canvas decides the same
  * way in the state machine): the area alone. With Shift or Cmd/Ctrl, an area that is
  * selected already is taken out; one that is not still replaces the selection, since an
  * area is never selected with anything else.
@@ -204,41 +204,44 @@ export function selectedFixtureIds(doc: WallDoc, selection: readonly string[]): 
 }
 
 /**
- * Whether the wall itself is open for editing. The wall-edit store (`wallEdit/wallEditStore.ts`)
- * is one of these: `open` is true in Edit wall and on onboarding's room step. Nothing here
- * knows more about those panels than that. It is UI state: never saved, never an undo step.
+ * What the setup panel has open, as far as the wall goes. The wall-edit store
+ * (`wallEdit/wallEditStore.ts`) is one of these: `open` is true on the room and wall-features
+ * steps, `features` on the wall-features step alone, in onboarding and in edit alike. Nothing
+ * here knows more about those steps than that. It is UI state: never saved, never an undo step.
  */
 export interface WallEditAccess {
-  /** True while Edit wall, or onboarding's room step, is showing. */
+  /** True while wall history is open: the room step or the wall-features step is showing. */
   readonly open: boolean;
+  /** True while wall features can be changed: the wall-features step is showing. */
+  readonly features: boolean;
 }
 
-/** The planning state: the wall is not open for editing. */
-export const PLANNING: WallEditAccess = { open: false };
-/** The wall is open for editing. */
-export const EDITING_WALL: WallEditAccess = { open: true };
+/** The planning state: nothing of the wall is open. */
+export const PLANNING: WallEditAccess = { open: false, features: false };
+/** The wall-features step is open: wall history, and the wall features themselves. */
+export const EDITING_WALL: WallEditAccess = { open: true, features: true };
 
 /**
  * THE rule for wall features (doors, windows, switches, vents, custom fixtures: every
  * `Fixture`): they are part of the wall, so they can be added, moved, resized, restyled,
- * renamed and removed only while the wall is open for editing. In planning they are locked. They can
+ * renamed and removed only while the wall-features step is open. Elsewhere they are locked. They can
  * still be selected and read, and a choice that moves nothing (the position reference) is
  * still allowed.
  *
  * Everything that could change a fixture asks here, directly or through `isPieceMovable`
  * and `removableIds`: the scene the pointer machine drags (`sceneOf`), nudge, Delete, the
  * inspector's fields and the library. Undo and redo keep the same lock by another route:
- * history is partitioned by mode (`store/historyModes.ts`), so in planning they stop at an
- * edit to the wall and never step back through one.
+ * history is partitioned by mode (`store/historyModes.ts`), so outside the room and
+ * wall-features steps they stop at an edit to the wall and never step back through one.
  */
 export function canEditFixtures(setup: WallEditAccess): boolean {
-  return setup.open;
+  return setup.features;
 }
 
 /**
  * Whether a move may move the item or fixture `id`: a gallery item unless it is
  * effectively locked (its own lock, or a locked group around it; LOCK-1, LOCK-2), a
- * fixture only in Edit wall. False for an id the doc does not have.
+ * fixture only on the wall-features step. False for an id the doc does not have.
  */
 export function isPieceMovable(doc: WallDoc, setup: WallEditAccess, id: string): boolean {
   if (Object.hasOwn(doc.items, id)) return !isEffectivelyLocked(doc, id);
@@ -249,7 +252,7 @@ export function isPieceMovable(doc: WallDoc, setup: WallEditAccess, id: string):
  * The items and fixtures a move of `selection` moves, in selection order. A selected
  * group gives all its leaves, or none of them when any one is effectively locked: a group
  * moves rigidly or not at all. A selected item moves unless it is effectively locked, and
- * a fixture only in Edit wall. No id comes out twice.
+ * a fixture only on the wall-features step. No id comes out twice.
  */
 export function movableIds(doc: WallDoc, selection: readonly string[], setup: WallEditAccess): Array<ItemId | FixtureId> {
   const out: Array<ItemId | FixtureId> = [];
@@ -272,13 +275,13 @@ export function movableIds(doc: WallDoc, selection: readonly string[], setup: Wa
 
 /**
  * The part of a selection that Delete removes, as the items and fixtures that go: what a
- * move would move. Locked items, groups a lock holds, and fixtures outside Edit wall stay.
+ * move would move. Locked items, groups a lock holds, and fixtures outside the wall-features step stay.
  */
 export function removableIds(doc: WallDoc, selection: readonly string[], setup: WallEditAccess): Array<ItemId | FixtureId> {
   return movableIds(doc, selection, setup);
 }
 
-/** The selected fixtures that stay as they are because the wall is not open for editing. Empty while it is. */
+/** The selected fixtures that stay as they are because the wall-features step is not open. Empty while it is. */
 export function lockedFixtureIds(doc: WallDoc, selection: readonly string[], setup: WallEditAccess): FixtureId[] {
   return canEditFixtures(setup) ? [] : selectedFixtureIds(doc, selection);
 }

@@ -8,6 +8,7 @@ import {
   itemList,
   itemName,
   nextItemLabel,
+  nextNamedLabel,
   PLACEMENT_STEP,
   resizedAboutCenter,
   rotatedItem,
@@ -15,7 +16,8 @@ import {
   canRotate,
 } from './items';
 import { newItemId } from './ids';
-import { createDoor, createFixtureFromPreset, createWindow } from './presets';
+import { createDoor, createFixtureFromPreset, createStairs, createWindow } from './presets';
+import { selectKeepOuts } from './selectors';
 import { createSampleDoc } from './testing';
 import { TV_CLEARANCE } from './tv';
 import type { Fixture, FixtureId, GalleryItem, ItemId, Rect, WallDoc } from './types';
@@ -63,6 +65,17 @@ describe('itemList and names', () => {
     expect(nextItemLabel(doc, 'frame')).toBe('Frame 2');
     expect(nextItemLabel(doc, 'canvas')).toBe('Canvas 2');
     expect(nextItemLabel(doc, 'mirror')).toBe('Mirror 1');
+  });
+});
+
+describe('nextNamedLabel', () => {
+  it('keeps a free name and numbers a taken one from 2', () => {
+    const doc = createEmptyDoc();
+    expect(nextNamedLabel(doc, 'Brass mirror')).toBe('Brass mirror');
+    withItems(doc, [createFrame(rect(0, 0, W, H), { label: 'Brass mirror' })]);
+    expect(nextNamedLabel(doc, 'Brass mirror')).toBe('Brass mirror 2');
+    withItems(doc, [createFrame(rect(0, 0, W, H), { label: 'Brass mirror 2' })]);
+    expect(nextNamedLabel(doc, 'Brass mirror')).toBe('Brass mirror 3');
   });
 });
 
@@ -156,6 +169,13 @@ describe('centre and orientation helpers', () => {
 });
 
 describe('defaultItemRect', () => {
+  it('steps a new piece off a flight of stairs, though their keep-outs are kind trim', () => {
+    // A flight from 40" in the middle of the 144" wall: the centred start is on the stairs.
+    const doc = withFixtures(createEmptyDoc(), [createStairs(inches(40))]);
+    const at = defaultItemRect(doc, W, H);
+    for (const o of selectKeepOuts(doc).filter((k) => k.id.startsWith('stairs:'))) expect(separation(at, o.rect), o.id).toBeGreaterThanOrEqual(o.clearance);
+  });
+
   it('centres on the layout area across the wall and on the centerline up it', () => {
     // 144" wall, 3" margins: the area is centred on 72"; the centerline is 58".
     expect(defaultItemRect(createEmptyDoc(), W, H)).toEqual(rect(inches(64), inches(48), W, H));

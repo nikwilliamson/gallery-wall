@@ -29,6 +29,9 @@ function assertWellFormed(req: FillRequest): void {
   for (const s of req.spaces) positive(`space ${s.id}`, s.rect.w, s.rect.h);
   unique('menu', req.menu.map((s) => s.id));
   unique('space', req.spaces.map((s) => s.id));
+  const { maxRows, rowSpan } = req.options;
+  if (maxRows !== undefined && !(Number.isInteger(maxRows) && maxRows >= 1)) throw new RangeError(`maxRows must be a whole number of at least 1, got ${maxRows}`);
+  if (rowSpan !== undefined && !(rowSpan > 0 && rowSpan <= 1)) throw new RangeError(`rowSpan must be over 0 and at most 1, got ${rowSpan}`);
 }
 
 /**

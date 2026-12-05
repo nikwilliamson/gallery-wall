@@ -8,11 +8,11 @@ import { runCommand } from '../store/commands';
 import { docStore } from '../store/useDocStore';
 import { uiStore } from '../store/useUiStore';
 import { useWallEditStore, wallEditStore } from '../wallEdit/useWallEditStore';
-import { EditWallPanel } from '../wallEdit/EditWallPanel';
-import { OnboardingPanel } from '../wallEdit/OnboardingPanel';
+import { SetupPanel } from '../wallEdit/SetupPanel';
 import { useDocStore } from '../store/useDocStore';
 import { isApplePlatform } from './platform';
 import { dismissNotice } from './session';
+import { FileProblemDialog } from './fileProblem';
 import { ShortcutsDialog } from './ShortcutsDialog';
 import { TopBar } from './TopBar';
 import { useSession } from './useSession';
@@ -90,11 +90,11 @@ function Notice({ message }: { message: string }) {
 }
 
 /**
- * The planner: top bar, then library and layers, the canvas, and the right-hand panel. That
- * panel is the inspector while planning (the default), the Edit wall panel while the wall is
- * being edited, and the onboarding panel while a wall made in this visit is being set up
- * (`wallEdit/wallEditStore.ts`). Wall features can be added and changed only in Edit wall
- * and on onboarding's first step.
+ * The planner: top bar, then the library, the canvas, and the right-hand panel. That
+ * panel is the inspector while planning (the default), and the setup panel otherwise: the
+ * setup steps in order while a wall is being set up, or one step on its own when the
+ * sidebar's Edit opened it (`wallEdit/wallEditStore.ts`). Wall features can be added and
+ * changed only on the wall-features step.
  */
 export function PlannerPage() {
   const phase = useSession((s) => s.phase);
@@ -125,7 +125,7 @@ export function PlannerPage() {
       <div className="flex h-dvh min-w-[900px] flex-col overflow-hidden text-foreground">
         <TopBar />
         {notice !== null && <Notice message={notice} />}
-        {/* Edit wall and onboarding take the inspector's place, a little wider, and the canvas stays live beside them. */}
+        {/* The setup panel takes the inspector's place, a little wider, and the canvas stays live beside it. */}
         <div
           className={`grid min-h-0 flex-1 ${
             mode !== 'planning' ? 'grid-cols-[260px_minmax(0,1fr)_340px]' : 'grid-cols-[260px_minmax(0,1fr)_260px]'
@@ -135,9 +135,10 @@ export function PlannerPage() {
           <main aria-label="Canvas" className="min-h-0 min-w-0">
             <Canvas />
           </main>
-          {mode === 'edit' ? <EditWallPanel /> : mode === 'onboarding' ? <OnboardingPanel /> : <Inspector />}
+          {mode !== 'planning' ? <SetupPanel key={mode} /> : <Inspector />}
         </div>
         <ShortcutsDialog />
+        <FileProblemDialog />
       </div>
     </TooltipProvider>
   );

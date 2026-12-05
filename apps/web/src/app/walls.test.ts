@@ -207,9 +207,10 @@ describe('wall manager', () => {
     const result = await walls.newWall();
     if (!result.ok) throw new Error(result.errors.join());
     expect(result.doc).toMatchObject({ id: 'new1', name: 'Untitled wall 2', createdAt: NOW });
-    // A new wall is the example room: its TV and no frames.
-    expect(result.doc.wall.width).toBe(inches(280));
-    expect(Object.values(result.doc.items).map((item) => item.type)).toEqual(['tv']);
+    // A new wall is blank (12' by 8'), still to be set up: no pieces.
+    expect(result.doc.wall.width).toBe(inches(144));
+    expect(result.doc.setup).toBe('pending');
+    expect(Object.values(result.doc.items)).toEqual([]);
     expect(store.getState().doc).toBe(result.doc);
     expect(opened).toEqual([['new1', 'new']]);
     // The first wall kept its frame; both are saved.
@@ -354,7 +355,7 @@ describe('wall manager', () => {
     const { walls } = rig([wall('a', 'Mine', T1)]);
     const result = await walls.importJson(JSON.stringify({ ...sample, schemaVersion: 3 }));
     if (!result.ok) throw new Error(result.errors.join());
-    expect(result.doc).toEqual({ ...sample, id: 'new1', schemaVersion: 5, updatedAt: NOW });
+    expect(result.doc).toEqual({ ...sample, id: 'new1', schemaVersion: 10, setup: 'done', updatedAt: NOW });
   });
 
   it('keeps an imported wall\'s name when no saved wall has it', async () => {

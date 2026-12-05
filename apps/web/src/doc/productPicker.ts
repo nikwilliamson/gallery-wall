@@ -6,7 +6,8 @@
  * and no catalogue data (entries come in as arguments). Lengths are sixteenths of an inch,
  * prices whole cents.
  */
-import { EMPTY_FILTER, finishKey, formatPrice, sizeKey, type CatalogEntry, type CatalogFilter, type FinishFamily } from './catalog';
+import { EMPTY_FILTER, finishKey, formatPrice, sizeKey, type CatalogEntry, type CatalogFilter } from './catalog';
+import type { ColorFamily } from './colorFamilies';
 import type { Orientation } from './framing';
 import { finishName } from './productEdit';
 import type { ChipCell } from './windowRange';
@@ -156,19 +157,19 @@ export function searchNamesFinish(finish: string, search: string): boolean {
 
 /**
  * Which of a product's finishes a tile shows first: the shopper's own choice on it, if it is
- * still there; else one the search names; else one in a ticked finish family; else one in a
+ * still there; else one the search names; else one in a ticked colour family; else one in a
  * family the wall already has; else the first. Returns its index.
  */
 export function defaultFinish(
-  finishes: readonly { readonly finish: string; readonly family: FinishFamily }[],
-  context: { readonly search: string; readonly families: readonly FinishFamily[]; readonly wallFamilies: ReadonlySet<FinishFamily>; readonly chosen?: string },
+  finishes: readonly { readonly finish: string; readonly families: readonly ColorFamily[] }[],
+  context: { readonly search: string; readonly families: readonly ColorFamily[]; readonly wallFamilies: ReadonlySet<ColorFamily>; readonly chosen?: string },
 ): number {
-  const pick = (test: (f: { readonly finish: string; readonly family: FinishFamily }) => boolean): number => finishes.findIndex(test);
+  const pick = (test: (f: { readonly finish: string; readonly families: readonly ColorFamily[] }) => boolean): number => finishes.findIndex(test);
   const order = [
     (f: { readonly finish: string }) => context.chosen !== undefined && finishKey(f.finish) === finishKey(context.chosen),
     (f: { readonly finish: string }) => searchNamesFinish(f.finish, context.search),
-    (f: { readonly family: FinishFamily }) => context.families.includes(f.family),
-    (f: { readonly family: FinishFamily }) => context.wallFamilies.has(f.family),
+    (f: { readonly families: readonly ColorFamily[] }) => f.families.some((c) => context.families.includes(c)),
+    (f: { readonly families: readonly ColorFamily[] }) => f.families.some((c) => context.wallFamilies.has(c)),
   ];
   for (const test of order) {
     const i = pick(test);

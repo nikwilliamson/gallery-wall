@@ -19,6 +19,6 @@ describe('measureFill', () => {
 
 describe('fillScore', () => {
   it('is the weighted sum of the terms', () => {
-    expect(fillScore({ coverage: 1, gapEven: 1, composition: 1, lines: 1, preference: 1, cost: 1, offers: 1 }, 'mosaic')).toBe(24);
+    expect(fillScore({ coverage: 1, gapEven: 1, composition: 1, lines: 1, preference: 1, cost: 1, offers: 1 }, 'mosaic')).toBe(28);
   });
 });

@@ -165,8 +165,10 @@ test('in planning a switch cannot be dragged, deleted or edited, and says where 
   await expect(field(panel, 'Bottom edge, from floor')).toHaveValue('45 3/4"');
   await expect(field(panel, 'Width')).toHaveValue('2 3/4"');
   await expect(field(panel, 'Height')).toHaveValue('4 1/2"');
-  await expect(panel.getByRole('textbox')).toHaveCount(5);
-  for (const box of await panel.getByRole('textbox').all()) await expect(box).toBeDisabled();
+  // The switch's own fields: the wall's Look heads the inspector whatever is selected.
+  const own = panel.getByRole('textbox').and(page.locator(':not([data-testid="look-section"] *)'));
+  await expect(own).toHaveCount(5);
+  for (const box of await own.all()) await expect(box).toBeDisabled();
   await expect(panel.getByTestId('wall-feature-note')).toHaveText(NOTE);
   await expect(editInSetup(page)).toBeVisible();
   await expect(panel.getByRole('button', { name: 'Remove' })).toHaveCount(0);

@@ -1,18 +1,19 @@
 /**
- * Several saved walls (A-28, OUT-7): everything behind the File menu. New, open, duplicate,
+ * Several saved walls (A-28, OUT-7): everything behind the header's New wall, Open, Import and
+ * Export, and the wall view's Duplicate and Delete. New, open, duplicate,
  * delete, export and import, against the repository interface and the doc store, with no
  * React and no DOM, so it all runs against the memory repository in tests.
  *
  * One wall is open at a time. Opening another replaces the store's doc, which also clears
  * the undo history: history is per wall, per visit.
  */
-import { createDefaultWall } from '../doc/defaultRoom';
-import { DEFAULT_DOC_NAME } from '../doc/defaults';
+import { createEmptyDoc, DEFAULT_DOC_NAME } from '../doc/defaults';
 import { newDocId } from '../doc/ids';
 import { exportDoc, importDoc } from '../doc/serialize';
 import type { DocId, WallDoc } from '../doc/types';
 import { DocLoadError, type DocRepository, type DocSummary } from '../persistence/repository';
-import type { DocStore } from '../store/docStore';
+import { wallIsUntouched } from '../store/actions/onboarding';
+import { historyIsOnlyUnitSwitches, type DocStore } from '../store/docStore';
 
 /** `name` if no wall has it, or the first of `name 2`, `name 3`… that none has. */
 export function uniqueName(name: string, taken: readonly string[]): string {
@@ -82,7 +83,7 @@ export function formatChangedAt(iso: string, now: Date): string {
   return `${then.getDate()} ${MONTHS[then.getMonth()] ?? ''} ${then.getFullYear()}`;
 }
 
-/** How a wall came to be the one that is open. A new wall starts in onboarding. */
+/** How a wall came to be the one that is open. A new wall starts in onboarding at step 0; any other opens by its `setup`. */
 export type OpenedHow = 'new' | 'opened' | 'duplicated' | 'imported';
 
 export type WallResult = { ok: true; doc: WallDoc } | { ok: false; errors: string[] };
@@ -108,7 +109,11 @@ export interface WallManagerDeps {
 export interface WallManager {
   /** Every saved wall, most recently changed first, with the open wall's latest edits counted. */
   list(): Promise<DocSummary[]>;
-  /** Makes a new wall (the example room, `createDefaultWall`), saves it and opens it. */
+  /**
+   * Makes a new wall (blank and still to be set up, `createEmptyDoc`), saves it and opens it. When the open wall is
+   * still to be set up, untouched (`wallIsUntouched`), with no history but unit switches and under a default name,
+   * it is that wall, opened as new again: nothing is saved.
+   */
   newWall(): Promise<WallResult>;
   /** Opens a saved wall. Fails, changing nothing, if it is gone or damaged. */
   open(id: DocId): Promise<WallResult>;
@@ -125,6 +130,10 @@ export interface WallManager {
    */
   importJson(text: string): Promise<WallResult>;
 }
+
+/** The name a new wall is given: `Untitled wall`, or `Untitled wall 2`… when that is taken. */
+const isDefaultName = (name: string): boolean =>
+  name === DEFAULT_DOC_NAME || (name.startsWith(`${DEFAULT_DOC_NAME} `) && /^\d+$/.test(name.slice(DEFAULT_DOC_NAME.length + 1)));
 
 const message = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
@@ -175,7 +184,14 @@ export function createWallManager(deps: WallManagerDeps): WallManager {
     newWall: () =>
       guarded('The new wall could not be saved.', async () => {
         await flush();
-        const doc = createDefaultWall({ id: newId(), now: now(), name: uniqueName(DEFAULT_DOC_NAME, await names()), displayUnit: current().displayUnit });
+        // The open wall is a new one already: still to be set up, not changed, with no history but unit switches, and
+        // still under the name a new wall gets. It is opened as new again rather than another empty one saved beside it.
+        const open = current();
+        if (open.setup === 'pending' && wallIsUntouched(open) && historyIsOnlyUnitSwitches(store.getState()) && isDefaultName(open.name)) {
+          deps.onOpened?.(open, 'new');
+          return { ok: true, doc: open };
+        }
+        const doc = createEmptyDoc({ id: newId(), now: now(), name: uniqueName(DEFAULT_DOC_NAME, await names()), displayUnit: current().displayUnit });
         return saveAndShow(doc, 'new');
       }),
 
@@ -219,7 +235,7 @@ export function createWallManager(deps: WallManagerDeps): WallManager {
         let how: OpenedHow = 'opened';
         if (next === null) {
           const others = (await repo.list()).filter((s) => s.id !== id).map((s) => s.name);
-          next = createDefaultWall({ id: newId(), now: now(), name: uniqueName(DEFAULT_DOC_NAME, others), displayUnit: current().displayUnit });
+          next = createEmptyDoc({ id: newId(), now: now(), name: uniqueName(DEFAULT_DOC_NAME, others), displayUnit: current().displayUnit });
           await repo.save(next);
           how = 'new';
         }

@@ -9,7 +9,7 @@
  *
  * - On every change to the doc, the whole doc is written at once to `localStorage` under
  *   `salon:pending:<wall id>:<session>`, with the revision of the stored wall it was made
- *   on top of (`baseRev`). Measured: the example room is under 2 KB of JSON, and a wall at
+ *   on top of (`baseRev`). Measured: the Living room is under 2 KB of JSON, and a wall at
  *   the schema's limit of 500 pieces is about 170 KB and takes about 0.3 ms to serialise
  *   (V8, a laptop), so this is done on every change without a debounce.
  * - The debounced IndexedDB save carries on as before. When it lands and the doc has not

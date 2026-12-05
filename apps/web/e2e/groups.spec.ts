@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { fileURLToPath } from 'node:url';
-import { canvasSettled, clearSavedWalls, pressAndDrag, seedWall, type ScreenPoint, type SeedFrame, gotoBlankWall, showAnySizes } from './helpers';
+import { arrangeIn, canvasSettled, clearSavedWalls, pressAndDrag, seedWall, type ScreenPoint, type SeedFrame, gotoBlankWall, showAnySizes } from './helpers';
 
 test.beforeEach(async ({ page }) => {
   await clearSavedWalls(page);
@@ -352,7 +352,7 @@ test('a whole-wall Grid run moves a group as one rigid block, with no collision 
   await expect(outlines(page)).toHaveCount(0);
   const before = await placed(page);
 
-  await wallPanel(page).getByRole('group', { name: 'Layout' }).getByRole('button', { name: 'Grid', exact: true }).click();
+  await arrangeIn(page, 'Grid');
   // The group is one of the six pieces arranged.
   await expect(wallPanel(page).getByTestId('layout-status')).toContainText('Arranged 6 pieces.');
   const after = await placed(page);
@@ -371,7 +371,7 @@ test('a whole-wall Grid run moves a group as one rigid block, with no collision 
 });
 
 test('a group’s own Row run lines its members up where the group is, and the group’s mode survives a reload', async ({ page }) => {
-  // Three frames scattered over a box 32" wide: a row of them (28") fits inside it.
+  // Three frames scattered over a box 32" wide: a row of them at the look's 4" gap (32") fits inside it.
   const frames: SeedFrame[] = [
     { x: 60, y: 20, w: 8, h: 10 },
     { x: 84, y: 34, w: 8, h: 10 },
@@ -388,10 +388,10 @@ test('a group’s own Row run lines its members up where the group is, and the g
   await expect(groupStatus(page)).toHaveAttribute('data-status', 'done');
   await expect(groupStatus(page)).toContainText('Arranged 3 pieces.');
   const after = await placed(page);
-  // One line: every member at the same height, 2" apart.
+  // One line: every member at the same height, the look's 4" apart.
   expect(new Set(FIRST_THREE.map((id) => after[id]?.y)).size).toBe(1);
   const xs = FIRST_THREE.map((id) => after[id]?.x ?? NaN).sort((a, b) => a - b);
-  expect([(xs[1] ?? NaN) - (xs[0] ?? NaN), (xs[2] ?? NaN) - (xs[1] ?? NaN)]).toEqual([10, 10]);
+  expect([(xs[1] ?? NaN) - (xs[0] ?? NaN), (xs[2] ?? NaN) - (xs[1] ?? NaN)]).toEqual([12, 12]);
   // The group has not wandered: its center is where it was, to 1/8".
   const [nx, ny] = centerOf(after, FIRST_THREE);
   expect(Math.abs(nx - cx)).toBeLessThanOrEqual(1 / 8);
@@ -418,7 +418,7 @@ test('a group’s own Row run lines its members up where the group is, and the g
 });
 
 test('a group box that is too tight says so and offers the whole wall, which works', async ({ page }) => {
-  // A tight cluster 18" wide: a row of the three needs 28".
+  // A tight cluster 18" wide: a row of the three needs 32" at the look's 4" gap.
   const frames: SeedFrame[] = [
     { x: 60, y: 30, w: 8, h: 10 },
     { x: 70, y: 30, w: 8, h: 10 },
@@ -433,7 +433,7 @@ test('a group box that is too tight says so and offers the whole wall, which wor
   await groupLayout(page, 'Row').click();
   await expect(groupStatus(page)).toHaveAttribute('data-status', 'failed');
   await expect(groupStatus(page)).toContainText('Nothing was moved.');
-  await expect(groupStatus(page)).toContainText('These pieces need 10" more width at a 2" gap than the group’s box has.');
+  await expect(groupStatus(page)).toContainText('These pieces need 14" more width at a 4" gap than the group’s box has.');
   expect(cornersOf(await placed(page))).toEqual(cornersOf(before));
   await expect(groupPanel(page).getByTestId('group-layout-hint')).toHaveText('No layout yet');
   const within = groupStatus(page).getByRole('button', { name: 'Arrange within the whole wall instead' });

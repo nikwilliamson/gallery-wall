@@ -2,7 +2,7 @@
  * The v1 gate (docs/PLAN.md M1.15, docs/gate-v1.md): ONE journey through the planner, by
  * the UI alone, as a person would make it.
  *
- *   set up the room with a door, a switch and a vent → add 12 frames → Salon → zero red or amber
+ *   set up the room with a door, a switch and a vent → add 12 frames → Organic → zero red or amber
  *   collisions → reload and the wall is restored → JSON export re-imports to an identical doc.
  *
  * It runs against the local build with the rest of the suite, and against the deployed site
@@ -11,7 +11,7 @@
  * a downloaded file, or the SVG's own attributes.
  */
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { canvasSettled, clearSavedWalls, editWallPanel, fileButton, fileDownload, importJsonFile, onboardingPanel, pieceRects, screenshot, type PieceRect, showAnySizes } from './helpers';
+import { arrangeIn, canvasSettled, clearSavedWalls, editWallPanel, fileButton, fileDownload, importJsonFile, onboardingPanel, pieceRects, screenshot, type PieceRect, showAnySizes } from './helpers';
 
 const SX = 16;
 const WALL = { w: 144, h: 96 };
@@ -64,7 +64,7 @@ function comparable(json: string): Record<string, unknown> {
   return { ...doc, id: '(id)', name: '(name)', createdAt: '(time)', updatedAt: '(time)' };
 }
 
-test('v1 gate: a room set up with a door, a switch and a vent, 12 frames, Salon, no collisions, reload, export and re-import', async ({ page }) => {
+test('v1 gate: a room set up with a door, a switch and a vent, 12 frames, Organic, no collisions, reload, export and re-import', async ({ page }) => {
   test.setTimeout(120_000);
   const errors: string[] = [];
   page.on('pageerror', (err) => errors.push(err.message));
@@ -133,10 +133,10 @@ test('v1 gate: a room set up with a door, a switch and a vent, 12 frames, Salon,
   // and the arrangement still has work to do, since a row and a half of frames is not a gallery wall.
   await expect(page.locator('svg [data-collision-for]')).toHaveCount(0);
 
-  // ── 3. Arrange automatically → Salon ─────────────────────────────────────────────────
+  // ── 3. Arrange automatically → Organic ───────────────────────────────────────────────
   await page.getByRole('banner').getByRole('button', { name: 'Arrange automatically' }).click();
   const arrange = inspector(page).getByTestId('auto-arrange');
-  await arrange.getByRole('group', { name: 'Layout' }).getByRole('button', { name: 'Salon', exact: true }).click();
+  await arrangeIn(page, 'Organic');
   const status = arrange.getByTestId('layout-status');
   await expect(status).toHaveAttribute('data-status', 'done');
   await expect(status).toContainText('Arranged 12 pieces.');

@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { fileURLToPath } from 'node:url';
-import { canvasSettled, clearSavedWalls, pressAndDrag, type ScreenPoint, gotoBlankWall, showAnySizes } from './helpers';
+import { arrangeIn, canvasSettled, clearSavedWalls, pressAndDrag, type ScreenPoint, gotoBlankWall, showAnySizes } from './helpers';
 
 /** Each test starts with no saved walls. */
 test.beforeEach(async ({ page }) => {
@@ -447,7 +447,7 @@ test('(g) a whole-wall Grid moves the shelf and its pieces as one block, with no
   const offsets = (all: Record<string, Placed>): number[][] => ['Frame 1', 'Frame 2'].map((name) => [(all[name]?.x ?? NaN) - (all['Shelf 1']?.x ?? NaN), (all[name]?.y ?? NaN) - (all['Shelf 1']?.y ?? NaN)]);
 
   await clickEmptyWall(page);
-  await wallPanel(page).getByRole('group', { name: 'Layout' }).getByRole('button', { name: 'Grid', exact: true }).click();
+  await arrangeIn(page, 'Grid');
   // The shelf with what is on it counts once: four pieces.
   await expect(wallPanel(page).getByTestId('layout-status')).toContainText('Arranged 4 pieces.');
   const after = await placed(page);

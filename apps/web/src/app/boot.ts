@@ -11,7 +11,7 @@ import type { DocRepository } from '../persistence/repository';
 import type { DocStore } from '../store/docStore';
 
 export interface BootOptions {
-  /** Makes the wall used when nothing can be loaded. Default: `createDefaultWall()`, the example room. */
+  /** Makes the wall used when nothing can be loaded. Default: `createDefaultWall()`, the Living room. */
   createDoc?: () => WallDoc;
   /** Called with the doc object each time it has been written to the repository. */
   onSaved?: (doc: WallDoc) => void;
@@ -53,8 +53,8 @@ function quoted(names: readonly string[]): string {
 
 /**
  * Opens the first wall that loads, most recently updated first (after `prefer`, if given).
- * A wall that will not load is skipped and named in `error`; it is left where it is, to be
- * looked at or deleted from the File menu. `doc` is null only when no saved wall opens.
+ * A wall that will not load is skipped and named in `error`; it is left where it is, and
+ * still listed under Open. `doc` is null only when no saved wall opens.
  */
 async function loadFirstReadable(repo: DocRepository, prefer: DocId | null): Promise<{ doc: WallDoc | null; error: string | null }> {
   let summaries;

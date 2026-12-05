@@ -5,6 +5,9 @@
  * left/bottom corner plus size, with +y pointing up (A-1).
  */
 import type { Constraints, Fixture, Rect, Sx, UnitSystem, Wall } from '@salon/geometry';
+import type { SizePreference } from '@salon/layout';
+import type { LookId } from '../onboarding/looks';
+import type { ColorFamily, WallObjectCategory } from '../../../../items/types';
 
 export type { Constraints, Fixture, Pt, Rect, Sx, UnitSystem, Wall } from '@salon/geometry';
 export type {
@@ -13,6 +16,7 @@ export type {
   CrownTrim,
   DoorFixture,
   SmallFixture,
+  StairsFixture,
   WindowFixture,
 } from '@salon/geometry';
 export { DEFAULT_CONSTRAINTS } from '@salon/geometry';
@@ -25,7 +29,22 @@ export type FixtureId = Id<'fixture'>;
 export type GroupId = Id<'group'>;
 export type AreaId = Id<'area'>;
 
-export type LayoutMode = 'grid' | 'row' | 'salon' | 'symmetric';
+/** `salon` is the pre-version-8 name for `organic`: a saved wall may still say it until it is migrated. */
+export type LayoutMode = 'grid' | 'row' | 'salon' | 'symmetric' | 'mixed' | 'organic';
+
+/** The layouts a wall's look can name. */
+export type WallLayout = 'grid' | 'mixed' | 'organic' | 'row' | 'symmetric';
+export type WallDensity = 'airy' | 'balanced' | 'packed';
+
+/** The wall's look: Style, Layout, Size and Density, which both Fill and Arrange follow. */
+export interface WallLook {
+  styleId: LookId | null;
+  layout: WallLayout;
+  size: SizePreference;
+  /** Null when `gap` is not one of the density presets. */
+  density: WallDensity | null;
+  gap: Sx;
+}
 
 /**
  * Where an item bears on its wall hardware (A-3). Carried by the v1 schema so v1 walls
@@ -64,7 +83,7 @@ export interface ItemBase {
   rect: Rect;
   rotation: 0 | 90;
   locked: boolean;
-  /** "Already on the wall" (A-25). Turning it on also sets `locked`. */
+  /** "Already hung" (A-25). Turning it on also sets `locked`. */
   mountFixed: boolean;
   groupId: GroupId | null;
   /** The shelf this item sits on (A-12). */
@@ -74,9 +93,9 @@ export interface ItemBase {
   /** Always `[]` in v1. */
   hangPoints: HangPoint[];
   /**
-   * "I already have this": the piece is not on the shopping list (`doc/shopping.ts`).
+   * "I have this": the piece is not on the shopping list (`doc/shopping.ts`).
    * Optional and additive, so walls saved before it existed load as they are; absent is
-   * false, a piece still to buy. Marking a piece "Already on the wall" sets it.
+   * false, a piece still to buy. Marking a piece "Already hung" sets it.
    */
   owned?: boolean;
 }
@@ -168,12 +187,38 @@ export interface ShelfItem extends ItemBase {
   childGap: Sx;
 }
 
+/**
+ * The wall-objects catalogue piece an object came from (`items/wall-objects.json`), as it
+ * was listed when the object was added. A snapshot like `ProductRef`: the canvas and the
+ * shopping list read it without the catalogue, which loads lazily. `coreRatio` is the
+ * sunburst's centre disc as a fraction of the piece's width, null for the default.
+ */
+export interface ObjectCatalogRef {
+  id: string;
+  category: WallObjectCategory;
+  name: string;
+  coreRatio: number | null;
+}
+
 export interface ObjectItem extends ItemBase {
   type: 'object';
-  shape: 'rect' | 'circle' | 'ellipse' | 'roundedRect' | 'polygon';
+  shape:
+    | 'rect'
+    | 'circle'
+    | 'ellipse'
+    | 'roundedRect'
+    | 'polygon'
+    | 'arch'
+    | 'capsule'
+    | 'radial'
+    | 'freeform';
   cornerRadius: Sx | null;
   /** Polygon vertices as fractions (0..1) of the bounding box. */
   points: ReadonlyArray<readonly [number, number]> | null;
+  /** The catalogue piece this object is, or null for a generic object. */
+  catalogRef: ObjectCatalogRef | null;
+  /** The piece's main colour family, or null for a generic object. */
+  colorFamily: ColorFamily | null;
 }
 
 export type GalleryItem = FrameItem | CanvasItem | MirrorItem | TvItem | ShelfItem | ObjectItem;
@@ -214,6 +259,11 @@ export interface LayoutZone {
   lastMode: LayoutMode | null;
   seed: number;
   gridGap: { x: Sx; y: Sx } | null;
+  /**
+   * On a wall with stairs: whether a whole-wall or selected-pieces arrangement climbs with
+   * the flight (`doc/stairsLayout.ts`). Left out reads as true; ignored on a wall without stairs.
+   */
+  followStairs?: boolean;
 }
 
 export type ReferenceEdge =
@@ -240,19 +290,36 @@ export interface PositionRef {
 }
 
 export interface WallDoc {
-  schemaVersion: 5;
+  schemaVersion: 10;
+  /**
+   * Whether the wall has been set up: `pending` from when it is made until Finish on the last
+   * setup step, and it opens in onboarding meanwhile (on load too); `done` after that. Walls
+   * saved before this field read as `done`.
+   */
+  setup: 'pending' | 'done';
   id: DocId;
   name: string;
   /** ISO 8601 UTC timestamps. */
   createdAt: string;
   updatedAt: string;
   displayUnit: UnitSystem;
+  /** Style, Layout, Size and Density, saved on the wall. */
+  look: WallLook;
   wall: Wall;
   constraints: Constraints;
   fixtures: Record<FixtureId, Fixture>;
   items: Record<ItemId, GalleryItem>;
   /** Back to front; the index is the z-order (A-26). */
   itemOrder: ItemId[];
+  /**
+   * "My frames" that are not on the wall: pieces the person owns and has taken down or not
+   * yet hung. Each is a whole item as it would be on the wall, its `rect` keeping the size
+   * with the origin at 0,0; it has no group, shelf parent or lock, and is `owned`. An id is
+   * in `items` or here, never both. See `doc/myFrames.ts`.
+   */
+  unplaced: Record<ItemId, GalleryItem>;
+  /** The keys of `unplaced`, once each, in the order My frames lists them. */
+  unplacedOrder: ItemId[];
   groups: Record<GroupId, Group>;
   /** Layout and keep-clear areas, by id; `areaOrder` is their order (the one the user sees and ties are broken by). */
   areas: Record<AreaId, LayoutAreaDoc>;

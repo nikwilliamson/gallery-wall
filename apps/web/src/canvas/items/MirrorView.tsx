@@ -2,10 +2,7 @@ import { resolveColor } from '../../doc/framing';
 import type { MirrorItem } from '../../doc/types';
 import { flipY, rectToSvg, type Box } from '../viewport';
 import { mirrorGeometry, type Ellipse } from './itemGeometry';
-import { hairline, ItemLabel, type ItemViewProps } from './shared';
-
-/** How far in from the glass's bounding box the glint starts and ends, as fractions of it. */
-const GLINT = { from: 0.24, to: 0.42 } as const;
+import { Glint, hairline, ItemLabel, type ItemViewProps } from './shared';
 
 const boundsOf = (e: Ellipse): Box => ({ x: e.cx - e.rx, y: e.cy - e.ry, w: 2 * e.rx, h: 2 * e.ry });
 
@@ -36,20 +33,7 @@ export function MirrorView({ item, ...view }: ItemViewProps & { item: MirrorItem
           <Round part="glass" shape={geometry.shape} e={geometry.glass} wallHeight={wallHeight} fill={theme.glassFill} line={line} />
         </>
       )}
-      {showGlint && (
-        <g data-part="glint" stroke={theme.glintStroke} strokeOpacity={theme.glintOpacity} strokeLinecap="round" pointerEvents="none">
-          {[0, 0.07].map((shift) => (
-            <line
-              key={shift}
-              x1={at.x + at.width * (GLINT.from + shift)}
-              y1={at.y + at.height * (GLINT.to + shift)}
-              x2={at.x + at.width * (GLINT.to + shift)}
-              y2={at.y + at.height * (GLINT.from + shift)}
-              strokeWidth={(shift === 0 ? 2 : 1.25) / pxPerUnit}
-            />
-          ))}
-        </g>
-      )}
+      {showGlint && <Glint at={at} theme={theme} pxPerUnit={pxPerUnit} />}
       {/* Under the glint, in the lower part of the glass, where a round mirror is still wide. */}
       <ItemLabel
         label={item.label}

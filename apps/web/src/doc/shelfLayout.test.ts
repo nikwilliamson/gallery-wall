@@ -48,7 +48,8 @@ describe('a shelf and what is on it are one block (LAYOUT-12)', () => {
     if (!request.ok) throw new Error('expected a request');
     expect(request.movable).toEqual(['loose', 's']);
     expect(request.blocks.find((block) => block.id === 's')?.members).toEqual(['s', 'a', 'b', 'c']);
-    expect(request.items.find((item) => item.id === 's')).toEqual({ id: 's', w: inches(36), h: inches(7) + 12 });
+    // A spread Grid also says where the block hangs now.
+    expect(request.items.find((item) => item.id === 's')).toEqual({ id: 's', w: inches(36), h: inches(7) + 12, at: rect(inches(50), inches(40) - 12, inches(36), inches(7) + 12) });
     // Nothing that is moving is also an obstacle.
     expect(request.obstacles.map((o) => o.id)).toEqual([]);
   });

@@ -6,6 +6,7 @@ import { layoutSession } from '../../app/layoutSession';
 import { itemsInArea, layoutAreas, type AreaKind } from '../../doc/areas';
 import { formatDocLength } from '../../doc/display';
 import { LAYOUT_MODE_NAMES, shownFor, shuffleHints } from '../../doc/layoutMessages';
+import { lookGap, runMode } from '../../doc/look';
 import type { LayoutAreaDoc, LayoutMode } from '../../doc/types';
 import { aboveCeilingMargin } from '../../doc/toAreasRequest';
 import { checkAreaSide } from '../../doc/validate';
@@ -26,8 +27,8 @@ import { PositionFields } from './PositionFields';
 const count = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
 
 const KINDS: ReadonlyArray<{ value: AreaKind; text: string; title: string }> = [
-  { value: 'layout', text: 'Layout area', title: 'Gathers the pieces whose middle is inside it, and can be arranged on its own' },
-  { value: 'clear', text: 'Keep clear', title: 'Arrange automatically keeps pieces out of it' },
+  { value: 'layout', text: 'Layout area', title: 'A part of the wall to arrange as one cluster.' },
+  { value: 'clear', text: 'Keep clear', title: 'Nothing gets hung here.' },
 ];
 
 /** "Area 2", "Area 2 and Area 3", "Area 2, Area 3 and Area 4". */
@@ -37,7 +38,7 @@ function listNames(names: readonly string[]): string {
 }
 
 /**
- * A layout area's own layout: its gap (empty: the panel's), the four modes and Shuffle,
+ * A layout area's own layout: its gap (empty: the wall's look's), the five layouts or the wall's, and Shuffle,
  * and how its last run went. A run arranges the pieces whose middle is inside the area,
  * inside it, and saves the mode and seed on the area.
  */
@@ -45,7 +46,7 @@ function AreaLayout({ area }: { area: LayoutAreaDoc }) {
   const doc = useDocStore((s) => s.doc);
   const revision = useDocStore((s) => s.revision);
   const layout = useUiStore((s) => s.layout);
-  const panelGap = useUiStore((s) => s.layoutGap) ?? doc.constraints.minGap;
+  const wallGap = lookGap(doc.look, doc.constraints.minGap);
   const unit = doc.displayUnit;
   const mine = layout.status !== 'idle' && layout.groupId === area.id ? layout : ({ status: 'idle' } as const);
   const pieces = itemsInArea(doc, area.id).length;
@@ -57,9 +58,11 @@ function AreaLayout({ area }: { area: LayoutAreaDoc }) {
       ? 'There are no pieces in this area. Drag some into it first.'
       : null;
   // As for a group (G7): "Layout N of M" comes only from a result of this area's own run that is still on show.
-  const never = 'Arrange the area with Salon or Symmetric first, then shuffle for another layout.';
+  const never = 'Arrange the area first, then shuffle for another layout.';
   const shown = shownFor(mine, revision, { kind: 'area', key: area.id });
-  const hints = shuffleHints('area', { lastMode: area.layoutMode, seed: area.layoutSeed }, shown, never);
+  // An area with no layout of its own follows the wall's.
+  const ownMode = runMode(area.layoutMode);
+  const hints = shuffleHints('area', { lastMode: area.layoutMode, seed: area.layoutSeed }, shown, never, false, true, ownMode ?? doc.look.layout);
   const shuffleBlocked = blocked ?? hints.shuffleBlocked;
   const { shuffleMode } = hints;
   const run = (mode: LayoutMode, shuffle = false): void => {
@@ -81,17 +84,17 @@ function AreaLayout({ area }: { area: LayoutAreaDoc }) {
           value={area.gap}
           unit={unit}
           allowZero
-          emptyText={`${formatDocLength(panelGap, unit)}, the panel’s`}
+          emptyText={`${formatDocLength(wallGap, unit)}, the wall’s`}
           validate={(gap) => (gap > Math.min(area.rect.w, area.rect.h) ? 'That is bigger than the area' : null)}
           onCommit={(gap) => updateArea(docStore, area.id, { gap })}
         />
         <div className={FIELD_ROW}>
           <p data-testid="area-gap-hint" className="col-start-2 text-xs text-muted-foreground">
-            {area.gap === null ? 'Empty: the gap set under Arrange automatically.' : 'This area’s own gap.'}
+            {area.gap === null ? 'Empty: the wall’s gap, set under Look.' : 'This area’s own gap.'}
           </p>
           {area.gap !== null && (
             <Button variant="outline" size="sm" className="col-start-2 justify-self-start" onClick={() => updateArea(docStore, area.id, { gap: null })}>
-              Use the panel’s gap
+              Use the wall’s gap
             </Button>
           )}
         </div>
@@ -108,7 +111,7 @@ function AreaLayout({ area }: { area: LayoutAreaDoc }) {
               variant="outline"
               size="sm"
               // The mode this area was last arranged with.
-              data-last={area.layoutMode === mode ? 'true' : undefined}
+              data-last={ownMode === mode ? 'true' : undefined}
               className={`w-full px-1.5 ${LAST_USED}`}
               disabled={blocked !== null}
               onClick={() => run(mode)}
@@ -118,23 +121,23 @@ function AreaLayout({ area }: { area: LayoutAreaDoc }) {
             </Button>
           </span>
         ))}
-        {/* The area's own mode, set by running it here or by an area run, goes back to following the wall's. */}
+        {/* The area's own mode, set by running it here or by an area run, goes back to following the wall's look. */}
         <Button
           variant="outline"
           size="sm"
-          className={`col-span-2 px-1.5 ${LAST_USED}`}
+          className={`px-1.5 ${LAST_USED}`}
           aria-pressed={area.layoutMode === null}
           data-last={area.layoutMode === null ? 'true' : undefined}
-          title={area.layoutMode === null ? 'This area is arranged in the mode chosen for the whole wall' : 'Arrange this area in the mode chosen for the whole wall, not its own'}
+          title={area.layoutMode === null ? 'This area is arranged in the wall’s layout, set under Look' : 'Arrange this area in the wall’s layout, set under Look, not its own'}
           onClick={() => {
             if (area.layoutMode !== null) updateArea(docStore, area.id, { mode: null });
           }}
         >
-          Follow the whole wall
+          The wall’s layout
         </Button>
       </div>
       <div className="flex items-center gap-2">
-        <span title={shuffleBlocked ?? (shuffleMode === 'symmetric' ? 'Show the next mirrored layout' : 'Show the next Salon layout')}>
+        <span title={shuffleBlocked ?? (shuffleMode === 'symmetric' ? 'Show the next mirrored layout' : `Show the next ${LAYOUT_MODE_NAMES[shuffleMode]} layout`)}>
           <Button variant="outline" size="sm" disabled={shuffleBlocked !== null} onClick={() => run(shuffleMode, true)}>
             <Shuffle data-icon="inline-start" />
             Shuffle
@@ -144,8 +147,8 @@ function AreaLayout({ area }: { area: LayoutAreaDoc }) {
           {area.layoutMode === null
             ? 'No layout yet'
             : hints.layoutHint !== null
-              ? `${LAYOUT_MODE_NAMES[area.layoutMode]} · ${hints.layoutHint}`
-              : `Arranged as ${LAYOUT_MODE_NAMES[area.layoutMode]}`}
+              ? `${LAYOUT_MODE_NAMES[runMode(area.layoutMode)]} · ${hints.layoutHint}`
+              : `Arranged as ${LAYOUT_MODE_NAMES[runMode(area.layoutMode)]}`}
         </p>
       </div>
       <LayoutRunStatus layout={mine} revision={revision} unit={unit} />
@@ -230,7 +233,7 @@ export function AreaInspector({ area }: { area: LayoutAreaDoc }) {
           </>
         ) : (
           <p data-testid="area-keep-clear-note" className="text-xs text-muted-foreground">
-            Arrange automatically keeps pieces out of this area.
+            Arrange and Fill keep pieces out of this area.
           </p>
         )}
       </section>

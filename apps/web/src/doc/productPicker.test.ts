@@ -1,8 +1,7 @@
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { buildCatalog, EMPTY_FILTER, type CatalogEntry } from './catalog';
-import { parseFrameCatalog } from './frameCatalog';
+import { inventoryRows } from './inventory';
+import { inventory } from './inventoryData';
 import {
   activeFilterCount,
   chipLabel,
@@ -25,8 +24,7 @@ import {
 } from './productPicker';
 import { chipGrid, tileHeight, tileOffsets } from './windowRange';
 
-const csv = readFileSync(fileURLToPath(new URL('../../../../items/frameInventory.csv', import.meta.url)), 'utf8');
-const catalog = buildCatalog(parseFrameCatalog(csv));
+const catalog = buildCatalog(inventoryRows(inventory));
 
 describe('inchText', () => {
   it('writes whole inches with a fraction glyph, an odd sixteenth small, anything else as a decimal', () => {
@@ -132,26 +130,26 @@ describe('finishes', () => {
   });
 
   const wood = [
-    { finish: 'natural', family: 'natural-wood' as const },
-    { finish: 'black', family: 'black' as const },
-    { finish: 'gray', family: 'other' as const },
-    { finish: 'white', family: 'white' as const },
-    { finish: 'dark-walnut', family: 'dark-wood' as const },
+    { finish: 'natural', families: ['Light Wood' as const] },
+    { finish: 'black', families: ['Black' as const] },
+    { finish: 'gray', families: ['Gray' as const] },
+    { finish: 'white', families: ['White' as const] },
+    { finish: 'dark-walnut', families: ['Dark Wood' as const] },
   ];
   const none = { search: '', families: [], wallFamilies: new Set<never>() };
 
   it('a tile first shows the finish the search names, else a ticked family, else one on the wall, else the first', () => {
     expect(defaultFinish(wood, none)).toBe(0);
     expect(defaultFinish(wood, { ...none, search: 'walnut' })).toBe(4);
-    expect(defaultFinish(wood, { ...none, families: ['white'] })).toBe(3);
-    expect(defaultFinish(wood, { ...none, wallFamilies: new Set(['black' as const]) })).toBe(1);
+    expect(defaultFinish(wood, { ...none, families: ['White'] })).toBe(3);
+    expect(defaultFinish(wood, { ...none, wallFamilies: new Set(['Black' as const]) })).toBe(1);
     // In that order: the search before a ticked family before the wall.
-    expect(defaultFinish(wood, { search: 'gray', families: ['white'], wallFamilies: new Set(['black' as const]) })).toBe(2);
-    expect(defaultFinish(wood, { search: '', families: ['white'], wallFamilies: new Set(['black' as const]) })).toBe(3);
+    expect(defaultFinish(wood, { search: 'gray', families: ['White'], wallFamilies: new Set(['Black' as const]) })).toBe(2);
+    expect(defaultFinish(wood, { search: '', families: ['White'], wallFamilies: new Set(['Black' as const]) })).toBe(3);
   });
 
   it('the shopper\'s own choice wins, while that finish is offered', () => {
-    expect(defaultFinish(wood, { search: 'walnut', families: ['white'], wallFamilies: new Set(['black' as const]), chosen: 'gray' })).toBe(2);
+    expect(defaultFinish(wood, { search: 'walnut', families: ['White'], wallFamilies: new Set(['Black' as const]), chosen: 'gray' })).toBe(2);
     expect(defaultFinish(wood, { ...none, chosen: 'Dark Walnut' })).toBe(4);
     expect(defaultFinish(wood.slice(0, 2), { ...none, search: 'black', chosen: 'gray' })).toBe(1);
   });
@@ -160,25 +158,25 @@ describe('finishes', () => {
 describe('filters and the count', () => {
   it('counts each ticked value, and a price limit once', () => {
     expect(activeFilterCount(EMPTY_FILTER)).toBe(0);
-    expect(activeFilterCount({ ...EMPTY_FILTER, families: ['black', 'white'], minPriceCents: 1, maxPriceCents: 2, text: 'abel' })).toBe(3);
+    expect(activeFilterCount({ ...EMPTY_FILTER, families: ['Black', 'White'], minPriceCents: 1, maxPriceCents: 2, text: 'abel' })).toBe(3);
   });
 
   it('a $0 minimum is no limit, and a minimum above the maximum applies neither', () => {
     expect(activeFilterCount({ ...EMPTY_FILTER, minPriceCents: 0 })).toBe(0);
     expect(effectiveFilter({ ...EMPTY_FILTER, minPriceCents: 0, maxPriceCents: 5000 })).toEqual({ ...EMPTY_FILTER, maxPriceCents: 5000 });
-    const crossed = { ...EMPTY_FILTER, families: ['black' as const], minPriceCents: 9000, maxPriceCents: 2000 };
+    const crossed = { ...EMPTY_FILTER, families: ['Black' as const], minPriceCents: 9000, maxPriceCents: 2000 };
     expect(priceLimitsCross(crossed)).toBe(true);
-    expect(effectiveFilter(crossed)).toEqual({ ...EMPTY_FILTER, families: ['black'] });
+    expect(effectiveFilter(crossed)).toEqual({ ...EMPTY_FILTER, families: ['Black'] });
     expect(activeFilterCount(crossed)).toBe(1);
     expect(priceLimitsCross({ ...EMPTY_FILTER, minPriceCents: 2000, maxPriceCents: 2000 })).toBe(false);
     expect(effectiveFilter(EMPTY_FILTER)).toBe(EMPTY_FILTER);
-    expect(clearedFilters({ ...EMPTY_FILTER, families: ['black'], text: 'abel' })).toEqual({ ...EMPTY_FILTER, text: 'abel' });
+    expect(clearedFilters({ ...EMPTY_FILTER, families: ['Black'], text: 'abel' })).toEqual({ ...EMPTY_FILTER, text: 'abel' });
   });
 
   it('counts what is shown, and the filters it is under, without the search', () => {
     expect(countLine(EMPTY_FILTER, 235)).toBe('235 products');
     expect(countLine(EMPTY_FILTER, 1)).toBe('1 product');
-    expect(countLine({ ...EMPTY_FILTER, families: ['black'], sizeClasses: ['lg'], text: 'walnut' }, 16)).toBe('16 products, 2 filters');
+    expect(countLine({ ...EMPTY_FILTER, families: ['Black'], sizeClasses: ['lg'], text: 'walnut' }, 16)).toBe('16 products, 2 filters');
     expect(countLine({ ...EMPTY_FILTER, shape: 'square' }, 12)).toBe('12 products, 1 filter');
     expect(countLine({ ...EMPTY_FILTER, text: 'zzzz' }, 0)).toBe('No products match');
   });

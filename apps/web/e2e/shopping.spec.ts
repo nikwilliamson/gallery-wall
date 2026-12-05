@@ -399,7 +399,7 @@ test('product frames list with price, link and a total, and merge when identical
   await expect(abel.locator('th')).toContainText('Black, sold as 8 × 10');
   await expect(abel.getByRole('link', { name: 'View Abel Black Picture Frame at CB2' })).toHaveAttribute('href', /^https:\/\/www\.cb2\.com\//);
   const shared = lines(page).filter({ hasText: 'Wood Gallery Frames' });
-  await expect(shared.locator('[data-part="note"]')).toHaveText("Listed with other finishes. Choose dark walnut on the retailer's page; the price may differ.");
+  await expect(shared.locator('[data-part="note"]')).toHaveText("Listed with other finishes. Choose Dark Walnut on the retailer's page; the price may differ.");
   // The generic frame has no price and no link.
   const generic = lines(page).filter({ hasNotText: 'CB2' }).filter({ hasNotText: 'Wood Gallery' });
   await expect(generic.locator('[data-part="price"]')).toHaveText('–');
@@ -417,7 +417,7 @@ test('product frames list with price, link and a total, and merge when identical
   const abelRow = body.find((row) => row[column('Product')] === 'Abel Black Picture Frame');
   expect(abelRow?.slice(0, 5)).toEqual(['2', 'Frame', '9" × 11"', 'Black, sold as 8 × 10', 'CB2']);
   expect(abelRow?.slice(column('Size label'), column('Link') + 1)).toEqual(['8 × 10', '63.00', '126.00', 'https://www.cb2.com/abel-black-picture-frame-8x10/s453702']);
-  expect(body.find((row) => row[column('Product')] === 'Wood Gallery Frames')?.[column('Note')]).toContain('Choose dark walnut');
+  expect(body.find((row) => row[column('Product')] === 'Wood Gallery Frames')?.[column('Note')]).toContain('Choose Dark Walnut');
   expect(body.at(-1)?.[3]).toMatch(/^About \$[\d.,]+ so far\. 1 frame has no listed price; /);
   expect(body.at(-1)?.[column('Line total')]).toMatch(/^\d+\.\d\d$/);
 
@@ -489,7 +489,7 @@ test('owned survives a reload, and a JSON export and import', async ({ page }) =
   const [download] = await Promise.all([page.waitForEvent('download'), menu.getByRole('menuitem', { name: 'Export JSON', exact: true }).click()]);
   const json = (await readFile(await download.path())).toString('utf8');
   const exported = JSON.parse(json) as { schemaVersion: number; items: Record<string, { label: string; owned?: boolean }> };
-  expect(exported.schemaVersion).toBe(5);
+  expect(exported.schemaVersion).toBe(8);
   expect(
     Object.values(exported.items)
       .map((item) => [item.label, item.owned === true])
@@ -520,7 +520,7 @@ test('owned survives a reload, and a JSON export and import', async ({ page }) =
 test('on a metric wall the list is in millimetres', async ({ page }) => {
   const errors = await openPlanner(page);
   await addPieces(page, 'frame:11x14', 'mirror:round', 'tv:55');
-  await page.getByRole('radio', { name: 'Metric' }).click();
+  await page.getByRole('radio', { name: 'Metric', exact: true }).click();
 
   await openList(page);
   expect(await rows(page)).toEqual([

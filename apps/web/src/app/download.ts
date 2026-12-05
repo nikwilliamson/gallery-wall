@@ -1,5 +1,5 @@
 /**
- * The browser side of the File menu's exports: handing a file to the user, and turning the
+ * The browser side of the Export menu: handing a file to the user, and turning the
  * wall's SVG into a PNG. DOM only; the decisions are in `walls.ts` and `exportImage.ts`.
  */
 

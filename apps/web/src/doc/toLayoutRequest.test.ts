@@ -42,7 +42,8 @@ describe('buildLayoutRequest', () => {
       { id: 'right', x: 100, y: 60, w: 8, h: 10 },
       { id: 'left', x: 60, y: 61, w: 11, h: 14 },
     ]);
-    const request = buildLayoutRequest(doc, WALL, grid);
+    // Row: one group, in the arrange area (a Grid, Mixed or Organic run spreads, in the layout area: below).
+    const request = buildLayoutRequest(doc, WALL, { mode: 'row', seed: 0 });
     if (!request.ok) throw new Error('expected a request');
     expect(request.movable).toEqual(['left', 'right', 'low']);
     expect(request.items).toEqual([
@@ -52,7 +53,7 @@ describe('buildLayoutRequest', () => {
     ]);
     // 3" margins left and right, 12" below the ceiling; at the bottom, 3" above the 4" baseboard.
     expect(request.zone).toEqual(rect(inches(3), inches(7), inches(138), inches(77)));
-    expect(request.opts).toEqual({ mode: 'grid', gap: inches(2), anchorY: inches(58), seed: 0, quantum: 2 });
+    expect(request.opts).toEqual({ mode: 'row', gap: inches(2), anchorY: inches(58), seed: 0, quantum: 2 });
     expect(request.minItemGap).toBe(inches(2));
     expect(request.lockedInScope).toBe(0);
   });
@@ -142,7 +143,8 @@ describe('buildLayoutRequest', () => {
     doc.constraints = { ...doc.constraints, minGap: inches(1.5), centerlineHeight: inches(60) };
     const byDefault = buildLayoutRequest(doc, WALL, { mode: 'salon', seed: 4 });
     if (!byDefault.ok) throw new Error('expected a request');
-    expect(byDefault.opts).toEqual({ mode: 'salon', gap: inches(1.5), anchorY: inches(60), seed: 4, quantum: 2 });
+    // A stored Salon runs as Organic, which spreads on a whole-wall run.
+    expect(byDefault.opts).toEqual({ mode: 'organic', gap: inches(1.5), anchorY: inches(60), seed: 4, quantum: 2, spread: true });
     const given = buildLayoutRequest(doc, WALL, { mode: 'salon', seed: 4, gap: inches(1) });
     expect(given.ok && given.opts.gap).toBe(inches(1));
   });
@@ -178,6 +180,38 @@ describe('buildLayoutRequest', () => {
     const doc = addFrames(doorWall(), pile(2));
     doc.constraints = { ...doc.constraints, edgeMargin: inches(80) };
     expect(buildLayoutRequest(doc, WALL, grid)).toEqual({ ok: false, reason: 'no-layout-area' });
+  });
+
+  it('a whole-wall Mixed run spreads, in the layout area, and a selection run does not', () => {
+    const doc = addFrames(doorWall(), pile(4));
+    const wall = buildLayoutRequest(doc, WALL, { mode: 'mixed', seed: 0 });
+    if (!wall.ok) throw new Error('expected a request');
+    expect(wall.opts.spread).toBe(true);
+    expect(wall.zone).toEqual(selectLayoutArea(doc));
+    // Every movable piece says where it hangs now, so a full wall can be rearranged within its slots.
+    for (const item of wall.items) expect(item.at).toEqual(doc.items[itemId(item.id)]?.rect);
+
+    const ids = [itemId('f1'), itemId('f2'), itemId('f3')];
+    const selection = buildLayoutRequest(doc, { kind: 'selection', ids }, { mode: 'mixed', seed: 0 });
+    if (!selection.ok) throw new Error('expected a request');
+    expect(selection.opts.spread).toBeUndefined();
+    expect(selection.zone).toEqual(selectArrangeArea(doc));
+    for (const item of selection.items) expect(item.at).toEqual(doc.items[itemId(item.id)]?.rect);
+
+    // Grid spreads too, and Row and Symmetric stay one group with no `at`.
+    const gridRun = buildLayoutRequest(doc, WALL, grid);
+    expect(gridRun.ok && gridRun.opts.spread).toBe(true);
+    expect(gridRun.ok && gridRun.items.every((item) => item.at !== undefined)).toBe(true);
+    for (const mode of ['row', 'symmetric'] as const) {
+      const run = buildLayoutRequest(doc, WALL, { mode, seed: 0 });
+      if (!run.ok) throw new Error('expected a request');
+      expect(run.opts.spread).toBeUndefined();
+      expect(run.zone).toEqual(selectArrangeArea(doc));
+      expect(run.items.some((item) => item.at !== undefined)).toBe(false);
+    }
+    // A stored Salon runs as Organic.
+    const salon = buildLayoutRequest(doc, WALL, { mode: 'salon', seed: 0 });
+    expect(salon.ok && salon.opts).toMatchObject({ mode: 'organic', spread: true });
   });
 });
 
@@ -294,13 +328,15 @@ describe('buildLayoutRequest with groups (A-14, A-15)', () => {
   const box = rect(inches(60), inches(30), inches(18), inches(22));
 
   it('whole wall: an unlocked group is one block the size of its bounding box', () => {
-    const request = buildLayoutRequest(grouped(), WALL, grid);
+    const doc = grouped();
+    const request = buildLayoutRequest(doc, WALL, grid);
     if (!request.ok) throw new Error('expected a request');
     expect(request.movable).toEqual(['g', 'd', 'e']);
+    // A spread Grid says where each block hangs now: a group, by its bounding box.
     expect(request.items).toEqual([
-      { id: 'g', w: inches(18), h: inches(22) },
-      { id: 'd', w: inches(8), h: inches(10) },
-      { id: 'e', w: inches(8), h: inches(10) },
+      { id: 'g', w: inches(18), h: inches(22), at: box },
+      { id: 'd', w: inches(8), h: inches(10), at: doc.items[itemId('d')]?.rect },
+      { id: 'e', w: inches(8), h: inches(10), at: doc.items[itemId('e')]?.rect },
     ]);
     expect(request.blocks[0]).toEqual({ id: 'g', rect: box, members: ['a', 'b', 'c'] });
     expect(request.blocks[1]).toMatchObject({ id: 'd', members: ['d'] });
@@ -519,8 +555,8 @@ describe('buildLayoutRequest with areas', () => {
     expect(built.scope).toEqual(area('left'));
     expect(built.movable).toEqual(['b', 'a']);
     expect(built.items).toEqual([
-      { id: 'b', w: inches(11), h: inches(14) },
-      { id: 'a', w: inches(8), h: inches(10) },
+      { id: 'b', w: inches(11), h: inches(14), at: doc.items[itemId('b')]?.rect },
+      { id: 'a', w: inches(8), h: inches(10), at: doc.items[itemId('a')]?.rect },
     ]);
     expect(built.blocks.map((block) => block.members)).toEqual([['b'], ['a']]);
     const staying = built.obstacles.filter((o) => ['a', 'b', 'c', 'out'].includes(o.id));
@@ -531,7 +567,8 @@ describe('buildLayoutRequest with areas', () => {
     ]);
     expect(built.groupBox).toBeNull();
     expect(built.lockedInScope).toBe(0);
-    expect(built.opts).toEqual({ mode: 'grid', gap: inches(2), anchorY: inches(58), seed: 0, quantum: 2 });
+    // An area run in Grid spreads over the area's clear panels.
+    expect(built.opts).toEqual({ mode: 'grid', gap: inches(2), anchorY: inches(58), seed: 0, quantum: 2, spread: true });
     expect(built.minItemGap).toBe(inches(2));
   });
 
@@ -659,6 +696,51 @@ describe('buildLayoutRequest with areas', () => {
       expect(request(withAreaAt(addFrames(doorWall(), pile(4)), 'hole', r(100, 20, 20, 30), 'clear'), WALL).areas).toBeUndefined();
     });
 
+    /** `left` and `right` each nearly filled by one 38x58 frame; with `out`, three small frames outside both. */
+    function fullAreas(out: boolean): WallDoc {
+      const frames = [
+        { id: 'l', x: 51, y: 11, w: 38, h: 58 },
+        { id: 'r', x: 101, y: 11, w: 38, h: 58 },
+        ...(out
+          ? [
+              { id: 'out', x: 12, y: 60, w: 8, h: 10 },
+              { id: 'out2', x: 24, y: 60, w: 8, h: 10 },
+              { id: 'out3', x: 92, y: 30, w: 6, h: 8 },
+            ]
+          : []),
+      ];
+      return withAreaAt(withAreaAt(addFrames(doorWall(), frames), 'left', r(50, 10, 40, 60)), 'right', r(100, 10, 40, 60));
+    }
+
+    it('a full wall with a piece outside every area is one whole-wall spread run in Grid, Mixed or Organic, as a fill fills it', () => {
+      const doc = fullAreas(true);
+      for (const mode of ['grid', 'mixed', 'organic'] as const) {
+        const built = request(doc, WALL, { mode });
+        expect(built.areas, mode).toBeUndefined();
+        expect(built.opts.spread, mode).toBe(true);
+        expect(built.zone, mode).toEqual(selectLayoutArea(doc));
+        expect(built.movable, mode).toEqual(expect.arrayContaining(['l', 'r', 'out', 'out2', 'out3']));
+      }
+      // Row and Symmetric keep to the areas.
+      for (const mode of ['row', 'symmetric'] as const) expect(request(doc, WALL, { mode }).areas?.map((run) => run.id), mode).toEqual(['left', 'right']);
+    });
+
+    it('a full wall with many pieces outside the areas is one whole-wall run even when one of them is too big for every area', () => {
+      const wide = addFrames(fullAreas(true), [{ id: 'wide', x: 2, y: 75, w: 45, h: 6 }]);
+      expect(request(wide, WALL, { mode: 'organic' }).areas).toBeUndefined();
+    });
+
+    it('a full wall with fewer than three pieces outside the areas runs per area', () => {
+      const two = fullAreas(true);
+      delete two.items[itemId('out3')];
+      two.itemOrder = two.itemOrder.filter((id) => id !== itemId('out3'));
+      expect(request(two, WALL, { mode: 'mixed' }).areas?.map((run) => run.id)).toEqual(['left', 'right']);
+    });
+
+    it('a full wall with every piece inside an area runs per area, as ever', () => {
+      for (const mode of ['grid', 'mixed', 'organic'] as const) expect(request(fullAreas(false), WALL, { mode }).areas?.map((run) => run.id), mode).toEqual(['left', 'right']);
+    });
+
     it('moves the same pieces as a run with no areas, wherever they sit, and keeps the arrange area as its zone', () => {
       const plain = request(addFrames(doorWall(), twoAreas().itemOrder.map((id) => ({ id, ...rectOf(twoAreas(), id) }))), WALL);
       const built = request(twoAreas(), WALL);
@@ -674,10 +756,11 @@ describe('buildLayoutRequest with areas', () => {
       const doc = withAreaAt(withAreaAt(addFrames(doorWall(), pile(3)), 'high', r(100, 40, 40, 56)), 'low', r(50, 10, 40, 20));
       const built = request(doc, WALL, { mode: 'salon', seed: 4, areaSeeds: { high: 7 } });
       expect(specs(built)).toEqual([
-        { id: 'high', rect: r(100, 40, 40, 44), mode: 'salon', seed: 7, anchorY: inches(58) },
-        { id: 'low', rect: r(50, 10, 40, 20), mode: 'salon', seed: 4, anchorY: inches(30) },
+        // Asked for in Salon (a stored mode), each area runs as Organic, and spreads.
+        { id: 'high', rect: r(100, 40, 40, 44), mode: 'organic', seed: 7, anchorY: inches(58) },
+        { id: 'low', rect: r(50, 10, 40, 20), mode: 'organic', seed: 4, anchorY: inches(30) },
       ]);
-      expect(built.opts).toEqual({ mode: 'salon', gap: inches(2), anchorY: inches(58), seed: 4, quantum: 2 });
+      expect(built.opts).toEqual({ mode: 'organic', gap: inches(2), anchorY: inches(58), seed: 4, quantum: 2, spread: true });
     });
 
     it('an area’s own mode and gap win over the run’s; the grid’s two gaps stay with the run', () => {

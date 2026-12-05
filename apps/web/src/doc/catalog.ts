@@ -1,96 +1,32 @@
 /**
  * The retailer frame list as one catalogue: every drawable row an entry with a stable id,
- * a finish family, prices in cents and the art sizes it holds (a row that lists several
+ * its colour families, prices in cents and the art sizes it holds (a row that lists several
  * finishes, `natural, black, gray`, is an entry for each); entries gathered into products
  * (one retailer's frame, in its finishes and sizes); and the filter the picker and Fill the
  * wall share. Pure TS with no file in it: the list itself lives in
  * `catalogData.ts`, which only `loadCatalog` reaches, so it stays out of the main bundle.
  * Lengths are sixteenths of an inch (`Sx`); prices are whole cents.
  */
+import { guessFamily, type ColorFamily } from './colorFamilies';
 import { catalogFrameItem, parseSizePair, type CatalogFrame, type InchSize, type SizeClass } from './frameCatalog';
 import type { FrameItem, Sx } from './types';
 
-// ── Finish families ───────────────────────────────────────────────
-
-export type FinishFamily = 'black' | 'white' | 'natural-wood' | 'dark-wood' | 'brass-gold' | 'silver-chrome' | 'colour' | 'other';
-
-export const FINISH_FAMILIES: readonly FinishFamily[] = ['black', 'white', 'natural-wood', 'dark-wood', 'brass-gold', 'silver-chrome', 'colour', 'other'];
-
-export const FINISH_FAMILY_NAMES: Readonly<Record<FinishFamily, string>> = {
-  black: 'Black',
-  white: 'White',
-  'natural-wood': 'Natural wood',
-  'dark-wood': 'Dark wood',
-  'brass-gold': 'Brass and gold',
-  'silver-chrome': 'Silver and chrome',
-  colour: 'Colour',
-  other: 'Other',
-};
-
-/** The first keyword a finish contains, as whole words, decides its family, so the more specific come first. */
-const FAMILY_KEYWORDS: readonly (readonly [keyword: string, family: FinishFamily, pattern: RegExp])[] = (
-  [
-    ['marble', 'other'],
-    ['travertine', 'other'],
-    ['graphite', 'black'],
-    ['black', 'black'],
-    ['white', 'white'],
-    ['ivory', 'white'],
-    ['cream', 'white'],
-    ['bone', 'white'],
-    ['light walnut', 'natural-wood'],
-    ['walnut', 'dark-wood'],
-    ['dark ash', 'dark-wood'],
-    ['dark oak', 'dark-wood'],
-    ['dark brown', 'dark-wood'],
-    ['burlwood', 'dark-wood'],
-    ['brown', 'dark-wood'],
-    ['brass', 'brass-gold'],
-    ['gold', 'brass-gold'],
-    ['bronze', 'brass-gold'],
-    ['silver', 'silver-chrome'],
-    ['chrome', 'silver-chrome'],
-    ['nickel', 'silver-chrome'],
-    ['natural', 'natural-wood'],
-    ['oak', 'natural-wood'],
-    ['ash', 'natural-wood'],
-    ['birch', 'natural-wood'],
-    ['pine', 'natural-wood'],
-    ['wheat', 'natural-wood'],
-    ['light wood', 'natural-wood'],
-    ['lightwood', 'natural-wood'],
-    ['rattan', 'natural-wood'],
-    ['acacia', 'natural-wood'],
-    ['tan', 'natural-wood'],
-    ['gray-blue', 'colour'],
-    ['gray-green', 'colour'],
-    ['olive', 'colour'],
-    ['green', 'colour'],
-    ['red', 'colour'],
-    ['multicolored', 'colour'],
-  ] as const satisfies readonly (readonly [string, FinishFamily])[]
-).map(([keyword, family]) => [keyword, family, new RegExp(`\\b${keyword}\\b`)] as const);
-
-const keywordFamily = (text: string): FinishFamily | undefined => FAMILY_KEYWORDS.find(([, , pattern]) => pattern.test(text))?.[1];
+// ── Colour families ───────────────────────────────────────────────
 
 /**
- * The family of a finish. A list of finishes (`brass, black, silver`, `Black/Brass`) counts
- * as its first; anything not recognised (gray, acrylic, clear, blank) is `other`.
+ * The colour families of one finish of a listed row (`finish`, the `f`th of `count`): the
+ * owner's tags. A row listing several finishes with as many families takes the family at
+ * the finish's position; one whose counts differ takes them all. A row with no tags (only
+ * rows a test makes up) is guessed from the finish, else the product name.
  */
-export function finishFamily(finish: string): FinishFamily {
-  const first = (finish.split(/[,/&]/)[0] ?? '').trim().toLowerCase();
-  return first === '' ? 'other' : (keywordFamily(first) ?? 'other');
-}
-
-/**
- * The family of a listed row: its finish's, except that a blank finish reads the product
- * name the same way (`Antique Brass Rope Gallery Frame`). A finish that is there is never
- * overridden by the name.
- */
-export function rowFamily(row: Pick<CatalogFrame, 'finish' | 'product'>): FinishFamily {
-  const family = finishFamily(row.finish);
-  if (row.finish.trim() !== '') return family;
-  return keywordFamily(row.product.trim().toLowerCase()) ?? 'other';
+function entryFamilies(listed: CatalogFrame, finish: string, f: number, count: number): readonly ColorFamily[] {
+  const tags = listed.colorFamilies;
+  if (tags.length === 0) {
+    const guessed = guessFamily(finish) ?? guessFamily(listed.product);
+    return guessed === null ? [] : [guessed];
+  }
+  const own = tags[f];
+  return count > 1 && tags.length === count && own !== undefined ? [own] : tags;
 }
 
 /**
@@ -143,7 +79,8 @@ export interface CatalogEntry {
   readonly id: string;
   /** The row as listed, with `finish` the one finish of this entry when the row lists several. */
   readonly row: CatalogFrame;
-  readonly family: FinishFamily;
+  /** The owner's colour families of this entry's finish (`entryFamilies`); several when one finish is tagged with several. */
+  readonly families: readonly ColorFamily[];
   /** `catalogFrameItem`'s drawing, at the origin, as listed, in this entry's finish. */
   readonly item: FrameItem;
   /** `${retailer}\u0000${product}\u0000${finish}`: one finish of a product (`CatalogFinish.key`). */
@@ -169,7 +106,7 @@ export interface CatalogFinish {
   /** `CatalogEntry.productKey`: retailer, product and this finish. */
   readonly key: string;
   readonly finish: string;
-  readonly family: FinishFamily;
+  readonly families: readonly ColorFamily[];
   /** Smallest outer area first, then id. */
   readonly entries: readonly CatalogEntry[];
   readonly minPriceCents: number | null;
@@ -188,9 +125,9 @@ export interface CatalogProduct {
   readonly product: string;
   /** Its finishes in the order the file first lists them. */
   readonly finishes: readonly CatalogFinish[];
-  /** The first finish's name and family. */
+  /** The first finish's name and families. */
   readonly finish: string;
-  readonly family: FinishFamily;
+  readonly families: readonly ColorFamily[];
   /** Every finish's entries, finish by finish. */
   readonly entries: readonly CatalogEntry[];
   readonly minPriceCents: number | null;
@@ -229,7 +166,7 @@ function finishOf(key: string, list: readonly CatalogEntry[]): CatalogFinish {
   const entries = [...list].sort(byAreaThenId);
   const first = entries[0] as CatalogEntry;
   const { min, max } = priceRange(entries);
-  return { key, finish: first.row.finish, family: first.family, entries, minPriceCents: min, maxPriceCents: max };
+  return { key, finish: first.row.finish, families: first.families, entries, minPriceCents: min, maxPriceCents: max };
 }
 
 function productOf(key: string, finishes: readonly CatalogFinish[]): CatalogProduct {
@@ -237,7 +174,7 @@ function productOf(key: string, finishes: readonly CatalogFinish[]): CatalogProd
   const entries = finishes.flatMap((f) => f.entries);
   const { min, max } = priceRange(entries);
   const row = (first.entries[0] as CatalogEntry).row;
-  return { key, retailer: row.retailer, product: row.product, finishes, finish: first.finish, family: first.family, entries, minPriceCents: min, maxPriceCents: max };
+  return { key, retailer: row.retailer, product: row.product, finishes, finish: first.finish, families: first.families, entries, minPriceCents: min, maxPriceCents: max };
 }
 
 /** Mouldings this close are one moulding: what the list gives is rounded, and a moulding is worked out from it. */
@@ -276,7 +213,7 @@ export function buildCatalog(rows: readonly CatalogFrame[]): Catalog {
   /** Product, finish (`finishKey`) and size: a finish another row also lists is the same entry. */
   const taken = new Set<string>();
   const sameEntry = (row: CatalogFrame): string => [tidy(row.retailer), tidy(row.product), finishKey(row.finish), tidy(row.sizeLabel)].join('|');
-  const make = (row: CatalogFrame, item: FrameItem, id: string, sharedListing: boolean): CatalogEntry => {
+  const make = (row: CatalogFrame, families: readonly ColorFamily[], item: FrameItem, id: string, sharedListing: boolean): CatalogEntry => {
     const artSizes = new Set<string>();
     if (row.art !== null) artSizes.add(artKey(row.art));
     const mat = parseSizePair(row.matText);
@@ -284,7 +221,7 @@ export function buildCatalog(rows: readonly CatalogFrame[]): Catalog {
     return {
       id,
       row,
-      family: rowFamily(row),
+      families,
       item,
       productKey: `${row.retailer}\u0000${row.product}\u0000${row.finish}`,
       lineKey: `${row.retailer}\u0000${row.product}`,
@@ -315,7 +252,7 @@ export function buildCatalog(rows: readonly CatalogFrame[]): Catalog {
         if (own && twin !== undefined) throw new Error(`Duplicate catalogue id: ${id} (lines ${twin.row.line} and ${row.line})`);
         if (taken.has(sameEntry(row))) return;
         taken.add(sameEntry(row));
-        byId.set(id, make(row, drawing.item, id, !own));
+        byId.set(id, make(row, entryFamilies(listed, finish, f, finishes.length), drawing.item, id, !own));
         order.set(id, index * 64 + f);
       });
     });
@@ -415,7 +352,8 @@ export const SIZE_CLASS_NAMES: Readonly<Record<SizeClass, string>> = { xs: 'Extr
 /** Every list is "any of"; an empty list means no limit. */
 export interface CatalogFilter {
   readonly retailers: readonly string[];
-  readonly families: readonly FinishFamily[];
+  /** Matches an entry with any of these families. */
+  readonly families: readonly ColorFamily[];
   /** The list's size classes (`CatalogEntry.sizeClass`); an entry with none passes only when the list is empty. */
   readonly sizeClasses: readonly SizeClass[];
   /** An art size key (`8x10`) the frame holds. */
@@ -445,7 +383,7 @@ const searchable = (text: string): string => text.toLowerCase().replace(/(?<=\d)
 export function matchesFilter(entry: CatalogEntry, filter: CatalogFilter): boolean {
   const { row, item } = entry;
   if (filter.retailers.length > 0 && !filter.retailers.includes(row.retailer)) return false;
-  if (filter.families.length > 0 && !filter.families.includes(entry.family)) return false;
+  if (filter.families.length > 0 && !entry.families.some((f) => filter.families.includes(f))) return false;
   if (filter.sizeClasses.length > 0 && (entry.sizeClass === null || !filter.sizeClasses.includes(entry.sizeClass))) return false;
   if (filter.artSize !== null && !entry.artSizes.includes(filter.artSize)) return false;
   if (filter.minPriceCents !== null || filter.maxPriceCents !== null) {
@@ -457,7 +395,7 @@ export function matchesFilter(entry: CatalogEntry, filter: CatalogFilter): boole
   if (filter.shape !== 'any' && (item.rect.w === item.rect.h) !== (filter.shape === 'square')) return false;
   const query = searchable(filter.text).split(/\s+/).filter(Boolean);
   if (query.length > 0) {
-    const haystack = searchable(`${row.retailer} ${row.product} ${row.finish} ${FINISH_FAMILY_NAMES[entry.family]} ${row.sizeLabel}`);
+    const haystack = searchable(`${row.retailer} ${row.product} ${row.finish} ${entry.families.join(' ')} ${row.sizeLabel}`);
     if (!query.every((token) => haystack.includes(token))) return false;
   }
   return true;
@@ -470,7 +408,7 @@ export function applyFilter(catalog: Catalog, filter: CatalogFilter): CatalogEnt
 
 /**
  * The products the filter leaves, each with only the finishes and sizes it leaves. The
- * finish families, size classes, art size, price, sale and shape narrow a product's finishes and
+ * colour families, size classes, art size, price, sale and shape narrow a product's finishes and
  * their entries; the search picks the products (one entry that passes everything, search
  * included), and does not narrow them further, so a tile still offers its other finishes.
  */
@@ -502,10 +440,10 @@ const compare = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
  */
 export function sortProducts(
   products: readonly CatalogProduct[],
-  onWall: { readonly productKeys: ReadonlySet<string>; readonly families: ReadonlySet<FinishFamily> },
+  onWall: { readonly productKeys: ReadonlySet<string>; readonly families: ReadonlySet<ColorFamily> },
 ): CatalogProduct[] {
   const onWallFinish = (f: CatalogFinish): boolean => onWall.productKeys.has(f.key) || f.entries.some((e) => onWall.productKeys.has(e.productKey));
-  const rank = (p: CatalogProduct): number => Math.min(...p.finishes.map((f) => (onWallFinish(f) ? 0 : onWall.families.has(f.family) ? 1 : 2)));
+  const rank = (p: CatalogProduct): number => Math.min(...p.finishes.map((f) => (onWallFinish(f) ? 0 : f.families.some((c) => onWall.families.has(c)) ? 1 : 2)));
   return [...products].sort((a, b) => {
     if (rank(a) !== rank(b)) return rank(a) - rank(b);
     if (a.minPriceCents !== b.minPriceCents) {
@@ -528,7 +466,7 @@ function list(items: readonly string[]): string {
 export function describeFilter(filter: CatalogFilter, productCount: number): string {
   const parts: string[] = [];
   if (filter.retailers.length > 0) parts.push(list(filter.retailers));
-  if (filter.families.length > 0) parts.push(list(filter.families.map((f) => FINISH_FAMILY_NAMES[f].toLowerCase())));
+  if (filter.families.length > 0) parts.push(list(filter.families.map((f) => f.toLowerCase())));
   if (filter.sizeClasses.length > 0) parts.push(list(filter.sizeClasses.map((c) => SIZE_CLASS_NAMES[c].toLowerCase())));
   if (filter.artSize !== null) parts.push(`for ${filter.artSize.replace('x', ' × ')} art`);
   const { minPriceCents: min, maxPriceCents: max } = filter;

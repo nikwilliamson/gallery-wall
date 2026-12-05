@@ -4,12 +4,14 @@
  * cross-references intact and honour `locked`.
  */
 import { sx } from '@salon/geometry';
-import { castDraft, type Draft } from 'immer';
+import { castDraft, current, isDraft, type Draft } from 'immer';
 import { bulkUpdate, type BulkChange, type BulkResult } from '../../doc/bulk';
 import { contentSize, sizePresetFor, type Orientation } from '../../doc/framing';
 import { isEffectivelyLocked, selectionLeaves, withEffectiveLocks } from '../../doc/groups';
 import { defaultItemRect, itemName } from '../../doc/items';
 import { createPiece, libraryPiece, pieceSize, type LibraryPiece } from '../../doc/library';
+import { asUnplaced, takeDownLabel } from '../../doc/myFrames';
+import { OBJECT_SHAPES } from '../../doc/objects';
 import { scannedPieces, type ScannedFrame } from '../../doc/scanImport';
 import { addingProblem, clampPosition, MAX_DIAGONAL_INCHES, rectWithinLimits } from '../../doc/limits';
 import { detachesProduct, turnedMat } from '../../doc/productEdit';
@@ -259,11 +261,12 @@ export function updateItem(store: DocStore, id: ItemId, change: ItemChange): voi
 }
 
 const MIRROR_SHAPES: readonly string[] = ['rect', 'round', 'oval'] satisfies ReadonlyArray<MirrorItem['shape']>;
-const OBJECT_SHAPES: readonly string[] = ['rect', 'circle', 'ellipse', 'roundedRect', 'polygon'] satisfies ReadonlyArray<ObjectItem['shape']>;
+/** Every object shape: the list in `doc/objects`, so a new shape is never dropped here. */
+const OBJECT_SHAPE_LIST: readonly string[] = OBJECT_SHAPES;
 
 function shapeFits(item: GalleryItem, shape: string): boolean {
   if (item.type === 'mirror') return MIRROR_SHAPES.includes(shape);
-  return item.type === 'object' && OBJECT_SHAPES.includes(shape);
+  return item.type === 'object' && OBJECT_SHAPE_LIST.includes(shape);
 }
 
 /**
@@ -295,7 +298,7 @@ export function bulkEdit(store: DocStore, ids: readonly string[], change: BulkCh
 }
 
 /**
- * "I already have this" on every piece named by `ids`, as one undo step: "Mark 3 pieces as
+ * "I have this" on every piece named by `ids`, as one undo step: "Mark 3 pieces as
  * owned", "Mark Frame 2 as not owned". A group id stands for every piece in the group; a
  * shelf is only the shelf, and what sits on it keeps its own answer. It is not a position
  * or a size, so locked pieces take it like any other (LOCK-1). Pieces that already have
@@ -307,7 +310,7 @@ export function setOwned(store: DocStore, ids: readonly string[], owned: boolean
   const only = changing.length === 1 ? changing[0] : undefined;
   if (changing.length === 0) return;
   const what = only !== undefined ? itemName(only) : `${changing.length} pieces`;
-  store.getState().commit(`Mark ${what} as ${owned ? 'owned' : 'not owned'}`, (draft) => {
+  store.getState().commit(`Mark ${what} as ${owned ? 'yours' : 'not yours'}`, (draft) => {
     for (const { id } of changing) {
       const item = draft.items[id];
       if (item === undefined) continue;
@@ -373,15 +376,47 @@ function leaveGroup(draft: Draft<WallDoc>, groupId: GroupId, memberId: ItemId | 
   if (parent !== undefined) parent.memberIds = parent.memberIds.map((m) => (m === groupId ? survivorId : m));
 }
 
+/** How `removeItemFromDraft` treats an owned piece. */
+export interface RemoveOptions {
+  /**
+   * Deletes the piece for good even when it is owned, instead of keeping it in My frames
+   * (`deleteOwned`).
+   */
+  readonly forGood?: boolean;
+}
+
 /**
- * Takes the item out of a draft along with everything that refers to it: its place in the
+ * Takes the item off the wall in a draft, along with everything that refers to it: its place in the
  * z-order, its group membership (a group left with one member is dissolved), its place on a shelf,
  * any hang-guide override and its position reference. Removing a shelf leaves what was on
  * it on the wall, and then the shelf rule is applied (m12): a piece that another shelf
  * also holds (two shelves end to end under it) becomes that shelf's, in the same commit.
- * Doing it here covers every remove: the inspector's, Delete, and a group's.
+ * Doing it here covers every remove: the inspector's, Delete, a group's and a fill's.
+ *
+ * An owned piece is not destroyed: it goes to My frames (`unplaceIntoDraft`), unless
+ * `options.forGood` says otherwise. A shelf follows the same rule for itself; what stood on
+ * it, owned or not, stays on the wall, as above.
  */
-export function removeItemFromDraft(draft: Draft<WallDoc>, id: ItemId): void {
+export function removeItemFromDraft(draft: Draft<WallDoc>, id: ItemId, options: RemoveOptions = {}): void {
+  const item = draft.items[id];
+  if (item === undefined) return;
+  takeOffWall(draft, id, item.owned === true && options.forGood !== true ? 'unplace' : 'delete');
+}
+
+/**
+ * Moves one owned piece from the wall to My frames (`doc.unplaced`, at the end of
+ * `unplacedOrder`) in a draft, as `asUnplaced` keeps it, cleaning every link to it exactly as
+ * `removeItemFromDraft` does when it deletes a piece. What stood on a shelf stays on the
+ * wall. Does nothing for a piece that is not on the wall or not owned (a piece off the wall
+ * must be owned).
+ */
+export function unplaceIntoDraft(draft: Draft<WallDoc>, id: ItemId): void {
+  if (draft.items[id]?.owned !== true) return;
+  takeOffWall(draft, id, 'unplace');
+}
+
+/** The one way a piece leaves `items`: deleted, or kept in My frames. Everything else is the same. */
+function takeOffWall(draft: Draft<WallDoc>, id: ItemId, to: 'delete' | 'unplace'): void {
   const item = draft.items[id];
   if (item === undefined) return;
 
@@ -398,10 +433,16 @@ export function removeItemFromDraft(draft: Draft<WallDoc>, id: ItemId): void {
   }
 
   const wasShelf = item.type === 'shelf';
+  // Read before it goes; `asUnplaced` clears its own links (group, shelf, lock) for My frames.
+  const gone: GalleryItem = isDraft(item) ? current(item) : item;
   delete draft.items[id];
   draft.itemOrder = draft.itemOrder.filter((other) => other !== id);
   delete draft.hangGuide.overrides[id];
   prunePositionRef(draft, id);
+  if (to === 'unplace') {
+    draft.unplaced[id] = castDraft(asUnplaced(gone));
+    if (!draft.unplacedOrder.includes(id)) draft.unplacedOrder.push(id);
+  }
   // Only a shelf going changes who sits on what.
   if (wasShelf) editItems(draft, settleShelves);
 }
@@ -410,11 +451,13 @@ export function removeItemFromDraft(draft: Draft<WallDoc>, id: ItemId): void {
  * Removes the item and everything that refers to it, in one step. This is the inspector's
  * Remove button, and it works on a locked item too: a lock pins position and size, and
  * guards against the Delete key (see `deleteSelection`), not against a deliberate removal.
+ * An owned piece goes to My frames rather than being deleted (`removeItemFromDraft`); the
+ * undo step then says "Take down piece".
  */
 export function removeItem(store: DocStore, id: ItemId): void {
-  const current = store.getState().doc.items[id];
-  if (current === undefined) return;
-  store.getState().commit(`Remove ${itemName(current)}`, (draft) => removeItemFromDraft(draft, id));
+  const piece = store.getState().doc.items[id];
+  if (piece === undefined) return;
+  store.getState().commit(piece.owned === true ? takeDownLabel(1) : `Remove ${itemName(piece)}`, (draft) => removeItemFromDraft(draft, id));
 }
 
 /**

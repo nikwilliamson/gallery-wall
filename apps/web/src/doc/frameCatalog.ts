@@ -1,48 +1,17 @@
 /**
- * The retailer frame list (`items/frameInventory.csv`) as data, and each of its rows as the
- * frame the planner would draw. Nothing in a wall refers to the list yet: this feeds the
- * `#/frames` QA page, and holds the rules a "choose a real frame" feature will need.
+ * A row of the retailer frame list (`items/frameInventory.json`, built into rows by
+ * `inventory.ts`) and the frame the planner would draw for it. Holds the size reading and the
+ * finish-to-colour rules a "choose a real frame" feature uses, and feeds the `#/frames` QA page.
  * Pure TS. Sizes in a `CatalogFrame` are inches as the retailer lists them; a `FrameItem`
  * is in sixteenths like every other.
  */
 import { inches, inchesRounded, rect, sx } from '@salon/geometry';
+import type { ColorFamily, Look } from '../../../../items/types';
 import { createFrame } from './defaults';
 import { matForOpening, orientationOf, oriented, UNKNOWN_COLOR_HEX } from './framing';
 import type { FrameItem, Sx } from './types';
 
-// ── Reading the file ──────────────────────────────────────────────
-
-/** CSV text as rows of fields: quoted fields, doubled quotes, LF or CRLF. Blank lines are dropped. */
-export function parseCsv(text: string): string[][] {
-  const rows: string[][] = [];
-  let row: string[] = [];
-  let field = '';
-  let quoted = false;
-  const endRow = () => {
-    row.push(field);
-    field = '';
-    if (row.length > 1 || row[0] !== '') rows.push(row);
-    row = [];
-  };
-  const src = text.startsWith('﻿') ? text.slice(1) : text;
-  for (let i = 0; i < src.length; i++) {
-    const c = src[i];
-    if (quoted) {
-      if (c !== '"') field += c;
-      else if (src[i + 1] === '"') {
-        field += '"';
-        i++;
-      } else quoted = false;
-    } else if (c === '"') quoted = true;
-    else if (c === ',') {
-      row.push(field);
-      field = '';
-    } else if (c === '\n') endRow();
-    else if (c !== '\r') field += c;
-  }
-  if (field !== '' || row.length > 0) endRow();
-  return rows;
-}
+// ── Reading sizes ─────────────────────────────────────────────────
 
 const FRACTIONS: Readonly<Record<string, number>> = { '¼': 0.25, '½': 0.5, '¾': 0.75, '⅛': 0.125, '⅜': 0.375, '⅝': 0.625, '⅞': 0.875 };
 const NUMBER = String.raw`\d+(?:\.\d+)?[¼½¾⅛⅜⅝⅞]?|[¼½¾⅛⅜⅝⅞]`;
@@ -74,25 +43,13 @@ export function parseSizePair(text: string): InchSize | null {
   return w === null || h === null ? null : { w, h };
 }
 
-/** A single dollar price. Null for a blank or a range. */
-export function parsePrice(text: string): number | null {
-  const match = /^\$([\d,]+(?:\.\d+)?)$/.exec(text.trim());
-  return match?.[1] === undefined ? null : Number(match[1].replaceAll(',', ''));
-}
-
 /** The list's size classes, smallest first. */
 export const SIZE_CLASSES = ['xs', 'sm', 'md', 'lg'] as const;
 export type SizeClass = (typeof SIZE_CLASSES)[number];
 
-/** A `Size class` cell as a class: case and spaces ignored; anything else is null. */
-export function parseSizeClass(text: string): SizeClass | null {
-  const t = text.trim().toLowerCase();
-  return SIZE_CLASSES.find((c) => c === t) ?? null;
-}
-
 /** One row of the retailer list. */
 export interface CatalogFrame {
-  /** Line in the CSV file, the header being line 1. */
+  /** Line in the source CSV, the header being line 1. */
   readonly line: number;
   readonly retailer: string;
   readonly product: string;
@@ -101,8 +58,7 @@ export interface CatalogFrame {
   readonly sizeLabel: string;
   /**
    * The list's own size class for the art it takes (`Size class`): `xs` about 4x6 and 5x7,
-   * `sm` about 8x10, `md` 11x14 to about 20x28, `lg` 20x30 and up. Null when blank, when the
-   * value is none of those, or when the list has no such column.
+   * `sm` about 8x10, `md` 11x14 to about 20x28, `lg` 20x30 and up. Null when blank.
    */
   readonly sizeClass: SizeClass | null;
   /** The art it holds with no mat. */
@@ -118,69 +74,12 @@ export interface CatalogFrame {
   readonly regPrice: number | null;
   readonly url: string;
   readonly notes: string;
-}
-
-const COLUMNS = {
-  retailer: 'Retailer',
-  product: 'Product',
-  finish: 'Finish',
-  size: 'Size (in)',
-  artW: 'Art W (no mat)',
-  artH: 'Art H (no mat)',
-  matText: 'Art size with included mat(s)',
-  matOpening: 'Mat opening',
-  frameW: 'Frame W',
-  frameH: 'Frame H',
-  depth: 'Frame D',
-  price: 'Price',
-  regPrice: 'Reg. price',
-  url: 'URL',
-  notes: 'Notes',
-} as const;
-
-/** Columns a list may leave out: an older list has no `Size class`. */
-const OPTIONAL_COLUMNS = {
-  sizeClass: 'Size class',
-} as const;
-
-function pair(w: string, h: string): InchSize | null {
-  const pw = parseInches(w);
-  const ph = parseInches(h);
-  return pw === null || ph === null ? null : { w: pw, h: ph };
-}
-
-/** The retailer list from its CSV text. Columns are found by name; a missing one throws, except an optional one (`OPTIONAL_COLUMNS`), which reads as blank. */
-export function parseFrameCatalog(csv: string): CatalogFrame[] {
-  const [header, ...lines] = parseCsv(csv);
-  if (header === undefined) throw new Error('The frame list is empty');
-  const names = header.map((h) => h.trim());
-  const at = {} as Record<keyof typeof COLUMNS, number>;
-  for (const key of Object.keys(COLUMNS) as (keyof typeof COLUMNS)[]) {
-    const index = names.indexOf(COLUMNS[key]);
-    if (index < 0) throw new Error(`The frame list has no "${COLUMNS[key]}" column`);
-    at[key] = index;
-  }
-  const classAt = names.indexOf(OPTIONAL_COLUMNS.sizeClass);
-  return lines.map((fields, i): CatalogFrame => {
-    const get = (key: keyof typeof COLUMNS) => (fields[at[key]] ?? '').trim();
-    return {
-      line: i + 2,
-      retailer: get('retailer'),
-      product: get('product'),
-      finish: get('finish'),
-      sizeLabel: get('size'),
-      sizeClass: classAt < 0 ? null : parseSizeClass(fields[classAt] ?? ''),
-      art: pair(get('artW'), get('artH')),
-      matText: get('matText'),
-      matOpening: parseSizePair(get('matOpening')),
-      frame: pair(get('frameW'), get('frameH')),
-      depth: parseInches(get('depth')),
-      price: parsePrice(get('price')),
-      regPrice: parsePrice(get('regPrice')),
-      url: get('url'),
-      notes: get('notes'),
-    };
-  });
+  /** The owner's colour families for it (the variant's, else its product's). */
+  readonly colorFamilies: readonly ColorFamily[];
+  /** Looks it is a defining piece of. */
+  readonly signature: readonly Look[];
+  /** Looks it suits. */
+  readonly worksWith: readonly Look[];
 }
 
 // ── Finish to colour ──────────────────────────────────────────────

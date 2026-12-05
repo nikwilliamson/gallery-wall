@@ -8,10 +8,11 @@ import type { LayoutItem, LayoutOptions, LayoutResult, LayoutSuccess, Obstacle, 
 import { validatePlacements } from '../src/validate';
 
 const item = (id: string, w: number, h: number): LayoutItem => ({ id, w: sx(w), h: sx(h) });
+/** seed picks from the pool (seed 0 is today's layout). */
 const options = (gap: number, extra: Partial<LayoutOptions> = {}): LayoutOptions => ({
   mode: 'row',
   gap: sx(gap),
-  seed: 1,
+  seed: 0,
   ...extra,
 });
 

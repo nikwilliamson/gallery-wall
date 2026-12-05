@@ -24,7 +24,7 @@ export interface HistoryGate {
 export function useHistoryGate(): HistoryGate {
   const undoTop = useDocStore((s) => s.undoStack.at(-1));
   const redoTop = useDocStore((s) => s.redoStack.at(-1));
-  // Read so the component follows Edit wall opening and closing; the answers come from `historyModes`.
+  // Read so the component follows wall history opening and closing (the room and wall-features steps); the answers come from `historyModes`.
   useWallEditStore((s) => s.open);
   return {
     canUndo: historyModes.canUndoNow(),

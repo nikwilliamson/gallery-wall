@@ -1,6 +1,10 @@
+import { inches, stairsTopHeight, sx } from '@salon/geometry';
 import { describe, expect, it } from 'vitest';
+import { createStairs } from './presets';
 import {
   addingProblem,
+  clampStairs,
+  STAIRS_LIMITS,
   clampPosition,
   growthProblem,
   limitProblems,
@@ -145,5 +149,59 @@ describe('what the app asks before it adds (L1)', () => {
     expect(positionWithinLimits({ x: MAX_POSITION, y: -MAX_POSITION })).toBe(true);
     expect(positionWithinLimits({ x: 0, y: MAX_POSITION + 1 })).toBe(false);
     expect([clampPosition(5), clampPosition(MAX_POSITION + 9), clampPosition(-MAX_POSITION - 9)]).toEqual([5, MAX_POSITION, -MAX_POSITION]);
+  });
+});
+
+describe('clampStairs', () => {
+  const wallHeight = inches(120);
+
+  it('leaves the defaults alone on a tall enough wall', () => {
+    const stairs = createStairs(inches(48));
+    expect(clampStairs(stairs, wallHeight)).toEqual(stairs);
+  });
+
+  it('holds each field to its range', () => {
+    const low = clampStairs(
+      createStairs(sx(0), { riserHeight: sx(1), treadDepth: sx(1), nosing: sx(-5), steps: 0, skirt: { height: sx(1) }, rail: { height: sx(1) } }),
+      wallHeight,
+    );
+    expect(low).toMatchObject({ riserHeight: STAIRS_LIMITS.riserHeight.min, treadDepth: STAIRS_LIMITS.treadDepth.min, nosing: 0, steps: 1 });
+    expect([low.skirt?.height, low.rail?.height]).toEqual([STAIRS_LIMITS.skirtHeight.min, STAIRS_LIMITS.railHeight.min]);
+    const high = clampStairs(
+      createStairs(sx(0), { riserHeight: inches(20), treadDepth: inches(40), nosing: inches(9), steps: 99, skirt: { height: inches(40) }, rail: { height: inches(80) } }),
+      inches(1000),
+    );
+    expect(high).toMatchObject({ riserHeight: STAIRS_LIMITS.riserHeight.max, treadDepth: STAIRS_LIMITS.treadDepth.max, nosing: STAIRS_LIMITS.nosing.max, steps: 40 });
+    expect([high.skirt?.height, high.rail?.height]).toEqual([STAIRS_LIMITS.skirtHeight.max, STAIRS_LIMITS.railHeight.max]);
+  });
+
+  it('reduces steps until the top is 12" under the ceiling', () => {
+    const clamped = clampStairs(createStairs(sx(0), { baseHeight: inches(10) }), inches(96));
+    expect(clamped.steps).toBe(9);
+    expect(stairsTopHeight(clamped)).toBeLessThanOrEqual(inches(96 - 12));
+    expect(stairsTopHeight({ ...clamped, steps: 10 })).toBeGreaterThan(inches(96 - 12));
+  });
+
+  it('keeps landings deeper than a tread and drops those past the last riser', () => {
+    const clamped = clampStairs(
+      createStairs(sx(0), { steps: 6, landings: [{ afterStep: 2, depth: inches(3) }, { afterStep: 6, depth: inches(40) }] }),
+      wallHeight,
+    );
+    expect(clamped.landings).toEqual([{ afterStep: 2, depth: inches(10) }]);
+  });
+
+  it('sorts landings by step and keeps the first of two at the same step', () => {
+    const clamped = clampStairs(
+      createStairs(sx(0), { steps: 10, landings: [{ afterStep: 7, depth: inches(30) }, { afterStep: 3, depth: inches(20) }, { afterStep: 3, depth: inches(40) }] }),
+      wallHeight,
+    );
+    expect(clamped.landings).toEqual([{ afterStep: 3, depth: inches(20) }, { afterStep: 7, depth: inches(30) }]);
+  });
+
+  it('holds the base height to 0 and to 12" plus one riser under the ceiling', () => {
+    expect(clampStairs(createStairs(sx(0), { baseHeight: sx(-40) }), wallHeight).baseHeight).toBe(0);
+    const high = clampStairs(createStairs(sx(0), { baseHeight: inches(500) }), wallHeight);
+    expect(high.baseHeight).toBe(wallHeight - inches(12) - high.riserHeight);
+    expect(high.steps).toBe(1);
   });
 });

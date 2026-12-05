@@ -14,15 +14,13 @@ function Keys({ chord }: { chord: ChordText }) {
   );
 }
 
-/** What the keyboard does that is not a chord in the keymap: moving about the Layers panel, and the mouse's modifier keys. */
+/** What the keyboard does that is not a chord in the keymap: moving about the wall, and the mouse's modifier keys. */
 const other = (mac: boolean): ReadonlyArray<{ title: string; rows: ReadonlyArray<[string, string]> }> => [
   {
-    title: 'In the Layers panel',
+    title: 'On the wall',
     rows: [
-      ['Move between rows', '↑ ↓ Home End'],
-      ['Select the row in focus', 'Enter or Space'],
-      ['Move the selected piece or area', 'Arrow keys, as above'],
-      ['Let go, so the arrows move between rows again', 'Esc'],
+      ['Next / previous piece or area', 'Tab / Shift + Tab'],
+      ['Enter a group', 'Enter'],
     ],
   },
   {
@@ -40,13 +38,13 @@ const other = (mac: boolean): ReadonlyArray<{ title: string; rows: ReadonlyArray
 /**
  * Every keyboard shortcut, read off the keymap table (`shortcutSections`) so the dialog
  * cannot drift from what the keys do, with the modifier names of this platform. Opened with
- * `?` or from the File menu.
+ * `?` or from the header's Keyboard shortcuts button.
  */
 export function ShortcutsDialog() {
   const open = useUiStore((s) => s.shortcutsOpen);
   const mac = isApplePlatform();
   const sections = shortcutSections(mac);
-  /** What had focus when the dialog opened: a Layers row, the canvas, the File button. Focus goes back there. */
+  /** What had focus when the dialog opened: a piece on the wall, the canvas, the Keyboard shortcuts button. Focus goes back there. */
   const opener = useRef<Element | null>(null);
   return (
     <Dialog open={open} onOpenChange={(next) => uiStore.getState().setShortcutsOpen(next)}>
@@ -66,7 +64,7 @@ export function ShortcutsDialog() {
       >
         <DialogHeader>
           <DialogTitle>Keyboard shortcuts</DialogTitle>
-          <DialogDescription>They act on whatever is selected, on the wall or in Layers.</DialogDescription>
+          <DialogDescription>They act on whatever is selected, on the wall.</DialogDescription>
         </DialogHeader>
         <div className="grid gap-x-8 gap-y-4 sm:grid-cols-2">
           {sections.map(({ section, rows }) => (

@@ -34,7 +34,7 @@ const inlineRule = [inlineColour, inlineColourMessage];
 const selectedRule = [selectedLook, selectedLookMessage];
 
 export default tseslint.config(
-  { ignores: ['.claude/**', '**/dist/**', '**/dist-*/**', '**/coverage/**', '**/node_modules/**', '**/playwright-report/**', '**/test-results/**'] },
+  { ignores: ['.claude/**', '**/dist/**', '**/dist-*/**', '**/coverage/**', '**/node_modules/**', '**/playwright-report/**', '**/test-results/**', 'items/frame-scraper/**'] },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {

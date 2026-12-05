@@ -23,7 +23,7 @@
  *    shelf moves with everything on it or not at all, and a locked piece never moves.
  *
  * Z-order: a group has no z-index of its own. Its leaves are kept next to each other in
- * `itemOrder`, so the group reads as one block in the Layers panel and "bring to front"
+ * `itemOrder`, so the group reads as one block in the z-order and "bring to front"
  * moves it whole. `orderTree` is that reading of `itemOrder`, and the reorder functions
  * here only ever move a block among its siblings, which keeps every block together.
  */
@@ -336,8 +336,8 @@ export function reorderUnits(doc: WallDoc, ids: readonly string[], to: 'front' |
 }
 
 /**
- * The z-order with the unit `id` moved to `toRow` among its siblings, as the Layers panel
- * counts them: front first, so row 0 is the front. Held inside the list. A unit never
+ * The z-order with the unit `id` moved to `toRow` among its siblings, counted
+ * front first, so row 0 is the front. Held inside the list. A unit never
  * leaves the group it is in this way.
  */
 export function moveUnitToRow(doc: WallDoc, id: string, toRow: number): ItemId[] {
@@ -352,6 +352,20 @@ export function moveUnitToRow(doc: WallDoc, id: string, toRow: number): ItemId[]
       return [...rest.slice(0, at), node, ...rest.slice(at)];
     }),
   );
+}
+
+/**
+ * Why the item or group `id` cannot be brought to the front (`to` 'front') or sent to the
+ * back ('back'), or null when it can. It judges by the same reorder the commands run: a
+ * piece already at that end of its siblings would not change the order. A piece on a shelf
+ * has no place of its own in the z-order, since its place is its position on the shelf.
+ */
+export function orderBlockedReason(doc: WallDoc, id: string, to: 'front' | 'back'): string | null {
+  const item = itemOf(doc, id);
+  if (item !== undefined && item.parentId !== null) return 'A piece on a shelf stays where the shelf puts it.';
+  const next = reorderUnits(doc, [id], to);
+  const same = next.length === doc.itemOrder.length && next.every((other, i) => other === doc.itemOrder[i]);
+  return same ? (to === 'front' ? 'Already in front.' : 'Already at the back.') : null;
 }
 
 // ── Group and ungroup ─────────────────────────────────────────────

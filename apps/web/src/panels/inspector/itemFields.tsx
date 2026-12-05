@@ -12,6 +12,8 @@ export interface ItemFieldsProps<T extends GalleryItem> {
   item: T;
   unit: UnitSystem;
   change: (change: ItemChange) => void;
+  /** False for a piece not on the wall yet (the pieces step's draft): its size only, no position. */
+  position?: boolean;
 }
 
 /** Said under a locked piece's position and size, which are shown but can't be edited (LOCK-1). */
@@ -27,12 +29,13 @@ export function LockedNote() {
  * Where the piece is and how big. Position is measured the way the piece's own reference
  * says (`PositionFields`): to its left and bottom edges unless that was changed. Typing a
  * new size keeps the left and bottom edges where they are. The inputs are disabled while
- * the piece is locked.
+ * the piece is locked. With `position` false, only the size.
  */
 export function PlacementFields({
   item,
   unit,
   change,
+  position = true,
   checkWidth,
   checkHeight,
   diameter = false,
@@ -47,7 +50,7 @@ export function PlacementFields({
   const resize = (width: Sx, height: Sx): Rect => rect(x, y, width, height);
   return (
     <>
-      <PositionFields id={item.id} rect={item.rect} allowNegative disabled={disabled} onMove={(to) => change({ rect: to })} />
+      {position && <PositionFields id={item.id} rect={item.rect} allowNegative disabled={disabled} onMove={(to) => change({ rect: to })} />}
       {diameter ? (
         <LengthField label="Diameter" value={w} unit={unit} validate={checkWidth} disabled={disabled} onCommit={(d) => change({ rect: resize(d, d) })} />
       ) : (

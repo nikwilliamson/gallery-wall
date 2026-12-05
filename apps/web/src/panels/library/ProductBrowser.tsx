@@ -4,7 +4,8 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { useCatalogStatus } from '../../app/useCatalog';
-import { filteredProducts, sortProducts, type CatalogEntry, type FinishFamily } from '../../doc/catalog';
+import { filteredProducts, sortProducts, type CatalogEntry } from '../../doc/catalog';
+import type { ColorFamily } from '../../doc/colorFamilies';
 import type { Orientation } from '../../doc/framing';
 import { wallFinishes } from '../../doc/product';
 import { activeFilterCount, clearedFilters, countLine, effectiveFilter } from '../../doc/productPicker';
@@ -90,7 +91,7 @@ function ListPlaceholder({ children }: { children: ReactNode }) {
   );
 }
 
-type Finishes = { readonly productKeys: ReadonlySet<string>; readonly families: ReadonlySet<FinishFamily> };
+type Finishes = { readonly productKeys: ReadonlySet<string>; readonly families: ReadonlySet<ColorFamily> };
 const finishesKey = (f: Finishes): string => `${[...f.productKeys].sort().join('\u0001')}\u0002${[...f.families].sort().join(',')}`;
 
 /** How many frames of each catalogue entry are on the wall. */
@@ -109,9 +110,8 @@ function countOnWall(items: Readonly<Record<ItemId, GalleryItem>>): Map<string, 
  * change as they are set; and the products as a windowed list whose size chips hand out the
  * frame (`chipProps`).
  *
- * Onboarding shows it too, in a panel of its own (`orientation` is then its own, the
- * filters open to the left, and the sizes' marks count what has been chosen, not what is on
- * the wall).
+ * The pieces step shows it too, in a panel of its own (`orientation` is then its own, the
+ * filters open to the left, and only the chosen brand's products are listed, `retailer`).
  *
  * Products already on the wall come first, then those in a finish the wall has, then the
  * cheapest (`sortProducts`). When the wall's finishes change the list is sorted again, but
@@ -125,7 +125,7 @@ export function ProductBrowser({
   orientation: orientationOverride,
   filtersSide = 'right',
   filtersAnchor,
-  counted,
+  retailer,
 }: {
   chipProps: (entry: CatalogEntry) => ChipProps;
   idPrefix: string;
@@ -135,13 +135,18 @@ export function ProductBrowser({
   filtersSide?: 'left' | 'right';
   /** Given, the filters open clear of this box (the panel the list is in) rather than just beside their button, which sits inside it. */
   filtersAnchor?: RefObject<HTMLElement | null>;
-  /** Given, the marks on the sizes count these (by catalogue id) in place of the frames on the wall, said as `phrase` (`chosen`). */
-  counted?: { readonly byId: ReadonlyMap<string, number>; readonly phrase: string };
   /** Given, a search that finds nothing offers the pieces that are not retailers' frames. */
   onOtherPieces?: () => void;
+  /** Given, only that retailer's products are listed (the pieces step, once a brand is chosen). */
+  retailer?: string;
 }) {
   const { status, catalog, retry } = useCatalogStatus();
-  const filter = useBrowse((s) => s.catalogFilter);
+  const stored = useBrowse((s) => s.catalogFilter);
+  // A browser for one retailer has no retailer choice: any retailers ticked in its filter are not applied or counted.
+  const filter = useMemo(
+    () => (retailer === undefined || stored.retailers.length === 0 ? stored : { ...stored, retailers: [] }),
+    [stored, retailer],
+  );
   const now = useBrowseNow();
   const libraryOrientation = useUiStore((s) => s.libraryOrientation);
   const orientation = orientationOverride ?? libraryOrientation;
@@ -174,7 +179,7 @@ export function ProductBrowser({
   }, []);
 
   // The wall's finishes now, and the ones the list is sorted by: they differ only while the list is held.
-  const live = useMemo(() => wallFinishes({ ...docStore.getState().doc, items }), [items]);
+  const live = useMemo(() => wallFinishes({ ...docStore.getState().doc, items }, catalog), [items, catalog]);
   const [applied, setApplied] = useState(live);
   const [held, setHeld] = useState(false);
   useEffect(() => {
@@ -183,8 +188,15 @@ export function ProductBrowser({
 
   // As applied: a $0 minimum, or limits that cross, filter nothing (`effectiveFilter`).
   const applying = useMemo(() => effectiveFilter(filter), [filter]);
-  const products = useMemo(() => (catalog === null ? [] : sortProducts(filteredProducts(catalog, applying), applied)), [catalog, applying, applied]);
-  const onWallById = useMemo(() => counted?.byId ?? countOnWall(items), [counted, items]);
+  const products = useMemo(
+    () => {
+      if (catalog === null) return [];
+      const sorted = sortProducts(filteredProducts(catalog, applying), applied);
+      return retailer === undefined ? sorted : sorted.filter((p) => p.retailer === retailer);
+    },
+    [catalog, applying, applied, retailer],
+  );
+  const onWallById = useMemo(() => countOnWall(items), [items]);
   const finishContext = useMemo(() => ({ families: applying.families, wallFamilies: applied.families }), [applying.families, applied.families]);
   const on = activeFilterCount(filter);
   const filtersButton = useRef<HTMLButtonElement>(null);
@@ -289,7 +301,6 @@ export function ProductBrowser({
         search={filter.text}
         finishContext={finishContext}
         chipProps={chipProps}
-        markPhrase={counted?.phrase}
         onHold={setHeld}
       />
     );
@@ -348,7 +359,7 @@ export function ProductBrowser({
                 }}
               >
                 <div className="p-3">
-                  <CatalogFilters catalog={catalog} idPrefix={idPrefix} />
+                  <CatalogFilters catalog={catalog} idPrefix={idPrefix} retailers={retailer === undefined} />
                 </div>
                 <div className="sticky bottom-0 flex items-center justify-between gap-2 border-t bg-popover py-1.5 pr-1.5 pl-3">
                   <span data-part="filter-count" aria-live="polite" className="text-xs text-muted-foreground tabular-nums">

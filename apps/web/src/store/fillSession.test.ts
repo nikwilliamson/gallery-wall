@@ -1,19 +1,25 @@
 import { inches, rect } from '@salon/geometry';
-import { fill, type FillRequest, type FillResult } from '@salon/layout';
+import { distribute, fill, type FillRequest, type FillResult } from '@salon/layout';
+import { handleRequest } from '../worker/handleRequest';
 import { describe, expect, it, vi } from 'vitest';
 import { createArea, withArea } from '../doc/areas';
 import { EMPTY_FILTER } from '../doc/catalog';
 import { CATALOG } from '../doc/catalogData';
 import { createEmptyDoc } from '../doc/defaults';
+import { createDefaultWall } from '../doc/defaultRoom';
+import { describeSummary } from '../doc/layoutMessages';
 import { describeFillSummary, FILL_CATALOG_FAILED, FILL_CHANGED, FILL_INVALID } from '../doc/fillMessages';
-import { itemId } from '../doc/layoutTesting';
+import { corners, itemId } from '../doc/layoutTesting';
 import { frameAt, withItems } from '../doc/shelfTesting';
+import { densityOf } from '../doc/look';
 import { DEFAULT_FILL_ANSWERS, type FillAnswers, type FillScope } from '../doc/toFillRequest';
 import type { ItemId, WallDoc } from '../doc/types';
-import type { FillJob, FillOutcome } from '../worker/protocol';
+import { loadWallObjects, type WallObjectCatalog } from '../doc/wallObjects';
+import type { FillJob, FillOutcome, LayoutJob } from '../worker/protocol';
 import type * as FillActions from './actions/fill';
 import { JobTracker } from '../worker/jobTracker';
 import { createDocStore } from './docStore';
+import { setLook } from './actions/look';
 import { createFillSession } from './fillSession';
 import { createLayoutSession } from './layoutSession';
 import { readFillPrefs, writeFillPrefs } from './fillPrefs';
@@ -54,6 +60,7 @@ interface Setup {
   readonly engine?: (req: FillRequest) => FillResult;
   readonly runFill?: (job: FillJob) => Promise<FillOutcome>;
   readonly loadCatalog?: () => Promise<typeof CATALOG>;
+  readonly loadWallObjects?: () => Promise<WallObjectCatalog>;
 }
 
 function setup(options: Setup = {}) {
@@ -75,6 +82,7 @@ function setup(options: Setup = {}) {
       return options.runFill?.(job) ?? Promise.resolve({ jobId: sent.length, ok: true, fill: engine(job.fill), ms: 0 });
     },
     loadCatalog: options.loadCatalog ?? (() => Promise.resolve(CATALOG)),
+    ...(options.loadWallObjects === undefined ? {} : { loadWallObjects: options.loadWallObjects }),
     askAnswers: (scope) => asked.push(scope),
     reportInvalid: (message) => invalid.push(message),
   });
@@ -156,10 +164,10 @@ describe('the fill session', () => {
   it('Shuffle with Keep layout off: the removed frame returns on the undo and is removed again; one Undo restores the wall exactly', async () => {
     const original = withItems(smallWall(), [frameAt('P', 30, 50)]);
     const P = itemId('P');
-    const { doc, sent, session, shown } = setup({ doc: original, answers: { keepLayout: false, look: 'organic', sizePreference: 'smaller' } });
+    const { doc, sent, session, shown } = setup({ doc: { ...original, look: { ...original.look, layout: 'organic', size: 'smaller' } }, answers: { keepLayout: false } });
     expect(await session.run(WALL)).toBe('committed');
-    // The look goes to the engine as answered. 'Mostly smaller' is not offered: it fills as medium.
-    expect([sent[0]?.fill.options.look, sent[0]?.fill.options.sizePreference]).toEqual(['organic', 'medium']);
+    // The wall's layout and size go to the engine.
+    expect([sent[0]?.fill.options.look, sent[0]?.fill.options.sizePreference]).toEqual(['organic', 'smaller']);
     expect(doc.getState().doc.items[P]).toBeUndefined();
     expect(await session.run(WALL, { shuffle: true })).toBe('committed');
     expect(shown().removed).toBe(1);
@@ -168,6 +176,72 @@ describe('the fill session', () => {
     doc.getState().undo();
     expect(doc.getState().doc.items).toEqual(original.items);
     expect(doc.getState().doc.itemOrder).toEqual(original.itemOrder);
+  });
+
+  it('a Look change with a fill on show refills in its place: one undo step, and one undo returns to the wall and look before the fill', async () => {
+    const { doc, sent, session, shown } = setup();
+    const before = doc.getState().doc;
+    await session.run(WALL);
+    setLook(doc, { layout: 'grid' });
+    setLook(doc, { size: 'smaller' });
+    expect(await session.run(WALL, { refill: true })).toBe('committed');
+    expect(sent.map((job) => [job.fill.options.seed, job.fill.options.look, job.fill.options.sizePreference])).toEqual([
+      [0, 'mixed', 'larger'],
+      [0, 'grid', 'smaller'],
+    ]);
+    // Built from the wall before the first fill, whose frames are not in the way of the new one.
+    expect(sent[1]?.fill.obstacles).toEqual(sent[0]?.fill.obstacles);
+    expect(doc.getState().doc.look).toMatchObject({ layout: 'grid', size: 'smaller' });
+    expect(doc.getState().undoStack).toHaveLength(1);
+    expect(shown().variants.index).toBe(0);
+    doc.getState().undo();
+    expect(doc.getState().doc.items).toEqual(before.items);
+    expect(doc.getState().doc.look).toEqual(before.look);
+  });
+
+  it('a refill refused keeps the fill on show and the Look change', async () => {
+    const { doc, ui, session, shown } = setup();
+    await session.run(WALL);
+    const items = doc.getState().doc.items;
+    const summary = shown();
+    setLook(doc, { layout: 'organic' });
+    refuse.next = true;
+    expect(await session.run(WALL, { refill: true })).toBe('stale');
+    expect(doc.getState().undoStack.map((e) => e.label)).toEqual([expect.stringMatching(/^Fill the wall/), 'Set layout']);
+    expect(doc.getState().doc.items).toEqual(items);
+    expect(doc.getState().doc.look.layout).toBe('organic');
+    expect(ui.getState().fill).toEqual({ status: 'done', revision: doc.getState().revision, summary });
+    // Still on show: the next refill replaces it, the Look change with it, in one step.
+    expect(await session.run(WALL, { refill: true })).toBe('committed');
+    expect(doc.getState().undoStack).toHaveLength(1);
+    expect(doc.getState().doc.look.layout).toBe('organic');
+  });
+
+  it('a refill after another edit than the Look fills the wall as it is, and undoes nothing', async () => {
+    const { doc, session, shown } = setup();
+    await session.run(WALL);
+    const added = shown().addedIds as ItemId[];
+    doc.getState().commit('Move', (draft) => {
+      draft.items[added[0]!]!.rect.x = inches(80);
+    });
+    setLook(doc, { layout: 'grid' });
+    expect(await session.run(WALL, { refill: true })).toBe('committed');
+    expect(doc.getState().undoStack.map((e) => e.label).slice(0, 3)).toEqual([expect.stringMatching(/^Fill the wall/), 'Move', 'Set layout']);
+    for (const id of added) expect(doc.getState().doc.items[id]).toBeDefined();
+  });
+
+  it('answers kept as v3 give a wall still in its migrated look their layout and size, as a step before the fill', async () => {
+    const empty = smallWall();
+    const { minGap } = empty.constraints;
+    const migrated: WallDoc = { ...empty, look: { styleId: null, layout: 'mixed', size: 'larger', density: densityOf(minGap), gap: minGap } };
+    const { doc, storage, wallId, sent, session } = setup({ doc: migrated, answers: null });
+    storage.setItem(`salon:fill:v3:${wallId}`, JSON.stringify({ answers: { ...DEFAULT_FILL_ANSWERS, sizePreference: 'smaller', look: 'grid', density: 'balanced', styleId: null }, seed: 0 }));
+    expect(await session.run(WALL)).toBe('committed');
+    expect([sent[0]?.fill.options.look, sent[0]?.fill.options.sizePreference]).toEqual(['grid', 'smaller']);
+    expect(doc.getState().doc.look).toMatchObject({ layout: 'grid', size: 'smaller', density: 'balanced' });
+    expect(doc.getState().undoStack.map((e) => e.label)).toEqual(['Set look', expect.stringMatching(/^Fill the wall/)]);
+    // Once: the answers are v4 now.
+    expect(readFillPrefs(storage, wallId)?.adopt).toBeUndefined();
   });
 
   it('two runs overlapping: the older is superseded and leaves the state to the newer', async () => {
@@ -255,10 +329,10 @@ describe('the fill session', () => {
   });
 
   it('a near-full wall: the summary says fewer were added', async () => {
-    // 499 small frames to the right of the area; the fill may add 1. ('Mostly smaller', which
-    // packed more frames into the area, now fills as medium, so the room left is one frame.)
+    // 499 small frames to the right of the area; the fill may add 1.
     const pieces = Array.from({ length: 499 }, (_, i) => frameAt(`n${i}`, 64 + (i % 24) * 2.25, 4 + Math.floor(i / 24) * 2.25, 2, 2));
-    const { session, shown, sent } = setup({ doc: withItems(smallWall(), pieces), answers: { sizePreference: 'medium' } });
+    const near = withItems(smallWall(), pieces);
+    const { session, shown, sent } = setup({ doc: { ...near, look: { ...near.look, size: 'medium' } } });
     expect(await session.run(WALL)).toBe('committed');
     expect(sent[0]?.fill.options.maxAdditions).toBe(1);
     expect(describeFillSummary(shown())).toContain('Fewer frames were added than would fit: a wall holds at most 500 pieces.');
@@ -280,4 +354,100 @@ describe('the fill session', () => {
     expect(await session.run(WALL)).toBe('committed');
     expect(loadCatalog).toHaveBeenCalledTimes(2);
   });
+
+  it('mirrors and objects asked for come from the wall-objects catalogue where a piece fits; it is not loaded when none are asked for', async () => {
+    const quiet = vi.fn(loadWallObjects);
+    expect(await setup({ loadWallObjects: quiet }).session.run(WALL)).toBe('committed');
+    expect(quiet).not.toHaveBeenCalled();
+
+    const load = vi.fn(loadWallObjects);
+    const { doc, session, shown } = setup({ loadWallObjects: load, answers: { objects: 'many' } });
+    expect(await session.run(WALL)).toBe('committed');
+    expect(load).toHaveBeenCalledTimes(1);
+    const made = shown().addedIds.map((id) => doc.getState().doc.items[id as ItemId]);
+    const real = made.filter((item) => item?.type === 'object' && item.catalogRef !== null);
+    expect(real.length).toBeGreaterThan(0);
+    // Each piece once, named after it.
+    const named = real.map((item) => (item?.type === 'object' ? [item.catalogRef?.id, item.label, item.catalogRef?.name] : []));
+    expect(new Set(named.map(([id]) => id)).size).toBe(named.length);
+    for (const [, label, name] of named) expect(label).toBe(name);
+  });
+
+  it('a wall-objects catalogue that does not load only means generic pieces', async () => {
+    const { doc, session, shown } = setup({ loadWallObjects: () => Promise.reject(new Error('offline')), answers: { objects: 'many' } });
+    expect(await session.run(WALL)).toBe('committed');
+    const made = shown().addedIds.map((id) => doc.getState().doc.items[id as ItemId]);
+    expect(made.some((item) => item?.type === 'object')).toBe(true);
+    expect(made.every((item) => item?.type !== 'object' || item.catalogRef === null)).toBe(true);
+  });
+});
+
+describe('Arrange after a whole-wall fill', () => {
+  /** The example room, filled in Organic: full enough that Arrange swaps the pieces among the fill's places. */
+  async function filledRoom(staleSeed = 0) {
+    const room = createDefaultWall({ now: '2026-12-01T09:00:00.000Z' });
+    room.look = { ...room.look, layout: 'organic' };
+    room.zone = { ...room.zone, lastMode: 'grid', seed: staleSeed };
+    const filled = setup({ doc: room, answers: { families: ['Black'] } });
+    expect(await filled.session.run(WALL)).toBe('committed');
+    const jobs: LayoutJob[] = [];
+    const arrange = createLayoutSession({
+      doc: filled.doc,
+      ui: filled.ui,
+      runLayout: (job) => {
+        jobs.push(job);
+        return Promise.resolve(handleRequest({ jobId: jobs.length, ...job }, distribute));
+      },
+    });
+    const variants = () => {
+      const state = filled.ui.getState().layout;
+      if (state.status !== 'done') throw new Error(`expected an arrangement on show, got ${state.status}`);
+      return state.summary.variants;
+    };
+    return { ...filled, arrange, jobs, variants };
+  }
+
+  it('Shuffle walks one pool: each starts from where the series started, so the engine is handed the same pieces at the same places', async () => {
+    const { doc, ui, arrange, jobs, variants } = await filledRoom();
+    const time = async (shuffle: boolean): Promise<number> => {
+      const t = performance.now();
+      expect(await arrange.run({ kind: 'wall' }, 'organic', shuffle ? { shuffle: true } : {})).toBe('committed');
+      return performance.now() - t;
+    };
+    const firstMs = await time(false);
+    const pool = variants();
+    expect(pool?.index).toBe(0);
+    // The example room's areas are left out: the fill packed the wall between and beyond them.
+    const done = ui.getState().layout;
+    expect(done.status === 'done' && describeSummary(done.summary, 'imperial')).toContain('Arranged across the whole wall, as the fill hung it.');
+    expect(pool?.count ?? 0).toBeGreaterThanOrEqual(4);
+    const layouts = [corners(doc.getState().doc)];
+    const steps = doc.getState().undoStack.length;
+    const shuffleMs: number[] = [];
+    for (const index of [1, 2, 3]) {
+      shuffleMs.push(await time(true));
+      expect(variants()).toEqual({ index, count: pool?.count });
+      layouts.push(corners(doc.getState().doc));
+    }
+    // Three distinct layouts, each one undo step of its own.
+    expect(new Set(layouts.map((layout) => JSON.stringify(layout))).size).toBe(4);
+    expect(doc.getState().undoStack).toHaveLength(steps + 3);
+    // The same request each time, so the pool is the first run's and the engine's memo answers the Shuffles.
+    for (const job of jobs.slice(1)) expect(job.items).toEqual(jobs[0]?.items);
+    expect(Math.max(...shuffleMs)).toBeLessThan(firstMs);
+    // One undo goes back to the layout before, moved from where the series started.
+    doc.getState().undo();
+    expect(corners(doc.getState().doc)).toEqual(layouts[2]);
+    // A plain Arrange starts from the wall as it is now.
+    const now = doc.getState().doc.items;
+    await arrange.run({ kind: 'wall' }, 'organic');
+    for (const item of jobs.at(-1)?.items ?? []) expect(item.at).toMatchObject({ x: now[item.id as ItemId]?.rect.x, y: now[item.id as ItemId]?.rect.y });
+  }, 60_000);
+
+  it('the fill resets the wall’s seed with its layout: the next plain Arrange is layout 1, not a seed left from an older layout', async () => {
+    const { doc, arrange, variants } = await filledRoom(5);
+    expect(doc.getState().doc.zone).toMatchObject({ lastMode: 'organic', seed: 0 });
+    expect(await arrange.run({ kind: 'wall' }, 'organic')).not.toBe('failed');
+    expect(variants()?.index).toBe(0);
+  }, 60_000);
 });

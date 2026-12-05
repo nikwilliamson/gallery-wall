@@ -1,4 +1,4 @@
-import { FlipHorizontal2, GalleryHorizontal, LayoutDashboard, LayoutGrid, LoaderCircle, type LucideIcon } from 'lucide-react';
+import { FlipHorizontal2, GalleryHorizontal, LayoutDashboard, LayoutGrid, LoaderCircle, Rows3, type LucideIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { layoutSession } from '../../app/layoutSession';
 import { describeFailure, describeSummary } from '../../doc/layoutMessages';
@@ -8,11 +8,12 @@ import type { LayoutRunState } from '../../store/uiStore';
 import { uiStore } from '../../store/useUiStore';
 import { Callout } from '../../ui/Callout';
 
-/** The layouts a run can use, as the buttons that start one: on the wall, and in a group's own inspector. */
+/** The layouts a run can use, as the buttons that start one: in a group's and an area's own inspector. The wall's runs its look's. */
 export const LAYOUT_MODES: ReadonlyArray<{ mode: LayoutMode; name: string; Icon: LucideIcon; title: string }> = [
   { mode: 'grid', name: 'Grid', Icon: LayoutGrid, title: 'Rows and columns with even gaps. Best for pieces of one size.' },
+  { mode: 'mixed', name: 'Mixed', Icon: Rows3, title: 'Rows of different heights, sizes changing along each row.' },
+  { mode: 'organic', name: 'Organic', Icon: LayoutDashboard, title: 'No rows across the wall: a few large pieces with smaller ones gathered around them.' },
   { mode: 'row', name: 'Row', Icon: GalleryHorizontal, title: 'One line across the wall.' },
-  { mode: 'salon', name: 'Salon', Icon: LayoutDashboard, title: 'Mixed sizes packed around the largest piece.' },
   { mode: 'symmetric', name: 'Symmetric', Icon: FlipHorizontal2, title: 'Matching pairs mirrored either side of a center line. Needs pieces of the same size in pairs.' },
 ];
 

@@ -14,6 +14,9 @@ import type { AreaId, FixtureId, GroupId, ItemId, LayoutMode, Sx } from '../doc/
 import type { AlignTarget, DistributeBy } from '../interaction/arrange';
 import { NO_SCALE_CUE, sameScaleCue, type ScaleCuePrefs } from './scaleCuePrefs';
 
+/** The library's tabs: the pieces a person owns, retailers' frames, the standard sizes. */
+export type LibraryFrameTab = 'mine' | 'real' | 'any';
+
 /** What can be selected: a gallery item, a wall feature, a group, or a layout or keep-clear area (always alone). */
 export type SelectableId = ItemId | FixtureId | GroupId | AreaId;
 
@@ -23,7 +26,7 @@ export type { AlignTarget, DistributeBy } from '../interaction/arrange';
  * Where auto-distribute stands. `revision` is the doc store's revision the outcome belongs
  * to: once the doc has changed again, the message is about a wall that no longer exists
  * and the panel stops showing it. `groupId` is set on a group run (A-15): its outcome
- * shows in that group's inspector, and a run on the wall shows in "Arrange automatically".
+ * shows in that group's inspector, and a run on the wall shows in Arrange.
  * A run along a shelf (LAYOUT-12) carries the shelf's id there in the same way, and shows
  * in the shelf's inspector, and one inside a layout area carries the area's id, for the area's.
  */
@@ -67,7 +70,7 @@ export interface UiState {
   /** Which way up the library hands out its pieces. A preference, so `reset` keeps it. */
   readonly libraryOrientation: Orientation;
   /** Which of the library's frame tabs is open: retailers' frames, or the standard sizes. A preference, so `reset` keeps it. */
-  readonly libraryFrameTab: 'real' | 'any';
+  readonly libraryFrameTab: LibraryFrameTab;
   /**
    * What the frame picker shows: its search and filters. Fill the wall draws from the same
    * frames. A preference, so `reset` keeps it.
@@ -85,16 +88,12 @@ export interface UiState {
   readonly layout: LayoutRunState;
   /** The Fill the wall run in flight, or how the last one ended. */
   readonly fill: FillRunState;
-  /** The gap auto-distribute uses, when it is not the wall's minimum gap. It never changes the wall's own rule. */
-  readonly layoutGap: Sx | null;
   /** Grid: a different gap across and up, or null for one gap. */
   readonly layoutGridGaps: { readonly x: Sx; readonly y: Sx } | null;
   /** Row: which edges line up. A preference, so `reset` keeps it. */
   readonly layoutRowAlign: RowAlign;
   /** Salon: how much rows and columns that line up count ("Straight lines"). A preference, so `reset` keeps it. */
   readonly layoutStraightLines: StraightLines;
-  /** Whether "Arrange automatically" is unfolded while a single piece is selected. A preference, so `reset` keeps it. */
-  readonly layoutPanelOpen: boolean;
   /**
    * The scale cue (WALL-6) for the wall that is open: which one shows, and where each was
    * dragged to. Kept per wall in localStorage (`scaleCuePrefs.ts`), so `reset` leaves it alone.
@@ -107,11 +106,9 @@ export interface UiState {
   setShortcutsOpen(open: boolean): void;
   setLayout(state: LayoutRunState): void;
   setFill(state: FillRunState): void;
-  setLayoutGap(gap: Sx | null): void;
   setLayoutGridGaps(gaps: { readonly x: Sx; readonly y: Sx } | null): void;
   setLayoutRowAlign(align: RowAlign): void;
   setLayoutStraightLines(lines: StraightLines): void;
-  setLayoutPanelOpen(open: boolean): void;
   setViewport(viewport: Viewport): void;
   /** Applies `change` to the current viewport. Does nothing before the first fit. */
   updateViewport(change: (viewport: Viewport) => Viewport): void;
@@ -127,7 +124,7 @@ export interface UiState {
   setDistributeBy(by: DistributeBy): void;
   setEnteredGroup(id: GroupId | null): void;
   setLibraryOrientation(orientation: Orientation): void;
-  setLibraryFrameTab(tab: 'real' | 'any'): void;
+  setLibraryFrameTab(tab: LibraryFrameTab): void;
   setCatalogFilter(filter: CatalogFilter): void;
   chooseFinish(productKey: string, finish: string): void;
   setLastDuplicateOffset(offset: Point | null): void;
@@ -156,11 +153,9 @@ export function createUiStore(): UiStore {
     lastDuplicateOffset: null,
     layout: LAYOUT_IDLE,
     fill: { status: 'idle' },
-    layoutGap: null,
     layoutGridGaps: null,
     layoutRowAlign: 'center',
     layoutStraightLines: 'some',
-    layoutPanelOpen: false,
     scaleCue: NO_SCALE_CUE,
     shortcutsOpen: false,
 
@@ -176,9 +171,6 @@ export function createUiStore(): UiStore {
     setFill(state) {
       set({ fill: state });
     },
-    setLayoutGap(gap) {
-      if (gap !== get().layoutGap) set({ layoutGap: gap });
-    },
     setLayoutGridGaps(gaps) {
       set({ layoutGridGaps: gaps === null ? null : { x: gaps.x, y: gaps.y } });
     },
@@ -187,9 +179,6 @@ export function createUiStore(): UiStore {
     },
     setLayoutStraightLines(lines) {
       if (lines !== get().layoutStraightLines) set({ layoutStraightLines: lines });
-    },
-    setLayoutPanelOpen(open) {
-      if (open !== get().layoutPanelOpen) set({ layoutPanelOpen: open });
     },
     setViewport(viewport) {
       if (!sameViewport(get().viewport, viewport)) set({ viewport });
@@ -247,7 +236,6 @@ export function createUiStore(): UiStore {
         lastDuplicateOffset: null,
         layout: LAYOUT_IDLE,
         fill: { status: 'idle' },
-        layoutGap: null,
         layoutGridGaps: null,
         shortcutsOpen: false,
       });

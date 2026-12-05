@@ -32,16 +32,17 @@ const GAP = sx(2 * IN);
 const ANCHOR = sx(58 * IN);
 const inches = (x: number, y: number, w: number, h: number): Rect => rect(x * IN, y * IN, w * IN, h * IN);
 
-const run = (fx: LayoutFixture, mode: LayoutMode) =>
-  distribute(fx.items, fx.obstacles, fx.zone, { mode, gap: GAP, anchorY: ANCHOR, seed: 1 });
+/** seed picks from the pool (seed 0 is today's layout for Grid and Row). */
+const run = (fx: LayoutFixture, mode: LayoutMode, seed = 1) =>
+  distribute(fx.items, fx.obstacles, fx.zone, { mode, gap: GAP, anchorY: ANCHOR, seed });
 
-function success(fx: LayoutFixture, mode: LayoutMode): LayoutSuccess {
-  const result = run(fx, mode);
+function success(fx: LayoutFixture, mode: LayoutMode, seed = 1): LayoutSuccess {
+  const result = run(fx, mode, seed);
   if (!result.ok) throw new Error(`expected a layout, got ${JSON.stringify(result)}`);
   expect(validatePlacements(fx.items, result.placements, fx.obstacles, fx.zone, GAP)).toEqual([]);
   expect(result.placements.map((p) => p.id)).toEqual(fx.items.map((i) => i.id));
   for (const p of result.placements) expect([p.x % 2, p.y % 2]).toEqual([0, 0]);
-  expect(run(fx, mode)).toEqual(result);
+  expect(run(fx, mode, seed)).toEqual(result);
   return result;
 }
 
@@ -150,7 +151,7 @@ describe('Realistic: the example room', () => {
   const aboveVentAndSwitch = inches(73.75, 55.625, 58.375, 40.375);
 
   it('Row, eight mixed frames: one unbroken row above the TV instead of three runs along the centerline', () => {
-    const result = success(realisticOwnerRoom, 'row');
+    const result = success(realisticOwnerRoom, 'row', 0);
     expect(regionsUsed(realisticOwnerRoom, result)).toContainEqual(aboveTv);
     // 86" of row centered in the 94.5" above the TV; the 11x14s sit on the TV's 2" gap line.
     expect(xs(result)).toEqual([186.75, 199.75, 212.75, 222.75, 232.75, 246.75, 258.75, 265.75]);
@@ -161,7 +162,7 @@ describe('Realistic: the example room', () => {
   });
 
   it('Grid, eight mixed frames: 4 cols x 2 rows between the folding doors and the door, above the switch', () => {
-    const result = success(realisticOwnerRoom, 'grid');
+    const result = success(realisticOwnerRoom, 'grid', 0);
     expect(regionsUsed(realisticOwnerRoom, result)).toContainEqual(aboveVentAndSwitch);
     // Two rows of four 12x14 cells (54" x 30"): 2 cols x 4 rows sits nearer the centerline but is a tall strip on a wide wall.
     const rowOf = (y: number): number => Math.floor((y - 55.625) / 16);

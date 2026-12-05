@@ -1,4 +1,4 @@
-import { inches, rect, wallBounds } from '@salon/geometry';
+import { inches, rect, sx, wallBounds } from '@salon/geometry';
 import { describe, expect, it } from 'vitest';
 import { moveLimits } from '../interaction/move';
 import { sceneOf } from '../interaction/scene';
@@ -6,6 +6,7 @@ import { EDITING_WALL } from '../interaction/selection';
 import { createDefaultWall } from './defaultRoom';
 import { createEmptyDoc, createFrame } from './defaults';
 import { newFixtureId, newItemId } from './ids';
+import { createStairs } from './presets';
 import { describeOffWall, isFeatureOffWall, leavesWall, offWallCounts, offWallFeatureIds } from './offWall';
 import type { WallDoc } from './types';
 import { checkFeatureOnWall, checkWallHeight } from './validate';
@@ -117,11 +118,11 @@ describe('checkWallHeight: the wall against its trim', () => {
 
   it('a height under a piece of trim is refused, naming the tallest one in the way', () => {
     const check = checkWallHeight(trim, 'imperial');
-    expect(check(inches(35))).toBe('The wall can\'t be lower than its chair rail (36")');
-    expect(check(inches(3))).toBe('The wall can\'t be lower than its chair rail (36")');
-    expect(checkWallHeight({ ...trim, chairRail: null }, 'imperial')(inches(5))).toBe('The wall can\'t be lower than its baseboard (6")');
-    expect(checkWallHeight({ baseboard: null, chairRail: null, crown: trim.crown }, 'imperial')(inches(3))).toBe('The wall can\'t be lower than its crown (4")');
-    expect(checkWallHeight({ ...trim, chairRail: { ...trim.chairRail, mode: 'wainscot' } }, 'imperial')(inches(30))).toBe('The wall can\'t be lower than its wainscot (36")');
+    expect(check(inches(35))).toBe('The wall cannot be lower than its chair rail (36")');
+    expect(check(inches(3))).toBe('The wall cannot be lower than its chair rail (36")');
+    expect(checkWallHeight({ ...trim, chairRail: null }, 'imperial')(inches(5))).toBe('The wall cannot be lower than its baseboard (6")');
+    expect(checkWallHeight({ baseboard: null, chairRail: null, crown: trim.crown }, 'imperial')(inches(3))).toBe('The wall cannot be lower than its crown (4")');
+    expect(checkWallHeight({ ...trim, chairRail: { ...trim.chairRail, mode: 'wainscot' } }, 'imperial')(inches(30))).toBe('The wall cannot be lower than its wainscot (36")');
   });
 
   it('a wall with no trim can be any height', () => {
@@ -155,5 +156,16 @@ describe('dragging a wall feature keeps its casing on the wall', () => {
     const limits = moveLimits([door], scene.wall);
     expect(limits.max.x).toBe(0);
     expect(limits.min.x).toBe(-inches(96.5));
+  });
+});
+
+describe('stairs', () => {
+  it('are off the wall only when the first riser is, however far the flight and its rail run past the edge or the ceiling', () => {
+    const wall = rect(0, 0, inches(144), inches(96));
+    // 13 steps from 120" run past the right edge; the top and rail reach past the ceiling.
+    expect(isFeatureOffWall(createStairs(inches(120), { baseHeight: inches(80) }), wall)).toBe(false);
+    expect(isFeatureOffWall(createStairs(inches(144)), wall)).toBe(false);
+    expect(isFeatureOffWall(createStairs(sx(inches(144) + 1)), wall)).toBe(true);
+    expect(isFeatureOffWall(createStairs(sx(-1)), wall)).toBe(true);
   });
 });

@@ -259,7 +259,7 @@ export function useCanvasPointer(view: Size | null, enabled: boolean): CanvasPoi
         target,
         mods: { shift: e.shiftKey, toggle: e.metaKey || e.ctrlKey, alt: e.altKey },
         selection: uiStore.getState().selection,
-        // Outside Edit wall the scene has every wall feature locked: it selects but does not drag.
+        // Outside the wall-features step the scene has every wall feature locked: it selects but does not drag.
         scene: scene(),
       });
       if (state.current.mode === 'idle') return;

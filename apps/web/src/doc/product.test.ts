@@ -1,18 +1,17 @@
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import { inches, rect, sx } from '@salon/geometry';
 import { describe, expect, it } from 'vitest';
-import { buildCatalog, entriesOfSize, finishFamily, sizeKey, type CatalogEntry } from './catalog';
+import { buildCatalog, entriesOfSize, sizeKey, type CatalogEntry } from './catalog';
+import { rowsFromLines } from './catalogTesting';
 import { createEmptyDoc, createFrame } from './defaults';
-import { parseFrameCatalog } from './frameCatalog';
 import { newItemId } from './ids';
-import { detachesProduct, frameFamily, productFrameItem, productKeyOf, productLink, productRefOf, sharedListingNote, soldSizeLine, soldSizeOption, swapOptions, swapRows, wallFinishes } from './product';
+import { inventoryRows } from './inventory';
+import { inventory } from './inventoryData';
+import { colourOfFamily, detachesProduct, frameFamily, productFrameItem, productKeyOf, productLink, productRefOf, sharedListingNote, soldSizeLine, soldSizeOption, swapOptions, swapRows, wallFinishes } from './product';
 import { swapLabel } from './productEdit';
 import { parseDoc } from './schema';
 import type { FrameItem, Pt, WallDoc } from './types';
 
-const csv = readFileSync(fileURLToPath(new URL('../../../../items/frameInventory.csv', import.meta.url)), 'utf8');
-const catalog = buildCatalog(parseFrameCatalog(csv));
+const catalog = buildCatalog(inventoryRows(inventory));
 const entry = (id: string): CatalogEntry => {
   const found = catalog.byId.get(id);
   if (found === undefined) throw new Error(`no catalogue entry ${id}`);
@@ -42,7 +41,7 @@ describe('productRefOf', () => {
     const walnut = entry('pottery barn|wood gallery frames|dark walnut|9x11');
     const ref = productRefOf(walnut);
     expect(ref.sharedListing).toBe(true);
-    expect(sharedListingNote(ref)).toBe("Listed with other finishes. Choose dark walnut on the retailer's page; the price may differ.");
+    expect(sharedListingNote(ref)).toBe("Listed with other finishes. Choose Dark Walnut on the retailer's page; the price may differ.");
     expect(productFrameItem(doc, walnut, 'portrait', at(0, 0)).productRef?.sharedListing).toBe(true);
     expect(productRefOf(entry('pottery barn|wood gallery frames|white|9x11')).sharedListing).toBeUndefined();
   });
@@ -186,51 +185,69 @@ describe('frameFamily, without a product', () => {
     const detached: FrameItem = { ...productFrameItem(doc, abel8x10, 'portrait', at(0, 0)) };
     delete detached.productRef;
     expect(detached.frameColor).toBe('#1f1f1f');
-    expect(frameFamily(detached)).toBe('black');
+    expect(frameFamily(detached, catalog)).toBe('Black');
     const walnut = createFrame(rect(0, 0, inches(8), inches(10)), { id: newItemId(() => 'w'), frameColor: '#5c3d2a' });
-    expect(frameFamily(walnut)).toBe('dark-wood');
+    expect(frameFamily(walnut, catalog)).toBe('Dark Wood');
     const wall: WallDoc = { ...doc, items: { [detached.id]: detached }, itemOrder: [detached.id] };
-    expect([...wallFinishes(wall).families]).toEqual(['black']);
-    expect(wallFinishes(wall).productKeys.size).toBe(0);
+    expect([...wallFinishes(wall, catalog).families]).toEqual(['Black']);
+    expect(wallFinishes(wall, catalog).productKeys.size).toBe(0);
   });
 });
 
 describe('frameFamily', () => {
   const generic = (frameColor: string): FrameItem => createFrame(rect(0, 0, inches(8), inches(10)), { frameColor });
 
-  it('a product frame is its finish family', () => {
-    expect(frameFamily(productFrameItem(doc, abel8x10, 'portrait', at(0, 0)))).toBe(finishFamily('Black'));
-    const brass = catalog.entries.find((e) => e.family === 'brass-gold');
-    if (brass === undefined) throw new Error('no brass frame');
-    expect(frameFamily(productFrameItem(doc, brass, 'portrait', at(0, 0)))).toBe('brass-gold');
+  it('a product no longer in the catalogue is guessed from the finish it kept', () => {
+    const gone = productFrameItem(doc, abel8x10, 'portrait', at(0, 0));
+    const ref = { ...productRefOf(abel8x10), id: 'gone|old frame|matte black|8x10', product: 'Old Frame', finish: 'Matte Black' };
+    expect(frameFamily({ ...gone, productRef: ref }, catalog)).toBe('Black');
+    expect(frameFamily({ ...gone, productRef: ref }, null)).toBe('Black');
   });
 
-  it('a product with no finish listed reads its name, as the catalogue does: a frame always has its entry\'s family', () => {
-    // Today's file gives every row a finish, so a row of our own stands in for the blank ones.
-    expect(catalog.entries.filter((e) => e.row.finish.trim() === '')).toHaveLength(0);
-    const blank = buildCatalog(
-      parseFrameCatalog(
-        [
-          'Retailer,Product,Finish,Size (in),Art W (no mat),Art H (no mat),Art size with included mat(s),Mat opening,Frame W,Frame H,Frame D,Price,Reg. price,URL,Notes',
-          'X,Antique Brass Rope Gallery Frame,,5x7,5,7,,,6,8,,,,u,',
-        ].join('\r\n'),
-      ),
-    ).entries;
+  it("a product frame is its catalogue entry's first family, the tag winning over any guess from its words", () => {
+    expect(frameFamily(productFrameItem(doc, abel8x10, 'portrait', at(0, 0)), catalog)).toBe('Black');
+    for (const e of catalog.entries) expect(frameFamily(productFrameItem(doc, e, 'portrait', at(0, 0)), catalog)).toBe(e.families[0]);
+    // The floral frames are tagged Multicolor first, whatever their finish says.
+    const floral = entry('pottery barn|printed floral enamel frames|blue striped|4x6');
+    expect(frameFamily(productFrameItem(doc, floral, 'portrait', at(0, 0)), catalog)).toBe('Multicolor');
+    expect(frameFamily(productFrameItem(doc, floral, 'portrait', at(0, 0)), null)).toBe('Blue');
+  });
+
+  it('a product with no finish listed, and gone from the catalogue, reads its name', () => {
+    const blank = buildCatalog(rowsFromLines('X,Antique Brass Rope Gallery Frame,,5x7,5,7,,,6,8,,,,u,')).entries;
     const brass = blank.find((e) => e.row.product.startsWith('Antique Brass'));
     if (brass === undefined) throw new Error('no blank-finish row');
-    expect(brass.family).toBe('brass-gold');
-    expect(frameFamily(productFrameItem(doc, brass, 'portrait', at(0, 0)))).toBe('brass-gold');
-    for (const e of catalog.entries) expect(frameFamily(productFrameItem(doc, e, 'portrait', at(0, 0)))).toBe(e.family);
+    expect(brass.families).toEqual(['Gold']);
+    expect(frameFamily(productFrameItem(doc, brass, 'portrait', at(0, 0)), catalog)).toBe('Gold');
   });
 
   it('a generic frame is the family of its palette colour; a custom colour has none', () => {
-    expect(frameFamily(generic('black'))).toBe('black');
-    expect(frameFamily(generic('white'))).toBe('white');
-    expect(frameFamily(generic('natural-oak'))).toBe('natural-wood');
-    expect(frameFamily(generic('walnut'))).toBe('dark-wood');
-    expect(frameFamily(generic('gold'))).toBe('brass-gold');
-    expect(frameFamily(generic('silver'))).toBe('silver-chrome');
-    expect(frameFamily(generic('#123456'))).toBeNull();
+    expect(frameFamily(generic('black'), catalog)).toBe('Black');
+    expect(frameFamily(generic('white'), catalog)).toBe('White');
+    expect(frameFamily(generic('natural-oak'), catalog)).toBe('Light Wood');
+    expect(frameFamily(generic('walnut'), catalog)).toBe('Dark Wood');
+    expect(frameFamily(generic('gold'), catalog)).toBe('Gold');
+    expect(frameFamily(generic('silver'), catalog)).toBe('Silver');
+    expect(frameFamily(generic('#123456'), catalog)).toBeNull();
+  });
+});
+
+describe('colourOfFamily', () => {
+  it('gives each family the nearest palette colour, and none where the palette has nothing close', () => {
+    expect(colourOfFamily('Medium Wood')).toBe('natural-oak');
+    expect(colourOfFamily('Bronze')).toBe('gold');
+    expect(['Black', 'White', 'Cream', 'Light Wood', 'Dark Wood', 'Gold', 'Silver'].map((f) => colourOfFamily(f as never))).toEqual([
+      'black',
+      'white',
+      'white',
+      'natural-oak',
+      'walnut',
+      'gold',
+      'silver',
+    ]);
+    expect(colourOfFamily('Red')).toBeNull();
+    expect(colourOfFamily('Multicolor')).toBeNull();
+    expect(colourOfFamily(undefined)).toBeNull();
   });
 });
 
@@ -240,10 +257,10 @@ describe('wallFinishes', () => {
     const walnut = createFrame(rect(0, 0, inches(8), inches(10)), { id: newItemId(() => 'w'), frameColor: 'walnut' });
     const custom = createFrame(rect(0, 0, inches(8), inches(10)), { id: newItemId(() => 'c'), frameColor: '#123456' });
     const wall: WallDoc = { ...doc, items: { [a.id]: a, [walnut.id]: walnut, [custom.id]: custom }, itemOrder: [a.id, walnut.id, custom.id] };
-    const { productKeys, families } = wallFinishes(wall);
+    const { productKeys, families } = wallFinishes(wall, catalog);
     expect([...productKeys]).toEqual([abel8x10.productKey]);
-    expect([...families].sort()).toEqual(['black', 'dark-wood']);
-    expect(wallFinishes(doc)).toEqual({ productKeys: new Set(), families: new Set() });
+    expect([...families].sort()).toEqual(['Black', 'Dark Wood']);
+    expect(wallFinishes(doc, catalog)).toEqual({ productKeys: new Set(), families: new Set() });
   });
 });
 
@@ -258,12 +275,12 @@ describe('swapOptions', () => {
     expect(options.map((e) => e.id)).toContain(abel8x10.id);
   });
 
-  it("puts the same product's other finishes first, then its finish family, then the cheapest, unpriced last, then by id", () => {
+  it("puts the same product's other finishes first, then its colour family, then the cheapest, unpriced last, then by id", () => {
     const options = optionsFor(abel8x10);
     // The Abel Black has one finish: itself leads, then another black frame (the Abel Brass is another product, in another family).
     expect(options.slice(0, 2).map((e) => e.id)).toEqual([abel8x10.id, 'ikea|knoppäng frame|black|8x10']);
     const rest = options.filter((e) => e.lineKey !== abel8x10.lineKey);
-    const rank = (e: CatalogEntry): number => (e.family === abel8x10.family ? 0 : 1);
+    const rank = (e: CatalogEntry): number => (e.families.includes('Black') ? 0 : 1);
     for (let i = 1; i < rest.length; i++) {
       const [a, b] = [rest[i - 1] as CatalogEntry, rest[i] as CatalogEntry];
       expect(rank(a)).toBeLessThanOrEqual(rank(b));
@@ -277,7 +294,7 @@ describe('swapOptions', () => {
   it("a finish of a product with several leads with that product's other finishes, whatever their price", () => {
     const wood = entry('pottery barn|wood gallery frames|natural|9x11');
     const options = optionsFor(wood);
-    expect(options.slice(0, 5).map((e) => e.row.finish)).toEqual(['white', 'natural', 'gray', 'dark walnut', 'black']);
+    expect(options.slice(0, 5).map((e) => e.row.finish)).toEqual(['White', 'Natural', 'Gray', 'Dark Walnut', 'Black']);
     expect(options.slice(0, 5).every((e) => e.lineKey === wood.lineKey)).toBe(true);
   });
 
@@ -287,7 +304,7 @@ describe('swapOptions', () => {
     expect(options.map((e) => e.id)).not.toContain(gone.id);
     expect(options).toHaveLength(sizeOf(abel8x10).length);
     // Black like the saved finish says: black frames come before the others.
-    expect(options[0]?.family).toBe('black');
+    expect(options[0]?.families).toContain('Black');
   });
 });
 
@@ -320,7 +337,7 @@ describe('swapLabel', () => {
   it('names the finish when the product is the same name', () => {
     const from = productRefOf(entry('pottery barn|wood gallery frames|white|9x11'));
     const to = productRefOf(entry('pottery barn|wood gallery frames|dark walnut|9x11'));
-    expect(swapLabel('Frame 1', from, to)).toBe('Swap Frame 1 for Wood Gallery Frames, dark walnut');
+    expect(swapLabel('Frame 1', from, to)).toBe('Swap Frame 1 for Wood Gallery Frames, Dark Walnut');
     expect(swapLabel('Frame 1', productRefOf(abel8x10), to)).toBe('Swap Frame 1 for Wood Gallery Frames');
     expect(swapLabel('Frame 1', undefined, to)).toBe('Swap Frame 1 for Wood Gallery Frames');
   });
@@ -336,7 +353,7 @@ describe('swapRows', () => {
     const rows = rowsFor(wood);
     expect(rows.flatMap((r) => r.entries)).toHaveLength(sizeOf(wood).length);
     expect(new Set(rows.map((r) => r.key)).size).toBe(rows.length);
-    expect(rows[0]?.entries.map((e) => e.row.finish)).toEqual(['white', 'natural', 'gray', 'dark walnut', 'black']);
+    expect(rows[0]?.entries.map((e) => e.row.finish)).toEqual(['White', 'Natural', 'Gray', 'Dark Walnut', 'Black']);
     expect(rows.length).toBeLessThan(sizeOf(wood).length);
   });
 

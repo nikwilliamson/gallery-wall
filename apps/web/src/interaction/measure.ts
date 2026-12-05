@@ -109,7 +109,7 @@ export interface HoverMeasure {
   readonly lines: readonly MarkedMeasureLine[] | null;
 }
 
-const casingOf = (f: Fixture): number => (f.type === 'fixture' ? 0 : f.casingWidth);
+const casingOf = (f: Fixture): number => (f.type === 'door' || f.type === 'window' ? f.casingWidth : 0);
 
 /**
  * How the measurement's lines are marked, by the rule between the two things

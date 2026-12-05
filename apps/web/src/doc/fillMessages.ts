@@ -3,12 +3,13 @@
  * way a fill can fail, so the person knows what to change. Pure; no React.
  */
 import type { FillFailure } from '@salon/layout';
-import { FINISH_FAMILY_NAMES, formatPrice, type FinishFamily } from './catalog';
+import { formatPrice } from './catalog';
+import type { ColorFamily } from './colorFamilies';
 import { formatDocSize } from './display';
 import { AREA_ABOVE_CEILING_MARGIN, NO_LAYOUT_AREA } from './layoutMessages';
 import { MAX_ITEMS } from './limits';
 import type { FillAmount, FillAnswers, FillRequestProblem, FillScope } from './toFillRequest';
-import type { UnitSystem } from './types';
+import type { UnitSystem, WallLook } from './types';
 
 /** What a fill that landed did, for the summary and the Shuffle count. */
 export interface FillSummary {
@@ -28,6 +29,8 @@ export interface FillSummary {
   readonly moved: number;
   /** Frames the fill took off the wall. */
   readonly removed: number;
+  /** Frames in My frames the fill could not hang: they stay there. Absent: none. */
+  readonly leftOut?: number;
   readonly variants: { readonly index: number; readonly count: number };
   readonly limitedBy: readonly ('items' | 'budget')[];
   readonly budgetCents: number | null;
@@ -90,6 +93,8 @@ export function describeFillSummary(summary: FillSummary): string[] {
   if (unpriced > 0) lines.push(others ? (unpriced === 1 ? '1 of the frames has no price.' : `${unpriced} of the frames have no price.`) : unpriced === 1 ? '1 of them has no price.' : `${unpriced} of them have no price.`);
   if (moved > 0) lines.push(`${moved} of your frames moved.`);
   if (removed > 0) lines.push(`Removed ${plural(removed, 'frame', 'frames')}.`);
+  const leftOut = summary.leftOut ?? 0;
+  if (leftOut > 0) lines.push(`${leftOut} of your frames did not fit. They are still in My frames.`);
   if (limitedBy.includes('items'))
     lines.push(`Fewer frames were added than would fit: a wall holds at most ${MAX_ITEMS} pieces.`);
   if (budgetCents !== null) lines.push(`Kept under your ${formatPrice(budgetCents)} budget.`);
@@ -116,7 +121,7 @@ export function describeFillFailure(
       return `No frame in your pool fits here: the largest clear space is ${formatDocSize(a.w, a.h, ctx.unit)}, and the smallest frame is ${formatDocSize(b.w, b.h, ctx.unit)}. Widen the filter in the Library, or make the area bigger.`;
     }
     case 'no-room-for-frame':
-      return `${ctx.frameName ?? 'A frame'} is one of your frames, and there is no room for it here. Make room for it, or untick "I already have this".`;
+      return `${ctx.frameName ?? 'A frame'} is one of your frames, and there is no room for it here. Make room for it, or untick "I have this".`;
     case 'over-budget':
       return `Nothing fits a ${formatPrice(ctx.budgetCents ?? 0)} budget: the cheapest frame in your pool is ${formatPrice(failure.cheapestCents ?? 0)}. Raise the budget, or widen the filter in the Library.`;
     case 'no-items-left':
@@ -145,21 +150,19 @@ const CONTENTS_WORDS: Readonly<Record<FillAnswers['contents'], string>> = {
   art: 'all for artwork',
 };
 
-/** A finish family as an adjective, where its name is not one. */
-const FAMILY_WORDS: Readonly<Partial<Record<FinishFamily, string>>> = { 'brass-gold': 'brass', 'silver-chrome': 'silver', colour: 'coloured', other: 'other-finish' };
-
 /**
  * What a fill with these answers will do, in one sentence, for the wizard's last step: `Fills
  * the whole wall with mostly larger black frames and white accents, half for photographs and
  * half for artwork, plus a few mirrors.` `where` names what is filled (`the whole wall`, an
- * area's name) and `families` are the colours picked, the main one first (none: Salon chooses).
+ * area's name), `look` is the wall's (its size) and `families` are the colours picked, the main
+ * one first (none: Salon chooses).
  */
-export function describeFillAnswers(answers: FillAnswers, families: readonly FinishFamily[], where: string): string {
-  const name = (f: FinishFamily): string => FAMILY_WORDS[f] ?? FINISH_FAMILY_NAMES[f].toLowerCase();
+export function describeFillAnswers(answers: FillAnswers, look: Pick<WallLook, 'size'>, families: readonly ColorFamily[], where: string): string {
+  const name = (f: ColorFamily): string => f.toLowerCase();
   const [main, ...accents] = families;
   const frames = main === undefined ? 'frames in a colour Salon chooses' : `${name(main)} frames`;
   const accent = accents.length === 0 ? '' : ` and ${listed(accents.map(name))} accents`;
-  const size = answers.sizePreference === 'larger' ? 'mostly larger' : answers.sizePreference === 'smaller' ? 'mostly smaller' : 'mostly medium';
+  const size = look.size === 'larger' ? 'mostly larger' : look.size === 'smaller' ? 'mostly smaller' : 'mostly medium';
   const others = (
     [
       [answers.canvases, 'canvases'],

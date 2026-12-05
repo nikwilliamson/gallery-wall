@@ -152,7 +152,7 @@ test('the planning inspector has no wall settings: a summary of the wall and the
 
   const panel = inspector(page);
   // Arrange automatically, then the wall at a glance.
-  await expect(panel.getByRole('heading', { level: 3 })).toHaveText(['Arrange automatically', 'Wall']);
+  await expect(panel.getByRole('heading', { level: 3 })).toHaveText(['Look', 'Arrange automatically', 'Wall']);
   const summary = panel.getByTestId('wall-summary');
   await expect(summary.locator('[data-part="size"]')).toHaveText('144" × 96"');
   await expect(summary.locator('[data-part="centerline"]')).toHaveText('58"');

@@ -14,7 +14,8 @@ import { useDocStore } from '../../store/useDocStore';
 import { uiStore, useUiStore } from '../../store/useUiStore';
 import { Callout } from '../../ui/Callout';
 
-const scopeOf = (key: string): FillScope => (key === 'wall' ? { kind: 'wall' } : { kind: 'area', id: key as AreaId });
+/** The fill scope a key names (`fillScopeKey`). */
+export const scopeOf = (key: string): FillScope => (key === 'wall' ? { kind: 'wall' } : { kind: 'area', id: key as AreaId });
 
 /**
  * Fill and Shuffle while a fill runs: unavailable, but still focusable (`aria-disabled`, not
@@ -26,6 +27,7 @@ const BUSY = 'aria-disabled:pointer-events-none aria-disabled:opacity-50';
  * Fill the wall's controls: the button that fills (asking the wizard's questions the first
  * time), then how the fill went. The whole wall's controls report a fill of any scope (an area's
  * fill selects what it added, so its own inspector is gone by then); an area's report only its own.
+ * The wall's style, layout, size and density are the Look section's (`LookSection`).
  * Shuffle asks for another fill with the same answers.
  */
 export function FillControls({ scope }: { scope: FillScope }) {
@@ -59,10 +61,11 @@ export function FillControls({ scope }: { scope: FillScope }) {
     void fillSession.run(target, { shuffle });
   };
 
+
   return (
     <div data-testid="fill-controls" data-scope={key} className="flex flex-col gap-1.5 border-t pt-2.5">
       <div className="flex items-center gap-2">
-        <Button variant="outline" size="sm" data-testid="fill-wall" className={`flex-1 ${BUSY}`} aria-disabled={running || undefined} onClick={() => run(scope)}>
+        <Button variant={scope.kind === 'wall' ? 'default' : 'outline'} size="sm" data-testid="fill-wall" className={`flex-1 ${BUSY}`} aria-disabled={running || undefined} onClick={() => run(scope)}>
           <Grid2x2Plus data-icon="inline-start" />
           {scope.kind === 'wall' ? 'Fill the wall' : 'Fill this area'}
         </Button>

@@ -1,9 +1,10 @@
 /**
- * The document store (docs/PLAN.md section 2.3). It holds only the `WallDoc`; every change
- * goes through `commit`, which records Immer patches so undo and redo are exact.
+ * The document store (docs/PLAN.md section 2.3). It holds only the `WallDoc`; every edit
+ * goes through `commit`, which records Immer patches so undo and redo are exact. The one
+ * change that is not an edit (`amend`) leaves the history alone.
  * No React here: this is a vanilla Zustand store. See `useDocStore.ts` for the hook.
  */
-import { applyPatches, enablePatches, produceWithPatches, type Draft, type Patch } from 'immer';
+import { applyPatches, enablePatches, produce, produceWithPatches, type Draft, type Patch } from 'immer';
 import { createStore, type StoreApi } from 'zustand/vanilla';
 import type { WallDoc } from '../doc/types';
 
@@ -30,13 +31,22 @@ export interface HistoryEntry {
   readonly inversePatches: readonly Patch[];
 }
 
+/**
+ * Whether every step in both history stacks changes only the display unit (`displayUnit`),
+ * and so the history holds no work: true with both stacks empty. A unit switch is a view
+ * choice, so start-again need not ask about it.
+ */
+export function historyIsOnlyUnitSwitches(state: Pick<DocState, 'undoStack' | 'redoStack'>): boolean {
+  return [...state.undoStack, ...state.redoStack].every((entry) => entry.patches.every((patch) => patch.path[0] === 'displayUnit'));
+}
+
 export interface DocState {
   readonly doc: WallDoc;
   /** Oldest first; the last entry is the next one to undo. */
   readonly undoStack: readonly HistoryEntry[];
   /** The last entry is the next one to redo. */
   readonly redoStack: readonly HistoryEntry[];
-  /** Goes up by one each time `doc` changes (commit, undo, redo, replaceDoc). */
+  /** Goes up by one each time `doc` changes (commit, undo, redo, amend, replaceDoc). */
   readonly revision: number;
   readonly canUndo: boolean;
   readonly canRedo: boolean;
@@ -56,6 +66,14 @@ export interface DocState {
    * with fewer than two steps asked for, or fewer than `count` on the stack.
    */
   mergeLast(count: number, label: string): void;
+  /**
+   * Applies `recipe` to a draft of the doc with no undo step: the change is saved like any
+   * other (the doc changes, `updatedAt` is stamped, `revision` goes up), but neither history
+   * stack is touched, so Undo and Redo go on as they were. For a change that is not an edit
+   * of the wall, such as Finish marking it set up (`setup`). The recipe must not change
+   * anything an undo step's patches touch. A recipe that changes nothing is ignored.
+   */
+  amend(recipe: (draft: Draft<WallDoc>) => void): void;
   /** Swaps in another doc (load, import, new) and clears both history stacks. */
   replaceDoc(doc: WallDoc): void;
 }
@@ -170,6 +188,16 @@ export function createDocStore(initial: WallDoc, deps: DocStoreDeps = {}): DocSt
       open = null;
       set({ undoStack: [...undoStack.slice(0, -count), entry] });
     },
+    amend(recipe) {
+      const { doc, revision } = get();
+      const changed = produce(doc, (draft) => {
+        // Braces matter, as in `commit`.
+        recipe(draft);
+      });
+      if (changed === doc) return;
+      set({ doc: stamped(changed), revision: revision + 1 });
+    },
+
     replaceDoc(doc) {
       open = null;
       set({

@@ -103,9 +103,19 @@
  * The validator checks items against `opts.gap` only. If gapX or gapY is
  * smaller than `opts.gap`, validate with the smallest of the three.
  *
- * Everything is integer math and fully deterministic; `opts.seed` is unused.
+ * 10. Pool (look/grid.ts `pooledGrid`). Steps 1-9 are today's layout, and seed 0 always gives it. The same steps
+ *     run again on other orders of the pieces (height bands, area, width, seeded shuffles), which fill the same cells
+ *     differently; the valid, distinct results are scored (look/score.ts `scoreLook`) and walked after today's. The
+ *     result carries `variants`, and `seed mod count` picks the layout. A failure is today's: no other order is tried.
+ *
+ * 11. Spread (`opts.spread`, look/grid.ts `gridSpread`). The pieces are shared among the zone's clear panels and each
+ *     panel gets steps 1-10 on its own (look/search.ts `arrangeSpread`), wrapped in look/swap.ts `withSwaps`. When no
+ *     share finds room for every piece, the result is the pool of step 10 for the whole zone, failure and all.
+ *
+ * Everything is integer math and fully deterministic.
  */
 import { rect, separation, sx, type Rect } from '@salon/geometry';
+import { gridSpread, pooledGrid } from './look/grid';
 import { clearRegions, inchesText, largestClear } from './regions';
 import type {
   LayoutFailure,
@@ -475,59 +485,84 @@ function choose(
   return kept ? firstChoice : bestOf(all);
 }
 
+/**
+ * Steps 1-9 for the pieces in the order given: today's grid, which the pool and the spread build on. The block depends
+ * on the pieces only through their count and their largest width and height, never their order, so each formula
+ * remembers its last block and places another order of the same pieces (the pool's) in it without choosing again.
+ */
+function gridFormula(): LayoutFn {
+  let last: { readonly key: readonly unknown[]; readonly chosen: Choice } | null = null;
+  return (items, obstacles, zone, opts): LayoutResult => {
+    if (items.length === 0) return { ok: true, placements: [], warnings: [] };
+
+    const frame = makeFrame(items, obstacles, zone, opts, opts.gapX ?? opts.gap, opts.gapY ?? opts.gap);
+    const key = [obstacles, zone, opts, frame.n, frame.cellW, frame.cellH];
+    const hit = last !== null && key.every((k, i) => k === last?.key[i]) ? last.chosen : null;
+    // Only a block is remembered: a hit never reaches the failure below, which needs the regions.
+    const regions = hit === null ? clearRegions(zone, obstacles) : [];
+    const chosen = hit ?? choose(items, obstacles, zone, regions, opts, opts.gapX ?? opts.gap, opts.gapY ?? opts.gap);
+
+    if (chosen !== null) {
+      last = { key, chosen };
+      const { c } = chosen;
+      const warnings: LayoutWarning[] = [];
+      if (c.offCenter) {
+        const off2 = c.usedCenterY2 - frame.anchorY2;
+        const distance = Math.trunc(off2 / 2);
+        warnings.push({
+          code: 'off-centerline',
+          detail:
+            chosen.frame.zone === zone
+              ? 'The grid was moved off the centerline to stay inside the layout zone.'
+              : `The grid is ${inchesText(distance)} ${off2 > 0 ? 'above' : 'below'} the centerline, in the nearest clear space that holds it.`,
+          distance: sx(distance),
+        });
+      }
+      if (c.skipped > 0) {
+        warnings.push({
+          code: 'cells-skipped',
+          detail: `${c.skipped} grid ${c.skipped === 1 ? 'cell was' : 'cells were'} skipped to keep clear of obstacles.`,
+        });
+      }
+      return { ok: true, placements: place(chosen.frame, items, c), warnings };
+    }
+
+    let gapThatFits: number | null = null;
+    for (let g = floorQ(opts.gap - 1, frame.q); g >= 0; g -= frame.q) {
+      if (choose(items, obstacles, zone, regions, opts, g, g) !== null) {
+        gapThatFits = g;
+        break;
+      }
+    }
+
+    const over = overflow(frame);
+    const need = tightestBlock(frame, true);
+    const failure: LayoutFailure = {
+      ok: false,
+      reason: over.w === 0 && over.h === 0 ? 'blocked' : 'overflow',
+      overflowW: sx(over.w),
+      overflowH: sx(over.h),
+      unplaced: items.slice(Math.min(capacity(frame), items.length)).map((i) => i.id),
+      suggestion: {
+        gapThatFits: gapThatFits === null ? null : sx(gapThatFits),
+        zoneGrowth: { w: sx(over.w), h: sx(over.h) },
+      },
+      largestClear: largestClear(regions),
+      needed: { w: sx(need.bw), h: sx(need.bh) },
+    };
+    return failure;
+  };
+}
+
+/**
+ * Grid mode: with `spread`, the pieces shared among the zone's clear panels, today's grid in each (step 11), and
+ * without it, or when the spread finds no room, the pool of step 10. No pieces: an empty success with no `variants`.
+ */
 export const layoutGrid: LayoutFn = (items, obstacles, zone, opts): LayoutResult => {
   if (items.length === 0) return { ok: true, placements: [], warnings: [] };
-
-  const regions = clearRegions(zone, obstacles);
-  const frame = makeFrame(items, obstacles, zone, opts, opts.gapX ?? opts.gap, opts.gapY ?? opts.gap);
-  const chosen = choose(items, obstacles, zone, regions, opts, opts.gapX ?? opts.gap, opts.gapY ?? opts.gap);
-
-  if (chosen !== null) {
-    const { c } = chosen;
-    const warnings: LayoutWarning[] = [];
-    if (c.offCenter) {
-      const off2 = c.usedCenterY2 - frame.anchorY2;
-      const distance = Math.trunc(off2 / 2);
-      warnings.push({
-        code: 'off-centerline',
-        detail:
-          chosen.frame.zone === zone
-            ? 'The grid was moved off the centerline to stay inside the layout zone.'
-            : `The grid is ${inchesText(distance)} ${off2 > 0 ? 'above' : 'below'} the centerline, in the nearest clear space that holds it.`,
-        distance: sx(distance),
-      });
-    }
-    if (c.skipped > 0) {
-      warnings.push({
-        code: 'cells-skipped',
-        detail: `${c.skipped} grid ${c.skipped === 1 ? 'cell was' : 'cells were'} skipped to keep clear of obstacles.`,
-      });
-    }
-    return { ok: true, placements: place(chosen.frame, items, c), warnings };
+  if (opts.spread === true) {
+    const spread = gridSpread(items, obstacles, zone, opts, gridFormula());
+    if (spread !== null) return spread;
   }
-
-  let gapThatFits: number | null = null;
-  for (let g = floorQ(opts.gap - 1, frame.q); g >= 0; g -= frame.q) {
-    if (choose(items, obstacles, zone, regions, opts, g, g) !== null) {
-      gapThatFits = g;
-      break;
-    }
-  }
-
-  const over = overflow(frame);
-  const need = tightestBlock(frame, true);
-  const failure: LayoutFailure = {
-    ok: false,
-    reason: over.w === 0 && over.h === 0 ? 'blocked' : 'overflow',
-    overflowW: sx(over.w),
-    overflowH: sx(over.h),
-    unplaced: items.slice(Math.min(capacity(frame), items.length)).map((i) => i.id),
-    suggestion: {
-      gapThatFits: gapThatFits === null ? null : sx(gapThatFits),
-      zoneGrowth: { w: sx(over.w), h: sx(over.h) },
-    },
-    largestClear: largestClear(regions),
-    needed: { w: sx(need.bw), h: sx(need.bh) },
-  };
-  return failure;
+  return pooledGrid(items, obstacles, zone, opts, gridFormula());
 };

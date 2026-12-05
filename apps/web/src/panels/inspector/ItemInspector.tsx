@@ -5,6 +5,7 @@ import { formatDocSize } from '../../doc/display';
 import { framePrint } from '../../doc/framing';
 import { isEffectivelyLocked, lockedChild, lockingGroup, lockingShelf } from '../../doc/groups';
 import { canRotate, itemName, ITEM_TYPE_NAMES } from '../../doc/items';
+import { WALL_OBJECT_CATEGORY_NOUN } from '../../doc/wallObjects';
 import { parentShelf } from '../../doc/shelves';
 import type { FrameItem, GalleryItem, ItemId, UnitSystem } from '../../doc/types';
 import { removeItem, setOwned, updateItem, type ItemChange } from '../../store/actions/items';
@@ -16,6 +17,7 @@ import { CanvasPlacement, CanvasStyle } from './CanvasFields';
 import { CheckField, TextField } from './fields';
 import { FramePlacement, FrameStyle } from './FrameFields';
 import { LockedNote } from './itemFields';
+import { OrderButtons } from './OrderButtons';
 import { MirrorPlacement, MirrorStyle } from './MirrorFields';
 import { ObjectPlacement, ObjectStyle } from './ObjectFields';
 import { ProductFields, UnlinkedNote, useUnlinkedFrom } from './ProductFields';
@@ -70,6 +72,15 @@ export function ItemInspector({ item }: { item: GalleryItem }) {
   const unlinkedFrom = useUnlinkedFrom(item.id, product);
   // The position and size fields read `locked` to know whether they can be typed in.
   const placed = pinned && !item.locked ? { ...item, locked: true } : item;
+  // Rotate's hint, or why it is off: on a wrapper too, so it still shows while the button is disabled.
+  const rotateHint =
+    item.type === 'tv'
+      ? 'TVs stay landscape'
+      : pinned
+        ? 'Locked, so it does not turn.'
+        : shelf !== null
+          ? 'Turn the piece a quarter turn; it stays standing on its shelf (R)'
+          : 'Turn the piece a quarter turn about its centre (R)';
 
   return (
     // Keyed so a draft typed for one piece never lands on the next one selected.
@@ -85,7 +96,7 @@ export function ItemInspector({ item }: { item: GalleryItem }) {
             {itemName(item)}
           </h3>
           <span className="shrink-0 text-xs text-muted-foreground">
-            {ITEM_TYPE_NAMES[item.type]}
+            {item.type === 'object' && item.catalogRef !== null ? WALL_OBJECT_CATEGORY_NOUN[item.catalogRef.category] : ITEM_TYPE_NAMES[item.type]}
             {/* A tilt mount looks the same from the front: this tag is the only place it shows. */}
             {item.type === 'tv' && item.mount === 'tilt' && (
               <span data-testid="tv-mount-tag" className="ml-1.5 rounded-sm border px-1 py-px text-[0.6875rem] leading-none">
@@ -105,14 +116,14 @@ export function ItemInspector({ item }: { item: GalleryItem }) {
             onChange={(locked) => setItemsLocked(docStore, [item.id], locked)}
           />
           <CheckField
-            label="Already on the wall"
-            title="A piece that is already hung. Ticking this locks it."
+            label="Already hung"
+            title="It already hangs in your room. Ticking this locks it and ticks I have this."
             checked={item.mountFixed}
             onChange={(on) => setMountFixed(docStore, item.id, on)}
           />
           <CheckField
-            label="I already have this"
-            title="Leaves this piece off the shopping list (File → Shopping list)."
+            label="I have this"
+            title="Yours already. It stays in My frames and off the shopping list."
             checked={item.owned === true}
             onChange={(owned) => setOwned(docStore, [item.id], owned)}
           />
@@ -123,18 +134,20 @@ export function ItemInspector({ item }: { item: GalleryItem }) {
         {placed.type === 'tv' && <TvPlacement item={placed} {...fields} />}
         {placed.type === 'shelf' && <ShelfPlacement item={placed} {...fields} />}
         {placed.type === 'object' && <ObjectPlacement item={placed} {...fields} />}
+        <OrderButtons id={item.id} />
         {(canRotate(item) || item.type === 'tv') && (
-          <Button
-            variant="outline"
-            size="sm"
-            className="self-start"
-            title={item.type === 'tv' ? 'TVs stay landscape' : shelf !== null ? 'Turn the piece a quarter turn; it stays standing on its shelf (R)' : 'Turn the piece a quarter turn about its centre (R)'}
-            disabled={pinned || !canRotate(item)}
-            onClick={() => rotatePieces(docStore, [item.id])}
-          >
-            <RotateCw data-icon="inline-start" />
-            Rotate 90°
-          </Button>
+          <span title={rotateHint} className="self-start">
+            <Button
+              variant="outline"
+              size="sm"
+              aria-description={rotateHint}
+              disabled={pinned || !canRotate(item)}
+              onClick={() => rotatePieces(docStore, [item.id])}
+            >
+              <RotateCw data-icon="inline-start" />
+              Rotate 90°
+            </Button>
+          </span>
         )}
         {item.locked && <LockedNote />}
         {shelf !== null && (
@@ -163,9 +176,15 @@ export function ItemInspector({ item }: { item: GalleryItem }) {
       {/* A locked shelf's brackets and gap are style, and still change. */}
       {placed.type === 'shelf' && <ShelfStyle item={placed} {...fields} />}
       <div className="border-t p-3">
-        {/* Works on a locked piece too: a lock guards against the Delete key, not this button. */}
-        <Button variant="outline" size="sm" onClick={() => removeItemAndDeselect(item.id)}>
-          Remove
+        {/* Works on a locked piece too: a lock guards against the Delete key, not this button. A piece the person owns
+            comes off the wall into My frames, so the button says so. */}
+        <Button
+          variant="outline"
+          size="sm"
+          title={item.owned === true ? 'Off the wall. It stays in My frames.' : undefined}
+          onClick={() => removeItemAndDeselect(item.id)}
+        >
+          {item.owned === true ? 'Take down' : 'Remove'}
         </Button>
       </div>
     </div>

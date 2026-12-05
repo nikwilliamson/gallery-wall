@@ -5,11 +5,13 @@ import { canvasHit } from '../../canvas/surface';
 import { POSITION_QUANTUM } from '../../doc/fixtures';
 import type { Orientation } from '../../doc/framing';
 import { pieceOutline, pieceSize, type LibraryPiece } from '../../doc/library';
+import type { GalleryItem } from '../../doc/types';
 import { beginGesture } from '../../interaction/gesture';
 import { IDLE, reduce, type InteractionEvent, type InteractionState } from '../../interaction/machine';
 import { sceneOf } from '../../interaction/scene';
 import { readoutsFor, snapThreshold } from '../../interaction/snap';
 import { addLibraryPiece, placeLibraryPiece } from '../../store/actions/items';
+import { placeUnplaced } from '../../store/actions/owned';
 import { docStore } from '../../store/useDocStore';
 import { transientStore } from '../../store/useTransientStore';
 import { uiStore } from '../../store/useUiStore';
@@ -37,10 +39,17 @@ export function useLibraryDrag(orientation: Orientation): {
   /** The id of the piece being dragged (past the click threshold), for styling its entry. */
   dragging: string | null;
   handlersFor(piece: LibraryPiece): LibraryDragHandlers;
+  /**
+   * The same for a piece kept in My frames: it lands under the pointer through `placeUnplaced`, and a
+   * click or Enter calls `onActivate`.
+   */
+  handlersForUnplaced(item: GalleryItem, onActivate: () => void): LibraryDragHandlers;
 } {
   const state = useRef<InteractionState>(IDLE);
   const pointer = useRef<number | null>(null);
   const held = useRef<LibraryPiece | null>(null);
+  /** Set while a piece from My frames is carried: the drop places that piece instead of making a library one. */
+  const owned = useRef<GalleryItem | null>(null);
   /** Set once a press has become a drag (or been cancelled), so the click that follows it adds nothing. */
   const swallowClick = useRef(false);
   const stopListening = useRef<(() => void) | null>(null);
@@ -59,6 +68,10 @@ export function useLibraryDrag(orientation: Orientation): {
     state.current = next;
     for (const effect of effects) {
       if (effect.type !== 'place') continue;
+      if (owned.current !== null) {
+        placeUnplaced(docStore, uiStore, owned.current.id, { x: sx(effect.to.x), y: sx(effect.to.y) });
+        continue;
+      }
       // The held piece itself: a product's size is not one of the library's own pieces, so its id alone would not do.
       placeLibraryPiece(docStore, uiStore, held.current ?? effect.pieceId, orientation, { x: sx(effect.to.x), y: sx(effect.to.y) });
     }
@@ -86,6 +99,7 @@ export function useLibraryDrag(orientation: Orientation): {
     stopListening.current = null;
     dispatch({ type });
     held.current = null;
+    owned.current = null;
   };
 
   // The panel going away mid-drag must not leave a ghost on the wall or a gesture registered.
@@ -98,20 +112,21 @@ export function useLibraryDrag(orientation: Orientation): {
     [],
   );
 
-  return {
+  const api = {
     dragging,
-    handlersFor: (piece) => ({
+    handlersFor: (piece: LibraryPiece, own?: { item: GalleryItem; onActivate: () => void }): LibraryDragHandlers => ({
       onPointerDown(e) {
         if (e.button !== 0 || pointer.current !== null) return;
         pointer.current = e.pointerId;
         held.current = piece;
+        owned.current = own?.item ?? null;
         swallowClick.current = false;
         e.currentTarget.setPointerCapture(e.pointerId);
         dispatch({
           type: 'down',
           screen: { x: e.clientX, y: e.clientY },
           wall: { x: 0, y: 0 },
-          target: { kind: 'library', pieceId: piece.id, size: pieceSize(piece, orientation), quantum: POSITION_QUANTUM },
+          target: { kind: 'library', pieceId: piece.id, size: own === undefined ? pieceSize(piece, orientation) : { w: own.item.rect.w, h: own.item.rect.h }, quantum: POSITION_QUANTUM },
           // What is on the wall now, for the piece to snap to.
           scene: sceneOf(docStore.getState().doc),
         });
@@ -162,8 +177,29 @@ export function useLibraryDrag(orientation: Orientation): {
         // pointer behind it, so it is never the tail end of a drag.
         const afterDrag = swallowClick.current && e.detail !== 0;
         swallowClick.current = false;
-        if (!afterDrag) addLibraryPiece(docStore, uiStore, piece, orientation);
+        if (afterDrag) return;
+        if (own === undefined) addLibraryPiece(docStore, uiStore, piece, orientation);
+        else own.onActivate();
       },
     }),
+  };
+  return {
+    ...api,
+    // A piece from My frames is carried as a stand-in library piece: its id, and the outline of its shape. Its own size is used above.
+    handlersForUnplaced: (item, onActivate) =>
+      api.handlersFor(
+        {
+          id: item.id,
+          kind: 'object',
+          name: item.label,
+          label: item.label,
+          w: item.rect.w,
+          h: item.rect.h,
+          sizeId: null,
+          shape: item.type === 'mirror' ? item.shape : null,
+          ...(item.type === 'object' ? { objectShape: item.shape } : {}),
+        },
+        { item, onActivate },
+      ),
   };
 }

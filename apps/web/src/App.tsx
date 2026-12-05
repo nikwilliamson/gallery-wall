@@ -5,6 +5,8 @@ import { useRoute } from './routes';
 
 // The retailer list is large and only this QA page reads it, so it loads with the page.
 const FramesPage = lazy(() => import('./frames/FramesPage').then((m) => ({ default: m.FramesPage })));
+// Likewise the object list, which the planner otherwise loads only when asked.
+const ObjectsPage = lazy(() => import('./objects/ObjectsPage').then((m) => ({ default: m.ObjectsPage })));
 
 export function App() {
   const route = useRoute();
@@ -15,6 +17,12 @@ export function App() {
       return (
         <Suspense fallback={null}>
           <FramesPage />
+        </Suspense>
+      );
+    case 'objects':
+      return (
+        <Suspense fallback={null}>
+          <ObjectsPage />
         </Suspense>
       );
     // Share links are not decoded until v1.5; the route is reserved and shows the planner.

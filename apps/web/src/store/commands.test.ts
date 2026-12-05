@@ -175,7 +175,7 @@ describe('runCommand', () => {
 
   it('in Edit wall the arrows nudge a wall feature and Delete removes it; undo takes them back there, and not from planning (G5)', () => {
     const stores = setup();
-    stores.wallEdit.getState().openEdit();
+    stores.wallEdit.getState().openEdit('features');
     select(stores, 'switch');
     expect(runCommand('nudgeRight', stores)).toBe(true);
     expect(Object.values(stores.doc.getState().doc.fixtures)[0]).toMatchObject({ rect: { x: inches(100) + 2 } });
@@ -186,9 +186,9 @@ describe('runCommand', () => {
     expect(stores.doc.getState().undoStack.map((e) => e.label)).toEqual(['Nudge Switch', 'Remove Switch']);
     expect(runCommand('undo', stores)).toBe(true);
     expect(stores.doc.getState().doc.fixtures).toEqual({});
-    expect(stores.ui.getState().notice).toBe('Open Edit wall to undo changes to the wall.');
+    expect(stores.ui.getState().notice).toBe('Open Room or Wall features to undo changes to the wall.');
     // With the wall open again both steps come back, and one goes on again.
-    stores.wallEdit.getState().openEdit();
+    stores.wallEdit.getState().openEdit('features');
     runCommand('undo', stores);
     runCommand('undo', stores);
     expect(Object.values(stores.doc.getState().doc.fixtures)[0]).toMatchObject({ rect: { x: inches(100) } });
@@ -198,7 +198,7 @@ describe('runCommand', () => {
 
   it('Escape closes Edit wall, after a gesture and the selection have had their turn', () => {
     const stores = setup();
-    stores.wallEdit.getState().openEdit();
+    stores.wallEdit.getState().openEdit('features');
     select(stores, 'switch');
     const cancel = vi.fn();
     beginGesture(cancel);

@@ -1,17 +1,17 @@
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import { inches, rect, sx } from '@salon/geometry';
 import { describe, expect, it } from 'vitest';
 import type { BulkChange } from '../../doc/bulk';
 import { buildCatalog, type CatalogEntry } from '../../doc/catalog';
 import { createCanvas, createEmptyDoc, createFrame, createMirror, createTv } from '../../doc/defaults';
-import { parseFrameCatalog } from '../../doc/frameCatalog';
+import { inventoryRows } from '../../doc/inventory';
+import { inventory } from '../../doc/inventoryData';
 import { newItemId, sequentialIds } from '../../doc/ids';
 import { productFrameItem } from '../../doc/product';
 import { parseDoc } from '../../doc/schema';
 import { createSampleDoc } from '../../doc/testing';
 import type { FrameItem, GroupId, ItemId, ProductRef, WallDoc } from '../../doc/types';
-import { productPiece } from '../../doc/library';
+import { productPiece, wallObjectPiece } from '../../doc/library';
+import { buildWallObjects } from '../../doc/wallObjects';
 import { createDocStore, type DocStore } from '../docStore';
 import { createUiStore } from '../uiStore';
 import { alignSelection } from './arrange';
@@ -312,6 +312,27 @@ describe('removeItem', () => {
 });
 
 describe('addLibraryPiece', () => {
+  it('adds a wall-object catalogue piece the same size either way up', () => {
+    const entry = buildWallObjects({
+      version: 2,
+      units: 'inches',
+      notes: '',
+      categories: ['plate'],
+      items: [{ id: 'p-1', name: 'Blue plate', category: 'plate', shape: 'circle', sizeInches: { w: 10, h: 10, d: 1 }, placement: 'wall', colorFamilies: ['Blue'], signature: [], worksWith: [] }],
+    }).entries[0]!;
+    const sizes = (['portrait', 'landscape'] as const).map((o) => {
+      const store = fresh();
+      const ui = createUiStore();
+      const id = addLibraryPiece(store, ui, wallObjectPiece(entry), o);
+      if (id === null) throw new Error('expected an id');
+      expect(ui.getState().selection).toEqual([id]);
+      expect(docOf(store).items[id]).toMatchObject({ type: 'object', label: 'Blue plate', catalogRef: { id: 'p-1' } });
+      valid(store);
+      return docOf(store).items[id]!.rect;
+    });
+    expect(sizes[0]).toEqual(sizes[1]);
+  });
+
   it('adds the piece on the centerline, selects it, and is one undo step', () => {
     const store = fresh();
     const ui = createUiStore();
@@ -457,8 +478,7 @@ describe('TVs', () => {
 });
 
 describe('a frame from a product', () => {
-  const csv = readFileSync(fileURLToPath(new URL('../../../../../items/frameInventory.csv', import.meta.url)), 'utf8');
-  const catalog = buildCatalog(parseFrameCatalog(csv));
+  const catalog = buildCatalog(inventoryRows(inventory));
   const abel8x10 = ((): CatalogEntry => {
     const found = catalog.byId.get('cb2|abel black picture frame|black|8x10');
     if (found === undefined) throw new Error('the catalogue has no Abel 8x10');

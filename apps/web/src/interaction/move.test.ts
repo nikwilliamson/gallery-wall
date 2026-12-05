@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { boundsOf, dragDelta, limitDelta, MIN_ON_WALL, movedRect, moveLimits } from './move';
-import type { ScenePiece } from './scene';
+import { createEmptyDoc } from '../doc/defaults';
+import { createWallFeature } from '../doc/fixtures';
+import type { FixtureId } from '../doc/types';
+import { sceneOf, type ScenePiece } from './scene';
+import { EDITING_WALL } from './selection';
 
 const wall = { x: 0, y: 0, w: 2000, h: 1500 };
 const item = (x: number, y: number, w = 100, h = 100): ScenePiece => ({ id: `i${x}`, kind: 'item', rect: { x, y, w, h }, locked: false, axes: 'xy' });
@@ -57,6 +61,19 @@ describe('moveLimits', () => {
     // The switch's left edge reaches the wall's before the pair's box runs out of wall.
     expect(mixed.min).toEqual({ x: -220, y: -230 });
     expect(mixed.max).toEqual({ x: 1740, y: 1210 });
+  });
+
+  it('holds a flight of stairs by its first riser, not the flight, which may run off the wall', () => {
+    // Default stairs on the default 12' x 8' wall: first riser at 48", the flight runs 100" right, past the edge.
+    const doc = createEmptyDoc();
+    const stairs = createWallFeature(doc, 'stairs');
+    doc.fixtures[stairs.id as FixtureId] = stairs;
+    const scene = sceneOf(doc, EDITING_WALL);
+    const piece = scene.pieces.find((p) => p.id === stairs.id)!;
+    const limits = moveLimits([piece], scene.wall);
+    // Right until the first riser is at the edge, less the 1" of the flight that stays on; left until it is at 0.
+    expect(limits.max.x).toBe(scene.wall.w - MIN_ON_WALL - 48 * 16);
+    expect(limits.min.x).toBe(-48 * 16);
   });
 
   it('does not let a door hold the rest of a selection to the floor, but a selection of doors stays on it', () => {

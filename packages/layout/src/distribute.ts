@@ -1,4 +1,6 @@
 import { layoutGrid } from './grid';
+import { layoutMixed } from './look/mixed';
+import { layoutOrganic } from './look/organic';
 import { layoutRow } from './row';
 import { layoutSalon } from './salon/layout';
 import { layoutSymmetric } from './symmetric/layout';
@@ -20,5 +22,9 @@ export const distribute: LayoutFn = (items, obstacles, zone, opts) => {
       return layoutSalon(items, obstacles, zone, opts);
     case 'symmetric':
       return layoutSymmetric(items, obstacles, zone, opts);
+    case 'mixed':
+      return layoutMixed(items, obstacles, zone, opts);
+    case 'organic':
+      return layoutOrganic(items, obstacles, zone, opts);
   }
 };

@@ -1,6 +1,6 @@
 import { fixtureRect, wallBounds } from '@salon/geometry';
 import { Minus, PersonStanding, Plus, Sofa } from 'lucide-react';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { selectCollisions, severityByItem } from '../doc/collisions';
@@ -8,11 +8,14 @@ import { describeWall, formatDocSize } from '../doc/display';
 import { fixtureList } from '../doc/fixtures';
 import { isFeatureOffWall } from '../doc/offWall';
 import { groupOf } from '../doc/groups';
-import { canEditFixtures } from '../interaction/selection';
+import type { GroupId } from '../doc/types';
+import type { SelectableId } from '../store/uiStore';
+import { CANVAS_SURFACE_ID, canvasTabOrder, firstMember, leaveGroupStep, nextInTabOrder, selectionAnnouncement } from '../interaction/canvasFocus';
+import { canEditFixtures, liveEnteredGroup } from '../interaction/selection';
 import { useDocStore } from '../store/useDocStore';
 import { useTransientStore } from '../store/useTransientStore';
 import { uiStore, useUiStore } from '../store/useUiStore';
-import { useWallEditStore } from '../wallEdit/useWallEditStore';
+import { useWallEditStore, wallEditStore } from '../wallEdit/useWallEditStore';
 import { GestureOverlay } from './layers/GestureOverlay';
 import { LockBadge, OffWallMark } from './layers/GuidesLayer';
 import { cueX, SCALE_CUE_KINDS, type ScaleCueKind } from './scaleCue';
@@ -90,8 +93,10 @@ export function Canvas() {
   const enteredGroupId = useUiStore((s) => s.enteredGroupId);
   const notice = useUiStore((s) => s.notice);
   const cue = useUiStore((s) => s.scaleCue);
-  // Outside Edit wall (and onboarding's room step) the wall features are locked.
+  // Outside the wall-features step the wall features are locked.
   const fixturesEditable = useWallEditStore(canEditFixtures);
+  // The empty-wall hint is for planning: a setup step says what to do itself.
+  const planning = useWallEditStore((s) => s.mode === 'planning');
   // The drag's offset, the guides, the marquee and the library ghost are deliberately not
   // read here: they change on every pointer move, and the moving layer and the overlay
   // follow them without this re-rendering.
@@ -175,6 +180,53 @@ export function Canvas() {
     onDoubleClick: objectHandlers.onDoubleClick,
   };
 
+  // What a screen reader is told about the last selection made from the keyboard. It is written by the key handlers only,
+  // and dropped when the selection changes any other way, so a click, a drag or an edit never re-announces.
+  const [announced, setAnnounced] = useState('');
+  const keyed = useRef<readonly string[] | null>(null);
+  useEffect(() => {
+    if (selection !== keyed.current) setAnnounced('');
+  }, [selection]);
+
+  const pick = (id: string, enterGroup: string | null | undefined, prefix = ''): void => {
+    const ui = uiStore.getState();
+    const access = wallEditStore.getState();
+    // An area or a wall feature is never in a group: picking one leaves whatever group was entered.
+    const isUnit = doc.items[id as keyof typeof doc.items] !== undefined || groupOf(doc, id) !== undefined;
+    if (enterGroup !== undefined) ui.setEnteredGroup(enterGroup as GroupId | null);
+    else if (!isUnit) ui.setEnteredGroup(null);
+    ui.setSelection([id as SelectableId]);
+    keyed.current = uiStore.getState().selection;
+    setAnnounced(prefix + selectionAnnouncement(doc, [id], access));
+  };
+
+  // Tab and Shift+Tab walk the pieces, areas and (on the wall-features step) wall features; Enter on a selected group steps into it.
+  // Only while the canvas itself has focus, so a key aimed at a field, a menu or a dialog is never taken. Past either end
+  // of a group's members the walk leaves the group; past either end of the wall the key is left alone and focus moves on.
+  const onKeyDown = (e: ReactKeyboardEvent<HTMLElement>): void => {
+    if (e.target !== e.currentTarget || e.ctrlKey || e.metaKey || e.altKey) return;
+    const ui = uiStore.getState();
+    const access = wallEditStore.getState();
+    if (e.key === 'Enter' && !e.shiftKey) {
+      const [only] = ui.selection;
+      if (ui.selection.length !== 1 || only === undefined || groupOf(doc, only) === undefined) return;
+      const member = firstMember(doc, access, only);
+      if (member === null) return;
+      e.preventDefault();
+      pick(member, only, `Entered ${groupOf(doc, only)?.name ?? 'group'}. `);
+      return;
+    }
+    if (e.key !== 'Tab') return;
+    const entered = liveEnteredGroup(doc, ui.enteredGroupId);
+    let next: { id: string; enteredGroupId?: string | null } | null = null;
+    const id = nextInTabOrder(canvasTabOrder(doc, access, ui.enteredGroupId), ui.selection, e.shiftKey);
+    if (id !== null) next = { id };
+    else if (entered !== null && ui.selection.length > 0) next = leaveGroupStep(doc, access, entered, e.shiftKey);
+    if (next === null) return;
+    e.preventDefault();
+    pick(next.id, next.enteredGroupId);
+  };
+
   const zoomBy = (factor: number): void => {
     if (view === null) return;
     const centre = { x: view.width / 2, y: view.height / 2 };
@@ -200,13 +252,14 @@ export function Canvas() {
   const scaleCue = useMemo(() => (cueKind === null || cueAt === null ? null : { kind: cueKind, x: cueAt }), [cueKind, cueAt]);
   const pieces = doc.itemOrder.length;
   const label = describeWall(doc.name, wallW, wallH, doc.displayUnit, pieces, severityByItem(selectCollisions(doc)).size);
-  // A wall that has been set up and has nothing on it yet says what to do next.
-  const showHint = ready && pieces === 0 && !fixturesEditable && notice === null;
+  // A wall that has been set up and has nothing on it yet says what to do next, while planning only.
+  const showHint = ready && pieces === 0 && planning && notice === null;
 
   return (
     <div className="relative h-full min-h-0 overflow-hidden bg-canvas">
       <div
         ref={surface}
+        id={CANVAS_SURFACE_ID}
         role="group"
         aria-label="Wall canvas"
         aria-describedby="canvas-help"
@@ -214,6 +267,7 @@ export function Canvas() {
         data-testid="canvas"
         data-wall-setup={fixturesEditable ? 'true' : undefined}
         className={`absolute inset-0 touch-none outline-none select-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset ${cursor} ${fixtureCursor}`}
+        onKeyDown={onKeyDown}
         {...handlers}
       >
         {ready && (
@@ -259,8 +313,11 @@ export function Canvas() {
 
       {/* For a screen reader arriving at the canvas: where the same pieces can be worked from the keyboard. */}
       <p id="canvas-help" className="sr-only">
-        A drawing of the wall. Every piece on it is listed in the Layers panel, where it can be selected and moved with the keyboard. Press ? for the
-        keyboard shortcuts.
+        A drawing of the wall. Press Tab to select the next piece, area or wall feature, Enter to step into a selected group, and the arrow keys to move it. Press ? for the keyboard
+        shortcuts.
+      </p>
+      <p aria-live="polite" data-testid="canvas-selection-live" className="sr-only">
+        {announced}
       </p>
 
       {showHint && (
@@ -290,7 +347,7 @@ export function Canvas() {
         {/* A quiet reminder of the state: wall features can be changed now. */}
         {fixturesEditable && (
           <CanvasChip tone="accent" data-testid="wall-edit-tag">
-            Editing wall
+            Editing wall features
           </CanvasChip>
         )}
         {/* A quiet reminder that clicks now pick this group's pieces one at a time. */}

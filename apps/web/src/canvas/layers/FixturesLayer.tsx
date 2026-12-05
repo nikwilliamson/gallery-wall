@@ -1,5 +1,5 @@
-import { memo } from 'react';
-import { doorStyle, fixtureRect } from '@salon/geometry';
+import { memo, useId } from 'react';
+import { doorStyle, fixtureRect, pitchLine, stairProfile, sx, type StairsFixture } from '@salon/geometry';
 import { clearanceHalo, fixtureBody, panelsOfDoor } from '../../doc/fixtures';
 import type { DoorFixture, Fixture, Rect, SmallFixture, Sx, WindowFixture } from '../../doc/types';
 import type { CanvasTheme } from '../theme';
@@ -168,6 +168,80 @@ function Window({ window: win, wallHeight, theme, pxPerUnit }: Shared & { window
   );
 }
 
+/** A point list as an svg path's `d`, in svg coordinates. */
+const pathOf = (pts: ReadonlyArray<{ x: number; y: number }>, wallHeight: number): string =>
+  pts.map((p, i) => `${i === 0 ? 'M' : 'L'}${p.x} ${flipY(p.y, wallHeight)}`).join(' ');
+
+/**
+ * A flight of stairs in elevation: the stepped mass from the lower floor to the upper, a
+ * nosing mark on each tread, the skirt board along the nosing line and the rail above it.
+ * The parts the flight leaves out (no skirt, no rail) are not drawn.
+ */
+function Stairs({ stairs, wallHeight, wallWidth, theme, pxPerUnit }: Shared & { stairs: StairsFixture; wallWidth: Sx }) {
+  const stroke = { stroke: theme.fixtureStroke, strokeWidth: theme.fixtureStrokePx / pxPerUnit };
+  const profile = stairProfile(stairs, wallWidth);
+  const line = pitchLine(stairs, wallWidth);
+  const last = profile[profile.length - 1];
+  const first = profile[0];
+  // The mass is closed down to the floor at both ends of the profile.
+  const body =
+    first === undefined || last === undefined
+      ? ''
+      : `${pathOf(profile, wallHeight)} L${last.x} ${flipY(0, wallHeight)} L${first.x} ${flipY(0, wallHeight)} Z`;
+  // Each tread's nosing: a short line at the top of its riser, out over the step below.
+  const dir = stairs.rises === 'right' ? -1 : 1;
+  const nosings: Array<{ x: number; y: number }> = [];
+  for (let i = 1; i < profile.length; i++) {
+    const a = profile[i - 1]!;
+    const b = profile[i]!;
+    if (a.x === b.x && a.y !== b.y) nosings.push({ x: a.x, y: Math.max(a.y, b.y) });
+  }
+  // The mass is hatched like a keep-clear area (AreasLayer): the no-zone it is.
+  const hatchId = `stairs-hatch-${useId().replace(/[^a-zA-Z0-9]/g, '')}`;
+  const spacing = theme.keepOutHatchSpacingPx / pxPerUnit;
+  const upTo = (offset: number) => line.map((p) => ({ x: p.x, y: p.y + offset }));
+  return (
+    <>
+      <defs>
+        <pattern id={hatchId} patternUnits="userSpaceOnUse" width={spacing} height={spacing} patternTransform="rotate(45)">
+          <line x1={0} x2={0} y1={0} y2={spacing} stroke={theme.keepOutHatchStroke} strokeOpacity={theme.keepOutHatchOpacity} strokeWidth={(theme.keepOutHatchWidthPx * 2) / pxPerUnit} />
+        </pattern>
+      </defs>
+      <path data-part="body" d={body} fill={`url(#${hatchId})`} {...stroke} />
+      {stairs.skirt !== null && (
+        <path
+          data-part="skirt"
+          d={`${pathOf(upTo(stairs.skirt.height), wallHeight)} ${[...line].reverse().map((p) => `L${p.x} ${flipY(p.y, wallHeight)}`).join(' ')} Z`}
+          fill={theme.stairsSkirtFill}
+          fillOpacity={theme.stairsSkirtOpacity}
+          {...stroke}
+        />
+      )}
+      {nosings.map((n) => (
+        <line
+          key={`${n.x}:${n.y}`}
+          data-part="nosing"
+          x1={n.x}
+          x2={n.x + dir * stairs.nosing}
+          y1={flipY(n.y, wallHeight)}
+          y2={flipY(n.y, wallHeight)}
+          stroke={theme.fixtureStroke}
+          strokeWidth={theme.stairsNosingStrokePx / pxPerUnit}
+        />
+      ))}
+      {stairs.rail !== null && (
+        <polyline
+          data-part="rail"
+          points={upTo(stairs.rail.height).map((p) => `${p.x},${flipY(p.y, wallHeight)}`).join(' ')}
+          fill="none"
+          stroke={theme.stairsRailStroke}
+          strokeWidth={theme.stairsRailStrokePx / pxPerUnit}
+        />
+      )}
+    </>
+  );
+}
+
 function Small({ fixture, wallHeight, theme, pxPerUnit }: Shared & { fixture: SmallFixture }) {
   const stroke = { stroke: theme.fixtureStroke, strokeWidth: theme.fixtureStrokePx / pxPerUnit };
   const box = rectToSvg(fixture.rect, wallHeight);
@@ -280,7 +354,7 @@ export const FixturesLayer = memo(function FixturesLayer({
       </g>}
       <g data-part="backing" pointerEvents="none">
         {fixtures.map(
-          (f) => f.type !== 'fixture' && <rect key={f.id} {...rectToSvg(fixtureRect(f), bounds.h)} fill={wallColor} />,
+          (f) => f.type !== 'fixture' && f.type !== 'stairs' && <rect key={f.id} {...rectToSvg(fixtureRect(f), bounds.h)} fill={wallColor} />,
         )}
       </g>
       {fixtures.map((f) => (
@@ -298,6 +372,7 @@ export const FixturesLayer = memo(function FixturesLayer({
           {f.type === 'door' && <Door door={f} {...shared} />}
           {f.type === 'window' && <Window window={f} {...shared} />}
           {f.type === 'fixture' && <Small fixture={f} {...shared} />}
+          {f.type === 'stairs' && <Stairs stairs={f} wallWidth={sx(bounds.x + bounds.w)} {...shared} />}
           <FixtureLabel fixture={f} clearance={clearance} floor={labelFloor} {...shared} />
         </g>
       ))}

@@ -1,8 +1,10 @@
 import { memo } from 'react';
 import type { GalleryItem } from '../../doc/types';
+import { useObjectArt } from '../../objectArt/useObjectArt';
 import type { CanvasTheme, ShadowLayer } from '../theme';
 import { flipY, rectToSvg, type Box } from '../viewport';
 import { mirrorGeometry, objectGeometry, shelfGeometry, type WallPoint } from './itemGeometry';
+import { ObjectArtSilhouette } from './ObjectArtView';
 
 /** The outline a piece casts its shadow from, in wall coordinates. */
 export type ShadowShape =
@@ -34,6 +36,7 @@ export function shadowShapeOf(item: GalleryItem, theme: CanvasTheme): ShadowShap
         case 'ellipse':
           return { kind: 'ellipse', cx: geometry.cx, cy: geometry.cy, rx: geometry.rx, ry: geometry.ry };
         case 'polygon':
+        case 'radial':
           return { kind: 'polygon', points: geometry.points };
       }
       break;
@@ -127,6 +130,18 @@ export const ItemShadow = memo(function ItemShadow({
 }) {
   const shape = shadowShapeOf(item, theme);
   const fade = dimmed ? theme.outsideGroupOpacity : 1;
+  // A catalogue piece with a drawing casts the drawing's silhouette, not its plain shape's.
+  const art = useObjectArt(item.type === 'object' ? item.catalogRef?.id : null);
+  if (art !== null) {
+    const at = { ...rectToSvg(item.rect, wallHeight), rotation: item.rotation };
+    return (
+      <g data-shadow-for={item.id}>
+        {theme.shadowLayers.map((layer, i) => (
+          <ObjectArtSilhouette key={i} art={art} at={at} dx={layer.dx} dy={layer.dy} grow={layer.grow} color={theme.shadowColor} opacity={layer.opacity * fade} />
+        ))}
+      </g>
+    );
+  }
   return (
     <g data-shadow-for={item.id}>
       {theme.shadowLayers.map((layer, i) => (

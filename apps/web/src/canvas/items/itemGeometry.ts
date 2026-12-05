@@ -5,7 +5,17 @@
  * the frame) still draws something sensible and never a negative size.
  */
 import { FLOATER_GAP, matInsets } from '../../doc/framing';
-import { cornerRadiusOf, polygonPointsOf } from '../../doc/objects';
+import {
+  archPoints,
+  coreRatioOf,
+  cornerRadiusOf,
+  freeformPoints,
+  freeformSeedOf,
+  polygonPointsOf,
+  radialPoints,
+  rotatedPoints,
+  type UnitPoint,
+} from '../../doc/objects';
 import { bracketXs } from '../../doc/shelves';
 import type { CanvasItem, FrameItem, MirrorItem, ObjectItem, ShelfItem, TvItem } from '../../doc/types';
 import type { Box } from '../viewport';
@@ -146,6 +156,13 @@ export type ObjectGeometry = (
   | { readonly shape: 'circle'; readonly cx: number; readonly cy: number; readonly r: number }
   | { readonly shape: 'ellipse'; readonly cx: number; readonly cy: number; readonly rx: number; readonly ry: number }
   | { readonly shape: 'polygon'; readonly points: readonly WallPoint[] }
+  | {
+      readonly shape: 'radial';
+      /** The rays' outline. */
+      readonly points: readonly WallPoint[];
+      /** The centre disc the rays come out of. */
+      readonly core: Ellipse;
+    }
 ) & {
   /** Where the label goes: centered on the bounding box, inside the shape. */
   readonly labelBox: Box;
@@ -154,14 +171,22 @@ export type ObjectGeometry = (
 /** `box` scaled about its center. */
 const scaled = (box: Box, by: number): Box => ({ x: box.x + (box.w * (1 - by)) / 2, y: box.y + (box.h * (1 - by)) / 2, w: box.w * by, h: box.h * by });
 
+/** Unit points (fractions of the box from its left and bottom edges) in wall coordinates. */
+const toWall = (points: readonly UnitPoint[], box: Box): WallPoint[] => points.map(([x, y]) => ({ x: box.x + x * box.w, y: box.y + y * box.h }));
+
 /**
  * An object's outline in wall coordinates. Whatever the shape, its bounding box is the
  * item's rect (A-23): a circle is inscribed in it and centered, an ellipse fills it, a
  * rounded rectangle's radius is held to half its shorter side, and a polygon's points
  * (fractions of the box from its left and bottom edges) are scaled to it; a polygon with
  * points of its own is drawn from them as given, one with none as a regular hexagon.
+ * A capsule is a rounded rectangle with fully round ends; an arch stands upright in its box
+ * whichever way the piece is turned; a freeform outline is seeded by its catalogue piece
+ * (or its own id) and turns with the piece; a sunburst is its rays plus a centre disc.
  */
-export function objectGeometry(item: Pick<ObjectItem, 'rect' | 'shape' | 'cornerRadius' | 'points' | 'rotation'>): ObjectGeometry {
+export function objectGeometry(
+  item: Pick<ObjectItem, 'id' | 'rect' | 'shape' | 'cornerRadius' | 'points' | 'rotation' | 'catalogRef'>,
+): ObjectGeometry {
   const box: Box = item.rect;
   const cx = box.x + box.w / 2;
   const cy = box.y + box.h / 2;
@@ -179,9 +204,36 @@ export function objectGeometry(item: Pick<ObjectItem, 'rect' | 'shape' | 'corner
     case 'polygon':
       return {
         shape: 'polygon',
-        points: polygonPointsOf(item).map(([x, y]) => ({ x: box.x + x * box.w, y: box.y + y * box.h })),
+        points: toWall(polygonPointsOf(item), box),
         labelBox: scaled(box, 0.6),
       };
+    case 'capsule':
+      return { shape: 'roundedRect', box, radius: Math.min(box.w, box.h) / 2, labelBox: box };
+    case 'arch':
+      return {
+        shape: 'polygon',
+        points: toWall(archPoints(box.w, box.h), box),
+        labelBox: scaled({ x: box.x, y: box.y, w: box.w, h: box.h * 0.6 }, 0.8),
+      };
+    case 'freeform': {
+      const unit = freeformPoints(freeformSeedOf(item));
+      return {
+        shape: 'polygon',
+        points: toWall(item.rotation === 90 ? rotatedPoints(unit, 90) : unit, box),
+        labelBox: scaled(box, 0.6),
+      };
+    }
+    case 'radial': {
+      const ratio = coreRatioOf(item);
+      const rx = (box.w / 2) * ratio;
+      const ry = (box.h / 2) * ratio;
+      return {
+        shape: 'radial',
+        points: toWall(radialPoints(ratio), box),
+        core: { cx, cy, rx, ry },
+        labelBox: scaled({ x: cx - rx, y: cy - ry, w: 2 * rx, h: 2 * ry }, 0.7),
+      };
+    }
   }
 }
 

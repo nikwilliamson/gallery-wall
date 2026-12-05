@@ -8,7 +8,7 @@ import { canRotate } from '../../doc/items';
 import { HORIZONTAL_REF_LABELS, VERTICAL_REF_LABELS } from '../../doc/position';
 import type { FixtureId } from '../../doc/types';
 import { boundsOf } from '../../interaction/move';
-import { lockedFixtureIds, removableIds, selectedItems, selectionCount } from '../../interaction/selection';
+import { lockedFixtureIds, removableIds, selectedItems } from '../../interaction/selection';
 import { groupSelection, ungroupSelection } from '../../store/actions/groups';
 import { setOwned } from '../../store/actions/items';
 import { deleteSelection, rotatePieces, setItemsLocked } from '../../store/actions/selection';
@@ -22,8 +22,8 @@ import { SECTION, SECTION_TITLE } from '../../ui/headings';
 
 /**
  * Shown in the inspector when more than one thing is selected, in the same order as one
- * piece's inspector: what is selected (how many, and the size and position of the
- * selection as a whole), lock, rotate, group and ungroup, then Arrange, then the style
+ * piece's inspector: the selection as a whole, headed "Selection" (how many is the
+ * inspector's heading), with its size and position, lock, rotate, group and ungroup, then Arrange, then the style
  * fields the pieces have in common with "Mixed" where they differ (SEL-4), and Remove
  * last. A selected group counts as one thing here; its style fields are those of the
  * pieces in it.
@@ -34,8 +34,11 @@ export function SelectionSummary({ ids }: { ids: readonly string[] }) {
   // Each selected piece and group, once; and every gallery piece they stand for.
   const units = selectionUnits(doc, ids);
   const items = units.flatMap((u) => u.leaves);
-  // Wall features in the selection: outside Edit wall they never move and Delete leaves them.
+  // Wall features in the selection: outside the wall-features step they never move and Delete leaves them.
   const fixedFeatures = lockedFixtureIds(doc, ids, setup).length;
+  // Why Remove is off, or null when something selected can be removed.
+  const removeBlocked =
+    removableIds(doc, ids, setup).length === 0 ? 'Nothing selected can be removed: locked pieces and wall features stay.' : null;
   const rects = [
     ...units.map((u) => u.rect),
     ...ids.flatMap((id) => {
@@ -60,7 +63,7 @@ export function SelectionSummary({ ids }: { ids: readonly string[] }) {
     <div key={ids.join(' ')} data-testid="selection-inspector">
       <section aria-labelledby="selection-heading" data-testid="selection-summary" className={SECTION}>
         <h3 id="selection-heading" className={SECTION_TITLE}>
-          {selectionCount(doc, ids)} pieces selected
+          Selection
         </h3>
         {bounds !== null && (
           // Of the selection's bounding box: its left and bottom edges, said in full as on one piece.
@@ -103,7 +106,7 @@ export function SelectionSummary({ ids }: { ids: readonly string[] }) {
             <Button
               variant="outline"
               size="sm"
-              title={turnable.length === 0 && hasGroup ? 'A group doesn’t rotate. Double-click it to rotate a piece inside it.' : 'Turn each unlocked piece a quarter turn about its own centre (R)'}
+              title={turnable.length === 0 && hasGroup ? 'A group does not rotate. Double-click it to rotate a piece inside it.' : 'Turn each unlocked piece a quarter turn about its own centre (R)'}
               disabled={turnable.length === 0}
               onClick={() =>
                 rotatePieces(
@@ -135,8 +138,8 @@ export function SelectionSummary({ ids }: { ids: readonly string[] }) {
         )}
         {items.length > 0 && (
           <CheckField
-            label="I already have these"
-            title="Leaves these pieces off the shopping list (File → Shopping list)."
+            label="I have these"
+            title="Yours already. They stay in My frames and off the shopping list."
             checked={owned.kind === 'same' && owned.value}
             mixed={owned.kind === 'mixed'}
             onChange={(on) =>
@@ -152,15 +155,18 @@ export function SelectionSummary({ ids }: { ids: readonly string[] }) {
       <ArrangeSection ids={ids} />
       <BulkFields items={withEffectiveLocks(doc, items)} unit={unit} />
       <div className="border-t p-3">
-        <Button
-          variant="outline"
-          size="sm"
-          // Nothing to remove when only locked pieces and wall features are selected.
-          disabled={removableIds(doc, ids, setup).length === 0}
-          onClick={() => deleteSelection(docStore, uiStore, wallEditStore.getState())}
-        >
-          Remove
-        </Button>
+        {/* Off when only locked pieces and wall features are selected; the wrapper shows why while it is disabled. */}
+        <span title={removeBlocked ?? undefined} className="inline-block">
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={removeBlocked !== null}
+            aria-description={removeBlocked ?? undefined}
+            onClick={() => deleteSelection(docStore, uiStore, wallEditStore.getState())}
+          >
+            Remove
+          </Button>
+        </span>
       </div>
     </div>
   );

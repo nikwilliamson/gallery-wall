@@ -61,3 +61,24 @@ export function ItemLabel({
     </text>
   );
 }
+
+/** How far in from the glass's bounding box the glint starts and ends, as fractions of it. */
+const GLINT = { from: 0.24, to: 0.42 } as const;
+
+/** Two short diagonal strokes on glass (`at`, in SVG coordinates): a mirror and not an empty frame. */
+export function Glint({ at, theme, pxPerUnit }: Pick<ItemViewProps, 'theme' | 'pxPerUnit'> & { at: { x: number; y: number; width: number; height: number } }) {
+  return (
+    <g data-part="glint" stroke={theme.glintStroke} strokeOpacity={theme.glintOpacity} strokeLinecap="round" pointerEvents="none">
+      {[0, 0.07].map((shift) => (
+        <line
+          key={shift}
+          x1={at.x + at.width * (GLINT.from + shift)}
+          y1={at.y + at.height * (GLINT.to + shift)}
+          x2={at.x + at.width * (GLINT.to + shift)}
+          y2={at.y + at.height * (GLINT.from + shift)}
+          strokeWidth={(shift === 0 ? 2 : 1.25) / pxPerUnit}
+        />
+      ))}
+    </g>
+  );
+}

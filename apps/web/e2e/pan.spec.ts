@@ -170,7 +170,7 @@ test('on a button, a checkbox or a radio Space works the control and arms nothin
   await expect(locked).toBeChecked();
 
   // A radio: chosen.
-  const metric = page.getByRole('radio', { name: 'Metric' });
+  const metric = page.getByRole('radio', { name: 'Metric', exact: true });
   await metric.focus();
   await page.keyboard.down('Space');
   await expect(canvas(page)).toHaveClass(/cursor-default/);

@@ -66,7 +66,7 @@ async function dragHandle(page: Page, name: string, dxIn: number, dyIn: number):
 test('the library lists the five object shapes, and each one is drawn as its own SVG shape', async ({ page }) => {
   const errors = await openPlanner(page);
   await showAnySizes(page);
-  const entries = library(page).getByRole('list', { name: 'Objects' }).getByRole('button');
+  const entries = library(page).getByRole('list', { name: 'Objects', exact: true }).getByRole('button');
   await expect(entries).toHaveCount(5);
   await expect(entries.locator('span:first-child')).toHaveText(['Rectangle', 'Circle', 'Ellipse', 'Rounded rectangle', 'Polygon']);
   await expect(entries.locator('[data-part="size"]')).toHaveText(['12" × 12"', '12" dia.', '16" × 10"', '12" × 16"', '12" × 12"']);

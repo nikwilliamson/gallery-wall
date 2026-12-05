@@ -27,7 +27,7 @@ import type { UiStore } from './uiStore';
 export interface CommandStores {
   readonly doc: DocStore;
   readonly ui: UiStore;
-  /** Whether the wall is open for editing. Nudge and Delete leave wall features alone while it is not. */
+  /** Which setup step is open. Nudge and Delete leave wall features alone outside the wall-features step. */
   readonly wallEdit: WallEditStore;
 }
 
@@ -49,10 +49,10 @@ export function runCommand(command: Command, { doc, ui, wallEdit }: CommandStore
   // Ours whenever a gallery piece is selected, so the browser never acts on the chord then.
   if (isAlign(command)) return alignSelection(doc, ui, ALIGN_COMMAND_EDGES[command]) || selectionUnits(doc.getState().doc, ui.getState().selection).length > 0;
   switch (command) {
-    // Undo and redo keep to the mode the app is in (G5): in planning they step through the
-    // edits to the pieces and stop at an edit to the wall, and the other way round while the
-    // wall is open. A refused step says why, over the canvas. Opening and closing Edit wall
-    // is never a step.
+    // Undo and redo keep to the mode the app is in (G5): outside wall history they step
+    // through the edits to the pieces and stop at an edit to the wall, and the other way round
+    // while the room or wall-features step is open. A refused step says why, over the canvas.
+    // Opening and closing a step is never a step.
     case 'undo':
     case 'redo': {
       const history = historyModesFor(doc, wallEdit);
@@ -70,7 +70,8 @@ export function runCommand(command: Command, { doc, ui, wallEdit }: CommandStore
       //   2. otherwise the selection is cleared;
       //   3. otherwise the entered group is left, one level (a nested group to the group
       //      around it, that group to the wall);
-      //   4. otherwise Edit wall (or onboarding's room step) is left.
+      //   4. otherwise a step opened on its own from the sidebar is closed. Onboarding is
+      //      left only by its own buttons, so there the key does nothing more.
       // (In a text field the key never gets here.)
       if (cancelGesture()) return true;
       if (ui.getState().selection.length > 0) {
@@ -84,7 +85,7 @@ export function runCommand(command: Command, { doc, ui, wallEdit }: CommandStore
       }
       // A stale entered group (its group was undone away) is dropped without using up the key.
       if (ui.getState().enteredGroupId !== null) ui.getState().setEnteredGroup(null);
-      if (!wallEdit.getState().open) return false;
+      if (wallEdit.getState().mode !== 'edit') return false;
       wallEdit.getState().close();
       return true;
     }

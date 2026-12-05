@@ -74,7 +74,7 @@ describe('uiStore', () => {
     store.getState().setLibraryFrameTab('real');
     expect(calls).toBe(0);
     store.getState().setLibraryFrameTab('any');
-    const filter = { ...EMPTY_FILTER, families: ['black' as const], text: 'abel' };
+    const filter = { ...EMPTY_FILTER, families: ['Black' as const], text: 'abel' };
     store.getState().setCatalogFilter(filter);
     expect(calls).toBe(2);
     store.getState().setCatalogFilter(filter);

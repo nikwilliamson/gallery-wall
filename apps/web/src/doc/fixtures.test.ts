@@ -1,4 +1,4 @@
-import { DEFAULT_CONSTRAINTS, findCollisions, fixtureRect, inches, rect, wallBounds } from '@salon/geometry';
+import { DEFAULT_CONSTRAINTS, findCollisions, fixtureRect, inches, rect, sx, wallBounds } from '@salon/geometry';
 import { describe, expect, it } from 'vitest';
 import { createEmptyDoc } from './defaults';
 import {
@@ -11,6 +11,7 @@ import {
   fixtureBody,
   fixtureCenter,
   fixtureList,
+  fixtureMovedBy,
   fixtureOrigin,
   panelsOfDoor,
   resizedAboutCenter,
@@ -18,7 +19,7 @@ import {
   uniqueFixtureLabel,
   withOrigin,
 } from './fixtures';
-import { createCustomFixture, createDoor, createFixtureFromPreset, createWindow, DOOR_DEFAULTS } from './presets';
+import { createCustomFixture, createDoor, createStairs, createFixtureFromPreset, createWindow, DOOR_DEFAULTS } from './presets';
 import { selectKeepOuts } from './selectors';
 import type { Fixture, FixtureId, WallDoc } from './types';
 
@@ -307,5 +308,33 @@ describe('a custom circle fixture', () => {
     expect(hits).toContainEqual(
       expect.objectContaining({ itemId: 'item', severity: 'red', kind: 'fixture-overlap', otherId: circle.id }),
     );
+  });
+});
+
+describe('stairs', () => {
+  it('has a body the width of the flight, and at least a tread when it has one step', () => {
+    const flight = createStairs(inches(20), { steps: 4 });
+    expect(fixtureBody(flight)).toMatchObject({ x: inches(20), y: 0, w: inches(30) });
+    const one = createStairs(inches(20), { steps: 1 });
+    expect(fixtureBody(one).w).toBe(inches(10));
+  });
+
+  it('moves along the wall only, and is not cleared by a halo', () => {
+    const flight = createStairs(inches(20));
+    expect(withOrigin(flight, { x: inches(30), y: inches(5) })).toEqual({ ...flight, x: inches(30) });
+    expect(fixtureMovedBy(flight, { x: inches(4), y: inches(9) })).toEqual({ ...flight, x: inches(24) });
+    expect(clearanceHalo(flight, inches(3), r(0, 0, 144, 96))).toBeNull();
+  });
+
+  it('moves its first riser by the move when it rises left, though its body starts a run further left', () => {
+    const flight = createStairs(inches(100), { rises: 'left' });
+    expect(fixtureOrigin(flight).x).toBe(inches(100 - 120));
+    expect(fixtureMovedBy(flight, { x: inches(1), y: 0 })).toEqual({ ...flight, x: inches(101) });
+    expect(withOrigin(flight, { x: inches(0), y: inches(0) })).toEqual({ ...flight, x: inches(120) });
+  });
+
+  it('is called Stairs, then Stairs 2 if one is somehow already there', () => {
+    expect(createWallFeature(wallWith(), 'stairs')).toMatchObject({ type: 'stairs', label: 'Stairs', x: inches(48) });
+    expect(createWallFeature(wallWith(createStairs(sx(0), { id: 's' })), 'stairs').label).toBe('Stairs 2');
   });
 });

@@ -7,7 +7,6 @@ import { inches, rect, sx, wallBounds } from '@salon/geometry';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { createEmptyDoc, createFrame, createTv } from '../../doc/defaults';
-import { EMPTY_PICKER, setQuantity } from '../../doc/framePicker';
 import { MAX_CONSTRAINT, MAX_DIAGONAL_INCHES, MAX_FIXTURES, MAX_GROUPS, MAX_ITEMS, MAX_LENGTH, MAX_POSITION } from '../../doc/limits';
 import type { ParseDocResult } from '../../doc/schema';
 import { exportDoc, importDoc } from '../../doc/serialize';
@@ -16,15 +15,12 @@ import type { AreaId, FixtureId, Group, GroupId, ItemId, LayoutAreaDoc, Sx, Wall
 import { checkLimit, type LengthKind } from '../../doc/validate';
 import { resizeDrag, resizePieceOf, resizePieceOfArea, HANDLES } from '../../interaction/resize';
 import { PLANNING } from '../../interaction/selection';
-import { createWallEditStore } from '../../wallEdit/wallEditStore';
 import { createDocStore, type DocStore } from '../docStore';
-import { createLayoutSession } from '../layoutSession';
 import { createUiStore, type UiStore } from '../uiStore';
 import { addAreaAndSelect, addSuggestedAreas, moveArea, moveAreasBy, resizeArea, updateArea } from './areas';
 import { addFixture, addWallFeature } from './fixtures';
 import { groupSelection } from './groups';
 import { addItem, addItems, addLibraryPiece, moveItem, placeLibraryPiece, updateItem } from './items';
-import { addPickedPieces } from './onboarding';
 import { duplicatePieces, duplicateSelection, movePieces, nudgeSelection } from './selection';
 import { setConstraints, setWallHeight, setWallWidth } from './wall';
 
@@ -169,29 +165,6 @@ describe('the count limits: nothing is added past them, and the user is told', (
     expect(ui.getState().selection).toEqual(selection);
     expect(addFixture(store, { type: 'fixture', id: 'one-more', label: 'One more', preset: 'switch-single', shape: 'rect', rect: rect(0, 0, 44, 72) })).toBe(false);
     expect(Object.keys(store.getState().doc.fixtures)).toHaveLength(MAX_FIXTURES);
-    opens(store);
-  });
-
-  it("the frame picker's Add to wall holds the wall total as well as its own cap", async () => {
-    const store = createDocStore(wallWith(MAX_ITEMS - 5));
-    const ui = createUiStore();
-    const wallEdit = createWallEditStore();
-    const session = createLayoutSession({ doc: store, ui, runLayout: () => Promise.reject(new Error('not run')), now: () => 1000, reportInvalid: () => undefined });
-    wallEdit.getState().startOnboarding();
-    wallEdit.getState().showStep('frames');
-    wallEdit.getState().setPicker(setQuantity(EMPTY_PICKER, 'frame:8x10', 6));
-    const stores = { doc: store, ui, wallEdit, session };
-
-    expect(await addPickedPieces(stores)).toEqual({ ids: [], arranged: null });
-    expect(count(store)).toBe(MAX_ITEMS - 5);
-    expect(ui.getState().notice).toBe(PIECES_NOTICE);
-    // Onboarding stays open: the picker is still there to be turned down.
-    expect(wallEdit.getState().mode).toBe('onboarding');
-
-    wallEdit.getState().setPicker(setQuantity(EMPTY_PICKER, 'frame:8x10', 5));
-    wallEdit.getState().setArrange(false);
-    expect((await addPickedPieces(stores)).ids).toHaveLength(5);
-    expect(count(store)).toBe(MAX_ITEMS);
     opens(store);
   });
 });

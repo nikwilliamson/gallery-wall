@@ -1,10 +1,9 @@
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import { inches, rect, sx } from '@salon/geometry';
 import { describe, expect, it } from 'vitest';
 import { buildCatalog, type CatalogEntry } from './catalog';
 import { createEmptyDoc } from './defaults';
-import { parseFrameCatalog } from './frameCatalog';
+import { inventoryRows } from './inventory';
+import { inventory } from './inventoryData';
 import { FRAME_SIZES, frameOpening } from './framing';
 import {
   CANVAS_PIECES,
@@ -15,11 +14,15 @@ import {
   MIRROR_PIECES,
   pieceName,
   pieceSize,
+  pieceOutline,
   productPiece,
+  wallObjectPiece,
   TV_PIECES,
   type LibraryPiece,
 } from './library';
 import { parseDoc } from './schema';
+import { buildWallObjects } from './wallObjects';
+import type { WallObjectInventory } from '../../../../items/types';
 
 const piece = (id: string): LibraryPiece => {
   const found = libraryPiece(id);
@@ -150,8 +153,7 @@ describe('TV pieces', () => {
 });
 
 describe('product pieces', () => {
-  const csv = readFileSync(fileURLToPath(new URL('../../../../items/frameInventory.csv', import.meta.url)), 'utf8');
-  const catalog = buildCatalog(parseFrameCatalog(csv));
+  const catalog = buildCatalog(inventoryRows(inventory));
   const entry = (id: string): CatalogEntry => {
     const found = catalog.byId.get(id);
     if (found === undefined) throw new Error(`no catalogue entry ${id}`);
@@ -196,11 +198,11 @@ describe('product pieces', () => {
     const frame = createPiece(doc, productPiece(walnut), 'portrait', at);
     expect(frame.type === 'frame' && [frame.frameColor, frame.productRef?.finish, frame.productRef?.id]).toEqual([
       '#5c3d2a',
-      'dark walnut',
+      'Dark Walnut',
       'pottery barn|wood gallery frames|dark walnut|9x11',
     ]);
     const other = createPiece(doc, productPiece(natural), 'portrait', at);
-    expect(other.type === 'frame' && [other.frameColor, other.productRef?.finish]).toEqual(['#c8a36e', 'natural']);
+    expect(other.type === 'frame' && [other.frameColor, other.productRef?.finish]).toEqual(['#c8a36e', 'Natural']);
   });
 
   it('gives every entry, both ways up, a frame the schema accepts', () => {
@@ -216,5 +218,36 @@ describe('product pieces', () => {
         expect(parseDoc(wall)).toMatchObject({ ok: true });
       }
     }
+  });
+});
+
+describe('wall-object pieces', () => {
+  const inventory: WallObjectInventory = {
+    version: 2,
+    units: 'inches',
+    notes: '',
+    categories: ['mirror'],
+    items: [
+      { id: 'm-sun', name: 'Sun mirror', category: 'mirror', shape: 'radial', sizeInches: { w: 30, h: 30, d: 1 }, placement: 'wall', colorFamilies: ['Gold'], signature: [], worksWith: [], innerDiameterInches: 10 },
+    ],
+  };
+  const entry = buildWallObjects(inventory).entries[0]!;
+
+  it('makes an object that carries its catalogue reference', () => {
+    const lp = wallObjectPiece(entry);
+    expect(lp.id).toBe('catalogue:m-sun');
+    const item = createPiece(createEmptyDoc(), lp, 'landscape', at);
+    expect(item).toMatchObject({ type: 'object', shape: 'radial', label: 'Sun mirror', colorFamily: 'Gold', catalogRef: { id: 'm-sun', category: 'mirror', name: 'Sun mirror', coreRatio: 1 / 3 } });
+    expect(item.rect.w).toBe(inches(30));
+  });
+
+  it('draws the new shapes as their outline', () => {
+    const outline = (objectShape: NonNullable<LibraryPiece['objectShape']>) => pieceOutline({ ...wallObjectPiece(entry), objectShape });
+    expect(outline('circle')).toBe('round');
+    expect(outline('radial')).toBe('oval');
+    expect(outline('freeform')).toBe('oval');
+    expect(outline('ellipse')).toBe('oval');
+    expect(outline('arch')).toBe('rect');
+    expect(outline('capsule')).toBe('rect');
   });
 });

@@ -1,3 +1,4 @@
+import { inches } from '@salon/geometry';
 import { describe, expect, it } from 'vitest';
 import { createEmptyDoc } from '../doc/defaults';
 import { newDocId } from '../doc/ids';
@@ -238,6 +239,9 @@ describe('recoverPending', () => {
     expect(storage.map.size).toBe(0);
   });
 
+  // The 7 → 8 step reads the look from the wall's minimum gap (2") and its last mode (none).
+  const migratedLook = { styleId: null, layout: 'mixed', size: 'larger', density: 'packed', gap: inches(2) } as const;
+
   it('migrates a copy written by an older version', async () => {
     const { tab2, storage, doc, edited } = scene();
     const key = [...storage.map.keys()][0] ?? '';
@@ -245,7 +249,7 @@ describe('recoverPending', () => {
     storage.map.set(key, JSON.stringify({ ...copy, doc: { ...edited, schemaVersion: 1 } }));
     await recoverPending(tab2, storage, dead);
     // Version 2 → 3 gives the wall a ceiling margin equal to its own edge margin.
-    expect(await tab2.load(doc.id)).toEqual({ ...edited, constraints: { ...edited.constraints, ceilingMargin: edited.constraints.edgeMargin } });
+    expect(await tab2.load(doc.id)).toEqual({ ...edited, setup: 'done', look: migratedLook, constraints: { ...edited.constraints, ceilingMargin: edited.constraints.edgeMargin } });
   });
 
   it('migrates a version 2 copy (no areas, no ceiling margin) through migrate + parse', async () => {
@@ -260,7 +264,7 @@ describe('recoverPending', () => {
     storage.map.set(key, JSON.stringify({ ...copy, doc: v2 }));
     const result = await recoverPending(tab2, storage, dead);
     expect(result.recovered).toEqual([doc.id]);
-    expect(await tab2.load(doc.id)).toEqual({ ...edited, areas: {}, areaOrder: [], constraints: { ...edited.constraints, ceilingMargin: edited.constraints.edgeMargin } });
+    expect(await tab2.load(doc.id)).toEqual({ ...edited, setup: 'done', look: migratedLook, areas: {}, areaOrder: [], constraints: { ...edited.constraints, ceilingMargin: edited.constraints.edgeMargin } });
   });
 
   it('recovers a version 3 copy with areas and its own ceiling margin as it is', async () => {
