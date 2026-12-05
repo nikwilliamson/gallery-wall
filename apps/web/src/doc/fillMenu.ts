@@ -1,15 +1,17 @@
 /**
  * What Fill the wall may add, as the engine sees it: the menu of outer sizes the catalogue
- * offers (`buildFillMenu`), which finish families a wall's fill is in (`fillFamilies`: the
+ * offers (`buildFillMenu`), which colour families a wall's fill is in (`fillFamilies`: the
  * person's colours, or the one `chooseFillFamily` picks), and which frames suit a photograph
  * (`isPhotoEntry`). The engine works in sizes; `fillMatch.ts` turns the sizes it adds
  * back into products. Pure TS: it reads only the entries it is given. Lengths are
  * sixteenths of an inch; prices are whole cents.
  */
 import type { MenuSize, SizeBand } from '@salon/layout';
-import { FINISH_FAMILIES, SIZE_CLASS_BAND, sizeKey, type CatalogEntry, type FinishFamily } from './catalog';
-import { frameFamily } from './product';
-import type { WallDoc } from './types';
+import { SIZE_CLASS_BAND, sizeKey, type CatalogEntry } from './catalog';
+import { COLOR_FAMILIES, type ColorFamily } from './colorFamilies';
+import { holdsPiece, type OtherKind } from './fillMix';
+import { frameFamily, type FamilyLookup } from './product';
+import type { Sx, WallDoc } from './types';
 
 /**
  * A family the fill may pick by itself (no finish on the wall to follow) offers at least
@@ -38,7 +40,7 @@ export function hashString(text: string): number {
   return hash >>> 0;
 }
 
-const inFamily = (family: FinishFamily | 'mixed') => (e: CatalogEntry): boolean => family === 'mixed' || e.family === family;
+const inFamily = (family: ColorFamily | 'mixed') => (e: CatalogEntry): boolean => family === 'mixed' || e.families.includes(family);
 
 const keyOf = (e: CatalogEntry): string => sizeKey(e.item.rect.w, e.item.rect.h);
 
@@ -98,7 +100,7 @@ function leader<K>(tally: ReadonlyMap<K, number>): K | undefined {
  * priced, and then the size is left out when a budget is set (the engine cannot cost it). A
  * square size may not turn. `band` is the list's size classes' (`classBand`), when they agree. By area, then id. Independent of the order of `entries`.
  */
-export function buildFillMenu(entries: readonly CatalogEntry[], family: FinishFamily | 'mixed', budgetSet: boolean): MenuSize[] {
+export function buildFillMenu(entries: readonly CatalogEntry[], family: ColorFamily | 'mixed', budgetSet: boolean): MenuSize[] {
   const bySize = new Map<string, CatalogEntry[]>();
   for (const e of entries.filter(inFamily(family))) {
     const list = bySize.get(keyOf(e));
@@ -119,51 +121,71 @@ export function buildFillMenu(entries: readonly CatalogEntry[], family: FinishFa
   return menu.sort((p, q) => p.w * p.h - q.w * q.h || (p.id < q.id ? -1 : p.id > q.id ? 1 : 0));
 }
 
-/** Families a fill picks by itself only when no other qualifies: a catch-all (gray, acrylic, marble…) and assorted colours are not one look. */
-const LAST_RESORT: ReadonlySet<FinishFamily> = new Set(['colour', 'other']);
+/** The generic pieces a fill may put in the place of a frame it adds (`chooseOtherPieces`). */
+const OTHER_KINDS: readonly OtherKind[] = ['canvas', 'mirror', 'object'];
+
+/** Whether every kind of generic piece has some size in `menu` it can take (`holdsPiece`), so a fill asked for it is not left without. */
+const holdsEveryKind = (menu: readonly MenuSize[]): boolean =>
+  OTHER_KINDS.every((kind) => menu.some((m) => holdsPiece(kind, m.w as Sx, m.h as Sx)));
 
 /**
- * The finish family a fill adds frames in when the person has picked no colours, so the
+ * Families a fill picks by itself only when no other qualifies: the colourful and niche ones
+ * (clear, assorted colours, stone, green, red, blue, brown, rattan and the like, gray). A wall
+ * the fill knows nothing about gets a neutral staple (black, white, cream, the woods, the
+ * metals), the safe default; a person can still pick any colour, and a look sets its own.
+ */
+const LAST_RESORT: ReadonlySet<ColorFamily> = new Set(['Clear', 'Multicolor', 'Stone', 'Green', 'Red', 'Blue', 'Brown', 'Natural Fiber', 'Gray']);
+
+/**
+ * The colour family a fill adds frames in when the person has picked no colours, so the
  * additions read as a set. A family's size count is its menu's length
  * (`buildFillMenu` with `budgetSet`, so under a budget only priced sizes count).
- *  - The family most frames on the wall are in (`frameFamily`; generic frames count by
- *    their palette colour), ties by `FINISH_FAMILIES` order, among those with any size, or
+ *  - The family most frames on the wall are in (`frameFamily`, product frames looked up
+ *    among `lookup`, else among `entries`; generic frames count by their palette colour), ties by `COLOR_FAMILIES` order, among those with any size, or
  *    under a budget at least `FILL_FAMILY_MIN_SIZES`.
  *  - Else (nothing on the wall, or its families too thin under the budget) one of the
  *    families with at least `FILL_FAMILY_MIN_SIZES` sizes, picked by the wall's id
- *    (`hashString`) in `FINISH_FAMILIES` order, so a wall keeps its family from one fill to
- *    the next; colour and other only when no other family qualifies.
- *  - Else the family with most sizes (ties by `FINISH_FAMILIES` order; the first family
+ *    (`hashString`) in `COLOR_FAMILIES` order, so a wall keeps its family from one fill to
+ *    the next. Only those whose menu has a size for every generic piece (`holdsEveryKind`: a
+ *    mirror or canvas could land), unless none has; `LAST_RESORT` only when no other family
+ *    qualifies.
+ *  - Else the family with most sizes (ties by `COLOR_FAMILIES` order; the first family
  *    when there are none, whose menu is then empty).
  */
-export function chooseFillFamily(doc: WallDoc, entries: readonly CatalogEntry[], budgetSet: boolean): FinishFamily {
-  const sizes = new Map(FINISH_FAMILIES.map((f) => [f, buildFillMenu(entries, f, budgetSet).length]));
-  const count = (f: FinishFamily): number => sizes.get(f) ?? 0;
-  const enough = (f: FinishFamily): boolean => count(f) >= FILL_FAMILY_MIN_SIZES;
-  const onWall = new Map<FinishFamily, number>();
+export function chooseFillFamily(doc: WallDoc, entries: readonly CatalogEntry[], budgetSet: boolean, lookup?: FamilyLookup): ColorFamily {
+  const menus = new Map(COLOR_FAMILIES.map((f) => [f, buildFillMenu(entries, f, budgetSet)]));
+  const count = (f: ColorFamily): number => menus.get(f)?.length ?? 0;
+  const holdsAll = (f: ColorFamily): boolean => holdsEveryKind(menus.get(f) ?? []);
+  const enough = (f: ColorFamily): boolean => count(f) >= FILL_FAMILY_MIN_SIZES;
+  const onWall = new Map<ColorFamily, number>();
+  const known: FamilyLookup = lookup ?? { byId: new Map(entries.map((e) => [e.id, e])) };
   for (const item of Object.values(doc.items)) {
     if (item.type !== 'frame') continue;
-    const family = frameFamily(item);
+    const family = frameFamily(item, known);
     if (family !== null && (budgetSet ? enough(family) : count(family) > 0)) onWall.set(family, (onWall.get(family) ?? 0) + 1);
   }
-  const most = (score: (f: FinishFamily) => number): FinishFamily =>
-    FINISH_FAMILIES.reduce((best, f) => (score(f) > score(best) ? f : best), FINISH_FAMILIES[0] as FinishFamily);
+  const most = (score: (f: ColorFamily) => number): ColorFamily =>
+    COLOR_FAMILIES.reduce<ColorFamily>((best, f) => (score(f) > score(best) ? f : best), COLOR_FAMILIES[0]);
   if (onWall.size > 0) return most((f) => onWall.get(f) ?? 0);
-  const preferred = FINISH_FAMILIES.filter((f) => enough(f) && !LAST_RESORT.has(f));
-  const eligible = preferred.length > 0 ? preferred : FINISH_FAMILIES.filter(enough);
-  if (eligible.length > 0) return eligible[hashString(doc.id) % eligible.length] as FinishFamily;
+  const firstNonEmpty = (...lists: ColorFamily[][]): ColorFamily[] => lists.find((l) => l.length > 0) ?? [];
+  const qualified = COLOR_FAMILIES.filter(enough);
+  const preferred = qualified.filter((f) => !LAST_RESORT.has(f));
+  const holding = qualified.filter(holdsAll);
+  const eligible = firstNonEmpty(holding.filter((f) => !LAST_RESORT.has(f)), holding, preferred, qualified);
+  if (eligible.length > 0) return eligible[hashString(doc.id) % eligible.length] as ColorFamily;
   return most(count);
 }
 
 /**
- * The finish families a fill is in, the main one first: the person's colours, in the order
+ * The colour families a fill is in, the main one first: the person's colours, in the order
  * they picked them, less any `entries` has no frame in (the Library's filter may leave a
- * colour out); with none left, the one `chooseFillFamily` picks.
+ * colour out); with none left, the one `chooseFillFamily` picks. `lookup` (the whole
+ * catalogue) finds the wall frames' families when `entries` is a filtered part of it.
  */
-export function fillFamilies(doc: WallDoc, entries: readonly CatalogEntry[], picked: readonly FinishFamily[], budgetSet: boolean): FinishFamily[] {
-  const offered = new Set(entries.filter((e) => !budgetSet || e.priceCents !== null).map((e) => e.family));
+export function fillFamilies(doc: WallDoc, entries: readonly CatalogEntry[], picked: readonly ColorFamily[], budgetSet: boolean, lookup?: FamilyLookup): ColorFamily[] {
+  const offered = new Set(entries.filter((e) => !budgetSet || e.priceCents !== null).flatMap((e) => e.families));
   const families = [...new Set(picked)].filter((f) => offered.has(f));
-  return families.length > 0 ? families : [chooseFillFamily(doc, entries, budgetSet)];
+  return families.length > 0 ? families : [chooseFillFamily(doc, entries, budgetSet, lookup)];
 }
 
 /** The proportions a photograph is printed in, short side over long: 2:3, 3:4, 4:5 and 5:7. Any size, large prints included. */

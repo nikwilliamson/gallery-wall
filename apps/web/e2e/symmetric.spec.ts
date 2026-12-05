@@ -1,9 +1,9 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { canvasSettled, clearSavedWalls, gotoBlankWall, showAnySizes } from './helpers';
+import { arrangeButton, arrangeIn, canvasSettled, clearSavedWalls, gotoBlankWall, showAnySizes } from './helpers';
 
 /**
  * Symmetric (M1.13, LAYOUT-6): matching pairs mirrored either side of a center line with the
- * unmatched piece on it, and a Salon layout with a plain-words reason when the pieces cannot be
+ * unmatched piece on it, and an Organic layout with a plain-words reason when the pieces cannot be
  * mirrored. The pieces come from the library, so two of one size really are the same size.
  */
 
@@ -22,7 +22,6 @@ const marks = (page: Page): Locator => page.locator('svg [data-collision-for]');
 const wallRect = (page: Page): Locator => page.locator('svg [data-layer="wall"] [data-part="surface"]');
 const undo = (page: Page): Locator => page.getByRole('button', { name: 'Undo' });
 const panel = (page: Page): Locator => inspector(page).getByTestId('auto-arrange');
-const modeButton = (page: Page, name: string): Locator => panel(page).getByRole('group', { name: 'Layout' }).getByRole('button', { name, exact: true });
 const status = (page: Page): Locator => panel(page).getByTestId('layout-status');
 
 interface Placed {
@@ -77,8 +76,8 @@ test('Symmetric mirrors three matching pairs about a 24 × 36 anchor, and one un
   const errors = await openWall(page, ['16x20', '8x10', '24x36', '11x14', '8x10', '16x20', '11x14']);
   const before = await placed(page);
 
-  await expect(modeButton(page, 'Symmetric')).toBeEnabled();
-  await modeButton(page, 'Symmetric').click();
+  await expect(arrangeButton(page)).toBeEnabled();
+  await arrangeIn(page, 'Symmetric');
   await expect(status(page)).toHaveAttribute('data-status', 'done');
   await expect(status(page)).toHaveText('Arranged 7 pieces.');
   await expect(marks(page)).toHaveCount(0);
@@ -126,14 +125,14 @@ test('Symmetric mirrors three matching pairs about a 24 × 36 anchor, and one un
   expect(errors).toEqual([]);
 });
 
-test('Symmetric falls back to Salon, and says why, when no two pieces match', async ({ page }) => {
+test('Symmetric falls back to Organic, and says why, when no two pieces match', async ({ page }) => {
   const errors = await openWall(page, ['6x8', '8x10', '11x14', '16x20', '24x36']);
   const before = await placed(page);
 
-  await modeButton(page, 'Symmetric').click();
+  await arrangeIn(page, 'Symmetric');
   await expect(status(page)).toHaveAttribute('data-status', 'done');
   await expect(status(page)).toContainText('Arranged 5 pieces.');
-  await expect(status(page)).toContainText("Couldn't make a mirrored layout: 5 pieces have no matching partner. Arranged as Salon instead.");
+  await expect(status(page)).toContainText("Couldn't make a mirrored layout: 5 pieces have no matching partner. Arranged as Organic instead.");
   await expect(marks(page)).toHaveCount(0);
 
   const after = await placed(page);

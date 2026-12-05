@@ -2,7 +2,7 @@
  * Edits to whatever is selected: move, nudge, lock, duplicate, reorder, delete. Each is
  * one `commit`, so one undo step, however many pieces it touches. Every one of them leaves
  * a locked item where it is (LOCK-1), and the three that could touch a fixture (move, nudge,
- * delete) take the wall-edit state and leave fixtures alone outside Edit wall
+ * delete) take the wall-edit state and leave fixtures alone outside the wall-features step
  * (`canEditFixtures` in `interaction/selection.ts`).
  *
  * Ids here may name groups as well as items. A group stands for all its pieces and is
@@ -26,9 +26,11 @@ import { fixtureMovedBy, fixtureOrigin } from '../../doc/fixtures';
 import type { IdGenerator } from '../../doc/ids';
 import { groupChain, groupOf, isEffectivelyLocked, moveUnitToRow, piecesName, reorderUnits, selectionLeaves, selectionUnits, unitOf } from '../../doc/groups';
 import { canRotate, itemName, rotatedItem } from '../../doc/items';
+import { takeDownLabel } from '../../doc/myFrames';
 import { growthProblem, positionWithinLimits, rectWithinLimits, TOO_FAR_NOTICE } from '../../doc/limits';
 import { carriedIds, withItemsMoved } from '../../doc/shelves';
 import type { AreaId, FixtureId, GroupId, ItemId, WallDoc } from '../../doc/types';
+import { castDraft } from 'immer';
 import { boundsOf, limitDelta, moveLimits } from '../../interaction/move';
 import { sceneOf } from '../../interaction/scene';
 import { liveSelection, movableIds, removableIds, selectAllIds, selectedAreaIds, selectedItems, type WallEditAccess } from '../../interaction/selection';
@@ -101,7 +103,7 @@ export function movePieces(
     (draft) => {
       for (const id of moving) {
         const fixture = draft.fixtures[id as FixtureId];
-        if (fixture !== undefined) draft.fixtures[id as FixtureId] = fixtureMovedBy(fixture, delta);
+        if (fixture !== undefined) draft.fixtures[id as FixtureId] = castDraft(fixtureMovedBy(fixture, delta));
       }
       // The items go as one pure edit, which ends with the shelf rule.
       editItems(draft, (now) => withItemsMoved(now, movingItems, delta));
@@ -114,7 +116,7 @@ export function movePieces(
 /**
  * Nudges the movable part of the selection by `delta` (SNAP-5). The selection keeps at
  * least 1" of itself on the wall, as a drag does. Presses that follow each other within
- * the store's coalescing window are one undo step. Outside Edit wall a selected fixture
+ * the store's coalescing window are one undo step. Outside the wall-features step a selected fixture
  * stays where it is. A selected area is nudged the same way, and stays wholly on the
  * wall. False when nothing moved.
  */
@@ -218,14 +220,14 @@ export function rotateSelection(store: DocStore, ui: UiStore): boolean {
 }
 
 /**
- * "Already on the wall" (A-25). Turning it on also locks the item, in the same step: a
+ * "Already hung" (A-25). Turning it on also locks the item, in the same step: a
  * piece that is already hung should not be moved by accident. Turning it off leaves the
  * lock as it is.
  */
 export function setMountFixed(store: DocStore, id: ItemId, mountFixed: boolean): void {
   const current = store.getState().doc.items[id];
   if (current === undefined || current.mountFixed === mountFixed) return;
-  const label = mountFixed ? `Mark ${itemName(current)} as on the wall` : `Mark ${itemName(current)} as not on the wall`;
+  const label = mountFixed ? `Mark ${itemName(current)} as hung` : `Mark ${itemName(current)} as not hung`;
   store.getState().commit(label, (draft) => {
     const item = draft.items[id];
     if (item === undefined) return;
@@ -311,12 +313,13 @@ export function duplicateSelection(store: DocStore, ui: UiStore, idGen?: IdGener
 
 /**
  * Delete/Backspace: removes every unlocked selected item, every selected group that no
- * lock holds (with all its members) and, in Edit wall only, every selected fixture, as
+ * lock holds (with all its members) and, on the wall-features step only, every selected fixture, as
  * one undo step. A locked item is not deleted by a keystroke, nor is a group with a
- * locked piece in it, and outside Edit wall neither is a fixture: they stay, and stay
+ * locked piece in it, and outside the wall-features step neither is a fixture: they stay, and stay
  * selected. (The inspector's Remove button is the way to remove a locked piece without
- * unlocking it.) A selected area is removed too; the pieces in it stay. False when
- * nothing was removed.
+ * unlocking it.) A selected area is removed too; the pieces in it stay. An owned piece is
+ * taken down rather than deleted: it goes to My frames (`removeItemFromDraft`), and when
+ * every piece removed is owned the undo step says "Take down". False when nothing was removed.
  */
 export function deleteSelection(store: DocStore, ui: UiStore, setup: WallEditAccess): boolean {
   const { doc } = store.getState();
@@ -330,7 +333,9 @@ export function deleteSelection(store: DocStore, ui: UiStore, setup: WallEditAcc
   }
   const removing = removableIds(doc, selection, setup);
   if (removing.length === 0) return false;
-  store.getState().commit(`Remove ${describePieces(doc, removing)}`, (draft) => {
+  // Owned pieces go to My frames, not away (`removeItemFromDraft`): when that is all this does, the step says so.
+  const takingDown = removing.every((id) => doc.items[id as ItemId]?.owned === true);
+  store.getState().commit(takingDown ? takeDownLabel(removing.length) : `Remove ${describePieces(doc, removing)}`, (draft) => {
     for (const id of removing) {
       if (draft.items[id as ItemId] !== undefined) removeItemFromDraft(draft, id as ItemId);
       else removeFixtureFromDraft(draft, id as FixtureId);
@@ -375,8 +380,8 @@ export function sendSelectionToBack(store: DocStore, ui: UiStore): boolean {
 }
 
 /**
- * A drag in the Layers panel: the item or group `id` ends up on row `toRow` among its
- * siblings, counting from the front. It stays in the group it is in.
+ * A drag in a list of the z-order (nothing calls this now): the item or group `id` ends up on row
+ * `toRow` among its siblings, counting from the front. It stays in the group it is in.
  */
 export function moveItemToLayerRow(store: DocStore, id: ItemId | GroupId, toRow: number): boolean {
   const { doc } = store.getState();

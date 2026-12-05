@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { sx } from '@salon/geometry';
 import { formatDocLength, formatDocSize } from '../src/doc/display';
 import { DEFAULT_TV_BEZEL, diagonalFromOuter, TV_PRESETS, tvOuterSize, tvPresetFor, tvScreenSize } from '../src/doc/tv';
-import { canvasSettled, clearSavedWalls, gotoBlankWall, showAnySizes } from './helpers';
+import { arrangeIn, canvasSettled, clearSavedWalls, gotoBlankWall, showAnySizes } from './helpers';
 
 /** Each test starts with no saved walls. */
 test.beforeEach(async ({ page }) => {
@@ -421,7 +421,7 @@ test('a locked TV stays where it is while Grid arranges six frames around it', a
 
   await page.keyboard.press('Escape');
   const auto = panel.getByTestId('auto-arrange');
-  await auto.getByRole('group', { name: 'Layout' }).getByRole('button', { name: 'Grid', exact: true }).click();
+  await arrangeIn(page, 'Grid');
   await expect(auto.getByTestId('layout-status')).toHaveAttribute('data-status', 'done');
   await expect(auto.getByTestId('layout-status')).toContainText('Arranged 6 pieces.');
   await expect(auto.getByTestId('layout-status')).toContainText('1 locked piece stayed put.');
@@ -524,11 +524,12 @@ test('several TVs share bezel and mount; a TV and a frame share no fields', asyn
   const mount = panel.getByRole('radiogroup', { name: 'Mount' });
   await expect(mount).toHaveAttribute('data-mixed', 'true');
   await expect(mount.getByRole('radio', { checked: true })).toHaveCount(0);
-  await expect(panel.getByText('Mixed', { exact: true })).toBeVisible();
+  // (In the selection's fields: the Look above has a Mixed layout.)
+  await expect(panel.getByTestId('selection-inspector').getByText('Mixed', { exact: true })).toBeVisible();
 
   await mount.getByRole('radio', { name: 'Flat' }).click();
   await expect(mount.getByRole('radio', { name: 'Flat' })).toBeChecked();
-  await expect(panel.getByText('Mixed', { exact: true })).toHaveCount(0);
+  await expect(panel.getByTestId('selection-inspector').getByText('Mixed', { exact: true })).toHaveCount(0);
   await type(field(panel, 'Bezel'), '1');
   await expect(field(panel, 'Bezel')).toHaveValue('1"');
   await expect(tv(page).first().locator('[data-part="bezel"]')).toHaveAttribute('width', String(tvOuterSize(43, sx(16)).w));

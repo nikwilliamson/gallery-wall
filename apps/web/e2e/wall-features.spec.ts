@@ -247,7 +247,7 @@ test('in Edit wall the library lists every wall feature at the size in the prese
   await openEditWall(page);
   const panel = selectedRow(page);
 
-  expect(WALL_FEATURES).toHaveLength(FIXTURE_PRESETS.length + 6);
+  expect(WALL_FEATURES).toHaveLength(FIXTURE_PRESETS.length + 7);
   await expect(rows).toHaveCount(WALL_FEATURES.length);
   for (const feature of WALL_FEATURES) {
     const row = library(page).locator(`[data-feature="${feature.id}"]`);

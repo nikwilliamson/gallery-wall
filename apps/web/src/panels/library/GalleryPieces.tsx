@@ -15,6 +15,7 @@ import {
 import type { UnitSystem } from '../../doc/types';
 import { useDocStore } from '../../store/useDocStore';
 import { uiStore, useUiStore } from '../../store/useUiStore';
+import { ObjectCatalogue } from './ObjectCatalogue';
 import { useLibraryDrag, type LibraryDragHandlers } from './useLibraryDrag';
 import { ENTRY } from './entryStyle';
 import { Segmented, SegmentedItem } from '../../ui/Segmented';
@@ -140,7 +141,7 @@ export function OrientationToggle() {
 /**
  * The gallery pieces in the library: every standard size as a frame and as a canvas, three
  * mirrors, the TV presets (always landscape, whichever way the toggle is), the object
- * shapes and three shelves (which come as listed too). Click one to add it at the centerline, or drag it onto the wall. The group's
+ * shapes, three shelves (which come as listed too) and, last, the searchable object catalogue. Click one to add it at the centerline, or drag it onto the wall. The group's
  * heading and its orientation toggle are drawn by the panel (`OrientationToggle`). The
  * retailers' frames are the library's other tab (`RealFrames`).
  */
@@ -171,6 +172,8 @@ export function GalleryPieces() {
 
       <SubHeading>Shelves</SubHeading>
       <NamedPieces label="Shelves" pieces={SHELF_PIECES} {...shared} />
+
+      <ObjectCatalogue unit={unit} dragging={dragging} handlersFor={handlersFor} />
     </div>
   );
 }

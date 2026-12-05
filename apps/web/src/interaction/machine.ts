@@ -14,7 +14,7 @@
  * - drag a piece to move it and, if it is selected, everything movable selected with it;
  *   with Alt held when the press starts, the drag moves copies and leaves the originals;
  * - click empty wall to clear the selection, or drag from it to draw a marquee;
- * - a wall feature outside Edit wall is part of the wall (the scene has it locked): a click
+ * - a wall feature outside the wall-features step is part of the wall (the scene has it locked): a click
  *   selects it, and a drag that starts on it draws a marquee as on empty wall;
  * - drag a piece out of the library onto the wall (`placingFromLibrary`);
  * - drag one of the eight handles of the one selected, unlocked gallery item to resize it
@@ -281,7 +281,7 @@ function dragTo(drag: Pick<Moving, 'limits' | 'anchor' | 'scene' | 'snap' | 'sna
  * The drag a press turns into, or null if the pressed unit does not drag. A plain drag
  * moves every unlocked unit in the selection, and starts only from an unlocked one: a
  * locked piece selects but never moves (SEL-1), a group with a locked piece in it stays
- * whole where it is (LOCK-2), and outside Edit wall the scene has every fixture locked,
+ * whole where it is (LOCK-2), and outside the wall-features step the scene has every fixture locked,
  * so one selected along with gallery pieces stays behind. An Alt-drag copies every
  * gallery item and group in the selection, locked or not (the originals stay put either
  * way), and never a fixture.

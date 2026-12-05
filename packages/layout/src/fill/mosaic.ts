@@ -49,6 +49,7 @@ import {
   MOSAIC_STACK_TRIES,
   MOSAIC_TINY_BELOW,
   MOSAIC_UNDER_NARROWEST,
+  MOSAIC_SMALLEST,
   PREFERENCE_WEIGHTS,
   STRETCH_MAX,
 } from './tuning';
@@ -102,7 +103,7 @@ export interface Setup {
   readonly anchorY: number;
   /** Every way a menu size may hang, by `${w}x${h}`. */
   readonly orient: ReadonlyMap<string, MenuSize>;
-  /** The menu sizes this fill may add: under any preference but 'smaller', none under MOSAIC_TINY_BELOW. */
+  /** The menu sizes this fill may add: none under the preference's MOSAIC_SMALLEST, unless only those fit. */
   readonly sizes: readonly MenuSize[];
   readonly widths: readonly number[];
   readonly heights: readonly number[];
@@ -274,13 +275,13 @@ export function narrowed(s: Setup, keep: (m: MenuSize) => boolean): Setup {
 export function setup(space: FillSpace, frames: readonly FillFrame[], req: FillRequest, obstacles: readonly Obstacle[]): Setup | { readonly unplaced: string } {
   const gap = req.options.gap;
   const q = req.options.quantum ?? 2;
-  // Outside 'smaller', no frame with a long side under 6": rows of them read as a ruler.
+  // No frame with a long side under the preference's floor: rows of them read as a ruler.
   const smaller = req.options.sizePreference === 'smaller';
-  const roomy = req.menu.filter((m) => Math.max(m.w, m.h) >= MOSAIC_TINY_BELOW);
+  const roomy = req.menu.filter((m) => Math.max(m.w, m.h) >= MOSAIC_SMALLEST[req.options.sizePreference]);
   // (Unless no such size fits the space at all: then the small ones are all it can take.)
   const room = roomOf(space.rect, keepOuts(obstacles));
   const fitsRoom = (m: MenuSize): boolean => holds(room, m) || (m.turnable && holds(room, { w: m.h, h: m.w }));
-  const sizes = smaller || !roomy.some(fitsRoom) ? req.menu : roomy;
+  const sizes = !roomy.some(fitsRoom) ? req.menu : roomy;
   const { orient, widths, heights, bandHeights } = hangings(sizes, smaller);
   const smallest = Math.min(...sizes.map((m) => m.w));
 
@@ -590,7 +591,7 @@ function realise(s: Setup, band: Band, w: number, x0: number, rng: Rng, span: bo
       if (made === null) closed = false;
       else cells.push(...made);
     }
-    // Under 'smaller', never a row made only of frames under MOSAIC_TINY_BELOW.
+    // Never a row made only of frames under MOSAIC_TINY_BELOW.
     if (closed && forced.length === 0 && cells.every((c) => Math.max(c.w, c.h) < MOSAIC_TINY_BELOW)) continue;
     if (closed) return cells;
   }

@@ -21,7 +21,7 @@ import {
 } from './shopping';
 import { createSampleDoc } from './testing';
 import { tvOuterSize } from './tv';
-import type { FrameItem, GalleryItem, ItemId, ProductRef, UnitSystem, WallDoc } from './types';
+import type { FrameItem, GalleryItem, ItemId, ObjectItem, ProductRef, UnitSystem, WallDoc } from './types';
 
 const id = (raw: string): ItemId => newItemId(() => raw);
 const box = (w: number, h: number) => rect(inches(10), inches(40), inches(w), inches(h));
@@ -324,6 +324,43 @@ describe('shoppingList: the other types', () => {
     ]);
   });
 
+  describe('catalogue pieces', () => {
+    const ref = { id: 'mirror-brass-sunburst-30', category: 'mirror', name: 'Brass sunburst mirror', coreRatio: 0.5 } as const;
+    const sunburst = (name: string, w = 30, h = 30, extra: Partial<ObjectItem> = {}): ObjectItem =>
+      createObject(box(w, h), { id: id(name), label: name, shape: 'radial', depth: inches(3), catalogRef: ref, ...extra });
+
+    it('two copies are one line, named by the catalogue piece', () => {
+      const list = listOf([sunburst('a'), sunburst('Brass sunburst mirror 2')]);
+      expect(list.lines).toHaveLength(1);
+      const [line] = list.lines;
+      expect(line?.quantity).toBe(2);
+      expect(line?.name).toBe('Brass sunburst mirror');
+      expect(line?.product).toBeNull();
+      expect(line?.description).toBe('Brass sunburst mirror, 30" × 30", 3" deep');
+      expect(list.unpricedLines).toBe(1);
+      expect(list.totalCents).toBe(0);
+    });
+
+    it('a renamed copy still merges, a resized one is its own line', () => {
+      expect(listOf([sunburst('a'), sunburst('Over the sofa')]).lines).toHaveLength(1);
+      expect(listOf([sunburst('a'), sunburst('b', 24, 24)]).lines).toHaveLength(2);
+      expect(listOf([sunburst('a', 24, 30), sunburst('b', 30, 24)]).lines).toHaveLength(1);
+    });
+
+    it('a catalogue circle and a generic circle of one size are two lines', () => {
+      const list = listOf([sunburst('a', 12, 12, { shape: 'circle' }), createObject(box(12, 12), { id: id('b'), label: 'b', shape: 'circle', depth: inches(3) })]);
+      expect(list.lines).toHaveLength(2);
+      expect(texts(list)).toContain('1 × Brass sunburst mirror, 12" dia., 3" deep');
+      expect(texts(list)).toContain('1 × Object, 12" dia., circle, 3" deep');
+    });
+
+    it('the text and the CSV carry the name', () => {
+      const list = listOf([sunburst('a'), sunburst('b')]);
+      expect(shoppingListText(list)).toBe('2 × Brass sunburst mirror, 30" × 30", 3" deep\n2 to buy · 0 already have\n');
+      expect(parseCsv(shoppingListCsv(list))[1]).toEqual(csvRow('2', 'Object', '30" × 30"', 'Brass sunburst mirror, 3" deep', 'a, b'));
+    });
+  });
+
   it('pieces of different types never merge, whatever their size', () => {
     const list = listOf([createCanvas(box(12, 12), { id: id('a'), label: 'a', depth: null }), createObject(box(12, 12), { id: id('b'), label: 'b' })]);
     expect(list.lines).toHaveLength(2);
@@ -429,8 +466,8 @@ describe('shoppingListText', () => {
     expect(shoppingEmptyMessage(none)).toBe('No pieces on this wall yet.');
     expect(shoppingListText(none)).toBe('No pieces on this wall yet.\n');
     const allOwned = listOf([frame11x14('Frame 1', { owned: true })]);
-    expect(shoppingEmptyMessage(allOwned)).toBe('Nothing to buy: every piece is marked as owned.');
-    expect(shoppingListText(allOwned)).toBe('Nothing to buy: every piece is marked as owned.\n');
+    expect(shoppingEmptyMessage(allOwned)).toBe('Nothing to buy: you have every piece.');
+    expect(shoppingListText(allOwned)).toBe('Nothing to buy: you have every piece.\n');
     expect(shoppingEmptyMessage(listOf([frame11x14('Frame 1')]))).toBeNull();
   });
 });

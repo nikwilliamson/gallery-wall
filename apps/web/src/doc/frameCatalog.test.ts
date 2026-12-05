@@ -1,25 +1,20 @@
 import { inches } from '@salon/geometry';
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { rowsFromLines } from './catalogTesting';
 import {
   catalogFrameItem,
   finishColor,
   groupCatalog,
-  parseCsv,
-  parseFrameCatalog,
   parseInches,
-  parsePrice,
   parseSizePair,
   type CatalogFrame,
 } from './frameCatalog';
 import { openingFor, UNKNOWN_COLOR_HEX } from './framing';
-
-const HEADER =
-  'Retailer,Product,Finish,Size (in),Art W (no mat),Art H (no mat),Art size with included mat(s),Mat opening,Frame W,Frame H,Frame D,Price,Reg. price,URL,Notes';
+import { inventoryRows } from './inventory';
+import { inventory } from './inventoryData';
 
 function one(line: string): CatalogFrame {
-  const [row] = parseFrameCatalog(`${HEADER}\r\n${line}\r\n`);
+  const [row] = rowsFromLines(line);
   if (row === undefined) throw new Error('no row parsed');
   return row;
 }
@@ -29,20 +24,6 @@ function drawn(line: string) {
   if (!result.ok) throw new Error(`not drawn: ${result.reason}`);
   return result;
 }
-
-describe('parseCsv', () => {
-  it('splits rows and fields, dropping the BOM and a trailing newline', () => {
-    expect(parseCsv('﻿a,b\r\nc,d\r\n')).toEqual([
-      ['a', 'b'],
-      ['c', 'd'],
-    ]);
-    expect(parseCsv('a,,c\n')).toEqual([['a', '', 'c']]);
-  });
-
-  it('reads quoted fields with commas, quotes and newlines', () => {
-    expect(parseCsv('"brass, black","20"" round","two\nlines"\n')).toEqual([['brass, black', '20" round', 'two\nlines']]);
-  });
-});
 
 describe('parseInches', () => {
   it('reads whole numbers, decimals and fraction characters', () => {
@@ -81,19 +62,6 @@ describe('parseSizePair', () => {
   });
 });
 
-describe('parsePrice', () => {
-  it('reads dollars', () => {
-    expect(parsePrice('$55.00')).toBe(55);
-    expect(parsePrice('$1,299.50')).toBe(1299.5);
-    expect(parsePrice('$29')).toBe(29);
-  });
-
-  it('is null for blanks and ranges', () => {
-    expect(parsePrice('')).toBeNull();
-    expect(parsePrice('$135–$329')).toBeNull();
-  });
-});
-
 describe('finishColor', () => {
   it('maps finish names to a colour', () => {
     expect(finishColor('Black')).toEqual({ hex: '#1f1f1f', known: true });
@@ -111,43 +79,6 @@ describe('finishColor', () => {
   it('draws an unknown or blank finish in the unknown grey', () => {
     expect(finishColor('')).toEqual({ hex: UNKNOWN_COLOR_HEX, known: false });
     expect(finishColor('Multicolored')).toEqual({ hex: UNKNOWN_COLOR_HEX, known: false });
-  });
-});
-
-describe('parseFrameCatalog', () => {
-  it('reads a row by header name', () => {
-    const row = one('CB2,Abel Black Picture Frame,Black,5x7,5,7,,,6,8,0.66,$55.00,$70.00,https://example.com/a,A note');
-    expect(row).toEqual({
-      line: 2,
-      retailer: 'CB2',
-      product: 'Abel Black Picture Frame',
-      finish: 'Black',
-      sizeLabel: '5x7',
-      sizeClass: null,
-      art: { w: 5, h: 7 },
-      matText: '',
-      matOpening: null,
-      frame: { w: 6, h: 8 },
-      depth: 0.66,
-      price: 55,
-      regPrice: 70,
-      url: 'https://example.com/a',
-      notes: 'A note',
-    });
-  });
-
-  it('reads the size class by its header wherever it stands, blank for an unknown value or with no such column', () => {
-    const header = HEADER.replace('Size (in),', 'Size (in),Size class,');
-    const rows = parseFrameCatalog(
-      [header, 'X,A,Black,5x7,xs,5,7,,,6,8,,$1,,u,', 'X,B,Black,24x36, LG ,24,36,,,26,38,,$2,,u,', 'X,C,Black,8x10,medium,8,10,,,9,11,,$3,,u,', 'X,D,Black,8x10,,8,10,,,9,11,,$4,,u,'].join('\r\n'),
-    );
-    expect(rows.map((r) => r.sizeClass)).toEqual(['xs', 'lg', null, null]);
-    expect(rows.map((r) => r.price)).toEqual([1, 2, 3, 4]);
-    expect(one('CB2,Abel,Black,5x7,5,7,,,6,8,,,,u,').sizeClass).toBeNull();
-  });
-
-  it('throws when a column is missing', () => {
-    expect(() => parseFrameCatalog('Retailer,Product\r\nCB2,Abel\r\n')).toThrow(/Finish/);
   });
 });
 
@@ -221,14 +152,11 @@ describe('catalogFrameItem', () => {
 
 describe('groupCatalog', () => {
   it('groups by retailer, then by product and finish, in file order', () => {
-    const rows = parseFrameCatalog(
-      [
-        HEADER,
-        'CB2,Abel,Black,5x7,5,7,,,6,8,,,,u,',
-        'CB2,Abel,Brass,5x7,5,7,,,6,8,,,,u,',
-        'IKEA,Ribba,Black,5x7,5,7,,,6,8,,,,u,',
-        'CB2,Abel,Black,8x10,8,10,,,9,11,,,,u,',
-      ].join('\r\n'),
+    const rows = rowsFromLines(
+      'CB2,Abel,Black,5x7,5,7,,,6,8,,,,u,',
+      'CB2,Abel,Brass,5x7,5,7,,,6,8,,,,u,',
+      'IKEA,Ribba,Black,5x7,5,7,,,6,8,,,,u,',
+      'CB2,Abel,Black,8x10,8,10,,,9,11,,,,u,',
     );
     const groups = groupCatalog(rows);
     expect(groups.map((g) => [g.retailer, g.count])).toEqual([
@@ -243,8 +171,7 @@ describe('groupCatalog', () => {
 });
 
 describe('the retailer list', () => {
-  const csv = readFileSync(fileURLToPath(new URL('../../../../items/frameInventory.csv', import.meta.url)), 'utf8');
-  const rows = parseFrameCatalog(csv);
+  const rows = inventoryRows(inventory);
 
   it('parses every row', () => {
     expect(rows.length).toBe(684);

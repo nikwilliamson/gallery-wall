@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { inches, rect } from '@salon/geometry';
 import { createEmptyDoc, createFrame } from './defaults';
 import { newItemId } from './ids';
+import { createStairs } from './presets';
 import { MAX_AREAS, MAX_BAND, MAX_CONSTRAINT, MAX_DIAGONAL_INCHES, MAX_FIXTURES, MAX_GROUPS, MAX_ITEMS, MAX_LABEL_LENGTH, MAX_LENGTH, MAX_POSITION } from './limits';
 import { parseDoc } from './schema';
 import { createSampleDoc } from './testing';
@@ -54,6 +55,27 @@ function errorsOf(input: unknown): string[] {
   return result.errors;
 }
 
+describe('the wall look', () => {
+  it('is accepted on a v8 doc', () => {
+    expect(parseDoc(raw()).ok).toBe(true);
+  });
+
+  it('is required', () => {
+    const doc = raw();
+    drop(doc, 'look');
+    expect(errorsOf(doc).join('\n')).toMatch(/look/);
+  });
+
+  it('refuses an unknown layout or style', () => {
+    const doc = raw();
+    put(doc, 'look.layout', 'spiral');
+    expect(parseDoc(doc).ok).toBe(false);
+    put(doc, 'look.layout', 'organic');
+    put(doc, 'look.styleId', 'nope');
+    expect(parseDoc(doc).ok).toBe(false);
+  });
+});
+
 describe('parseDoc accepts', () => {
   it('an empty doc', () => {
     const doc = createEmptyDoc();
@@ -95,7 +117,7 @@ describe('parseDoc rejects, with the path in the message', () => {
     const doc = raw();
     put(doc, 'fixtures.fixture1.type', 'arch');
     expect(errorsOf(doc)).toEqual([
-      'fixtures.fixture1.type: unknown fixture type "arch"; expected one of door, window, fixture',
+      'fixtures.fixture1.type: unknown fixture type "arch"; expected one of door, window, fixture, stairs',
     ]);
   });
 
@@ -472,6 +494,19 @@ describe('colours (M5)', () => {
 });
 
 describe('integrity (M5)', () => {
+  it('rejects stairs whose landings break their rules, and a second flight', () => {
+    const withStairs = (landings: Array<{ afterStep: number; depth: number }>, flights = 1): Json => {
+      const doc = raw();
+      const fixtures = doc['fixtures'] as Json;
+      for (let n = 0; n < flights; n++) fixtures[`stairs${n}`] = jsonOf({ ...createStairs(inches(40), { steps: 5, landings: landings.map((l) => ({ afterStep: l.afterStep, depth: inches(l.depth) })) }), id: `stairs${n}` });
+      return doc;
+    };
+    expect(parseDoc(withStairs([{ afterStep: 2, depth: 30 }])).ok).toBe(true);
+    expect(errorsOf(withStairs([{ afterStep: 5, depth: 30 }]))).toEqual(['fixtures.stairs0.landings[0].afterStep: a landing comes after step 1 to 4 of 5']);
+    expect(errorsOf(withStairs([{ afterStep: 2, depth: 30 }, { afterStep: 2, depth: 12 }]))).toEqual(['fixtures.stairs0.landings[1].afterStep: two landings after step 2']);
+    expect(errorsOf(withStairs([], 2))).toEqual(['fixtures.stairs1: a wall has at most one flight of stairs']);
+  });
+
   it('rejects an id used by two kinds of thing, naming both', () => {
     const doc = raw();
     const fixtures = doc['fixtures'] as Json;
@@ -654,5 +689,55 @@ describe('productRef', () => {
     const doc = createSampleDoc();
     expect(Object.values(doc.items).some((item) => 'productRef' in item)).toBe(false);
     expect(parseDoc(JSON.parse(JSON.stringify(doc)))).toEqual({ ok: true, doc });
+  });
+});
+
+describe('object catalogue fields (version 7)', () => {
+  const ref = { id: 'mirror-sunburst-gold-30', category: 'mirror', name: 'Gold sunburst mirror', coreRatio: 0.4 };
+
+  /** A plain copy of the sample doc and the id of its object. */
+  function withObject(): [Json, string] {
+    const sample = raw();
+    const items = sample['items'] as Record<string, { type: string }>;
+    const objectId = Object.keys(items).find((key) => items[key]?.type === 'object');
+    if (objectId === undefined) throw new Error('the sample has no object');
+    return [sample, objectId];
+  }
+
+  it('refuses an unknown catalogue category', () => {
+    const [doc, id] = withObject();
+    put(doc, `items.${id}.catalogRef`, { ...ref, category: 'vase' });
+    expect(errorsOf(doc)).toEqual([expect.stringMatching(new RegExp(`^items\\.${id}\\.catalogRef\\.category: `))]);
+  });
+
+  it('refuses an unknown colour family', () => {
+    const [doc, id] = withObject();
+    put(doc, `items.${id}.colorFamily`, 'Mauve');
+    expect(errorsOf(doc)).toEqual([expect.stringMatching(new RegExp(`^items\\.${id}\\.colorFamily: `))]);
+  });
+
+  it('refuses a core ratio above 1', () => {
+    const [doc, id] = withObject();
+    put(doc, `items.${id}.catalogRef`, { ...ref, coreRatio: 1.5 });
+    expect(errorsOf(doc)).toEqual([expect.stringMatching(new RegExp(`^items\\.${id}\\.catalogRef\\.coreRatio: `))]);
+  });
+
+  it('refuses an object with no catalogRef key at version 7', () => {
+    const [doc, id] = withObject();
+    drop(doc, `items.${id}.catalogRef`);
+    expect(errorsOf(doc)).toEqual([expect.stringMatching(new RegExp(`^items\\.${id}\\.catalogRef: `))]);
+  });
+
+  it('accepts a catalogue reference and a colour family', () => {
+    const [doc, id] = withObject();
+    put(doc, `items.${id}.catalogRef`, ref);
+    put(doc, `items.${id}.colorFamily`, 'Gold');
+    expect(parseDoc(doc).ok).toBe(true);
+  });
+
+  it.each(['rect', 'circle', 'ellipse', 'roundedRect', 'polygon', 'arch', 'capsule', 'radial', 'freeform'])('accepts the %s shape', (shape) => {
+    const [doc, id] = withObject();
+    put(doc, `items.${id}.shape`, shape);
+    expect(parseDoc(doc).ok).toBe(true);
   });
 });

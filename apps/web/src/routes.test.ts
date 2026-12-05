@@ -8,6 +8,7 @@ describe('parseRoute', () => {
     expect(parseRoute('#/debug')).toEqual({ name: 'debug' });
     expect(parseRoute('#debug')).toEqual({ name: 'debug' });
     expect(parseRoute('#/frames')).toEqual({ name: 'frames' });
+    expect(parseRoute('#/objects')).toEqual({ name: 'objects' });
     expect(parseRoute('#/s/abc123')).toEqual({ name: 'share', payload: 'abc123' });
   });
 

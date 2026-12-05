@@ -3,16 +3,19 @@
  * canvas both build on these.
  */
 import { doorStyle, fixtureRect, inches, rect, separation, sx, wallBounds, type DoorStyle } from '@salon/geometry';
+import { clampStairs } from './limits';
 import {
   createCustomFixture,
   createDoor,
   createFixtureFromPreset,
+  createStairs,
   createWindow,
   CUSTOM_FIXTURE_NAMES,
   CUSTOM_FIXTURE_SIZE,
   cornerForCenter,
   DOOR_STYLE_DEFAULTS,
   fixturePreset,
+  STAIRS_DEFAULTS,
   WINDOW_DEFAULTS,
   type FixturePresetId,
   type WallFeatureId,
@@ -43,6 +46,9 @@ export function fixtureBody(f: Fixture): Rect {
       return rect(f.x, f.sillHeight, f.width, f.height);
     case 'fixture':
       return f.rect;
+    case 'stairs':
+      // The flight from its first riser to its last (a tread wide with one step).
+      return fixtureRect(f);
   }
 }
 
@@ -52,7 +58,7 @@ export function fixtureOrigin(f: Fixture): Pt {
   return { x: body.x, y: body.y };
 }
 
-/** The same fixture with its body's left/bottom corner at `to`. A door ignores `to.y`. */
+/** The same fixture with its body's left/bottom corner at `to`. A door and stairs ignore `to.y`. */
 export function withOrigin(f: Fixture, to: Pt): Fixture {
   switch (f.type) {
     case 'door':
@@ -61,10 +67,13 @@ export function withOrigin(f: Fixture, to: Pt): Fixture {
       return { ...f, x: to.x, sillHeight: to.y };
     case 'fixture':
       return { ...f, rect: { ...f.rect, x: to.x, y: to.y } };
+    case 'stairs':
+      // `f.x` is the first riser, which is the body's right edge when the flight rises left: it moves by as much.
+      return { ...f, x: sx(f.x + (to.x - fixtureBody(f).x)) };
   }
 }
 
-/** The same fixture `delta` away (wall units, +y up). A door stays on the floor: only `delta.x` moves it. */
+/** The same fixture `delta` away (wall units, +y up). A door or stairs stays on the floor: only `delta.x` moves it. */
 export function fixtureMovedBy(f: Fixture, delta: { readonly x: number; readonly y: number }): Fixture {
   const from = fixtureOrigin(f);
   return withOrigin(f, { x: sx(from.x + delta.x), y: sx(from.y + delta.y) });
@@ -151,6 +160,8 @@ export function resizedAboutCenter(f: SmallFixture, w: Sx, h: Sx): Rect {
  * off at the wall's edges. Null when nothing of it is on the wall.
  */
 export function clearanceHalo(f: Fixture, clearance: Sx, wall: Rect): Rect | null {
+  // Stairs have a stepped no-zone of their own, which the canvas draws from the keep-outs.
+  if (f.type === 'stairs') return null;
   const body = fixtureRect(f);
   const x0 = Math.max(wall.x, body.x - clearance);
   const y0 = Math.max(wall.y, body.y - clearance);
@@ -271,6 +282,11 @@ export function createWallFeature(doc: WallDoc, feature: WallFeatureId): Fixture
       return createWindow(defaultOpeningX(doc, WINDOW_DEFAULTS.width, WINDOW_DEFAULTS.casingWidth), {
         label: uniqueFixtureLabel(doc, WINDOW_DEFAULTS.label),
       });
+    case 'stairs': {
+      const x = snapToQuantum(wallBounds(doc.wall).w / 3);
+      // The default flight is taller than a low ceiling allows: it comes in with as many steps as fit.
+      return clampStairs(createStairs(x, { label: uniqueFixtureLabel(doc, STAIRS_DEFAULTS.label) }), wallBounds(doc.wall).h);
+    }
     case 'custom-rect':
       return createCustomFixture('rect', defaultCustomRect(doc), uniqueFixtureLabel(doc, CUSTOM_FIXTURE_NAMES.rect));
     case 'custom-circle':

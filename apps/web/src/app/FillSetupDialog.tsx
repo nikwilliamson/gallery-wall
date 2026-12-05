@@ -1,4 +1,4 @@
-import { FILL_FLOOR_DEFAULT, type FillLook, type SizePreference } from '@salon/layout';
+import { FILL_FLOOR_DEFAULT } from '@salon/layout';
 import { Check } from 'lucide-react';
 import { ToggleGroup as ToggleGroupPrimitive } from 'radix-ui';
 import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
@@ -9,24 +9,31 @@ import { Input } from '@/components/ui/input';
 import { artTint } from '../canvas/items/artTint';
 import { canvasTheme } from '../canvas/theme';
 import { areaOf, itemsInArea, layoutAreas } from '../doc/areas';
-import { applyFilter, FINISH_FAMILIES, FINISH_FAMILY_NAMES, type FinishFamily } from '../doc/catalog';
+import { applyFilter } from '../doc/catalog';
+import { COLOR_FAMILIES, COLOR_FAMILY_SWATCH, familiesByCount, type ColorFamily } from '../doc/colorFamilies';
 import { formatDocLength, formatDocSize } from '../doc/display';
 import { resolveColor } from '../doc/framing';
 import { chooseFillFamily, hangsOnWall } from '../doc/fillMenu';
-import { describeFillAnswers } from '../doc/fillMessages';
+import { describeFillAnswers, listed } from '../doc/fillMessages';
 import { itemList, itemName } from '../doc/items';
-import { DEFAULT_FILL_ANSWERS, fillGap, fillPlan, type FillAmount, type FillAnswers, type FillContents, type FillDensity, type FillScope } from '../doc/toFillRequest';
+import { isEdited, presetAnswers, presetOf, topUpFamilies } from '../doc/lookPresets';
+import { unplacedFrames } from '../doc/myFrames';
+import { lookGap } from '../doc/look';
+import { DEFAULT_FILL_ANSWERS, fillDensity, fillGap, fillLayout, fillPlan, type FillAmount, type FillAnswers, type FillContents, type FillScope } from '../doc/toFillRequest';
 import type { FrameItem, WallDoc } from '../doc/types';
 import { FIELD_LABEL } from '../panels/inspector/LengthField';
 import { setOwned } from '../store/actions/items';
+import { adoptFillLook, chooseLookStyle, setDensity, setLook } from '../store/actions/look';
 import { readFillPrefs, writeFillPrefs } from '../store/fillPrefs';
 import { docStore, useDocStore } from '../store/useDocStore';
 import { uiStore, useUiStore } from '../store/useUiStore';
+import { LOOKS as ONBOARDING_LOOKS } from '../onboarding/looks';
 import { SECTION_TITLE } from '../ui/headings';
 import { PieceThumb } from '../ui/PieceThumb';
 import { Segmented, SegmentedItem } from '../ui/Segmented';
 import { CHOSEN } from '../ui/states';
 import { ContentsArt, DensityArt, LookArt, SizeArt } from './fillIllustrations';
+import { DENSITIES, NO_STYLE, SIZES, STYLES, WALL_LAYOUTS } from './fillOptions';
 import { fillSession } from './fillSession';
 import { safeLocalStorage } from './platform';
 import { useCatalogStatus } from './useCatalog';
@@ -71,23 +78,6 @@ export function openFillSetup(scope: FillScope): void {
 
 // ── The answers ───────────────────────────────────────────────────
 
-/** "Mostly smaller" is not offered: its fills read as rows of tiny frames. A stored 'smaller' shows (and fills) as medium. */
-const SIZES: ReadonlyArray<{ value: SizePreference; text: string; about: string }> = [
-  { value: 'medium', text: 'Mostly medium', about: 'More frames, each a modest size.' },
-  { value: 'larger', text: 'Mostly larger', about: 'Fewer frames, with a few big statement pieces.' },
-];
-/** The looks, most regular first, each with the line shown under the track while it is chosen. */
-const LOOKS: ReadonlyArray<{ value: FillLook; text: string; about: string }> = [
-  { value: 'grid', text: 'Grid', about: 'Tidy rows that line up across the wall, with sizes that repeat.' },
-  { value: 'mixed', text: 'Mixed', about: 'Rows of different heights. Sizes change along each row, so columns do not line up.' },
-  { value: 'organic', text: 'Organic', about: 'A salon hang. No rows across the wall: a few large frames with smaller ones gathered around them.' },
-];
-/** The least the frames hang apart, most open first (the help line adds the distance). There is no number of frames to give: the fill adds as many as fit. */
-const DENSITIES: ReadonlyArray<{ value: FillDensity; text: string; about: string }> = [
-  { value: 'airy', text: 'Airy', about: 'Calm, with wall showing round every frame.' },
-  { value: 'balanced', text: 'Balanced', about: 'Room to breathe between the frames.' },
-  { value: 'packed', text: 'Packed', about: 'A tight hang that covers the most wall.' },
-];
 const CONTENTS: ReadonlyArray<{ value: FillContents; text: string; about: string }> = [
   { value: 'photos', text: 'All photos', about: 'Every frame is for a photograph: a mat, and a standard print shape at any size.' },
   { value: 'mostly-photos', text: 'Mostly photos', about: 'About three in four frames are for photographs, the rest for artwork.' },
@@ -101,18 +91,6 @@ const AMOUNTS: ReadonlyArray<{ value: FillAmount; text: string }> = [
   { value: 'some', text: 'Some' },
   { value: 'many', text: 'Many' },
 ];
-/** What a finish family's swatch is drawn in: the palette colour that stands for it, or a sign of several. */
-const FAMILY_SWATCH: Readonly<Record<FinishFamily, string>> = {
-  black: '#1f1f1f',
-  white: '#f6f5f1',
-  'natural-wood': '#c8a36e',
-  'dark-wood': '#5c3d2a',
-  'brass-gold': '#b9974f',
-  'silver-chrome': '#b7babf',
-  colour: 'conic-gradient(#c8553d, #e0a83a, #5a8f5a, #3f6ea8, #8a5aa0, #c8553d)',
-  other: 'linear-gradient(135deg, #8a8d91 50%, #d9d6cf 50%)',
-};
-
 /** The wizard's steps, in order: the name in the step indicator, and the heading over the step. */
 const STEPS: ReadonlyArray<{ id: string; short: string; title: string }> = [
   { id: 'have', short: 'What you have', title: 'What you have' },
@@ -123,25 +101,20 @@ const STEPS: ReadonlyArray<{ id: string; short: string; title: string }> = [
 /** The step the budget is on: an amount that cannot be read holds the wizard there. */
 const FRAMES_STEP = 2;
 
-/** The answers the wizard starts from: the stored ones, as it can show them. */
-function startingAnswers(stored: FillAnswers | null): FillAnswers {
-  const answers = stored ?? DEFAULT_FILL_ANSWERS;
-  return { ...answers, sizePreference: answers.sizePreference === 'smaller' ? 'medium' : answers.sizePreference };
-}
+/** The answers the wizard starts from: the stored ones, else the defaults. */
+const startingAnswers = (stored: FillAnswers | null): FillAnswers => stored ?? DEFAULT_FILL_ANSWERS;
+
+const sameList = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && a.every((v, i) => v === b[i]);
 
 const sameAnswers = (a: FillAnswers, b: FillAnswers): boolean =>
   a.keepLayout === b.keepLayout &&
-  a.sizePreference === b.sizePreference &&
-  a.look === b.look &&
-  a.density === b.density &&
   a.budgetCents === b.budgetCents &&
   a.aboveFloor === b.aboveFloor &&
   a.contents === b.contents &&
   a.canvases === b.canvases &&
   a.mirrors === b.mirrors &&
   a.objects === b.objects &&
-  a.families.length === b.families.length &&
-  a.families.every((f, i) => f === b.families[i]);
+  sameList(a.families, b.families);
 
 /** Dollars typed into the budget box, as whole cents: null when empty, undefined when it is not an amount. */
 function parseBudget(text: string): number | null | undefined {
@@ -160,10 +133,14 @@ function removalSentence(removed: number): string {
   return removed === 1 ? '1 frame that is neither locked nor yours will be removed and replaced.' : `${removed} frames that are neither locked nor yours will be removed and replaced.`;
 }
 
-/** The frames the checklist lists: every frame on the wall, or in the area. */
+/**
+ * The frames the checklist lists: every frame on the wall, or in the area, then every frame in
+ * My frames (the fill uses those for any scope).
+ */
 function framesIn(doc: WallDoc, scope: FillScope) {
   const ids = scope.kind === 'area' ? new Set<string>(itemsInArea(doc, scope.id)) : null;
-  return itemList(doc).filter((item): item is FrameItem => item.type === 'frame' && (ids === null || ids.has(item.id)));
+  const placed = itemList(doc).filter((item): item is FrameItem => item.type === 'frame' && (ids === null || ids.has(item.id)));
+  return [...placed, ...unplacedFrames(doc)];
 }
 
 // ── The dialog ────────────────────────────────────────────────────
@@ -173,8 +150,9 @@ function framesIn(doc: WallDoc, scope: FillScope) {
  * tick as already owned, and whether the layout stays), what goes on the wall (photographs or
  * artwork, and canvases, mirrors and objects), the frames (their colours and a budget), and the arrangement (size, look, density, how far down). Every step
  * has an answer already, so any step can be gone to at any time and "Fill" on the last one
- * always works. Ticking a frame marks it at once (its own undo step, as in the inspector); the
- * other answers are kept only when "Fill" is pressed.
+ * always works. Ticking a frame marks it at once (its own undo step, as in the inspector), and so
+ * do the Style, Size, Layout and Density answers, which are the wall's look (`doc.look`, as the
+ * inspector's Look section edits it); the other answers are kept only when "Fill" is pressed.
  */
 export function FillSetupDialog({ selfMounted = false }: { selfMounted?: boolean }) {
   const open = useSyncExternalStore(subscribe, () => current);
@@ -218,10 +196,10 @@ export function FillSetupDialog({ selfMounted = false }: { selfMounted?: boolean
 }
 
 /** One question: its words over its control. */
-function Question({ id, title, children }: { id: string; title: string; children: ReactNode }) {
+function Question({ id, title, titleTestId, children }: { id: string; title: string; titleTestId?: string; children: ReactNode }) {
   return (
     <div role="group" aria-labelledby={id} className="flex flex-col gap-1.5">
-      <p id={id} className={SECTION_TITLE}>
+      <p id={id} data-testid={titleTestId} className={SECTION_TITLE}>
         {title}
       </p>
       {children}
@@ -264,13 +242,20 @@ function ChoiceCards<T extends string>({
   options,
   art,
   columns,
+  className = '',
+  again = false,
   onChange,
 }: {
   label: string;
-  value: T;
+  /** '' chooses none (a custom gap is no density). */
+  value: T | '';
   options: ReadonlyArray<{ value: T; text: string; about?: string }>;
   art: (value: T) => ReactNode;
   columns: 2 | 3 | 5;
+  /** Added to the grid's classes. */
+  className?: string;
+  /** Pressing the chosen card chooses it again (`onChange` is called), for answers where that means something. */
+  again?: boolean;
   onChange: (value: T) => void;
 }) {
   const ids = useId();
@@ -283,8 +268,9 @@ function ChoiceCards<T extends string>({
       onValueChange={(next) => {
         const option = options.find((o) => o.value === next);
         if (option !== undefined) onChange(option.value);
+        else if (again && next === '' && value !== '') onChange(value);
       }}
-      className={`grid gap-2 ${CARD_COLUMNS[columns]}`}
+      className={`grid gap-2 ${CARD_COLUMNS[columns]} ${className}`}
     >
       {options.map((o) => {
         const on = o.value === value;
@@ -322,9 +308,10 @@ const OWNED_THUMB_MIN_PX = 14;
  * The frames to tick as already yours: a card for each, the frame drawn as it looks on the
  * wall (to one scale for the cards, by the square root of its share of the largest, so small
  * ones still show their mat), its name and size, and a tick when it is yours. Ticking marks it
- * at once, its own undo step, as in the inspector.
+ * at once, its own undo step, as in the inspector. A frame in My frames (`inMyFrames`) is yours
+ * by being there: its card is ticked, says "In My frames", and cannot be unticked.
  */
-function OwnedFrames({ frames, unit }: { frames: readonly FrameItem[]; unit: WallDoc['displayUnit'] }) {
+function OwnedFrames({ frames, inMyFrames, unit }: { frames: readonly FrameItem[]; inMyFrames: ReadonlySet<string>; unit: WallDoc['displayUnit'] }) {
   const largest = Math.max(...frames.map((f) => Math.max(f.rect.w, f.rect.h)));
   return (
     <div data-part="owned-list" className="-mx-0.5 grid max-h-64 grid-cols-2 gap-1.5 overflow-y-auto px-0.5 py-0.5 sm:grid-cols-3">
@@ -338,15 +325,17 @@ function OwnedFrames({ frames, unit }: { frames: readonly FrameItem[]; unit: Wal
         const art = artTint(item.id, canvasTheme.artTints);
         const name = itemName(item);
         const dims = formatDocSize(item.rect.w, item.rect.h, unit);
+        const kept = inMyFrames.has(item.id);
         return (
           <button
             key={item.id}
             type="button"
             role="checkbox"
             aria-checked={on}
-            aria-label={`${name} · ${dims}`}
-            className={`relative flex min-w-0 items-center gap-2.5 rounded-lg border py-2 pr-7 pl-2 text-left outline-none transition-colors focus-visible:ring-3 focus-visible:ring-ring/70 ${on ? CHOSEN : 'border-input hover:border-foreground/30'}`}
-            onClick={() => setOwned(docStore, [item.id], !on)}
+            aria-label={kept ? `${name} · ${dims} · In My frames` : `${name} · ${dims}`}
+            {...(kept ? { 'aria-disabled': true } : {})}
+            className={`relative flex min-w-0 items-center gap-2.5 rounded-lg border py-2 pr-7 pl-2 text-left outline-none transition-colors focus-visible:ring-3 focus-visible:ring-ring/70 ${on ? CHOSEN : kept ? 'border-input' : 'border-input hover:border-foreground/30'} ${kept ? 'cursor-default' : ''}`}
+            {...(kept ? {} : { onClick: () => setOwned(docStore, [item.id], !on) })}
           >
             <span aria-hidden className="flex size-10 shrink-0 items-center justify-center rounded-md bg-muted/60">
               <PieceThumb w={size.w} h={size.h} look={{ kind: 'frame', frame: resolveColor(item.frameColor), mat: item.mat !== null ? resolveColor(item.mat.color) : art, art }} />
@@ -354,6 +343,7 @@ function OwnedFrames({ frames, unit }: { frames: readonly FrameItem[]; unit: Wal
             <span className="flex min-w-0 flex-col">
               <span className="truncate text-[13px] text-foreground">{name}</span>
               <span className="truncate text-[11.5px] text-muted-foreground tabular-nums">{dims}</span>
+              {kept && <span className="truncate text-[11.5px] text-muted-foreground">In My frames</span>}
             </span>
             <span
               aria-hidden
@@ -381,6 +371,18 @@ function AmountRow({ label, value, onChange }: { label: string; value: FillAmoun
 }
 
 /** A line of plain help under a control. */
+/**
+ * What the colours come to, in a sentence: the style's colours when they are still its own (`style`), Salon's choice
+ * while nothing has been picked (`chosenBySalon`), else the colours picked. The main colour first, then the accents.
+ */
+function colourSummary(families: readonly ColorFamily[], chosenBySalon: boolean, style: string | undefined): string {
+  const [main, ...accents] = families;
+  if (main === undefined) return 'Salon chooses a colour that suits the wall.';
+  const colours = accents.length === 0 ? `${main} frames` : `${main} frames, with ${listed(accents.map((f) => f.toLowerCase()))} accents`;
+  if (style !== undefined) return `${colours}, from ${style}.`;
+  return chosenBySalon ? `${colours}, Salon's choice for this wall.` : `${colours}.`;
+}
+
 function Help({ children, ...p }: { children: ReactNode; 'data-testid'?: string; 'aria-live'?: 'polite' }) {
   return (
     <p className="text-xs text-muted-foreground" {...p}>
@@ -392,15 +394,21 @@ function Help({ children, ...p }: { children: ReactNode; 'data-testid'?: string;
 function FillSetupBody({ scope }: { scope: FillScope }) {
   const doc = useDocStore((s) => s.doc);
   const filter = useUiStore((s) => s.catalogFilter);
-  const layoutGap = useUiStore((s) => s.layoutGap);
   const { status: catalogStatus, catalog, retry } = useCatalogStatus();
+  const { look } = doc;
   const storage = safeLocalStorage();
   const [stored] = useState(() => readFillPrefs(storage, doc.id));
   const [answers, setAnswers] = useState<FillAnswers>(() => startingAnswers(stored?.answers ?? null));
   /** The colours ticked, in the order they were ticked; null until one is touched on a wall with no answers yet, which shows the colour Salon would choose. */
-  const [picked, setPicked] = useState<readonly FinishFamily[] | null>(() => stored?.answers.families ?? null);
+  const [picked, setPicked] = useState<readonly ColorFamily[] | null>(() => stored?.answers.families ?? null);
+  /** The colours the picked style comes to, with any close colour topped up (the style's own until the catalogue is in); null with no style, and while a saved style's colours are still to be matched. Colours differing from these make the style "edited". */
+  const [styleFamilies, setStyleFamilies] = useState<readonly ColorFamily[] | null>(null);
+  /** Whether the style's colours are still to be topped up from the catalogue: 'pick' when it has just been picked, 'match' to recognise a saved wall's topped-up colours. */
+  const [topUp, setTopUp] = useState<'pick' | 'match' | null>(() => (presetOf(look.styleId) === undefined ? null : 'match'));
   const [budget, setBudget] = useState(() => budgetText(answers.budgetCents));
   const [step, setStep] = useState(0);
+  /** Whether the colour chips are open: the colours follow the style (or Salon's choice) until the person opens them to change. */
+  const [changingColours, setChangingColours] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
   const budgetBox = useRef<HTMLInputElement>(null);
   const ids = useId();
@@ -414,14 +422,73 @@ function FillSetupBody({ scope }: { scope: FillScope }) {
   const budgetSet = typeof budgetCents === 'number';
   const hasLayoutAreas = layoutAreas(doc).length > 0;
   const floorLine = formatDocLength(FILL_FLOOR_DEFAULT, unit);
-  const wallGap = area?.gap ?? layoutGap ?? doc.constraints.minGap;
+  const wallGap = area?.gap ?? lookGap(look, doc.constraints.minGap);
+
+  // Answers kept before the look moved onto the wall give it their style, size, layout and density, once, while the
+  // wall's look is still the migration's; they are then kept as v4, which has nothing left to adopt.
+  useEffect(() => {
+    if (stored?.adopt === undefined) return;
+    if (adoptFillLook(docStore, stored.adopt) && presetOf(docStore.getState().doc.look.styleId) !== undefined) setTopUp('match');
+    writeFillPrefs(storage, docStore.getState().doc.id, { answers: stored.answers, seed: stored.seed });
+  }, [stored, storage]);
 
   // The colours the pool offers, and the one Salon would choose by itself.
   const pool = useMemo(() => (catalog === null ? null : applyFilter(catalog, filter).filter(hangsOnWall)), [catalog, filter]);
-  const offered = useMemo(() => new Set(pool?.map((e) => e.family)), [pool]);
-  const own = useMemo(() => (pool === null || pool.length === 0 ? null : chooseFillFamily(doc, pool, budgetSet)), [doc, pool, budgetSet]);
-  const families: readonly FinishFamily[] = picked ?? (own === null ? [] : [own]);
-  const toggleFamily = (family: FinishFamily): void => setPicked(families.includes(family) ? families.filter((f) => f !== family) : [...families, family]);
+  /** The pool's families, most frames first (every family while the catalogue loads). */
+  const offered = useMemo(() => (pool === null ? null : familiesByCount(pool)), [pool]);
+  const own = useMemo(() => (pool === null || pool.length === 0 ? null : chooseFillFamily(doc, pool, budgetSet, catalog ?? undefined)), [doc, pool, budgetSet, catalog]);
+  const families: readonly ColorFamily[] = picked ?? (own === null ? [] : [own]);
+  /** The colours shown: those the pool has, then any picked that it has not, to be unpicked. */
+  const colours: readonly ColorFamily[] = offered === null ? COLOR_FAMILIES : [...offered, ...families.filter((f) => !offered.includes(f))];
+  const toggleFamily = (family: ColorFamily): void => setPicked(families.includes(family) ? families.filter((f) => f !== family) : [...families, family]);
+
+  // The style: its answers are set at once; its colours are topped up from the pool (the frames the fill chooses from) as soon as it is in.
+  const preset = presetOf(look.styleId);
+  const chooseStyle = (id: string): void => {
+    const next = presetOf(id);
+    if (next === undefined) {
+      chooseLookStyle(docStore, null);
+      setStyleFamilies(null);
+      setTopUp(null);
+      return;
+    }
+    // The wall's look takes the style's layout, size and density; the answers its colours, contents, mirrors and objects.
+    chooseLookStyle(docStore, next.id);
+    setAnswers((a) => presetAnswers(a, id));
+    // The style's colours take over: the chips close until they are opened to change them.
+    setChangingColours(false);
+    setPicked(next.families);
+    setStyleFamilies(next.families);
+    setTopUp('pick');
+  };
+  /** The preset's colours topped up from the pool (null until the catalogue is in, or with no style). */
+  const topped = useMemo(() => (preset === undefined || pool === null ? null : topUpFamilies(preset, pool, budgetSet)), [preset, pool, budgetSet]);
+  useEffect(() => {
+    if (preset === undefined || topped === null) return;
+    const result = topped;
+    if (topUp === 'pick') {
+      // Just picked: top up, unless the colours were touched while the catalogue loaded.
+      if (sameList(families, preset.families)) {
+        setPicked(result.families);
+        setStyleFamilies(result.families);
+      }
+      setTopUp(null);
+    } else if (topUp === 'match') {
+      // A saved wall: its colours are the style's if they are what it comes to now; otherwise they are the person's, and are left alone.
+      setStyleFamilies(sameList(families, result.families) ? result.families : null);
+      setTopUp(null);
+    } else if (styleFamilies !== null && sameList(families, styleFamilies) && !sameList(result.families, styleFamilies)) {
+      // The budget (priced sizes only) or the pool changed what is thin: while the colours are still the style's own, they follow.
+      setPicked(result.families);
+      setStyleFamilies(result.families);
+    }
+  }, [topUp, preset, topped, families, styleFamilies]);
+  /** Colours the style's preset chose that are thin, and the close colour standing in for each; only while that colour is still among the colours. */
+  const thinColours = useMemo(() => (topped === null ? [] : topped.thin.filter((t) => families.includes(t.family) && families.includes(t.neighbour))), [topped, families]);
+  // A saved style's colours are not judged until the catalogue has said what they came to.
+  const styleEdited = preset !== undefined && topUp !== 'match' && isEdited({ ...answers, families: styleFamilies !== null && sameList(families, styleFamilies) ? preset.families : families }, look);
+  const styleName = ONBOARDING_LOOKS.find((l) => l.id === look.styleId)?.name;
+  const density = fillDensity(doc);
 
   // A step that has just been gone to is announced by its heading. The first is announced by the dialog itself.
   const moved = useRef(false);
@@ -492,12 +559,26 @@ function FillSetupBody({ scope }: { scope: FillScope }) {
 
         {step === 0 && (
           <>
+            <Question id={`${ids}-style`} title={styleEdited && styleName !== undefined ? `${styleName}, edited` : 'Style'} titleTestId="fill-style-title">
+              <ChoiceCards
+                label="Style"
+                value={look.styleId ?? NO_STYLE}
+                options={STYLES}
+                art={() => null}
+                columns={3}
+                className="[&>:last-child]:col-span-3"
+                again
+                onChange={chooseStyle}
+              />
+              <Help>Picking a style sets the answers on the other steps. You can change any of them.</Help>
+            </Question>
+
             <Question id={`${ids}-owned`} title="Have you marked every frame you already have?">
               {frames.length === 0 ? (
                 <Help>There are no frames here yet.</Help>
               ) : (
                 <>
-                  <OwnedFrames frames={frames} unit={unit} />
+                  <OwnedFrames frames={frames} inMyFrames={new Set(Object.keys(doc.unplaced))} unit={unit} />
                   <Help>{`${frames.filter((f) => f.owned === true).length} of ${frames.length} marked as yours. Salon keeps these and buys nothing for them.`}</Help>
                 </>
               )}
@@ -548,44 +629,60 @@ function FillSetupBody({ scope }: { scope: FillScope }) {
         {step === 2 && (
           <>
             <Question id={`${ids}-colours`} title="Frame colours">
-              <div className="grid grid-cols-2 gap-1.5">
-                {FINISH_FAMILIES.map((family) => {
-                  const rank = families.indexOf(family);
-                  const on = rank >= 0;
-                  const missing = pool !== null && !offered.has(family);
-                  return (
-                    <button
-                      key={family}
-                      type="button"
-                      role="checkbox"
-                      aria-checked={on}
-                      data-family={family}
-                      disabled={missing && !on}
-                      title={missing ? 'None of the frames you are choosing from are in this colour' : undefined}
-                      className={`flex h-9 min-w-0 items-center gap-2 rounded-lg border px-2.5 text-left text-[13px] outline-none focus-visible:ring-3 focus-visible:ring-ring/70 disabled:opacity-45 ${on ? CHOSEN : 'border-input hover:bg-muted/60'}`}
-                      onClick={() => toggleFamily(family)}
-                    >
-                      <span aria-hidden className="size-4 shrink-0 rounded-full border border-foreground/20" style={{ background: FAMILY_SWATCH[family] }} />
-                      <span className="min-w-0 flex-1 truncate">{FINISH_FAMILY_NAMES[family]}</span>
-                      {on && (
-                        <span
-                          data-part="rank"
-                          className={`shrink-0 rounded-sm px-1.5 py-0.5 text-[0.6875rem] leading-none ${rank === 0 ? 'bg-foreground font-medium text-background' : 'border border-input text-muted-foreground'}`}
-                        >
-                          {rank === 0 ? 'Main' : 'Accent'}
-                        </span>
-                      )}
-                    </button>
-                  );
-                })}
+              <div className="flex items-center gap-3">
+                <span aria-hidden className="flex shrink-0 -space-x-1.5">
+                  {families.map((family) => (
+                    <span key={family} className="size-5 rounded-full border border-background ring-1 ring-foreground/20" style={{ background: COLOR_FAMILY_SWATCH[family] }} />
+                  ))}
+                </span>
+                <p data-testid="fill-colours-summary" aria-live="polite" className="min-w-0 flex-1 text-[13px] text-foreground">
+                  {colourSummary(families, picked === null, styleName !== undefined && styleFamilies !== null && sameList(families, styleFamilies) ? styleName : undefined)}
+                </p>
+                <Button variant="ghost" size="xs" aria-expanded={changingColours} aria-controls={`${ids}-colour-list`} onClick={() => setChangingColours((open) => !open)}>
+                  {changingColours ? 'Done' : 'Change colours'}
+                </Button>
               </div>
-              <Help data-testid="fill-colours-about" aria-live="polite">
-                {families.length === 0
-                  ? 'No colour picked: Salon chooses one that suits the wall.'
-                  : families.length === 1
-                    ? 'Every frame is in this colour. Pick more to add accents.'
-                    : 'The first colour you picked is the main one, about two in three frames. The others are accents.'}
-              </Help>
+              {thinColours.length > 0 && (
+                <div data-testid="fill-colours-topup" aria-live="polite">
+                  {thinColours.map((t) => (
+                    <Help key={t.family}>{`Not many ${t.family.toLowerCase()} frames, so some will be ${t.neighbour.toLowerCase()}.`}</Help>
+                  ))}
+                </div>
+              )}
+              {changingColours && (
+                <>
+                  <div id={`${ids}-colour-list`} className="flex flex-wrap gap-1.5 pt-1">
+                    {colours.map((family) => {
+                      const rank = families.indexOf(family);
+                      const on = rank >= 0;
+                      const missing = offered !== null && !offered.includes(family);
+                      return (
+                        <button
+                          key={family}
+                          type="button"
+                          role="checkbox"
+                          aria-checked={on}
+                          data-family={family}
+                          data-rank={on ? (rank === 0 ? 'main' : 'accent') : undefined}
+                          disabled={missing && !on}
+                          title={missing ? 'None of the frames you are choosing from are in this colour' : undefined}
+                          className={`flex h-7 items-center gap-1.5 rounded-full border pr-2.5 pl-1.5 text-xs outline-none focus-visible:ring-3 focus-visible:ring-ring/70 disabled:opacity-45 ${on ? CHOSEN : 'border-input text-muted-foreground hover:text-foreground'}`}
+                          onClick={() => toggleFamily(family)}
+                        >
+                          <span aria-hidden className="size-3.5 shrink-0 rounded-full border border-foreground/20" style={{ background: COLOR_FAMILY_SWATCH[family] }} />
+                          {family}
+                          {rank === 0 && <span className="text-muted-foreground">· main</span>}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <Help data-testid="fill-colours-about" aria-live="polite">
+                    {families.length === 0
+                      ? 'No colour picked: Salon chooses one that suits the wall.'
+                      : 'The first colour you pick is the main one, about two in three frames. The others are accents.'}
+                  </Help>
+                </>
+              )}
             </Question>
 
             {catalogStatus === 'failed' && (
@@ -630,17 +727,17 @@ function FillSetupBody({ scope }: { scope: FillScope }) {
         {step === 3 && (
           <>
             <Question id={`${ids}-size`} title="Frame size">
-              <ChoiceCards label="Frame size" value={answers.sizePreference} options={SIZES} art={(v) => <SizeArt value={v} />} columns={2} onChange={(sizePreference) => set({ sizePreference })} />
+              <ChoiceCards label="Frame size" value={look.size} options={SIZES} art={(v) => <SizeArt value={v} />} columns={2} onChange={(size) => setLook(docStore, { size })} />
             </Question>
 
-            <Question id={`${ids}-look`} title="Look">
-              <ChoiceCards label="Look" value={answers.look} options={LOOKS} art={(v) => <LookArt value={v} />} columns={3} onChange={(look) => set({ look })} />
+            <Question id={`${ids}-look`} title="Layout">
+              <ChoiceCards label="Layout" value={look.layout} options={WALL_LAYOUTS} art={(v) => <LookArt value={fillLayout(v).look} />} columns={3} onChange={(layout) => setLook(docStore, { layout })} />
             </Question>
 
             <Question id={`${ids}-density`} title="Density">
-              <ChoiceCards label="Density" value={answers.density} options={DENSITIES} art={(v) => <DensityArt value={v} />} columns={3} onChange={(density) => set({ density })} />
+              <ChoiceCards label="Density" value={look.density ?? ''} options={DENSITIES} art={(v) => <DensityArt value={v} />} columns={3} onChange={(d) => setDensity(docStore, d)} />
               <Help data-testid="fill-density-about" aria-live="polite">
-                {`Frames hang at least ${formatDocLength(fillGap(wallGap, answers.density), unit)} apart, and the fill adds as many as fit.`}
+                {`Frames hang at least ${formatDocLength(fillGap(wallGap, density), unit)} apart, and the fill adds as many as fit.`}
               </Help>
             </Question>
 
@@ -657,7 +754,7 @@ function FillSetupBody({ scope }: { scope: FillScope }) {
             </Question>
 
             <div data-testid="fill-review" role="note" className="flex flex-col gap-1 rounded-lg border border-input bg-muted/40 px-3 py-2 text-xs">
-              <p className="text-foreground">{describeFillAnswers(answers, families, where)}</p>
+              <p className="text-foreground">{describeFillAnswers(answers, look, families, where)}</p>
               {scope.kind === 'wall' && (
                 <p data-testid="fill-whole-wall" className="text-muted-foreground">
                   {hasLayoutAreas ? 'Mark areas to keep clear first. To fill one layout area only, select it and choose Fill this area.' : 'Mark areas to keep clear first.'}

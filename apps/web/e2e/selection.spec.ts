@@ -677,7 +677,7 @@ test('a multi-selection shows its bounding box and a live readout while it is dr
   await expect(outlines(page)).toHaveCount(2);
 
   // In metric the readout is in millimetres.
-  await page.getByRole('radio', { name: 'Metric' }).click();
+  await page.getByRole('radio', { name: 'Metric', exact: true }).click();
   const [a] = await placed(page);
   await pressAndDrag(page, await frameCentre(page, a?.x ?? 0, a?.y ?? 0), await frameCentre(page, (a?.x ?? 0) - 10, a?.y ?? 0));
   await expect(readout(page)).toHaveText(/^508 mm × 406 mm · left edge \d+ mm · bottom edge \d+ mm$/);

@@ -1,7 +1,9 @@
 import { sx } from '@salon/geometry';
 import type { FillAddition } from '@salon/layout';
 import { describe, expect, it } from 'vitest';
-import { chooseOtherPieces, otherCounts, type OtherAmounts } from './fillMix';
+import type { WallObject } from '../../../../items/types';
+import { CATALOGUE_MIN_SHARE, chooseOtherPieces, fillCandidates, otherCounts, type FillObjectSource, type OtherAmounts, type OtherPiece } from './fillMix';
+import { buildWallObjects, type WallObjectEntry } from './wallObjects';
 
 const NONE: OtherAmounts = { canvases: 'none', mirrors: 'none', objects: 'none' };
 
@@ -52,8 +54,124 @@ describe('canvases, mirrors and objects in a fill', () => {
     expect(new Set(columns).size).toBeGreaterThanOrEqual(4);
     const [mirror] = pick({ mirrors: 'few' });
     const place = places.find((a) => a.id === mirror?.additionId) as FillAddition;
-    // The row whose centre is nearest the 58" centerline, in one of the two middle columns.
-    expect([4, 5]).toContain(Number(place.id.replace('add-wall-', '')) % 10);
+    // The row whose centre is nearest the 58" centerline, in one of the middle columns.
+    expect([3, 4, 5, 6]).toContain(Number(place.id.replace('add-wall-', '')) % 10);
     expect(Math.abs(place.y + place.h / 2 - 928)).toBeLessThanOrEqual(320);
+  });
+
+  it('moves them with the seed, so a Shuffle over the same places does not leave them where they were', () => {
+    const at = (seed: number): string => pick({ canvases: 'some', mirrors: 'few', objects: 'some' }, seed).map((p) => p.additionId).sort().join();
+    const seeds = Array.from({ length: 6 }, (_, seed) => at(seed));
+    expect(new Set(seeds).size).toBeGreaterThanOrEqual(5);
+  });
+});
+
+describe('catalogue pieces', () => {
+  const row = (over: Partial<WallObject> & Pick<WallObject, 'id'>): WallObject => ({
+    name: over.id,
+    category: 'mirror',
+    shape: 'rect',
+    sizeInches: { w: 14, h: 18, d: 1 },
+    placement: 'wall',
+    colorFamilies: ['Gold'],
+    signature: [],
+    worksWith: [],
+    ...over,
+  });
+  const entries = (...rows: WallObject[]): readonly WallObjectEntry[] => buildWallObjects({ version: 2, units: 'inches', notes: '', categories: [], items: rows }).entries;
+  const source = (list: readonly WallObjectEntry[], over: Partial<FillObjectSource> = {}): FillObjectSource => ({ entries: list, look: null, families: ['Gold'], ...over });
+  const pickFrom = (amounts: Partial<OtherAmounts>, from: FillObjectSource, seed = 0) => chooseOtherPieces(places, { ...NONE, ...amounts }, seed, 928, 2, from);
+  const placeOf = (p: OtherPiece) => places.find((a) => a.id === p.additionId) as FillAddition;
+  const entryOf = (p: OtherPiece | undefined) => (p === undefined || p.kind === 'canvas' ? undefined : p.entry?.id);
+
+  it('hangs only pieces that go on a wall or a rod: no lighting, shelf objects or pieces that attach to a frame', () => {
+    const list = entries(
+      row({ id: 'mirror' }),
+      row({ id: 'plate', category: 'plate' }),
+      row({ id: 'quilt', category: 'textile', placement: 'rod' }),
+      row({ id: 'sconce', category: 'lighting' }),
+      row({ id: 'vase', category: 'surface-object', placement: 'surface' }),
+      row({ id: 'shelf-mirror', placement: 'surface' }),
+      row({ id: 'picture-light', category: 'found-object', attachesTo: 'frame' }),
+    );
+    const { mirrors, objects } = fillCandidates(list);
+    expect([mirrors.map((e) => e.id), objects.map((e) => e.id)]).toEqual([['mirror'], ['plate', 'quilt']]);
+  });
+
+  it('a mirror place takes a catalogue mirror, its own size, centred in the place on the grid', () => {
+    const [mirror] = pickFrom({ mirrors: 'few' }, source(entries(row({ id: 'm' }))));
+    const place = placeOf(mirror!);
+    expect(mirror).toMatchObject({ kind: 'mirror', entry: { id: 'm' } });
+    // 14" x 18" in a 16" x 20" place: an inch in from each side.
+    expect(mirror!.rect).toEqual({ x: place.x + 16, y: place.y + 16, w: 224, h: 288 });
+    // The same place as without a catalogue: mirrors' places are chosen the same way.
+    expect(mirror!.additionId).toBe(pick({ mirrors: 'few' })[0]!.additionId);
+  });
+
+  it('the look comes first, then the fill’s colours, then the seed', () => {
+    const list = entries(
+      row({ id: 'signature', signature: ['boho'], colorFamilies: ['Black'] }),
+      row({ id: 'suits', worksWith: ['boho'], colorFamilies: ['Gold'] }),
+      row({ id: 'other', colorFamilies: ['Gold'] }),
+    );
+    const first = (from: FillObjectSource, seed: number) => entryOf(pickFrom({ mirrors: 'few' }, from, seed)[0]);
+    for (let seed = 0; seed < 6; seed++) {
+      expect(first(source(list, { look: 'boho' }), seed)).toBe('signature');
+      expect(first(source(list.slice(1), { look: 'boho' }), seed)).toBe('suits');
+      // No look: every piece suits it, and a piece in the fill's colours comes first.
+      expect(first(source(list), seed)).not.toBe('signature');
+    }
+    // Two pieces alike in look and colour: the seed picks between them.
+    const twins = entries(row({ id: 'a' }), row({ id: 'b' }));
+    expect(new Set(Array.from({ length: 8 }, (_, seed) => first(source(twins), seed))).size).toBe(2);
+  });
+
+  it('never hangs the same catalogue piece twice in a fill', () => {
+    const pieces = pickFrom({ mirrors: 'many' }, source(entries(row({ id: 'only' }))));
+    expect(pieces).toHaveLength(4);
+    expect(pieces.filter((p) => entryOf(p) === 'only')).toHaveLength(1);
+    // The rest are the generic mirrors.
+    expect(pieces.filter((p) => entryOf(p) === undefined)).toHaveLength(3);
+  });
+
+  it('a piece must fit its place un-turned and cover enough of it', () => {
+    expect(CATALOGUE_MIN_SHARE).toBe(0.45);
+    // In a 16" x 20" place: 9" x 15" covers 42%, 20" x 14" is too wide, 9" x 16" covers 45%.
+    const short = row({ id: 'short', sizeInches: { w: 9, h: 15, d: 1 } });
+    const wide = row({ id: 'wide', sizeInches: { w: 20, h: 14, d: 1 } });
+    expect(entryOf(pickFrom({ mirrors: 'few' }, source(entries(short, wide)))[0])).toBeUndefined();
+    expect(entryOf(pickFrom({ mirrors: 'few' }, source(entries(short, wide, row({ id: 'enough', sizeInches: { w: 9, h: 16, d: 1 } }))))[0])).toBe('enough');
+  });
+
+  it('objects may take medium places with a catalogue piece; a small place none fits stays generic, a medium one is passed over', () => {
+    // 12" x 16" fits a 16" x 20" place, not an 8" x 10" one; 30" x 30" fits neither.
+    const pieces = pickFrom({ objects: 'few' }, source(entries(row({ id: 'basket', category: 'basket', sizeInches: { w: 12, h: 16, d: 4 } }), row({ id: 'huge', category: 'plate', sizeInches: { w: 30, h: 30, d: 1 } }))));
+    expect(pieces).toHaveLength(2);
+    const real = pieces.find((p) => entryOf(p) === 'basket');
+    const generic = pieces.find((p) => entryOf(p) === undefined);
+    expect(placeOf(real!).w).toBe(256);
+    expect(placeOf(generic!).w).toBe(128);
+    // Nothing fits anywhere: every object is generic, in a small place.
+    const none = pickFrom({ objects: 'some' }, source(entries(row({ id: 'huge', category: 'plate', sizeInches: { w: 30, h: 30, d: 1 } }))));
+    expect(none).toHaveLength(5);
+    for (const p of none) expect([entryOf(p), placeOf(p).w]).toEqual([undefined, 128]);
+  });
+
+  it('the same inputs give the same pieces; another seed may give others', () => {
+    const list = entries(...Array.from({ length: 6 }, (_, k) => row({ id: `mirror-${k}` })), ...Array.from({ length: 6 }, (_, k) => row({ id: `plate-${k}`, category: 'plate', sizeInches: { w: 7, h: 9, d: 1 } })));
+    const at = (seed: number) => pickFrom({ mirrors: 'some', objects: 'some' }, source(list), seed);
+    expect(at(3)).toEqual(at(3));
+    const ids = (seed: number) => at(seed).map((p) => `${p.additionId}:${entryOf(p) ?? '-'}`).join();
+    expect(new Set(Array.from({ length: 6 }, (_, seed) => ids(seed))).size).toBeGreaterThan(1);
+  });
+
+  it('with no catalogue entries, or none of a kind, the pieces are those without a catalogue', () => {
+    const amounts: Partial<OtherAmounts> = { canvases: 'some', mirrors: 'few', objects: 'some' };
+    for (const seed of [0, 1, 4]) {
+      expect(pickFrom(amounts, source([]), seed)).toEqual(pick(amounts, seed));
+      // Only mirrors in the catalogue: the objects are where and what they were.
+      const mirrorsOnly = pickFrom(amounts, source(entries(row({ id: 'm', sizeInches: { w: 30, h: 30, d: 1 } }))), seed);
+      expect(mirrorsOnly).toEqual(pick(amounts, seed));
+    }
   });
 });

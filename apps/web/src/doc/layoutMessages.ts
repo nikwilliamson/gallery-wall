@@ -5,6 +5,7 @@
  */
 import type { LayoutWarning } from '@salon/layout';
 import { formatDocLength } from './display';
+import { runMode } from './look';
 import { areaCombo, comboCount, comboIndex } from './shuffleCombos';
 import type { LayoutScope, RowAlign } from './toLayoutRequest';
 import type { AreaId, GroupId, LayoutMode, Sx, UnitSystem } from './types';
@@ -13,6 +14,8 @@ export const LAYOUT_MODE_NAMES: Record<LayoutMode, string> = {
   grid: 'Grid',
   row: 'Row',
   salon: 'Salon',
+  mixed: 'Mixed',
+  organic: 'Organic',
   symmetric: 'Symmetric',
 };
 
@@ -76,6 +79,12 @@ export interface LayoutSummary {
   }>;
   /** A whole-wall run that left out layout areas because they overlap another layout area. */
   readonly skippedAreas?: boolean;
+  /** A whole-wall run that left the layout areas out: a fill packed the wall between and beyond them (`wallRunAreas`). */
+  readonly acrossAreas?: boolean;
+  /** The run would have climbed the stairs, but the pieces could not all be placed climbing: they hang level, the stairs kept clear. */
+  readonly leveled?: boolean;
+  /** Every piece came back where it hung: the engine found no other layout it could place them all in, or this one is already up. */
+  readonly unchanged?: boolean;
   /** A whole-wall run that left out these layout areas, by name, because they lie wholly above the ceiling margin. */
   readonly skippedAboveCeiling?: readonly string[];
   /**
@@ -153,9 +162,9 @@ export function describeWarning(warning: LayoutWarning, summary: Pick<LayoutSumm
     case 'symmetric-fallback': {
       // The engine's detail is the reason, as a sentence: "3 pieces have no matching partner."
       const why = warning.detail.trim();
-      if (why === '') return "Couldn't make a mirrored layout. Arranged as Salon instead.";
+      if (why === '') return "Couldn't make a mirrored layout. Arranged as Organic instead.";
       const reason = `${why.charAt(0).toLowerCase()}${why.slice(1)}${/[.!?]$/.test(why) ? '' : '.'}`;
-      return `Couldn't make a mirrored layout: ${reason} Arranged as Salon instead.`;
+      return `Couldn't make a mirrored layout: ${reason} Arranged as Organic instead.`;
     }
   }
 }
@@ -179,6 +188,15 @@ export function describeSummary(summary: LayoutSummary, unit: UnitSystem): strin
     for (const warning of area.warnings) lines.push(`${area.name}: ${describeWarning(warning, summary, unit)}`);
   }
   for (const warning of summary.warnings) lines.push(describeWarning(warning, summary, unit));
+  if (summary.acrossAreas === true) lines.push('Arranged across the whole wall, as the fill hung it.');
+  if (summary.leveled === true) lines.push('Too many pieces to climb with the stairs, so they hang level, clear of the stairs.');
+  if (summary.unchanged === true) {
+    lines.push(
+      (summary.variants?.count ?? 1) > 1
+        ? 'Nothing moved: this layout is already on the wall. Shuffle for another.'
+        : 'Nothing moved: the pieces fill the wall too closely to hang any other way. Take a piece off or narrow the gap, then try again.',
+    );
+  }
   if (summary.skippedAreas === true) lines.push('Overlapping areas were skipped.');
   const above = summary.skippedAboveCeiling ?? [];
   if (above.length > 0) lines.push(`Skipped ${listNames(above)}: ${above.length === 1 ? 'it is' : 'they are'} above the ceiling margin.`);
@@ -306,7 +324,7 @@ export function describeFailure(failure: LayoutFitFailure, unit: UnitSystem): Fa
   if (one && !inBox) {
     return {
       text: `${failure.pieceLabel ?? 'This piece'} is larger than the wall.`,
-      advice: `It needs ${more} inside the wall’s margins. Make it smaller, or change the wall’s size in Edit wall.`,
+      advice: `It needs ${more} inside the wall’s margins. Make it smaller, or change the wall’s size under Room basics.`,
       gapAction: null,
       wallAction,
     };
@@ -352,12 +370,16 @@ export function describeSymmetricSeed(seed: number, variants?: { readonly index:
 /** What the hint beside Shuffle says after a whole-wall run over layout areas: there is no single "Layout N of M" then. */
 export const SHUFFLE_STEPS_AREAS = 'Shuffle steps each area to its next layout.';
 
-export const SHUFFLE_ONE_LAYOUT = 'These pieces have one mirrored layout, so there is nothing to shuffle.';
+/** Why Shuffle is off when the pieces have only one layout in `mode`: "These pieces have one layout in Grid." */
+export function shuffleOneLayout(mode: LayoutMode): string {
+  return `These pieces have one layout in ${LAYOUT_MODE_NAMES[runMode(mode)]}.`;
+}
 
 /**
- * Whether Shuffle has another layout to show after a run of `mode`, and if not, why. Salon always
- * has; Symmetric has unless the engine said there is only one; Grid and Row have one result each.
- * `never` is what to say when nothing has been arranged yet.
+ * Whether Shuffle has another layout to show after a run of `mode`, and if not, why. Every mode
+ * has a pool; Shuffle is off only when the engine said it holds one layout. Not knowing the count
+ * (after a reload) leaves Shuffle on, and the engine wraps the seed. `never` is what to say when
+ * nothing has been arranged yet.
  */
 export function shuffleBlockedReason(
   mode: LayoutMode | null,
@@ -365,9 +387,7 @@ export function shuffleBlockedReason(
   never: string,
 ): string | null {
   if (mode === null) return never;
-  if (mode === 'salon') return null;
-  if (mode === 'symmetric') return variants !== undefined && variants.count <= 1 ? SHUFFLE_ONE_LAYOUT : null;
-  return 'Grid and Row have one result. Shuffle is for Salon and Symmetric.';
+  return variants !== undefined && variants.count === 1 ? shuffleOneLayout(mode) : null;
 }
 
 /** What the Shuffle button and the hint beside it say for one scope. */
@@ -398,8 +418,11 @@ export interface ShuffleHints {
  * from its own pool. There is no one "Layout N of M" then: the hint says Shuffle steps each
  * area (`SHUFFLE_STEPS_AREAS`), or "Layout N of M" over the combinations of the areas' layouts when every
  * area's pool is known (`shuffleCombos`) and `combinable` (no two areas close enough to affect each other's pool:
- * `areasCanCombine`), whenever the stored or shown mode is one Shuffle follows, and
+ * `areasCanCombine`), whenever a mode is stored or shown, and
  * the largest pool among the areas that got pieces says whether Shuffle has more to show.
+ *
+ * `layout`: the mode Shuffle runs, the wall's look (`look.layout`) or an area's or group's own.
+ * Left out: the mode last run. Every mode has a pool, so the count is given for any of them.
  */
 export function shuffleHints(
   scopeKind: 'wall' | 'selection' | 'group' | 'area',
@@ -408,16 +431,21 @@ export function shuffleHints(
   never: string,
   overAreas = false,
   combinable = true,
+  layout: LayoutMode | null = null,
 ): ShuffleHints {
-  const lastMode = shown !== null ? shown.mode : scopeKind === 'selection' ? null : (stored?.lastMode ?? null);
+  // A stored Salon (an older doc) is followed as Organic.
+  const lastMode = runMode(shown !== null ? shown.mode : scopeKind === 'selection' ? null : (stored?.lastMode ?? null));
+  const shuffleMode = runMode(layout) ?? lastMode ?? 'organic';
   const pools = (shown?.areas ?? []).flatMap((area) => (area.pieces > 0 && area.variants !== undefined ? [area.variants.count] : []));
   const variants = overAreas ? (pools.length === 0 ? undefined : { index: 0, count: Math.max(...pools) }) : shown?.variants;
-  const counted = variants !== undefined && variants.count > 0;
+  // A pool of one has no count worth giving: the hint keeps "N pieces to arrange", and Shuffle says why it is off.
+  const counted = variants !== undefined && variants.count > 1;
+  const single = variants !== undefined && variants.count === 1;
   // Over areas Shuffle walks the combinations of the areas' layouts: counted only when every area's pool is known.
   // Not when the areas can affect each other (`areasCanCombine`): then Shuffle steps each area by one.
-  const combo = overAreas && combinable && shown?.areas !== undefined ? areaCombo(shown.areas, shown.mode) : null;
+  const combo = overAreas && combinable && shown?.areas !== undefined ? areaCombo(shown.areas, runMode(shown.mode)) : null;
   const layoutHint = overAreas
-    ? lastMode === 'salon' || lastMode === 'symmetric'
+    ? lastMode !== null
       ? combo === null
         ? SHUFFLE_STEPS_AREAS
         : comboCount(combo.pools) === 1
@@ -426,17 +454,16 @@ export function shuffleHints(
       : null
     : shown === null
       ? null
-      : shown.mode === 'salon'
-        ? counted
-          ? describeSalonSeed(shown.seed, variants)
-          : null
-        : shown.mode === 'symmetric'
+      : counted
+        ? `Layout ${variants.index + 1} of ${variants.count}`
+        : shown.mode === 'symmetric' && !single
           ? describeSymmetricSeed(shown.seed, variants)
           : null;
   return {
     lastMode,
-    shuffleMode: lastMode === 'symmetric' ? 'symmetric' : 'salon',
-    shuffleBlocked: shuffleBlockedReason(lastMode, variants, never),
+    shuffleMode,
+    // Shuffle in another layout than the one on show is a first run of that layout: the old pool does not block it.
+    shuffleBlocked: lastMode !== null && lastMode !== shuffleMode ? null : shuffleBlockedReason(lastMode, variants, never),
     layoutHint,
   };
 }

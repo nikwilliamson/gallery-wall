@@ -14,7 +14,7 @@ function asSource(name: string, menu: readonly MenuSize[]): string {
 
 describe('the fill harness menus', () => {
   it("are today's inventory", () => {
-    const black = buildFillMenu(CATALOG.entries, 'black', true);
+    const black = buildFillMenu(CATALOG.entries, 'Black', true);
     const all = buildFillMenu(CATALOG.entries, 'mixed', true);
     const paste = `${asSource('FILL_MENU_BLACK', black)}\n\n${asSource('FILL_MENU_ALL', all)}\n`;
     expect({ black: FILL_MENU_BLACK, all: FILL_MENU_ALL }, `the inventory moved: paste this into packages/layout/test/fillMenu.ts\n${paste}`).toEqual({ black, all });

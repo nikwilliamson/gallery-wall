@@ -5,6 +5,8 @@ import { selectCollisions, severityByItem, type Severity } from '../doc/collisio
 import { fixtureList } from '../doc/fixtures';
 import { groupOf, isEffectivelyLocked, leafItemIds, lockingGroup, lockingShelf, selectionUnits } from '../doc/groups';
 import { itemList } from '../doc/items';
+import { liftProfile, stairsOf } from '../doc/stairsLayout';
+import { wallRunClimbs } from '../doc/toLayoutRequest';
 import { withItemRect } from '../doc/shelves';
 import type { GalleryItem, LayoutAreaDoc, Rect, WallDoc } from '../doc/types';
 import { previewCopyId } from '../interaction/preview';
@@ -236,6 +238,16 @@ export const WallSvg = memo(function WallSvg({
         ? null
         : { id: only.id, rect: only.rect };
 
+  // On a wall with stairs the centreline climbs with them where Arrange over the wall would (`wallRunClimbs`): Follow the
+  // stairs on, the look's layout Row or Organic, no usable layout areas. Elsewhere the pieces hang level, and so does the line.
+  const climbing = useMemo(() => {
+    const stairs = stairsOf(doc);
+    if (stairs === null || !wallRunClimbs(doc)) return null;
+    // Nothing climbs when the profile is empty: the normal straight line then.
+    const profile = liftProfile(doc, stairs);
+    return profile.length === 0 ? null : { baseHeight: stairs.baseHeight, profile };
+  }, [doc]);
+
   const fixtureLayer = {
     bounds,
     clearance: doc.constraints.fixtureClearance,
@@ -260,7 +272,7 @@ export const WallSvg = memo(function WallSvg({
       <TrimLayer wall={doc.wall} wallHeight={bounds.h} theme={theme} pxPerUnit={scale} />
       <FixturesLayer fixtures={fixtures} interactive={interactive} halos={!clean} {...fixtureLayer} />
       {!clean && <AreasLayer areas={areas} overlapping={overlapping} selected={selectedAreas} interactive={interactive} wallHeight={bounds.h} theme={theme} pxPerUnit={scale} />}
-      {!clean && <CenterlineLayer bounds={bounds} centerlineHeight={doc.constraints.centerlineHeight} theme={theme} />}
+      {!clean && <CenterlineLayer bounds={bounds} centerlineHeight={doc.constraints.centerlineHeight} baseHeight={climbing?.baseHeight} liftProfile={climbing?.profile} theme={theme} />}
       {!clean && scaleCue !== null && (
         <ScaleCueLayer kind={scaleCue.kind} x={scaleCue.x} wallHeight={bounds.h} interactive={interactive} theme={theme} pxPerUnit={scale} />
       )}

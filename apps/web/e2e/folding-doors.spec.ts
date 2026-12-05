@@ -289,7 +289,7 @@ test('a wall saved before doors had a style still loads, with a hinged door', as
       old: { type: 'door', id: 'old', label: 'Hall door', x: 320, width: 512, height: 1280, casingWidth: 56 },
     },
   };
-  expect(JSON.stringify(saved)).not.toContain('style');
+  expect(JSON.stringify(saved.fixtures)).not.toContain('style');
 
   // Still on the debug route from beforeEach, which never opens IndexedDB.
   await page.evaluate(

@@ -6,6 +6,7 @@
 import { groupItems, groupOf, parentGroupId, renamedGroup, selectionUnits, ungroup, unitOf, type GroupRefusal } from '../../doc/groups';
 import type { IdGenerator } from '../../doc/ids';
 import { growthProblem } from '../../doc/limits';
+import { takeDownLabel } from '../../doc/myFrames';
 import { settleShelves } from '../../doc/shelves';
 import type { GroupId, ItemId, Rect } from '../../doc/types';
 import { liveEnteredGroup, liveSelection, PLANNING } from '../../interaction/selection';
@@ -92,14 +93,17 @@ export function moveGroupTo(store: DocStore, groupId: GroupId, to: Pick<Rect, 'x
 /**
  * The group inspector's Remove: the group and every piece in it go, as one undo step. As
  * with one piece, this works on a locked group too: a lock guards against the Delete key,
- * not a deliberate removal. The selection and the entered group drop what is gone.
+ * not a deliberate removal. Owned pieces in it go to My frames rather than away
+ * (`removeItemFromDraft`). The selection and the entered group drop what is gone.
  */
 export function removeGroup(store: DocStore, ui: UiStore, groupId: GroupId): void {
   const { doc } = store.getState();
   const unit = unitOf(doc, groupId);
   if (unit === null || unit.kind !== 'group') return;
   const leaves: ItemId[] = unit.leaves.map((leaf) => leaf.id);
-  store.getState().commit(`Remove ${unit.name}`, (draft) => {
+  // Owned pieces go to My frames, not away: when that is all of them, the step says so.
+  const takingDown = unit.leaves.every((leaf) => leaf.owned === true);
+  store.getState().commit(takingDown ? takeDownLabel(leaves.length) : `Remove ${unit.name}`, (draft) => {
     // Removing the last piece of a group removes the group, and so on up.
     for (const id of leaves) removeItemFromDraft(draft, id);
   });

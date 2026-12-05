@@ -1,10 +1,11 @@
 /**
  * The app's one fill session: Fill the wall against the app's stores, with the engine in the
- * layout worker (sharing its latest-wins slot with arrange runs) and the catalogue loaded on
- * first use. Tests build their own session with a fake engine (`createFillSession`).
+ * layout worker (sharing its latest-wins slot with arrange runs) and the catalogues (frames, and
+ * wall objects for real mirrors and objects) loaded on first use. Tests build their own session with a fake engine (`createFillSession`).
  * A wall with no answers yet opens the fill wizard (`openFillSetup`) instead of filling.
  */
 import { loadCatalog } from '../doc/catalog';
+import { loadWallObjects } from '../doc/wallObjects';
 import { gestureInFlight } from '../interaction/gesture';
 import { createFillSession, type FillSession } from '../store/fillSession';
 import { uiStore } from '../store/useUiStore';
@@ -29,6 +30,7 @@ export const fillSession: FillSession = createFillSession({
   ui: uiStore,
   runFill: runInWorker,
   loadCatalog,
+  loadWallObjects,
   storage: safeLocalStorage(),
   // Called, not passed, so the cycle with the dialog (which runs this session) never reads it early.
   askAnswers: (scope) => openFillSetup(scope),

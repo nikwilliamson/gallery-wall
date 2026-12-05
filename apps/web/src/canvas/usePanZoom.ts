@@ -73,7 +73,7 @@ export function usePanZoom(ref: RefObject<HTMLElement | null>, limits: ZoomLimit
   }, [ref]);
 
   // Space is followed at the window, wherever focus is (G2): after a click on a zoom button,
-  // a Layers row or a typed position, focus is not on the canvas, and Space + drag must
+  // a list row or a typed position, focus is not on the canvas, and Space + drag must
   // still pan and never move the piece under the cursor. The keystroke itself is left to a
   // text field (it types a space) and to a control (it presses the button): there it is not
   // cancelled and arms nothing. But the key is still known to be down, so a primary press

@@ -25,6 +25,7 @@
 import { separation, sx } from '@salon/geometry';
 import { areasIndependent, validatePlacements, type AreasSuccess, type LayoutAreaSpec, type LayoutItem, type LayoutWarning, type Obstacle, type Violation } from '@salon/layout';
 import { layoutAreas, overlappingAreas } from './areas';
+import { runMode } from './look';
 import { selectArrangeArea, selectLayoutArea } from './selectors';
 import type { AreaId, LayoutAreaDoc, LayoutMode, Rect, Sx, WallDoc } from './types';
 
@@ -121,16 +122,17 @@ export interface AreaRunOptions {
 
 /** The specs a run hands the engine, one per usable area, in the same order. */
 export function areaRuns(usable: readonly UsableArea[], options: AreaRunOptions): AreaRun[] {
+  // A mode stored as Salon (an older doc) runs as Organic.
   return usable.map(({ area, rect }) => ({
     id: area.id,
     name: area.name,
     ownMode: area.layoutMode !== null,
-    mode: area.layoutMode ?? options.mode,
+    mode: runMode(area.layoutMode ?? options.mode),
     minGap: area.gap ?? options.runMinGap,
     spec: {
       id: area.id,
       rect,
-      mode: area.layoutMode ?? options.mode,
+      mode: runMode(area.layoutMode ?? options.mode),
       ...(area.gap === null ? {} : { gap: area.gap }),
       seed: options.seeds?.[area.id] ?? options.seed,
       anchorY: sx(Math.min(Math.max(options.centerline, rect.y), rect.y + rect.h)),

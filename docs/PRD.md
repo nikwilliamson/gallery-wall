@@ -81,7 +81,7 @@ Everything on the wall is a rectangle, or a shape with a rectangular bounding bo
 | Mirror | W×H or diameter, frame color | Rect, round or oval |
 | TV | Diagonal size → W×H by aspect, bezel, mount type (flat or tilt), outlet or cable box location | Presets for 43–85". A gallery item like any other; lock it once it's placed |
 | Shelf | Length, depth, bracket positions, optional items on top | Items on a shelf are children of it and move with it |
-| Sculpture or object | Shape (rect, circle, ellipse, rounded rect, polygon), W×H, projection depth | Generic shapes only; depth matters for shelves and hallway clearance |
+| Sculpture or object | Shape (rect, circle, ellipse, rounded rect, polygon, arch, capsule, sunburst, freeform), W×H, projection depth | Real pieces come from `items/wall-objects.json`; depth matters for shelves and hallway clearance |
 
 ### Framing presets
 

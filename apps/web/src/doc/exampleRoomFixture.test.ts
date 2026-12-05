@@ -40,8 +40,9 @@ describe('the example room', () => {
     const req = wallRequest();
     const withoutId = <T extends { id: string }>(spec: T) => ({ ...spec, id: undefined });
 
-    expect(EXAMPLE_OPTS).toEqual(req.opts);
-    expect(EXAMPLE_SPECS.map(withoutId)).toEqual(req.areas!.map((a) => withoutId(a.spec)));
+    // The app runs a Salon request as Organic now, which spreads; the Salon harness keeps the rest of the request.
+    expect({ ...EXAMPLE_OPTS, spread: true }).toEqual({ ...req.opts, mode: 'salon' });
+    expect(EXAMPLE_SPECS.map(withoutId)).toEqual(req.areas!.map((a) => withoutId({ ...a.spec, mode: 'salon' as const })));
   });
 
   it('readingOrderOf lists pieces in the app’s reading order', () => {

@@ -16,7 +16,7 @@ const floaterFits = (apply: (v: Sx) => { w: Sx; h: Sx; width: Sx }): Check =>
     return { size: { w, h }, band: width + FLOATER_GAP };
   });
 
-export function CanvasPlacement({ item, unit, change }: ItemFieldsProps<CanvasItem>) {
+export function CanvasPlacement({ item, unit, change, position }: ItemFieldsProps<CanvasItem>) {
   const { rect, floater } = item;
   const check = (apply: (v: Sx) => { w: Sx; h: Sx }): Check | undefined =>
     floater === null ? undefined : floaterFits((v) => ({ ...apply(v), width: floater.width }));
@@ -25,6 +25,7 @@ export function CanvasPlacement({ item, unit, change }: ItemFieldsProps<CanvasIt
       item={item}
       unit={unit}
       change={change}
+      position={position}
       checkWidth={check((w) => ({ w, h: rect.h }))}
       checkHeight={check((h) => ({ w: rect.w, h }))}
     />

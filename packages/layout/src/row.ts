@@ -1,5 +1,6 @@
 /**
- * Row mode: every item on one horizontal line, in input order, left to right.
+ * Row mode: every item on one horizontal line, left to right: in input order at seed 0 (steps 1-6), in other orders
+ * at other seeds (step 7).
  *
  * All arithmetic is in integer sixteenths and every placement lands on the
  * quantum grid (multiples of `opts.quantum`, default 2), so nothing is rounded
@@ -66,9 +67,15 @@
  *    holds it unbroken. `gapThatFits` counts a gap at which either becomes true, and the failure
  *    carries `largestClear` and `needed` (the packed row: its width on the grid by the tallest item).
  *
- * `opts.seed` is unused: Row is deterministic by construction.
+ * 7. Pool (look/grid.ts `pooledRow`). Steps 1-6, in input order, are today's layout, and seed 0 always gives it. The
+ *    same steps run again on seeded orders that alternate larger and smaller pieces; the valid, distinct results are
+ *    scored (look/score.ts `scoreLook`) and walked after today's. The result carries `variants`, and `seed mod count`
+ *    picks the layout. A failure is today's: no other order is tried. `opts.spread` is ignored.
+ *
+ * Deterministic by construction.
  */
 import { sx, type Rect } from '@salon/geometry';
+import { pooledRow } from './look/grid';
 import { clearRegions, inchesText, largestClear } from './regions';
 import type { LayoutFailure, LayoutFn, LayoutItem, LayoutWarning, Obstacle, Placement } from './types';
 
@@ -339,7 +346,8 @@ function offCenterline(off2: number): LayoutWarning {
   };
 }
 
-export const layoutRow: LayoutFn = (items, obstacles, zone, opts) => {
+/** Steps 1-6 for the pieces in the order given: today's row, which the pool builds on. */
+const rowOnce: LayoutFn = (items, obstacles, zone, opts) => {
   if (items.length === 0) return { ok: true, placements: [], warnings: [] };
 
   const q = Math.max(1, opts.quantum ?? DEFAULT_QUANTUM);
@@ -427,4 +435,10 @@ export const layoutRow: LayoutFn = (items, obstacles, zone, opts) => {
   });
   // The same row fits the zone when nothing is in it: only the obstacles are in the way.
   return fail(overflowW, 0, unplaced, fitting, overflowW === 0 ? 'blocked' : 'overflow');
+};
+
+/** Row mode: the pool of step 7. No pieces: an empty success with no `variants`. Row never spreads. */
+export const layoutRow: LayoutFn = (items, obstacles, zone, opts) => {
+  if (items.length === 0) return { ok: true, placements: [], warnings: [] };
+  return pooledRow(items, obstacles, zone, opts, rowOnce);
 };

@@ -1,5 +1,6 @@
 import { expect, test, type BrowserContext, type Locator, type Page } from '@playwright/test';
 import {
+  arrangeIn,
   canvasSettled,
   clearSavedWalls,
   closeEditWall,
@@ -308,7 +309,7 @@ test('the Content-Security-Policy blocks nothing the app does', async ({ page })
   await addFrame(page);
   await page.getByRole('banner').getByRole('button', { name: 'Arrange automatically' }).click();
   const arrange = inspector(page).getByTestId('auto-arrange');
-  await arrange.getByRole('group', { name: 'Layout' }).getByRole('button', { name: 'Grid', exact: true }).click();
+  await arrangeIn(page, 'Grid');
   await expect(arrange.getByTestId('layout-status')).toContainText('Arranged 3 pieces.');
   // Tooltips, the shortcuts dialog and the shopping list: the layers Radix puts over the page.
   await page.getByRole('button', { name: 'Undo' }).hover();
@@ -319,7 +320,7 @@ test('the Content-Security-Policy blocks nothing the app does', async ({ page })
   const png = await fileDownload(page, 'Export image (PNG)');
   expect(png.bytes.subarray(1, 4).toString('latin1')).toBe('PNG');
   const json = await fileDownload(page, 'Export JSON');
-  expect(JSON.parse(json.bytes.toString('utf8'))).toMatchObject({ schemaVersion: 5 });
+  expect(JSON.parse(json.bytes.toString('utf8'))).toMatchObject({ schemaVersion: 8 });
 
   await fileCommand(page, 'Shopping list…');
   await expect(page.getByRole('dialog')).toBeVisible();

@@ -116,11 +116,11 @@ export function SpacingFields() {
           onCommit={(ceilingMargin) => setConstraints(docStore, { ceilingMargin })}
         />
         <p className={`${FIELD_ROW} text-xs text-muted-foreground`}>
-          <span className="col-start-2">Space kept below the ceiling when arranging automatically. Pieces you place by hand can go higher.</span>
+          <span className="col-start-2">Arrange leaves this much space below the ceiling. Pieces you place by hand can go higher.</span>
         </p>
       </div>
       <LengthField
-        label="Fixture clearance"
+        label="Feature clearance"
         limit="spacing"
         value={c.fixtureClearance}
         unit={unit}
@@ -128,14 +128,19 @@ export function SpacingFields() {
         validate={spacing}
         onCommit={(fixtureClearance) => setConstraints(docStore, { fixtureClearance })}
       />
-      <LengthField
-        label="Centerline height"
-        limit="spacing"
-        value={c.centerlineHeight}
-        unit={unit}
-        validate={checkCenterline(ctx)}
-        onCommit={(centerlineHeight) => setConstraints(docStore, { centerlineHeight })}
-      />
+      <div className="flex flex-col gap-1">
+        <LengthField
+          label="Centerline height"
+          limit="spacing"
+          value={c.centerlineHeight}
+          unit={unit}
+          validate={checkCenterline(ctx)}
+          onCommit={(centerlineHeight) => setConstraints(docStore, { centerlineHeight })}
+        />
+        <p className={`${FIELD_ROW} text-xs text-muted-foreground`}>
+          <span className="col-start-2">Arrange and Fill centre pieces at this height above the floor.</span>
+        </p>
+      </div>
     </>
   );
 }

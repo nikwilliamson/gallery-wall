@@ -122,7 +122,7 @@ test('filters open in a popover beside the list, which changes behind it; Escape
   const all = await count(page).textContent();
   await filtersButton(page).click();
   await expect(filtersTrigger(page)).toHaveAttribute('aria-expanded', 'true');
-  await expect(filters(page).getByRole('group', { name: 'Finish' })).toBeVisible();
+  await expect(filters(page).getByRole('group', { name: 'Colour' })).toBeVisible();
   await expect(filters(page).getByRole('group', { name: 'Retailer' })).toBeVisible();
   await expect(filters(page).getByRole('toolbar', { name: 'Size' })).toBeVisible();
   await expect(filters(page).getByRole('combobox', { name: 'Art size' })).toBeVisible();
@@ -143,12 +143,12 @@ test('filters open in a popover beside the list, which changes behind it; Escape
   const shown = tiles(page);
   await expect(shown.first()).toBeVisible();
   for (const tile of await shown.all()) {
-    await expect(tile).toHaveAttribute('data-family', 'black');
+    await expect(tile).toHaveAttribute('data-family', /(^|,)Black(,|$)/);
     const named = tile.locator('[data-part="finish"]');
     if ((await named.count()) > 0) await expect(named).toHaveText(/black|graphite/i);
   }
-  // "Silver and chrome" stays on one line.
-  expect((await filters(page).getByText('Silver and chrome').boundingBox())?.height ?? 99).toBeLessThanOrEqual(17);
+  // "Natural Fiber" stays on one line.
+  expect((await filters(page).getByText('Natural Fiber').boundingBox())?.height ?? 99).toBeLessThanOrEqual(17);
 
   await filters(page).getByRole('button', { name: 'Large' }).click();
   await filters(page).getByRole('spinbutton', { name: 'Max $' }).fill('100');
@@ -212,13 +212,15 @@ test('while the filters are open the list scrolls and its sizes add; a click on 
   await expect(filters(page)).toBeVisible();
 
   // A click on the wall closes them, and does nothing on the wall: Frame 1 stays selected.
+  // Clear of the popover, which with its many colours reaches a good way over the wall's top left.
   const canvas = await page.getByTestId('canvas').boundingBox();
-  await page.mouse.click((canvas?.x ?? 0) + 40, (canvas?.y ?? 0) + 40);
+  const clearOfFilters = { x: (canvas?.x ?? 0) + (canvas?.width ?? 0) - 40, y: (canvas?.y ?? 0) + 40 };
+  await page.mouse.click(clearOfFilters.x, clearOfFilters.y);
   await expect(filters(page)).toHaveCount(0);
   await expect(inspector(page).getByRole('heading', { name: 'Frame 1' })).toBeVisible();
   await expect(items(page)).toHaveCount(1);
   // The next click on the wall is the wall's again.
-  await page.mouse.click((canvas?.x ?? 0) + 40, (canvas?.y ?? 0) + 40);
+  await page.mouse.click(clearOfFilters.x, clearOfFilters.y);
   await expect(inspector(page).getByRole('heading', { name: 'Frame 1' })).toHaveCount(0);
   expect(errors).toEqual([]);
 });
@@ -244,7 +246,7 @@ test('a product\'s finishes share a tile: the search picks dark walnut, its size
   await expect(finishes.getByRole('radio')).toHaveCount(5);
   await expect(finishes.getByRole('radio', { name: 'dark walnut' })).toHaveAttribute('aria-checked', 'true');
   await expect(finishes.getByRole('radio', { name: 'dark walnut' })).toHaveAttribute('aria-posinset', '5');
-  await expect(tile.locator('[data-part="finish"]')).toHaveText('Dark walnut');
+  await expect(tile.locator('[data-part="finish"]')).toHaveText('Dark Walnut');
   // The picture is drawn in walnut.
   expect(await tile.locator('.size-8 > span').evaluate((el) => getComputedStyle(el).borderTopColor)).toBe('rgb(92, 61, 42)');
 
@@ -271,7 +273,7 @@ test('a product\'s finishes share a tile: the search picks dark walnut, its size
   // The wall's frames name their finish.
   const exported = await fileDownload(page, 'Export JSON');
   const json = JSON.parse(exported.bytes.toString('utf8')) as { itemOrder: string[]; items: Record<string, { productRef?: { finish: string; id: string } }> };
-  expect(json.itemOrder.map((id) => json.items[id]?.productRef?.finish).filter(Boolean)).toEqual(['dark walnut', 'black']);
+  expect(json.itemOrder.map((id) => json.items[id]?.productRef?.finish).filter(Boolean)).toEqual(['Dark Walnut', 'Black']);
   expect(json.itemOrder.map((id) => json.items[id]?.productRef?.id).filter(Boolean)).toEqual([
     'pottery barn|wood gallery frames|dark walnut|9x11',
     'pottery barn|wood gallery frames|black|6x8',
@@ -286,13 +288,13 @@ test('the finish swatches are the first row of the tile for the arrow keys; Ente
   await filtersButton(page).focus();
   await page.keyboard.press('Tab');
   await expect(page.locator(':focus')).toHaveAttribute('role', 'radio');
-  await expect(page.locator(':focus')).toHaveAccessibleName('white');
+  await expect(page.locator(':focus')).toHaveAccessibleName('White');
   await page.keyboard.press('ArrowRight');
-  await expect(page.locator(':focus')).toHaveAccessibleName('gray');
+  await expect(page.locator(':focus')).toHaveAccessibleName('Gray');
   await page.keyboard.press('ArrowRight');
-  await expect(page.locator(':focus')).toHaveAccessibleName('natural');
+  await expect(page.locator(':focus')).toHaveAccessibleName('Natural');
   await page.keyboard.press('ArrowRight');
-  await expect(page.locator(':focus')).toHaveAccessibleName('black');
+  await expect(page.locator(':focus')).toHaveAccessibleName('Black');
   await page.keyboard.press('Enter');
   await expect(woodGallery(page).getByRole('radio', { name: 'black' })).toHaveAttribute('aria-checked', 'true');
   await expect(items(page)).toHaveCount(0);
@@ -313,10 +315,10 @@ test('a ticked finish family keeps the product, in that finish only; the count i
   await search(page).fill('pottery barn wood gallery frames');
   const before = Number((await count(page).textContent())?.match(/^\d+/)?.[0]);
   await filtersButton(page).click();
-  await filters(page).getByRole('checkbox', { name: 'Dark wood' }).check();
+  await filters(page).getByRole('checkbox', { name: 'Dark Wood' }).check();
   await page.keyboard.press('Escape');
   const tile = woodGallery(page);
-  await expect(tile).toHaveAttribute('data-finish', 'dark walnut');
+  await expect(tile).toHaveAttribute('data-finish', 'Dark Walnut');
   await expect(tile.getByRole('radiogroup', { name: 'Finish' })).toHaveCount(0);
   const after = Number((await count(page).textContent())?.match(/^\d+/)?.[0]);
   expect(after).toBeLessThanOrEqual(before);
@@ -691,7 +693,7 @@ test('a finish from a shared listing says so; a frame with no product, or severa
   await expect(tile.locator('[data-part="price"]').first()).toContainText('from the shared listing');
   await tile.locator('[data-product-size]').first().click();
   const product = inspector(page).getByRole('region', { name: 'Product' });
-  await expect(product.getByTestId('shared-listing-note')).toHaveText("Listed with other finishes. Choose brass on the retailer's page; the price may differ.");
+  await expect(product.getByTestId('shared-listing-note')).toHaveText("Listed with other finishes. Choose Brass on the retailer's page; the price may differ.");
   await expect(product.getByRole('link', { name: /View at Pottery Barn/ })).toBeVisible();
   // Silver is the row's own finish: no note.
   await product.getByRole('button', { name: /^Other frames this size/ }).click();

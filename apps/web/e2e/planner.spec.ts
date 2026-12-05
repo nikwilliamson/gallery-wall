@@ -151,7 +151,7 @@ test('switching to metric reformats every readout in millimetres', async ({ page
   await openPlanner(page);
   await expect(page.getByRole('radio', { name: 'Imperial' })).toBeChecked();
 
-  await page.getByRole('radio', { name: 'Metric' }).click();
+  await page.getByRole('radio', { name: 'Metric', exact: true }).click();
   await expect(summary(page).locator('[data-part="size"]')).toHaveText('3658 mm × 2438 mm');
   await expect(summary(page).locator('[data-part="centerline"]')).toHaveText('1473 mm');
   await openEditWall(page);
@@ -167,7 +167,7 @@ test('switching to metric reformats every readout in millimetres', async ({ page
   // The unit is part of the doc: it survives a reload.
   await expect(page.getByTestId('save-status')).toHaveText('Saved');
   await page.reload();
-  await expect(page.getByRole('radio', { name: 'Metric' })).toBeChecked();
+  await expect(page.getByRole('radio', { name: 'Metric', exact: true })).toBeChecked();
   await expect(summary(page).locator('[data-part="size"]')).toHaveText('3000 mm × 2438 mm');
   await openEditWall(page);
   await expect(widthField(page)).toHaveValue('3000 mm');

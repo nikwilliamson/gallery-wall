@@ -1,6 +1,7 @@
 import { Check } from 'lucide-react';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type PointerEvent } from 'react';
-import { finishKey, type CatalogEntry, type CatalogFinish, type CatalogProduct, type FinishFamily } from '../../doc/catalog';
+import { finishKey, type CatalogEntry, type CatalogFinish, type CatalogProduct } from '../../doc/catalog';
+import type { ColorFamily } from '../../doc/colorFamilies';
 import { formatDocSize } from '../../doc/display';
 import { oriented, type Orientation } from '../../doc/framing';
 import {
@@ -230,7 +231,7 @@ function ProductTile({ layout, top, position, count, orientation, unit, current,
     <div
       role="listitem"
       data-testid="product-tile"
-      data-family={finish.family}
+      data-family={finish.families.join(',')}
       data-finish={finish.finish}
       aria-setsize={count}
       aria-posinset={position}
@@ -400,8 +401,8 @@ export function ProductList({
   resetKey: unknown;
   /** The search typed: a finish it names is the one a tile shows first. */
   search: string;
-  /** The finish families ticked, and those on the wall: which finish a tile shows first, after the shopper's own choice and the search (`defaultFinish`). */
-  finishContext: { readonly families: readonly FinishFamily[]; readonly wallFamilies: ReadonlySet<FinishFamily> };
+  /** The colour families ticked, and those on the wall: which finish a tile shows first, after the shopper's own choice and the search (`defaultFinish`). */
+  finishContext: { readonly families: readonly ColorFamily[]; readonly wallFamilies: ReadonlySet<ColorFamily> };
   /** What a size or finish that is marked is said to be: `on your wall`, or in onboarding `chosen`. */
   markPhrase?: string;
   chipProps: (entry: CatalogEntry) => ChipProps;

@@ -183,7 +183,7 @@ describe('duplicateItems', () => {
     expect(copies).toHaveLength(3);
     expect(units).toEqual(['copy1']);
     const outer = next.groups[gid('copy1')];
-    expect(outer).toMatchObject({ name: 'Group 2', parentGroupId: null, locked: false, layoutMode: 'salon', layoutSeed: 7 });
+    expect(outer).toMatchObject({ name: 'Group 2', parentGroupId: null, locked: false, layoutMode: 'organic', layoutSeed: 7 });
     const innerId = outer?.memberIds.find((m) => next.groups[m as GroupId] !== undefined) as GroupId;
     expect(next.groups[innerId]).toMatchObject({ name: 'Group 3', parentGroupId: 'copy1' });
     expect(next.groups[innerId]?.memberIds).toHaveLength(2);

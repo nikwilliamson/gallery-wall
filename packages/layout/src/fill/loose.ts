@@ -19,6 +19,16 @@
  * Owned frames are hung first, as a group on the centerline in the largest clear part of the space that holds them,
  * and the panels are cut around them. When they fit nowhere like that, the space is filled as a grid.
  *
+ * Two options change what is cut (both absent, a fill is as it always was):
+ *
+ *  - `maxRows: 1` under 'mixed': each panel that meets the centerline is one row of single frames side by side, their
+ *    heights differing, each crossing the centerline (`tileLine`). With `rowSpan`, the space is first narrowed to a
+ *    centred band that share of its width (unless the owned frames hang only across the whole of it). A row that finds
+ *    no room adds nothing: the grid's stacked rows are no fallback for it.
+ *  - `focal` under 'organic': one of the menu's largest sizes is hung first, at the space's centre on the centerline
+ *    (`hangFocal`), and is then a fixed cell like an owned frame: the owned frames hang round it, the panels are cut
+ *    round both. When the owned frames cannot hang beside it, there is no focal frame.
+ *
  * The result is rows of cells, as the mosaic makes, so trimming to the caps, scoring and the pool are the mosaic's.
  */
 import { rect, sx } from '@salon/geometry';
@@ -28,10 +38,13 @@ import { createRng, type Rng } from '../rng';
 import { clamp, floorQ, roundQ, type Box } from '../salon/box';
 import type { Obstacle } from '../types';
 import { closable, closeStack, layoutStack, stackTable } from './bands';
-import { twinPairs } from './score';
+import { bandOfLongSide, twinPairs } from './score';
 import { chain, memo, mosaicLayouts, narrowed, pickBy, preference, setup, slotWidths, spanOf, stackOptions, startFor, type Cell, type MosaicLayouts, type Row, type Setup } from './mosaic';
 import {
   FILL_GENERATOR_SEED,
+  FOCAL_REACH,
+  LINE_SHORTEST,
+  LINE_TRIES,
   LOOSE_ANCHOR_PULL,
   LOOSE_ALIKE,
   LOOSE_ANCHOR_SHARE,
@@ -51,11 +64,13 @@ import {
   LOOSE_STRETCH,
   LOOSE_TARGETS,
   LOOSE_THIN,
+  LOOSE_OUTLINE_NEAR,
+  LOOSE_THIN_OUTLINE,
   LOOSE_TIER_MAX,
   MOSAIC_SLOT_ASPECT,
   MOSAIC_TINY_BELOW,
 } from './tuning';
-import type { FillFrame, FillLook, FillRequest, FillSpace } from './types';
+import type { FillFrame, FillLook, FillRequest, FillSpace, MenuSize } from './types';
 
 type LooseLook = Exclude<FillLook, 'grid'>;
 
@@ -67,6 +82,8 @@ interface Run {
   /** The space's width and height on the grid: no table needs to reach further. */
   readonly limW: number;
   readonly limH: number;
+  /** `maxRows: 1` under 'mixed': each panel is one row (`tileLine`). */
+  readonly line: boolean;
 }
 
 type Picker = (options: readonly number[]) => number;
@@ -149,8 +166,8 @@ const ONE_SECTION_TO = 1.25;
 const ONE_SECTION_WITHIN = 16;
 
 /**
- * The outline `[w, h]` a panel `maxW` x `maxH` is tiled to: of the sizes it closes within FIT_TRIES grid steps of its
- * own, the largest. Across a thin side (under LOOSE_THIN) the menu's own lengths are offered too, and count whole (one
+ * The outlines a panel `maxW` x `maxH` may be tiled to, as `[w, h, w, h, ...]`: of the sizes it closes within FIT_TRIES
+ * grid steps of its own, the largest first, then the others within LOOSE_OUTLINE_NEAR of it. Across a thin side (under LOOSE_THIN_OUTLINE) the menu's own lengths are offered too, and count whole (one
  * frame spans them) where any other loses a gap and SPLIT (two frames must share it): a strip a single row or column
  * of frames nearly fills takes that, not two of tiny frames that close it exactly (unless the row could only repeat one
  * size). Organic takes an outline that is one section when one comes within ONE_SECTION_WITHIN of the panel's size:
@@ -158,19 +175,33 @@ const ONE_SECTION_WITHIN = 16;
  */
 function outline(r: Run, maxW: number, maxH: number): readonly number[] {
   const { q, gap } = r.s;
+  const thin = LOOSE_THIN_OUTLINE[r.s.req.options.sizePreference];
   return memo(r.s, `lo${maxW}:${maxH}`, (): readonly number[] => {
     const offered = (max: number, menu: readonly number[]): number[] =>
-      [...Array.from({ length: FIT_TRIES }, (_, k) => floorQ(max, q) - k * q), ...(max < LOOSE_THIN ? menu.filter((v) => v <= max && v >= SPLIT * (max - gap)) : [])].filter((v) => v > 0);
+      [...Array.from({ length: FIT_TRIES }, (_, k) => floorQ(max, q) - k * q), ...(max < thin ? menu.filter((v) => v <= max && v >= SPLIT * (max - gap)) : [])].filter((v) => v > 0);
     const across = offered(maxW, r.s.widths);
     const up = offered(maxH, r.s.bandHeights);
     // A height frames of only one or two widths hang at makes a row of one size: it counts for less.
     const plain = (h: number): number => ONE_SIZE_ROW[Math.min(2, r.s.widths.filter((w) => r.s.orient.has(`${w}x${h}`)).length - 1)] ?? 1;
-    const wide = (w: number): number => (maxW >= LOOSE_THIN ? w : r.s.widths.includes(w) ? w : SPLIT * (w - gap));
-    const tall = (h: number): number => (maxH >= LOOSE_THIN ? h : r.s.bandHeights.includes(h) ? h * plain(h) : SPLIT * (h - gap));
+    const wide = (w: number): number => (maxW >= thin ? w : r.s.widths.includes(w) ? w : SPLIT * (w - gap));
+    const tall = (h: number): number => (maxH >= thin ? h : r.s.bandHeights.includes(h) ? h * plain(h) : SPLIT * (h - gap));
     let best = [0, 0];
     let most = 0;
+    const offers: (readonly [number, number, number])[] = [];
     const offer = (w: number, h: number, bonus = 1): void => {
-      if (w > 0 && h > 0 && wide(w) * tall(h) * bonus > most) [best, most] = [[w, h], wide(w) * tall(h) * bonus];
+      if (w <= 0 || h <= 0) return;
+      const worth = wide(w) * tall(h) * bonus;
+      offers.push([w, h, worth]);
+      if (worth > most) [best, most] = [[w, h], worth];
+    };
+    // The best outline first, then every other within LOOSE_OUTLINE_NEAR of it, as [w, h, w, h, ...].
+    const near = (): readonly number[] => {
+      const seen = new Set<string>([`${best[0]}x${best[1]}`]);
+      const others = offers
+        .filter(([w, h, worth]) => worth >= LOOSE_OUTLINE_NEAR * most && !seen.has(`${w}x${h}`) && seen.add(`${w}x${h}`))
+        .sort((a, b) => b[2] - a[2])
+        .flatMap(([w, h]) => [w, h]);
+      return [...best, ...others];
     };
     if (r.look === 'mixed') {
       // Of widths that cover as much (within a grid step or two), the one more row heights close: its rows have more to vary with.
@@ -180,17 +211,17 @@ function outline(r: Run, maxW: number, maxH: number): readonly number[] {
         for (const h of up) if (c[h] === 1) offer(w, h, 1 + RICH_ROWS * choice(w));
         offer(w, longestTo(c, maxH), 1 + RICH_ROWS * choice(w));
       }
-      return best;
+      return near();
     }
     // As one section: a narrow panel closes few heights, so the tallest each width closes is offered too.
     for (const w of across) if (w <= LOOSE_SECTION_MAX) offer(w, longestTo(sectionClosable(r, w), maxH));
-    if (best[0]! >= maxW - ONE_SECTION_WITHIN && best[1]! >= maxH - ONE_SECTION_WITHIN) return best;
+    if (best[0]! >= maxW - ONE_SECTION_WITHIN && best[1]! >= maxH - ONE_SECTION_WITHIN) return near();
     for (const h of up) {
       const c = panelClosable(r, h);
       for (const w of across) if (c[w] === 1) offer(w, h);
       offer(longestTo(c, maxW), h);
     }
-    return best;
+    return near();
   });
 }
 
@@ -373,11 +404,11 @@ const ROW_COST = 0.5;
 const areaOf = (rows: readonly Row[]): number => rows.reduce((a, row) => a + row.cells.reduce((b, c) => b + c.w * c.h, 0), 0);
 
 /**
- * The heights of the single frames `sw` wide a slot `sh` tall may hold: `sh` itself, and under organic those up to
- * LOOSE_RAGGED shorter (hung centred in the slot), so a row need not repeat the one or two sizes of its exact height.
+ * The heights of the single frames `sw` wide a slot `sh` tall may hold: `sh` itself, and those up to LOOSE_RAGGED
+ * shorter (hung centred in the slot), so a row need not repeat the one or two sizes of its exact height.
  */
 const slotHeights = (r: Run, sw: number, sh: number): readonly number[] =>
-  memo(r.s, `lh${sw}:${sh}`, () => r.s.heights.filter((h) => h <= sh && h >= sh - (r.look === 'organic' ? LOOSE_RAGGED : 0) && r.s.orient.has(`${sw}x${h}`)));
+  memo(r.s, `lh${sw}:${sh}`, () => r.s.heights.filter((h) => h <= sh && h >= sh - LOOSE_RAGGED && r.s.orient.has(`${sw}x${h}`)));
 
 /** The widths of the slots of a row `h` tall: those that close it exactly (`slotWidths`), and those of the frames `slotHeights` adds. */
 const rowWidths = (r: Run, h: number): readonly number[] =>
@@ -553,8 +584,11 @@ function tileSection(r: Run, pi: number, x: number, y: number, w: number, h: num
   }
   const aim = LOOSE_TARGETS[s.req.options.sizePreference];
   const heights: Lengths = { key: `T${w}`, set: tierHeights(r, w), limit: r.limH };
-  // A height few block widths close leaves its tier little choice (columns of one small size): it counts for less.
-  const tall = (t: number): number => (t > h ? 0 : near(t, aim.tier) * rich(blockWidths(r, t).length, RICH_TIER));
+  // A height few block widths close leaves its tier little choice (columns of one small size): it counts for less. In a
+  // thin section (one block wide) a height one frame spans it at is an anchor, and counts as on target.
+  const thin = w < LOOSE_THIN_OUTLINE[s.req.options.sizePreference];
+  const tall = (t: number): number =>
+    t > h ? 0 : thin && s.orient.has(`${w}x${t}`) ? LOOSE_ANCHOR_PULL : near(t, aim.tier) * rich(blockWidths(r, t).length, RICH_TIER);
   const picker = (): Picker => varied(r, tall);
   const order = (cells: readonly number[]): readonly number[] => tallestToAnchor(r, cells, y);
   const short = (cells: readonly number[]): number => shortOf(cells, aim.tier);
@@ -593,12 +627,69 @@ function tileSection(r: Run, pi: number, x: number, y: number, w: number, h: num
   return out;
 }
 
-/** Panel `pi`, tiled to its outline: centred across it (or against a kept piece), and on the centerline as far as it allows. */
-function tileOutline(r: Run, pi: number): Row[] {
+// ── One row ───────────────────────────────────────────────────────
+
+/** The heights a frame `w` wide may have in a single row `h` tall: `h`, down to LINE_SHORTEST of it. */
+const lineHeights = (r: Run, w: number, h: number): readonly number[] =>
+  memo(r.s, `l1h${w}:${h}`, () => r.s.heights.filter((v) => v <= h && v >= LINE_SHORTEST * h && r.s.orient.has(`${w}x${v}`)));
+
+/** The widths of the frames a single row `h` tall may hold. */
+const lineWidths = (r: Run, h: number): readonly number[] => memo(r.s, `l1w${h}`, () => r.s.widths.filter((w) => lineHeights(r, w, h).length > 0));
+
+/** The widths a single row `h` tall closes. */
+const lineClosable = (r: Run, h: number): Uint8Array => memo(r.s, `l1c${h}`, () => closable(lineWidths(r, h), r.s.gap, r.limW, stretchOf(r)));
+
+/**
+ * Panel `pi` as a single row (`maxRows: 1`): its height drawn as a block's rows are (weighed by the size preference and
+ * how many widths it closes), and by how much of the panel's width it closes; the row centred across the panel (or
+ * against a kept piece), on the centerline as far as the panel allows. Each slot is one frame, of the row's height or
+ * shorter (down to LINE_SHORTEST of it), unlike the one before, hung to cross the centerline: frames of differing
+ * heights in one line, none above another. Empty when no height closes.
+ */
+function tileLine(r: Run, pi: number): Row[] {
   const { s } = r;
   const p = s.panels[pi]!;
   const { maxW, ylo, yhi } = spanOf(s.q, p);
-  const [w = 0, h = 0] = outline(r, maxW, yhi - ylo);
+  const closes = (h: number): number => memo(s, `l1o${h}:${maxW}`, () => [longestTo(lineClosable(r, h), maxW)])[0]!;
+  const choice = (h: number): number => Math.min(3, lineWidths(r, h).filter((v) => v <= maxW).length);
+  const weight = (h: number): number => preference(s, h) * (1 + choice(h)) * (closes(h) / maxW) ** 2;
+  let heights = s.bandHeights.filter((h) => h <= yhi - ylo && closes(h) > 0);
+  for (let attempt = 0; attempt < LINE_TRIES && heights.length > 0; attempt++) {
+    const h = pickBy(heights, weight, r.rng);
+    heights = heights.filter((v) => v !== h);
+    const w = closes(h);
+    const x = startFor(s, p, w);
+    const y = clamp(roundQ(s.anchorY - h / 2, s.q), ylo, floorQ(yhi - h, s.q));
+    const widths: Lengths = { key: `L${h}`, set: lineWidths(r, h), limit: r.limW };
+    const extra = (cells: readonly number[]): number => cells.reduce((n, v) => n + SIZE_COST * (1 - preference(s, Math.max(v, h))), 0);
+    const made = cut(r, widths, x, w, () => varied(r, (v) => preference(s, Math.max(v, h))), 4, extra);
+    if (made === null) continue;
+    let last = -Infinity;
+    const cells = made.cells.map((sw, k): Cell => {
+      const ch = pickBy(lineHeights(r, sw, h), (v) => (alike(v, last) ? LOOSE_REPEAT : 1) * preference(s, Math.max(sw, v)), r.rng);
+      last = ch;
+      const sideways = k + 1 < made.cells.length ? made.at[k + 1]! - made.at[k]! - sw - s.gap : 0;
+      const cy = clamp(roundQ(s.anchorY - ch / 2, s.q), y, floorQ(y + h - ch, s.q));
+      return { x: made.at[k]!, y: cy, w: sw, h: ch, frame: null, size: s.orient.get(`${sw}x${ch}`)!, stretch: sideways, slot: k };
+    });
+    // As in the mosaic: never a row made only of tiny frames.
+    if (cells.every((c) => Math.max(c.w, c.h) < MOSAIC_TINY_BELOW)) continue;
+    return [{ panel: pi, band: { y, h, forced: [] }, cells }];
+  }
+  return [];
+}
+
+/** Panel `pi`, tiled to its outline: centred across it (or against a kept piece), and on the centerline as far as it allows. */
+function tileOutline(r: Run, pi: number): Row[] {
+  const { s } = r;
+  if (r.line) return tileLine(r, pi);
+  const p = s.panels[pi]!;
+  const { maxW, ylo, yhi } = spanOf(s.q, p);
+  // Each candidate takes one of the outlines nearly as good as the best, so Shuffle's fills differ in their shape, not only in a row or two.
+  const outlines = outline(r, maxW, yhi - ylo);
+  const k = r.rng.int(Math.max(1, outlines.length / 2));
+  const w = outlines[2 * k] ?? 0;
+  const h = outlines[2 * k + 1] ?? 0;
   if (w === 0 || h === 0) return [];
   const x = startFor(s, p, w);
   const y = clamp(roundQ(s.anchorY - h / 2, s.q), ylo, floorQ(yhi - h, s.q));
@@ -616,11 +707,12 @@ function tileOutline(r: Run, pi: number): Row[] {
 /**
  * Panel `pi`'s rows. The run leaves out the menu's smallest sizes (LOOSE_SMALLEST, LOOSE_SMALLEST_GAPS), which otherwise fill every awkward
  * corner; a panel that stays bare without them (a strip above a door only they fit) is tiled again with `all` of them.
+ * A single row (`r.line`) is bare only when it is not there: one row never covers much of its panel.
  */
 function tilePanel(r: Run, pi: number, all: Setup): Row[] {
   const rows = tileOutline(r, pi);
   const p = r.s.panels[pi]!;
-  if (all === r.s || areaOf(rows) >= LOOSE_BARE * p.w * p.h) return rows;
+  if (all === r.s || (r.line ? rows.length > 0 : areaOf(rows) >= LOOSE_BARE * p.w * p.h)) return rows;
   const again = tileOutline({ ...r, s: all }, pi);
   return areaOf(again) > areaOf(rows) ? again : rows;
 }
@@ -668,37 +760,111 @@ const boundsOfCells = (cells: readonly Cell[]): Box => {
   return { x, y, w: Math.max(...cells.map((c) => c.x + c.w)) - x, h: Math.max(...cells.map((c) => c.y + c.h)) - y };
 };
 
+// ── Focal frame ───────────────────────────────────────────────────
+
 /**
- * LOOSE_CANDIDATES fills of one space in the look, untrimmed, as the mosaic's layouts (so `mosaicPool` trims and scores
- * them). A space whose owned frames cannot hang as one group, or that takes nothing this way, is filled as a grid.
+ * The focal frame (`focal`): of the menu's sizes, either way up where they may turn, the first that hangs centred on
+ * the space and the centerline, its centre within FOCAL_REACH of both, in a clear region: the large-band sizes first,
+ * then the rest, each set largest first (by area; of equals, menu order, upright first). Null when none does.
  */
-export function looseLayouts(space: FillSpace, frames: readonly FillFrame[], req: FillRequest, obstacles: readonly Obstacle[], look: LooseLook): MosaicLayouts | { readonly unplaced: string } {
-  const grid = (): MosaicLayouts | { readonly unplaced: string } => mosaicLayouts(space, frames, req, obstacles);
-  const owned = hangOwned(space, frames, req, obstacles);
-  if (owned === null) return grid();
+function hangFocal(space: FillSpace, req: FillRequest, obstacles: readonly Obstacle[]): Cell | null {
+  const q = req.options.quantum ?? 2;
+  const cx = space.rect.x + space.rect.w / 2;
+  const cy = req.options.anchorY;
+  const large = (m: MenuSize): boolean => (m.band ?? bandOfLongSide(Math.max(m.w, m.h))) === 'large';
+  const ways = req.menu
+    .flatMap((m) => (m.turnable && m.w !== m.h ? [{ m, w: m.w, h: m.h }, { m, w: m.h, h: m.w }] : [{ m, w: m.w, h: m.h }]))
+    .map((way, k) => ({ ...way, k }))
+    .sort((a, b) => Number(large(b.m)) - Number(large(a.m)) || b.w * b.h - a.w * a.h || a.k - b.k);
+  const regions = clearRegions(space.rect, obstacles);
+  for (const { m, w, h } of ways) {
+    for (const region of regions) {
+      const { xlo, maxW, ylo, yhi } = spanOf(q, region);
+      if (w > maxW || h > yhi - ylo) continue;
+      const x = clamp(roundQ(cx - w / 2, q), xlo, floorQ(xlo + maxW - w, q));
+      const y = clamp(roundQ(cy - h / 2, q), ylo, floorQ(yhi - h, q));
+      if (Math.abs(x + w / 2 - cx) <= FOCAL_REACH && Math.abs(y + h / 2 - cy) <= FOCAL_REACH) return { x, y, w, h, frame: null, size: m, stretch: 0, slot: 0 };
+    }
+  }
+  return null;
+}
+
+// ── A space ───────────────────────────────────────────────────────
+
+/** A piece of wall the tiling keeps clear of, `gap` round it: an owned frame or the focal frame. */
+const kept = (id: string, c: Cell, gap: number): Obstacle => ({ id, rect: rect(c.x, c.y, c.w, c.h), clearance: sx(gap), role: 'piece' });
+
+/**
+ * The fills of `space` tiled within `area` (the space itself, or under `rowSpan` a centred band of it). Null when the
+ * owned frames cannot hang in `area` as one group, or (outside `line` and `focal`) nothing is tiled: the caller then
+ * tries the whole space, or the grid.
+ */
+function tileSpace(space: FillSpace, area: FillSpace, frames: readonly FillFrame[], req: FillRequest, obstacles: readonly Obstacle[], look: LooseLook, line: boolean): MosaicLayouts | null {
   const gap = sx(req.options.gap);
-  const around: Obstacle[] = [...obstacles, ...owned.map((c) => ({ id: `owned:${c.frame!.id}`, rect: rect(c.x, c.y, c.w, c.h), clearance: gap, role: 'piece' as const }))];
-  const made = setup(space, [], req, around);
-  if ('unplaced' in made) return grid();
-  // The owned group is a row of its own, in a panel of its own (its outline), so it is never trimmed or moved.
+  let focal = look === 'organic' && req.options.focal === true ? hangFocal(area, req, obstacles) : null;
+  const fixed = (): Obstacle[] => (focal === null ? [...obstacles] : [...obstacles, kept('focal', focal, gap)]);
+  let owned = hangOwned(area, frames, req, fixed());
+  if (owned === null && focal !== null) {
+    // The owned frames come first: without room for them beside it, there is no focal frame.
+    focal = null;
+    owned = hangOwned(area, frames, req, obstacles);
+  }
+  if (owned === null) return null;
+  const around: Obstacle[] = [...fixed(), ...owned.map((c) => kept(`owned:${c.frame!.id}`, c, gap))];
+  const made = setup(area, [], req, around);
+  if ('unplaced' in made) return null;
+  // The owned group is a row of its own, in a panel of its own (its outline), so it is never trimmed or moved; the focal frame too.
   const tiled = made.panels.length;
   const all: Setup = {
     ...made,
+    space,
     frames,
-    panels: owned.length > 0 ? [...made.panels, boundsOfCells(owned)] : made.panels,
+    panels: [...made.panels, ...(owned.length > 0 ? [boundsOfCells(owned)] : []), ...(focal !== null ? [boundsOfCells([focal])] : [])],
     capacity: roomOf(space.rect, keepOuts(obstacles)).capacity,
   };
   // A frame much smaller than the gap round it looks lost, so a wide gap leaves out more of the small sizes.
   const least = Math.max(LOOSE_SMALLEST[req.options.sizePreference], LOOSE_SMALLEST_GAPS * gap);
   const s = narrowed(all, (m) => Math.max(m.w, m.h) >= least);
-  const ownedRow: Row[] = owned.length > 0 ? [{ panel: tiled, band: { y: all.panels[tiled]!.y, h: all.panels[tiled]!.h, forced: frames }, cells: owned }] : [];
+  const fixedRows: Row[] = [];
+  if (owned.length > 0) fixedRows.push({ panel: tiled, band: { y: all.panels[tiled]!.y, h: all.panels[tiled]!.h, forced: frames }, cells: owned });
+  if (focal !== null) fixedRows.push({ panel: all.panels.length - 1, band: { y: focal.y, h: focal.h, forced: [] }, cells: [focal] });
+  // A single row is one line along the centerline: the panels that meet it, else the one nearest it.
+  const reach = (pi: number): number => {
+    const { ylo, yhi } = spanOf(s.q, s.panels[pi]!);
+    return Math.max(0, ylo - s.anchorY, s.anchorY - yhi);
+  };
+  const panels = Array.from({ length: tiled }, (_, pi) => pi);
+  const meeting = panels.filter((pi) => reach(pi) === 0);
+  const nearest = panels.reduce<number[]>((best, pi) => (best.length === 0 || reach(pi) < reach(best[0]!) ? [pi] : best), []);
+  const toTile = !line ? panels : meeting.length > 0 ? meeting : nearest;
   const { maxW, ylo, yhi } = spanOf(s.q, space.rect);
   const rows: Row[][] = [];
   for (let i = 0; i < LOOSE_CANDIDATES && tiled > 0; i++) {
-    const run: Run = { s, look, rng: createRng(FILL_GENERATOR_SEED + i), limW: maxW, limH: yhi - ylo };
+    const run: Run = { s, look, rng: createRng(FILL_GENERATOR_SEED + i), limW: maxW, limH: yhi - ylo, line };
     const tiles: Row[] = [];
-    for (let pi = 0; pi < tiled; pi++) tiles.push(...tilePanel(run, pi, all));
-    if (tiles.length > 0) rows.push([...ownedRow, ...tiles]);
+    for (const pi of toTile) tiles.push(...tilePanel(run, pi, all));
+    if (tiles.length > 0) rows.push([...fixedRows, ...tiles]);
   }
-  return rows.length > 0 ? { setup: all, rows } : grid();
+  if (rows.length > 0) return { setup: all, rows };
+  // Nothing tiled: the focal frame (and owned frames) alone; a single row adds nothing rather than the grid's rows.
+  if (focal !== null) return { setup: all, rows: [fixedRows] };
+  if (line) return { setup: all, rows: fixedRows.length > 0 ? [fixedRows] : [] };
+  return null;
+}
+
+/**
+ * LOOSE_CANDIDATES fills of one space in the look, untrimmed, as the mosaic's layouts (so `mosaicPool` trims and scores
+ * them). A space whose owned frames cannot hang as one group, or that takes nothing this way, is filled as a grid.
+ * `maxRows: 1` is read only under 'mixed' (with `rowSpan`, tried first in the centred band), `focal` only under 'organic'.
+ */
+export function looseLayouts(space: FillSpace, frames: readonly FillFrame[], req: FillRequest, obstacles: readonly Obstacle[], look: LooseLook): MosaicLayouts | { readonly unplaced: string } {
+  const line = look === 'mixed' && req.options.maxRows === 1;
+  const span = line ? req.options.rowSpan : undefined;
+  if (span !== undefined && span < 1) {
+    const w = Math.max(1, Math.floor(span * space.rect.w));
+    const band: FillSpace = { id: space.id, rect: rect(space.rect.x + Math.floor((space.rect.w - w) / 2), space.rect.y, w, space.rect.h) };
+    const within = tileSpace(space, band, frames, req, obstacles, look, line);
+    if (within !== null) return within;
+  }
+  return tileSpace(space, space, frames, req, obstacles, look, line) ?? mosaicLayouts(space, frames, req, obstacles);
 }

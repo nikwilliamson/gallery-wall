@@ -227,3 +227,42 @@ describe('a door style', () => {
     expect(wallDocSchema.safeParse(store.getState().doc).success).toBe(true);
   });
 });
+
+describe('stairs', () => {
+  it('adds stairs a third of the way along with the defaults, selected', () => {
+    const store = createDocStore(createEmptyDoc({ height: inches(120) }));
+    const ui = createUiStore();
+    const stairsId = added(addWallFeature(store, ui, 'stairs'));
+    expect(store.getState().doc.fixtures[stairsId]).toMatchObject({
+      type: 'stairs',
+      label: 'Stairs',
+      rises: 'right',
+      x: inches(48),
+      baseHeight: 0,
+      riserHeight: inches(7.5),
+      treadDepth: inches(10),
+      nosing: inches(1),
+      steps: 13,
+      landings: [],
+      skirt: { height: inches(9.25) },
+      rail: { height: inches(34) },
+    });
+    expect(ui.getState().selection).toEqual([stairsId]);
+  });
+
+  it('fits a new flight under the ceiling of a shorter wall', () => {
+    const store = fresh();
+    const stairsId = added(addWallFeature(store, createUiStore(), 'stairs'));
+    expect(store.getState().doc.fixtures[stairsId]).toMatchObject({ steps: 11 });
+  });
+
+  it('refuses a second flight, changes nothing, and says why', () => {
+    const store = fresh();
+    const ui = createUiStore();
+    added(addWallFeature(store, ui, 'stairs'));
+    const before = store.getState().doc;
+    expect(addWallFeature(store, ui, 'stairs')).toBeNull();
+    expect(store.getState().doc).toBe(before);
+    expect(ui.getState().notice).toBe('This wall already has stairs.');
+  });
+});

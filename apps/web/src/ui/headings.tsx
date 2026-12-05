@@ -1,10 +1,11 @@
 import type { ComponentProps, ReactNode } from 'react';
 import { cn } from 'cn';
 
-const PANEL = 'flex h-11 shrink-0 items-center justify-between border-b border-border px-3 text-[15px] font-semibold text-foreground';
+/** A panel's header bar: a 44px row over a hairline. `PanelHeading` draws it; a bar that is not a heading uses it as it is. */
+export const PANEL = 'flex h-11 shrink-0 items-center justify-between border-b border-border px-3 text-[15px] font-semibold text-foreground';
 
 /**
- * A titled section inside a panel (Arrange automatically, Size, "8 pieces selected"): 12px
+ * A titled section inside a panel (Arrange, Size, "8 pieces selected"): 12px
  * above its title, 8px under the title (or the row the title heads), 6px between rows.
  */
 export const SECTION = 'flex flex-col gap-1.5 p-3 [&>:first-child]:mb-0.5';

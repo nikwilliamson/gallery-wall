@@ -218,7 +218,7 @@ function ShoppingListBody() {
             </thead>
             <tbody>
               {list.lines.map((line) => {
-                const name = `${ITEM_TYPE_NAMES[line.type]}, ${line.size}`;
+                const name = `${line.name ?? ITEM_TYPE_NAMES[line.type]}, ${line.size}`;
                 const { product } = line;
                 const price = shoppingLinePrice(line);
                 return (
@@ -259,8 +259,8 @@ function ShoppingListBody() {
                         <Button variant="outline" size="sm" aria-label={`Select on wall: ${line.quantity} × ${name}`} onClick={() => selectOnWall(line)}>
                           Select on wall
                         </Button>
-                        <Button variant="outline" size="sm" aria-label={`Mark as owned: ${line.quantity} × ${name}`} onClick={() => markOwned(line)}>
-                          Mark as owned
+                        <Button variant="outline" size="sm" aria-label={`${line.quantity === 1 ? 'I have this' : 'I have these'}: ${line.quantity} × ${name}`} onClick={() => markOwned(line)}>
+                          {line.quantity === 1 ? 'I have this' : 'I have these'}
                         </Button>
                       </div>
                     </td>
@@ -315,7 +315,7 @@ function ShoppingListBody() {
           ) : (
             undoable !== null && (
               <>
-                <span>Marked {pieces(undoable.count)} as owned.</span>
+                <span>{pieces(undoable.count)} off the list.</span>
                 <Button variant="outline" size="xs" onClick={() => historyModes.undo()}>
                   Undo
                 </Button>

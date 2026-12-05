@@ -1,6 +1,6 @@
 /**
- * The shopping list (PRD "Outputs"): every gallery piece that is not marked "I already have
- * this", with identical pieces merged into one line and counted. Pure TS: the doc goes in,
+ * The shopping list (PRD "Outputs"): every gallery piece that is not marked "I have this",
+ * with identical pieces merged into one line and counted. Pure TS: the doc goes in,
  * lines and totals come out, and the dialog, the clipboard text and the CSV all read those.
  *
  * Two pieces are the same line when they are the same thing to buy, whichever way up they
@@ -53,6 +53,8 @@ export interface ShoppingLine {
   /** What makes this line this line. Stable for a given doc, so it can key a table row. */
   readonly key: string;
   readonly type: ItemType;
+  /** What the line is called in place of its type (a catalogue piece's name); null for the rest. */
+  readonly name: string | null;
   readonly quantity: number;
   /** `11" × 14"`, `24" dia.`, `65"`: the size, in the doc's display unit. */
   readonly size: string;
@@ -89,7 +91,7 @@ export interface ShoppingList {
   readonly prints: readonly ShoppingPrint[];
   /** Pieces still to buy: the sum of the lines' quantities. */
   readonly toBuy: number;
-  /** Pieces marked "I already have this". */
+  /** Pieces marked "I have this". */
   readonly owned: number;
   /** Pieces still to buy, by type. Every type is present, at 0 when there are none. */
   readonly byType: Readonly<Record<ItemType, number>>;
@@ -131,6 +133,8 @@ interface Identity {
   readonly product?: ProductRef;
   /** What the description names after the size: the retailer's product. */
   readonly title?: string;
+  /** What the line is called in place of its type: a catalogue piece's name. */
+  readonly name?: string;
 }
 
 /**
@@ -228,6 +232,16 @@ function shelfIdentity(item: ShelfItem, unit: UnitSystem): Identity {
 /** Object: shape (a polygon with its number of sides), size either way up (a circle by its diameter), depth when it has one. */
 function objectIdentity(item: ObjectItem, unit: UnitSystem): Identity {
   const size = shortLong(item.rect);
+  const ref = item.catalogRef;
+  if (ref !== null) {
+    // A catalogue piece is its catalogue id and size; the name is the snapshot, so a renamed label does not split it.
+    return {
+      facts: ['catalogue', ref.id, size.w, size.h],
+      size: item.shape === 'circle' && size.w === size.h ? diameter(size.w, unit) : formatDocSize(size.w, size.h, unit),
+      details: item.depth === null ? [] : [`${formatDocLength(item.depth, unit)} deep`],
+      name: ref.name,
+    };
+  }
   const sides = item.shape === 'polygon' ? polygonSides(item) : null;
   const shape = OBJECT_SHAPE_NAMES[item.shape].toLowerCase();
   const details = [sides === null ? shape : `${sides}-sided ${shape}`];
@@ -341,11 +355,12 @@ export function shoppingList(doc: WallDoc): ShoppingList {
     const line: ShoppingLine = {
       key,
       type,
+      name: identity.name ?? null,
       quantity: pieces.length,
       size: identity.size,
       details,
       // In running text a product with no finish reads `…, sold as 9 × 11`, not `…, Sold as 9 × 11`.
-      description: [ITEM_TYPE_NAMES[type], identity.size, identity.title ?? '', details.replace(/^Sold as /, 'sold as ')].filter((part) => part !== '').join(', '),
+      description: [identity.name ?? ITEM_TYPE_NAMES[type], identity.size, identity.title ?? '', details.replace(/^Sold as /, 'sold as ')].filter((part) => part !== '').join(', '),
       itemIds: pieces.map((item) => item.id),
       labels: pieces.map(itemName),
       product,
@@ -386,7 +401,7 @@ export function shoppingTotals(list: Pick<ShoppingList, 'toBuy' | 'owned'>): str
 /** What to say in place of the lines when there are none; null when there are some. */
 export function shoppingEmptyMessage(list: ShoppingList): string | null {
   if (list.lines.length > 0) return null;
-  return list.owned > 0 ? 'Nothing to buy: every piece is marked as owned.' : 'No pieces on this wall yet.';
+  return list.owned > 0 ? 'Nothing to buy: you have every piece.' : 'No pieces on this wall yet.';
 }
 
 /** A line's price as the dialog says it: `$63`, or `$63 × 2 = $126` for several; null when it has none. */
@@ -494,7 +509,7 @@ export function shoppingListCsv(list: ShoppingList): string {
         String(line.quantity),
         ITEM_TYPE_NAMES[line.type],
         line.size,
-        line.details,
+        [line.name, line.details].filter((part) => part !== null && part !== '').join(', '),
         ...(p === null
           ? blank(7)
           : [p.retailer, p.product, p.finish, p.sizeLabel, centsField(p.unitPriceCents), centsField(line.lineTotalCents), p.url ?? '']),

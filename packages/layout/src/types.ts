@@ -1,6 +1,6 @@
 import type { Rect, Sx } from '@salon/geometry';
 
-export type LayoutMode = 'grid' | 'row' | 'salon' | 'symmetric';
+export type LayoutMode = 'grid' | 'row' | 'salon' | 'symmetric' | 'mixed' | 'organic';
 
 /** A movable piece. Size is the as-hung bounding box. */
 export interface LayoutItem {
@@ -9,6 +9,11 @@ export interface LayoutItem {
   readonly h: Sx;
   /** Items sharing a pairKey are mirror partners in Symmetric mode. */
   readonly pairKey?: string;
+  /**
+   * Where the piece hangs now. Mixed, Organic and Grid with `spread` only (look/swap.ts): a full wall that cannot be laid out afresh at the
+   * same gap is rearranged by swapping pieces among these places. Ignored by every other mode.
+   */
+  readonly at?: Rect;
 }
 
 /** Something the engine must stay `clearance` away from: a fixture, trim, or a locked item. */
@@ -50,6 +55,11 @@ export interface LayoutOptions {
    * Lower ranks looser, organic layouts further up.
    */
   readonly lineWeight?: number;
+  /**
+   * Mixed, Organic and Grid: share the pieces among the zone's clear panels first (look/share.ts `sharePieces`), each panel laid out
+   * on its own, as a whole-wall or area run wants. Absent or false: one group in `zone`, as a selection run wants.
+   */
+  readonly spread?: boolean;
 }
 
 /** Left/bottom corner for one item. */
@@ -75,7 +85,7 @@ export interface LayoutSuccess {
   readonly placements: Placement[];
   readonly warnings: LayoutWarning[];
   /**
-   * Salon and Symmetric: this layout is number `index` (0 = best) of `count` distinct layouts for these
+   * Salon, Symmetric, Mixed, Organic, Grid and Row: this layout is number `index` (0 = best) of `count` distinct layouts for these
    * inputs. `seed` picks `index = seed mod count`, so Shuffle can step through all of them. A Symmetric
    * result that fell back to Salon carries Salon's count.
    */
@@ -87,8 +97,10 @@ export interface LayoutFailure {
   /**
    * 'overflow': the arrangement is larger than the zone; overflowW/overflowH say by how much.
    * 'blocked': it would fit an empty zone of this size, but obstacles leave too little clear space.
+   * 'stairs': the arrangement was made but, lifted to follow the stairs, a gap couldn't be repaired
+   * (tilt.ts). overflowW/overflowH are 0, unplaced is empty and both suggestions are null.
    */
-  readonly reason: 'overflow' | 'blocked';
+  readonly reason: 'overflow' | 'blocked' | 'stairs';
   /** How much wider/taller than the zone the arrangement would need to be. Zero when that axis fits. */
   readonly overflowW: Sx;
   readonly overflowH: Sx;

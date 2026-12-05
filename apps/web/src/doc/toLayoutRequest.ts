@@ -56,23 +56,36 @@
  *  - A WHOLE-WALL run on a wall with usable layout areas (`doc/toAreasRequest.ts`) moves the
  *    same pieces as ever, wherever they sit, and lets the engine send each to the area it
  *    fits best: the request carries one spec per area (`areas`) instead of one zone. With
- *    none usable it is the single-zone request, unchanged.
+ *    none usable it is the single-zone request, unchanged. In Grid, Mixed or Organic, a wall
+ *    with a movable piece outside every layout area (`areaOfItem`) is arranged as a whole-wall
+ *    fill fills it: as one space, the areas not dividing it (`wallRunAreas`). A whole-wall fill
+ *    hangs pieces between and beyond the areas, and those pieces must fit back.
  *
  * The arrange zone. Where automatic arranging may put pieces is `selectArrangeArea`: the
  * layout area held `ceilingMargin` below the ceiling. Every zone here (the wall's, a
  * selection's, a group's `within: 'wall'`, an area's, the shelf band's top) is cut from it.
  * The layout area itself (`selectLayoutArea`) is still where a piece may go by hand.
+ *
+ * Spread runs (the wall's look, docs/superpowers/specs/2026-12-03-wall-look-arrange-design.md).
+ * A whole-wall or area run in Grid, Mixed or Organic shares the pieces among the clear panels
+ * (`opts.spread`), and works in Fill's region, `selectLayoutArea`, ceiling band included, so
+ * whatever a fill placed fits back. Over layout areas the areas keep their own rects. Mixed,
+ * Organic and a spread Grid also get each block's current rect (`at`), so a wall too full to lay
+ * out afresh is rearranged within its slots. A run that climbs the stairs does neither: it is one
+ * group in the flattened frame. A mode stored as Salon (an older doc) runs as Organic (`runMode`).
  */
 
 import { sx, union, wallBounds } from '@salon/geometry';
-import { validatePlacements, type LayoutItem, type LayoutOptions, type Obstacle, type Placement } from '@salon/layout';
+import { validatePlacements, type LayoutItem, type LayoutOptions, type Obstacle, type Placement, type TiltSpec } from '@salon/layout';
 import { groupOf, isGroupLocked, lockingGroup, memberUnits, parentGroupId, selectionUnits, unitOf, wallUnits, type Unit } from './groups';
 import { itemList } from './items';
-import { areaOf, itemsInArea } from './areas';
-import { aboveCeilingMargin, areaRuns, intersection, skippedAboveCeiling, skippedOverlapping, usableAreas, type AreaRun } from './toAreasRequest';
-import { selectArrangeArea, selectClearAreas, selectKeepOuts } from './selectors';
+import { areaOf, areaOfItem, itemsInArea } from './areas';
+import { aboveCeilingMargin, areaRuns, intersection, skippedAboveCeiling, skippedOverlapping, usableAreas, type AreaRun, type UsableArea } from './toAreasRequest';
+import { selectArrangeArea, selectClearAreas, selectKeepOuts, selectLayoutArea } from './selectors';
+import { lookGap, runMode } from './look';
 import { shelfChildren, shelfOf, withCarried } from './shelves';
 import { gapFromTv } from './tv';
+import { flattenRequest, followsStairs, stairsHaveRoom, stairsOf } from './stairsLayout';
 import type { AreaId, GalleryItem, GroupId, ItemId, LayoutMode, Rect, Sx, WallDoc } from './types';
 
 export type LayoutScope =
@@ -123,6 +136,12 @@ export interface LayoutRequestOptions {
    * listed uses `seed`. Ignored when the wall has no usable layout area.
    */
   readonly areaSeeds?: Readonly<Record<string, number>>;
+  /**
+   * A run that would climb the stairs (`followsStairs`) hangs level instead: the stairs only a keep-out, and a whole-wall
+   * run in Grid, Mixed or Organic shared among the clear panels (`spread`), as a run that does not climb is. What the
+   * session asks when the climbing run cannot place the pieces. Ignored by a run that would not climb.
+   */
+  readonly level?: boolean;
 }
 
 /** One thing the engine moves: a piece, or a group as a rigid rectangle. */
@@ -165,6 +184,12 @@ export interface BuiltLayoutRequest {
   readonly skippedAreas?: number;
   /** A whole-wall run that left out these layout areas, by name, because they lie wholly above the ceiling margin. Left out when none. */
   readonly areasAboveCeiling?: readonly string[];
+  /**
+   * A run that climbs with the stairs (`doc/stairsLayout.ts`): the request above is in the
+   * flattened frame, and this is the lift profile and the real frame to lift the result back
+   * onto. Left out when the run is level.
+   */
+  readonly tilt?: TiltSpec;
 }
 
 export type LayoutRequestProblem =
@@ -177,9 +202,62 @@ export type LayoutRequestProblem =
   /** An area run on a layout area that lies wholly above the ceiling margin, where nothing is arranged. */
   | { readonly ok: false; readonly reason: 'area-above-ceiling' }
   /** A shelf run on a shelf that a lock holds. */
-  | { readonly ok: false; readonly reason: 'shelf-locked' };
+  | { readonly ok: false; readonly reason: 'shelf-locked' }
+  /** A run that follows the stairs on a wall with no room between the top of the flight's keep-out and the ceiling margin. */
+  | { readonly ok: false; readonly reason: 'stairs-no-room' };
 
 export type LayoutRequestResult = BuiltLayoutRequest | LayoutRequestProblem;
+
+/** The modes whose whole-wall and area runs share the pieces among the clear panels (`LayoutOptions.spread`). */
+const SPREAD_MODES: ReadonlySet<LayoutMode> = new Set<LayoutMode>(['grid', 'mixed', 'organic']);
+
+/**
+ * How full of the layout areas' padded area a wall's movable pieces must come before a spread run with pieces outside
+ * the areas ignores them (`wallRunAreas`, the full-wall rule). Not the swap path's 0.85: a fill's pieces, shared out
+ * among areas that are only part of the wall, stop fitting well before the areas are that full. On the example room a
+ * fill less its three largest frames reads 0.74 at 4" and does not fit the areas; one with three pieces too many reads
+ * 0.85 at the 2" retry. A wall with a few pieces dropped anywhere reads about 0.2.
+ */
+const LAYOUT_AREAS_FULL = 0.6;
+/**
+ * How many movable pieces must hang outside every layout area for the full-wall rule (`wallRunAreas`): a fill packs the
+ * wall between and beyond its areas with many. One or two outside, however large, keep the areas, so a piece too big
+ * for any area still says so.
+ */
+const LAYOUT_AREAS_OUTSIDE_MIN = 3;
+
+/**
+ * The layout areas a whole-wall run in `mode` arranges over. The full-wall rule, so that a wall a fill packed can be
+ * rearranged as the fill hung it: the usable ones
+ * (`usableAreas`), or none when the run is
+ * Grid, Mixed or Organic, at least LAYOUT_AREAS_OUTSIDE_MIN movable pieces belong to no layout area (`areaOfItem`), and the areas could not hold the
+ * pieces anyway: their padded area, (w + gap)(h + gap) each, is over LAYOUT_AREAS_FULL of the areas' own. That is a
+ * wall a whole-wall fill packed, between and beyond its areas. Then the run treats the wall as that fill did, as one
+ * space, so whatever the fill placed fits back. Otherwise, and for Row and Symmetric, the areas, as ever: a piece
+ * outside them on a wall with room goes to the area it fits best, and one too big for every area is reported as such.
+ */
+export function wallRunAreas(doc: WallDoc, mode: LayoutMode, gap: Sx = doc.constraints.minGap): UsableArea[] {
+  const usable = usableAreas(doc);
+  if (usable.length === 0 || !SPREAD_MODES.has(runMode(mode))) return usable;
+  const blocks = movablePieces(doc, { kind: 'wall' }).movable.map((unit) => blockOf(doc, unit));
+  const outside = blocks.filter((block) => block.members[0] !== undefined && areaOfItem(doc, block.members[0]) === null).length;
+  // One or two pieces outside, however large, keep the areas: one too big for every area is reported as such (and the
+  // advice is to remove the areas). Among many outside, as a fill hangs them, it is one more piece the fill placed.
+  if (outside < LAYOUT_AREAS_OUTSIDE_MIN) return usable;
+  const need = blocks.reduce((sum, block) => sum + (block.rect.w + gap) * (block.rect.h + gap), 0);
+  const room = usable.reduce((sum, { rect }) => sum + (rect.w + gap) * (rect.h + gap), 0);
+  return need > LAYOUT_AREAS_FULL * room ? [] : usable;
+}
+
+/**
+ * Whether Arrange over the whole wall, in the wall's look (its layout and gap), climbs with the stairs (`followsStairs`):
+ * what the canvas's centreline follows, so the line climbs only where the pieces will.
+ */
+export function wallRunClimbs(doc: WallDoc): boolean {
+  if (stairsOf(doc) === null || doc.zone.followStairs === false) return false;
+  const mode = doc.look.layout;
+  return followsStairs(doc, { kind: 'wall' }, wallRunAreas(doc, mode, lookGap(doc.look, doc.constraints.minGap)).length, mode);
+}
 
 /** Placements land on the 1/8" grid (A-21). */
 export const LAYOUT_QUANTUM = sx(2);
@@ -345,7 +423,7 @@ export function buildLayoutRequest(doc: WallDoc, scope: LayoutScope, options: La
     return groupOf(doc, scope.id) === undefined ? { ok: false, reason: 'nothing-to-arrange', lockedInScope: 0, tvsInScope: 0 } : { ok: false, reason: 'group-locked' };
   }
   const layoutArea = scope.kind === 'area' ? areaOf(doc, scope.id) : undefined;
-  const usable = scope.kind === 'wall' ? usableAreas(doc) : [];
+  const usable = scope.kind === 'wall' ? wallRunAreas(doc, options.mode, options.gap ?? doc.constraints.minGap) : [];
   const skipped = scope.kind === 'wall' ? skippedOverlapping(doc) : 0;
   const aboveCeiling = scope.kind === 'wall' ? skippedAboveCeiling(doc) : [];
   if (scope.kind === 'area' && layoutArea?.kind !== 'layout') return { ok: false, reason: 'nothing-to-arrange', lockedInScope: 0, tvsInScope: 0 };
@@ -353,7 +431,18 @@ export function buildLayoutRequest(doc: WallDoc, scope: LayoutScope, options: La
   if (layoutArea !== undefined && aboveCeilingMargin(doc, layoutArea.rect)) return { ok: false, reason: 'area-above-ceiling' };
   const { movable: unordered, lockedInScope, tvsInScope } = movablePieces(doc, scope);
   if (unordered.length === 0) return { ok: false, reason: 'nothing-to-arrange', lockedInScope, tvsInScope };
-  const area = selectArrangeArea(doc);
+  // A stored Salon (an older doc) runs as Organic, here and in every area of the run.
+  const mode = runMode(options.mode);
+  const climbs = options.level !== true && followsStairs(doc, scope, usable.length, mode);
+  // A whole-wall or area run in Grid, Mixed or Organic shares the pieces among the clear panels (`spread`), in Fill's
+  // region, ceiling band included, so whatever a fill placed fits back. Over layout areas it is each area's mode that
+  // counts. A run that climbs the stairs stays one group, as Salon's did.
+  const runModes = usable.length === 0 ? [mode] : usable.map(({ area: each }) => runMode(each.layoutMode ?? mode));
+  const spread = !climbs && (scope.kind === 'wall' || scope.kind === 'area') && runModes.some((each) => SPREAD_MODES.has(each));
+  // Mixed, Organic and a spread Grid are told where each piece hangs now, so a full wall is rearranged within its slots.
+  // Not a climbing run: its request is in the flattened frame, where the pieces' rects are not.
+  const withAt = !climbs && runModes.some((each) => each === 'mixed' || each === 'organic' || (spread && each === 'grid'));
+  const area = spread && usable.length === 0 ? selectLayoutArea(doc) : selectArrangeArea(doc);
   // A group run keeps to the group's own box: the pieces in it now, held or not.
   const groupBox = scope.kind === 'group' ? union(memberUnits(doc, scope.id).map((unit) => blockOf(doc, unit).rect)) : null;
   // An area run keeps to the area, and to the layout area inside it: not into the margins or the trim.
@@ -361,7 +450,7 @@ export function buildLayoutRequest(doc: WallDoc, scope: LayoutScope, options: La
   if (zone === null) return { ok: false, reason: 'no-layout-area' };
 
   const gap = (layoutArea === undefined ? undefined : options.areaGap) ?? layoutArea?.gap ?? options.gap ?? doc.constraints.minGap;
-  const perAxis = options.mode === 'grid' && (options.gapX !== undefined || options.gapY !== undefined);
+  const perAxis = mode === 'grid' && (options.gapX !== undefined || options.gapY !== undefined);
   const gapX = perAxis ? (options.gapX ?? gap) : gap;
   const gapY = perAxis ? (options.gapY ?? gap) : gap;
   // With layout areas, an area's own gap holds in that area; a staying piece has one clearance, the largest.
@@ -372,7 +461,7 @@ export function buildLayoutRequest(doc: WallDoc, scope: LayoutScope, options: La
   const areas =
     usable.length === 0
       ? undefined
-      : areaRuns(usable, { mode: options.mode, seed: options.seed, ...(options.areaSeeds === undefined ? {} : { seeds: options.areaSeeds }), runMinGap, centerline: doc.constraints.centerlineHeight });
+      : areaRuns(usable, { mode, seed: options.seed, ...(options.areaSeeds === undefined ? {} : { seeds: options.areaSeeds }), runMinGap, centerline: doc.constraints.centerlineHeight });
   const minItemGap = sx(Math.min(runMinGap, ...ownGaps));
   const stayGap = sx(Math.max(gapX, gapY, ...ownGaps));
 
@@ -381,10 +470,10 @@ export function buildLayoutRequest(doc: WallDoc, scope: LayoutScope, options: La
   // Over areas in a size-driven mode, which block goes where is settled by size, with ties (equal frames) by the order they
   // are handed over. In reading order that would follow where the pieces happen to sit, so a re-run of the layout just made
   // would split them differently. Sorted by id instead, the same pieces give the same job whatever they were doing before.
-  // An areas run in which every area is Grid or Row keeps reading order, which is how those decide the order of what they lay out.
-  // The order is one for the whole job, though: when ANY area is Salon or Symmetric, a Grid or Row area in the same run is handed
-  // its blocks by id too, not in reading order.
-  const byId = areas?.some((run) => run.spec.mode === 'salon' || run.spec.mode === 'symmetric') === true;
+  // An areas run in which every area is Grid, Mixed or Row keeps reading order, which is how those decide the order of what they lay
+  // out. The order is one for the whole job, though: when ANY area is Organic (or a stored Salon) or Symmetric, the other areas in
+  // the same run are handed their blocks by id too, not in reading order.
+  const byId = areas?.some((run) => run.spec.mode === 'organic' || run.spec.mode === 'symmetric') === true;
   const movable = byId ? [...blocksNow].sort((p, q) => (p.id < q.id ? -1 : p.id > q.id ? 1 : 0)) : readingOrder(blocksNow);
   const moving = new Set<string>(movable.flatMap((block) => block.members));
   const obstacles = wallObstacles(doc);
@@ -393,23 +482,24 @@ export function buildLayoutRequest(doc: WallDoc, scope: LayoutScope, options: La
   }
 
   const opts: LayoutOptions = {
-    mode: options.mode,
+    mode,
     // With per-axis gaps the engine's own check uses `gap`, so it is the smaller of the two.
     gap: perAxis ? runMinGap : gap,
     ...(perAxis ? { gapX, gapY } : {}),
-    ...(options.mode === 'row' && options.rowAlign !== undefined ? { rowAlign: options.rowAlign } : {}),
+    ...(mode === 'row' && options.rowAlign !== undefined ? { rowAlign: options.rowAlign } : {}),
     // Every mode: a whole-wall run hands an area its own mode, which may be Salon, and Symmetric can fall back to Salon.
     ...(options.lineWeight === undefined ? {} : { lineWeight: options.lineWeight }),
     // The wall's pieces gather round the centerline, held inside the area for an area run; a group's members stay at the group's own height.
     anchorY: groupBox !== null ? sx(groupBox.y + Math.floor(groupBox.h / 2)) : scope.kind === 'area' ? sx(Math.min(Math.max(doc.constraints.centerlineHeight, zone.y), zone.y + zone.h)) : doc.constraints.centerlineHeight,
     seed: options.seed,
     quantum: LAYOUT_QUANTUM,
+    ...(spread ? { spread: true } : {}),
   };
 
-  return {
+  const built: BuiltLayoutRequest = {
     ok: true,
     scope,
-    items: movable.map((block) => ({ id: block.id, w: block.rect.w, h: block.rect.h })),
+    items: movable.map((block) => ({ id: block.id, w: block.rect.w, h: block.rect.h, ...(withAt ? { at: block.rect } : {}) })),
     obstacles,
     zone,
     opts,
@@ -423,6 +513,11 @@ export function buildLayoutRequest(doc: WallDoc, scope: LayoutScope, options: La
     ...(skipped === 0 ? {} : { skippedAreas: skipped }),
     ...(aboveCeiling.length === 0 ? {} : { areasAboveCeiling: aboveCeiling }),
   };
+  // On a stairs wall a whole-wall or selected-pieces Row or Organic run climbs: the engine gets the request in the flattened frame.
+  if (!climbs) return built;
+  const stairs = stairsOf(doc);
+  if (stairs !== null && !stairsHaveRoom(doc, stairs)) return { ok: false, reason: 'stairs-no-room' };
+  return flattenRequest(doc, built);
 }
 
 /**

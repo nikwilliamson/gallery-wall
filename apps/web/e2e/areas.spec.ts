@@ -9,6 +9,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import {
   areaRects,
+  arrangeIn,
   canvasSettled,
   clearSavedWalls,
   fileDownload,
@@ -380,12 +381,12 @@ test('arranging one area from its inspector moves only the pieces inside it, in 
   expect(inArea).toHaveLength(3);
   expect(outside).toHaveLength(2);
 
-  // Select the area through its Layers row and run Salon from its own inspector.
+  // Select the area through its Layers row and run Organic from its own inspector.
   await areaRows(page).first().click();
   await expect(areaInspector(page)).toBeVisible();
   await expect(areaInspector(page).getByTestId('area-pieces')).toHaveText('3 pieces in this area');
   await expect(areaInspector(page).getByTestId('area-layout-hint')).toHaveText('No layout yet');
-  await areaInspector(page).getByRole('group', { name: 'Area layout' }).getByRole('button', { name: 'Salon', exact: true }).click();
+  await areaInspector(page).getByRole('group', { name: 'Area layout' }).getByRole('button', { name: 'Organic', exact: true }).click();
   await expect(areaInspector(page).getByTestId('layout-status')).toContainText('Arranged 3 pieces');
   await expect(areaInspector(page).getByTestId('area-layout-hint')).not.toHaveText('No layout yet');
 
@@ -422,7 +423,7 @@ test('a keep-clear area is avoided by a whole-wall arrange, and a piece dragged 
 
   // Whole wall, nothing selected: Grid. No piece overlaps the keep-clear area afterwards.
   const arrange = inspector(page).getByTestId('auto-arrange');
-  await arrange.getByRole('group', { name: 'Layout' }).getByRole('button', { name: 'Grid', exact: true }).click();
+  await arrangeIn(page, 'Grid');
   await expect(arrange.getByTestId('layout-status')).toContainText('Arranged 6 pieces');
   const arranged = await frameRects(page);
   expect(arranged).toHaveLength(6);
@@ -477,7 +478,7 @@ test('a frame dragged into a keep-clear area is marked amber WHILE it is dragged
   expect(errors).toEqual([]);
 });
 
-test('"Follow the whole wall" returns an area that was arranged on its own to following the wall, in one undo step', async ({ page }) => {
+test('"The wall’s layout" returns an area that was arranged on its own to following the wall, in one undo step', async ({ page }) => {
   const errors = await blankPlanner(page);
   const area = await addArea(page);
   await addFrame(page, area.x + 2, area.y + 2);
@@ -485,7 +486,7 @@ test('"Follow the whole wall" returns an area that was arranged on its own to fo
   await addFrame(page, area.x + 14, area.y + 12);
   await areaRows(page).first().click();
   await expect(areaInspector(page)).toBeVisible();
-  const follow = areaInspector(page).getByRole('group', { name: 'Area layout' }).getByRole('button', { name: 'Follow the whole wall' });
+  const follow = areaInspector(page).getByRole('group', { name: 'Area layout' }).getByRole('button', { name: 'The wall’s layout' });
   const hint = areaInspector(page).getByTestId('area-layout-hint');
   // Following the wall to begin with: that is the active state.
   await expect(follow).toHaveAttribute('aria-pressed', 'true');
@@ -587,7 +588,7 @@ test('a wall with areas survives a reload, and Export JSON then Import JSON brin
 
   const exported = await fileDownload(page, 'Export JSON');
   const json = JSON.parse(exported.bytes.toString('utf8')) as { schemaVersion: number; areaOrder: string[]; areas: Record<string, { name: string; kind: string }> };
-  expect(json.schemaVersion).toBe(5);
+  expect(json.schemaVersion).toBe(8);
   expect(json.areaOrder).toHaveLength(2);
   expect(json.areaOrder.map((id) => json.areas[id]?.name)).toEqual(['Over the sofa', clear.name]);
   expect(json.areaOrder.map((id) => json.areas[id]?.kind)).toEqual(['layout', 'clear']);

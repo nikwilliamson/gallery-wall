@@ -3,8 +3,11 @@ import data from './looks.json';
 /** Layout strategy a look arranges with. `anchor`, `linear` and `ledge` have no layout mode yet. */
 export type LookLayout = 'anchor' | 'grid' | 'linear' | 'salon' | 'symmetric' | 'ledge';
 
+/** The nine looks' ids, as in `looks.json`. */
+export type LookId = 'mid-century-modern' | 'minimal' | 'japandi' | 'organic-modern' | 'eclectic-salon' | 'industrial' | 'boho' | 'traditional-grandmillennial' | 'modern-farmhouse';
+
 export interface Look {
-  id: string;
+  id: LookId;
   name: string;
   layout: LookLayout;
   /** Qualifier on the layout, e.g. Boho's "loose" salon. */

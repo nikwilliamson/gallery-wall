@@ -31,34 +31,34 @@ describe('field checks', () => {
     const check = checkTrimHeight('The baseboard', ctx);
     expect(check(inches(5))).toBeNull();
     expect(check(inches(96))).toBeNull();
-    expect(check(inches(97))).toBe('The baseboard can\'t be taller than the wall (96")');
+    expect(check(inches(97))).toBe('The baseboard cannot be taller than the wall (96")');
   });
 
   it('keeps a rail no thicker than it is high', () => {
     const check = checkRailThickness(inches(36), 'imperial');
     expect(check(inches(36))).toBeNull();
-    expect(check(inches(37))).toBe('The rail can\'t be thicker than its height (36")');
+    expect(check(inches(37))).toBe('The rail cannot be thicker than its height (36")');
   });
 
   it('refuses a door or window bigger than the wall', () => {
     expect(checkWidthFits('A door', ctx)(inches(144))).toBeNull();
-    expect(checkWidthFits('A door', ctx)(inches(150))).toBe('A door can\'t be wider than the wall (144")');
+    expect(checkWidthFits('A door', ctx)(inches(150))).toBe('A door cannot be wider than the wall (144")');
     expect(checkHeightFits('A window', ctx)(inches(96))).toBeNull();
-    expect(checkHeightFits('A window', ctx)(inches(100))).toBe('A window can\'t be taller than the wall (96")');
+    expect(checkHeightFits('A window', ctx)(inches(100))).toBe('A window cannot be taller than the wall (96")');
   });
 
   it('writes the limit in the display unit', () => {
-    expect(checkWidthFits('A door', metric)(inches(150))).toBe("A door can't be wider than the wall (3658 mm)");
+    expect(checkWidthFits('A door', metric)(inches(150))).toBe("A door cannot be wider than the wall (3658 mm)");
   });
 
   it('fits a circle both ways', () => {
     expect(checkDiameterFits('A fixture', ctx)(inches(96))).toBeNull();
-    expect(checkDiameterFits('A fixture', ctx)(inches(97))).toBe('A fixture can\'t be bigger than the wall (144" × 96")');
+    expect(checkDiameterFits('A fixture', ctx)(inches(97))).toBe('A fixture cannot be bigger than the wall (144" × 96")');
   });
 
   it('keeps casing no wider than its opening', () => {
     expect(checkCasing(inches(36), 'imperial')(inches(3.5))).toBeNull();
-    expect(checkCasing(inches(36), 'imperial')(inches(40))).toBe('Casing can\'t be wider than the opening (36")');
+    expect(checkCasing(inches(36), 'imperial')(inches(40))).toBe('Casing cannot be wider than the opening (36")');
   });
 
   it('keeps the centerline below the ceiling', () => {
@@ -76,9 +76,9 @@ describe('field checks', () => {
     expect(checkAreaSide('w', ctx)(inches(12))).toBeNull();
     expect(checkAreaSide('w', ctx)(inches(144))).toBeNull();
     expect(checkAreaSide('w', ctx)(inches(11))).toBe('An area is at least 12" each way');
-    expect(checkAreaSide('w', ctx)(inches(145))).toBe('An area can\'t be wider than the wall (144")');
+    expect(checkAreaSide('w', ctx)(inches(145))).toBe('An area cannot be wider than the wall (144")');
     expect(checkAreaSide('h', ctx)(inches(96))).toBeNull();
-    expect(checkAreaSide('h', ctx)(inches(97))).toBe('An area can\'t be taller than the wall (96")');
+    expect(checkAreaSide('h', ctx)(inches(97))).toBe('An area cannot be taller than the wall (96")');
   });
 
   it('holds the ceiling margin to the same limit: it is a margin, set like the edge margin', () => {
@@ -129,7 +129,7 @@ describe('TV checks', () => {
     expect(check(0)).toBe('Enter a diagonal greater than zero');
     expect(check(-3)).toBe('Enter a diagonal greater than zero');
     expect(check(Number.NaN)).toBe('Enter a diagonal greater than zero');
-    expect(check(150.1)).toBe('A TV can\'t be bigger than 150"');
+    expect(check(150.1)).toBe('A TV cannot be bigger than 150"');
     expect(check(0.1)).toBeNull();
     // A shape so wide that the screen rounds to no height.
     expect(checkTvDiagonal(inches(0.5), 10, null)(0.1)).toBe('Enter a bigger diagonal');

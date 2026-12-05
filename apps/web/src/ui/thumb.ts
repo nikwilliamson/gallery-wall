@@ -6,7 +6,7 @@ export function thumbSize(w: number, h: number, scale: number, minPx = 3): { w: 
   return { w: Math.max(minPx, Math.round(w * scale)), h: Math.max(minPx, Math.round(h * scale)) };
 }
 
-/** A Layers row's thumbnail slot: the largest piece on the wall fills it along its longer side. */
+/** A list row's thumbnail slot: the largest piece on the wall fills it along its longer side. */
 export const ROW_THUMB_PX = 20;
 /** No row's thumbnail is shorter than this along its longer side, however small its piece. */
 export const ROW_THUMB_MIN_PX = 7;
@@ -14,7 +14,7 @@ export const ROW_THUMB_MIN_PX = 7;
 const ROW_THUMB_THIN_PX = 3;
 
 /**
- * A Layers row's thumbnail size, to one scale for the whole wall: the piece whose longer side
+ * A list row's thumbnail size, to one scale for the whole wall: the piece whose longer side
  * is `largest` (sixteenths) comes to `ROW_THUMB_PX`, and a smaller piece comes out smaller, so
  * a 5 × 7 beside a 24 × 36 looks the smaller. The longer side goes with the square root of
  * the piece's share of the largest (its area's share, for pieces of one shape): in plain

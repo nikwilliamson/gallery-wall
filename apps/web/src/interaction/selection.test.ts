@@ -242,7 +242,7 @@ describe('canEditFixtures and isPieceMovable', () => {
     expect(canEditFixtures(PLANNING)).toBe(false);
     expect(canEditFixtures(EDITING_WALL)).toBe(true);
     // The wall-edit store's state is one of these.
-    expect(canEditFixtures({ open: true })).toBe(true);
+    expect(canEditFixtures({ open: true, features: true })).toBe(true);
   });
 
   it('a fixture of any type moves only in Edit wall; an item moves unless it is locked, in either state', () => {

@@ -54,7 +54,7 @@ export function SelectionOutlines({ outlines, wallHeight, theme, pxPerUnit }: Sh
 /**
  * The lock badge (LOCK-2): a padlock on a small disc, pinned inside the piece's top-right
  * corner at a fixed size on screen. Drawn in a 16-unit box and scaled, with presentation
- * attributes only. The canvas also puts it on a selected wall feature outside Edit wall.
+ * attributes only. The canvas also puts it on a selected wall feature outside the wall-features step.
  */
 export function LockBadge({ id, rect, title = 'Locked', wallHeight, theme, pxPerUnit }: Shared & SelectionOutline & { title?: string }) {
   const box = rectToSvg(rect, wallHeight);

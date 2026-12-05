@@ -1,6 +1,6 @@
 /**
- * Arithmetic for the Layers panel's rows. The z-order itself (`itemOrder`, back to front;
- * A-26) is edited as a tree in `doc/groups.ts`.
+ * Arithmetic for the rows of a list of the z-order. Nothing uses it now. The z-order itself
+ * (`itemOrder`, back to front; A-26) is edited as a tree in `doc/groups.ts`.
  */
 
 /**

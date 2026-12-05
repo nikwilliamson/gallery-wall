@@ -4,8 +4,8 @@ import { Label } from '@/components/ui/label';
 import { FIELD_LABEL, FIELD_ROW } from './LengthField';
 import { SECTION, SECTION_TITLE } from '../../ui/headings';
 
-/** A one-line text input that commits on Enter or blur. An empty value is not committed. */
-export function TextField({ label, value, onCommit }: { label: string; value: string; onCommit: (value: string) => void }) {
+/** A one-line text input that commits on Enter or blur. An empty value is not committed. It takes 80 characters unless `maxLength` says otherwise. */
+export function TextField({ label, value, onCommit, maxLength = 80 }: { label: string; value: string; onCommit: (value: string) => void; maxLength?: number }) {
   const id = useId();
   const [draft, setDraft] = useState<string | null>(null);
 
@@ -26,7 +26,7 @@ export function TextField({ label, value, onCommit }: { label: string; value: st
         value={draft ?? value}
         autoComplete="off"
         spellCheck={false}
-        maxLength={80}
+        maxLength={maxLength}
         data-draft={draft !== null}
         onChange={(e) => setDraft(e.target.value)}
         onBlur={commit}

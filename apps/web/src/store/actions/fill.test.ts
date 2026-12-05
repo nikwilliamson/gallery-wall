@@ -1,6 +1,7 @@
 import { inches, rect, sx } from '@salon/geometry';
 import type { FillAddition, FillSuccess } from '@salon/layout';
 import { describe, expect, it } from 'vitest';
+import type { WallObject } from '../../../../../items/types';
 import { buildCatalog, EMPTY_FILTER } from '../../doc/catalog';
 import { createEmptyDoc, createFrame } from '../../doc/defaults';
 import { matchFill, type FrameMatch } from '../../doc/fillMatch';
@@ -12,12 +13,13 @@ import { turnedMat } from '../../doc/productEdit';
 import { expectValid, frameAt, shelfAt, withItems } from '../../doc/shelfTesting';
 import { buildFillRequest, DEFAULT_FILL_ANSWERS, type BuiltFillRequest } from '../../doc/toFillRequest';
 import type { FrameItem, GalleryItem, WallDoc } from '../../doc/types';
+import { buildWallObjects } from '../../doc/wallObjects';
 import { createDocStore, type DocStore } from '../docStore';
 import { moveItem } from './items';
 import { applyFill, fillApplication, fillCommitLabel, fillGrowthProblem, type FillApplication } from './fill';
 
 function listed(line: number, finish: string, w: number, h: number): CatalogFrame {
-  return { line, retailer: 'Shop', product: 'Gallery', finish, sizeLabel: `${w}x${h}`, sizeClass: null, art: null, matText: '', matOpening: { w: w - 4, h: h - 6 }, frame: { w, h }, depth: null, price: 40, regPrice: null, url: `https://example.com/${line}`, notes: '' };
+  return { line, retailer: 'Shop', product: 'Gallery', finish, sizeLabel: `${w}x${h}`, sizeClass: null, art: null, matText: '', matOpening: { w: w - 4, h: h - 6 }, frame: { w, h }, depth: null, price: 40, regPrice: null, url: `https://example.com/${line}`, notes: '', colorFamilies: [], signature: [], worksWith: [] };
 }
 // Black is the second finish of each row: a shared listing.
 const catalog = buildCatalog([listed(2, 'White, Black', 9, 11), listed(3, 'White, Black', 11, 14)]);
@@ -47,7 +49,7 @@ const addition = (k: number, w: number, h: number, x: number, y: number): FillAd
 
 function filled(store: DocStore): { built: BuiltFillRequest; application: FillApplication } {
   const { doc, revision } = store.getState();
-  const built = buildFillRequest(doc, { kind: 'wall' }, { ...DEFAULT_FILL_ANSWERS, keepLayout: false }, catalog, EMPTY_FILTER, 0, sx(32));
+  const built = buildFillRequest(doc, { kind: 'wall' }, { ...DEFAULT_FILL_ANSWERS, keepLayout: false }, catalog, EMPTY_FILTER, 0);
   if (!built.ok) throw new Error(built.reason);
   // A landscape 11 x 9 and a portrait 11 x 14, and O moved up.
   const additions = [addition(0, inches(11), inches(9), inches(60), inches(20)), addition(1, inches(11), inches(14), inches(80), inches(20))];
@@ -100,6 +102,44 @@ describe('applying a fill', () => {
     for (const item of Object.values(doc.items)) expect('holds' in item).toBe(false);
     store.getState().undo();
     expect(store.getState().doc).toEqual({ ...doc, updatedAt: expect.any(String) });
+  });
+
+  it('a place given to a catalogue piece becomes that piece: an object named after it, at the given corner, its own size', () => {
+    const doc = wall();
+    const store = createDocStore(doc);
+    const { built } = filled(store);
+    const additions = [0, 1].map((k) => addition(k, inches(16), inches(20), inches(60 + 20 * k), inches(20)));
+    const result: FillSuccess = { ok: true, placements: [], additions, costCents: 0, unpriced: 0, variants: { index: 0, count: 1 }, spaces: [], limitedBy: [] };
+    const row = (id: string, name: string, category: WallObject['category'], shape: WallObject['shape']): WallObject => ({
+      id,
+      name,
+      category,
+      shape,
+      sizeInches: { w: 14, h: 18, d: 2 },
+      placement: 'wall',
+      colorFamilies: ['Natural Fiber'],
+      signature: [],
+      worksWith: [],
+    });
+    const [mirror, basket] = buildWallObjects({ version: 2, units: 'inches', notes: '', categories: [], items: [row('m-arch', 'Arched mirror', 'mirror', 'arch'), row('b-round', 'Seagrass basket', 'basket', 'freeform')] }).entries;
+    const others: OtherPiece[] = [
+      { additionId: 'add-wall-0', kind: 'mirror', shape: 'rect', rect: rect(inches(61), inches(21), inches(14), inches(18)), entry: mirror! },
+      { additionId: 'add-wall-1', kind: 'object', shape: 'ellipse', rect: rect(inches(81), inches(21), inches(14), inches(18)), entry: basket! },
+    ];
+    const application = fillApplication(doc, built, result, [], others, store.getState().revision);
+    const applied = applyFill(store, application, fillCommitLabel(2, undefined, false));
+    if (!applied.ok) throw new Error(applied.reason);
+    const after = store.getState().doc;
+    expectValid(after);
+    const made = applied.added.map((id) => after.items[id] as GalleryItem);
+    expect(made.map((item) => [item.type, item.label, item.rect])).toEqual([
+      ['object', 'Arched mirror', rect(inches(61), inches(21), inches(14), inches(18))],
+      ['object', 'Seagrass basket', rect(inches(81), inches(21), inches(14), inches(18))],
+    ]);
+    expect(made.map((item) => (item.type === 'object' ? [item.shape, item.catalogRef?.id, item.catalogRef?.category, item.colorFamily] : null))).toEqual([
+      ['arch', 'm-arch', 'mirror', 'Natural Fiber'],
+      ['freeform', 'b-round', 'basket', 'Natural Fiber'],
+    ]);
   });
 
   it('lands as one undo step: frames moved, removed and added; undo restores the wall and redo reapplies it', () => {

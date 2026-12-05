@@ -30,10 +30,10 @@ test('Row lays out the 12 small frames with no overlaps', async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
-test('Salon lays out the clear wall with no overlaps', async ({ page }) => {
+test('Organic lays out the clear wall with no overlaps', async ({ page }) => {
   const errors = await openDebug(page);
   await page.getByLabel('Fixture', { exact: true }).selectOption({ label: 'Salon: clear wall' });
-  await page.getByRole('button', { name: 'Salon', exact: true }).click();
+  await page.getByRole('button', { name: 'Organic', exact: true }).click();
 
   await expect(page.getByTestId('item')).toHaveCount(12);
   await expect(page.getByTestId('overlap-badge')).toHaveText('0 overlaps');

@@ -50,7 +50,8 @@ describe('areaRuns', () => {
     const runs = areaRuns(usableAreas(own), { mode: 'salon', seed: 5, seeds: { a: 2 }, runMinGap: sx(32), centerline: sx(inches(58)) });
     expect(runs.map((run) => run.spec)).toEqual([
       { id: 'a', rect: r(20, 10, 30, 20), mode: 'row', gap: sx(24), seed: 2, anchorY: sx(inches(30)) },
-      { id: 'b', rect: r(60, 10, 30, 60), mode: 'salon', seed: 5, anchorY: sx(inches(58)) },
+      // A run asked for in Salon (a stored mode, from an older doc) runs as Organic.
+      { id: 'b', rect: r(60, 10, 30, 60), mode: 'organic', seed: 5, anchorY: sx(inches(58)) },
     ]);
     expect(runs.map((run) => [run.minGap, run.ownMode])).toEqual([
       [24, true],

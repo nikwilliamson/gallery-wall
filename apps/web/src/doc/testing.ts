@@ -99,7 +99,7 @@ export function createSampleDoc(): WallDoc {
     memberIds: [frame.id, inner],
     parentGroupId: null,
     locked: false,
-    layoutMode: 'salon',
+    layoutMode: 'organic',
     layoutSeed: 7,
   };
   doc.groups[inner] = {
@@ -172,6 +172,8 @@ export function createSampleDoc(): WallDoc {
     seed: 3,
     gridGap: { x: inches(2), y: inches(3) },
   };
+  // What the 7 → 8 migration makes of this wall: its last mode (grid) and its minimum gap (2").
+  doc.look = { styleId: null, layout: 'grid', size: 'larger', density: 'packed', gap: inches(2) };
   doc.hangGuide = { reference: `${door}:casing-right`, overrides: { [frame.id]: 'wall:left' }, precision: 16 };
 
   return doc;

@@ -83,25 +83,25 @@ describe('changesWall', () => {
 });
 
 describe('tagging', () => {
-  it('a commit made while the wall is open is a wall edit, whatever it changes; one made in planning is a planning edit', () => {
+  it('a commit made while the wall is open is a wall edit if it touches the wall, and a planning edit if it touches only pieces', () => {
     const rig = setup();
     moveFrame(rig.doc, 16);
-    rig.wallEdit.getState().openEdit();
+    rig.wallEdit.getState().openEdit('features');
     moveFrame(rig.doc, 16);
     moveSwitch(rig.doc, 16);
     rig.wallEdit.getState().close();
     moveFrame(rig.doc, 16);
-    expect(modes(rig)).toEqual(['planning', 'wall', 'wall', 'planning']);
+    expect(modes(rig)).toEqual(['planning', 'planning', 'wall', 'planning']);
   });
 
-  it('onboarding: the room step is the wall open, the frames step is planning', () => {
+  it('onboarding: the room step tags wall changes as wall, and a piece moved there is still planning', () => {
     const rig = setup();
     rig.wallEdit.getState().startOnboarding();
     moveSwitch(rig.doc, 16);
     moveFrame(rig.doc, 16);
-    rig.wallEdit.getState().showStep('frames');
+    rig.wallEdit.getState().showStep('pieces');
     moveFrame(rig.doc, 16);
-    expect(modes(rig)).toEqual(['wall', 'wall', 'planning']);
+    expect(modes(rig)).toEqual(['wall', 'planning', 'planning']);
   });
 
   it('a commit that changes the wall, its trim, the spacing or a wall feature is a wall edit even from planning', () => {
@@ -119,19 +119,19 @@ describe('tagging', () => {
 
   it('the tag goes with the entry through undo and redo', () => {
     const rig = setup();
-    rig.wallEdit.getState().openEdit();
+    rig.wallEdit.getState().openEdit('features');
     moveSwitch(rig.doc, 16);
     // A wall edit only by when it was made: nothing in its patches says so.
     moveFrame(rig.doc, 16);
     rig.doc.getState().undo();
     rig.doc.getState().undo();
     expect(modes(rig)).toEqual([]);
-    expect(redoModes(rig)).toEqual(['wall', 'wall']);
-    // Redone after the wall has closed: still the wall edits they were made as.
+    expect(redoModes(rig)).toEqual(['planning', 'wall']);
+    // Redone after the wall has closed: still the tags they were made with.
     rig.wallEdit.getState().close();
     rig.doc.getState().redo();
     rig.doc.getState().redo();
-    expect(modes(rig)).toEqual(['wall', 'wall']);
+    expect(modes(rig)).toEqual(['wall', 'planning']);
     expect(redoModes(rig)).toEqual([]);
   });
 
@@ -143,10 +143,19 @@ describe('tagging', () => {
     expect(rig.doc.getState().undoStack).toHaveLength(1);
     expect(modes(rig)).toEqual(['planning']);
 
-    // The same run carried on with the wall just opened: one step still, now a wall edit.
-    rig.wallEdit.getState().openEdit();
+    // The same run carried on with the wall just opened: one step still, and a piece alone is still a planning edit.
+    rig.wallEdit.getState().openEdit('features');
     rig.tick(100);
     moveFrame(rig.doc, 2, 'nudge');
+    expect(rig.doc.getState().undoStack).toHaveLength(1);
+    expect(modes(rig)).toEqual(['planning']);
+
+    // A wall feature nudged into the same run makes the whole step a wall edit.
+    rig.tick(100);
+    rig.doc.getState().commit('Move Switch', (d) => {
+      const plate = d.fixtures[PLATE];
+      if (plate?.type === 'fixture') plate.rect.x = (plate.rect.x + 2) as typeof plate.rect.x;
+    }, { coalesceKey: 'nudge' });
     expect(rig.doc.getState().undoStack).toHaveLength(1);
     expect(modes(rig)).toEqual(['wall']);
 
@@ -165,7 +174,7 @@ describe('tagging', () => {
     const rig = setup();
     rig.wallEdit.getState().startOnboarding();
     moveSwitch(rig.doc, 16);
-    rig.wallEdit.getState().showStep('frames');
+    rig.wallEdit.getState().showStep('pieces');
     moveFrame(rig.doc, 16);
     rig.wallEdit.getState().close();
     moveFrame(rig.doc, 16);
@@ -175,7 +184,7 @@ describe('tagging', () => {
 
     // Merged while the wall happens to be open: nothing was committed, so the parts decide.
     moveFrame(rig.doc, 16);
-    rig.wallEdit.getState().openEdit();
+    rig.wallEdit.getState().openEdit('features');
     rig.doc.getState().mergeLast(2, 'Two moves');
     expect(modes(rig)).toEqual(['wall', 'planning']);
     // A wall edit among the parts makes the whole a wall edit.
@@ -185,7 +194,7 @@ describe('tagging', () => {
 
   it('replaceDoc (another wall opened) leaves nothing tagged, and the next wall starts clean', () => {
     const rig = setup();
-    rig.wallEdit.getState().openEdit();
+    rig.wallEdit.getState().openEdit('features');
     moveSwitch(rig.doc, 16);
     rig.wallEdit.getState().close();
     moveFrame(rig.doc, 16);
@@ -203,14 +212,14 @@ describe('tagging', () => {
 
   it('holds past the undo limit: the oldest entry falling off does not disturb the tags', () => {
     const rig = setup();
-    rig.wallEdit.getState().openEdit();
+    rig.wallEdit.getState().openEdit('features');
     moveSwitch(rig.doc, 1);
     rig.wallEdit.getState().close();
     for (let i = 0; i < UNDO_LIMIT; i++) moveFrame(rig.doc, 1);
     expect(rig.doc.getState().undoStack).toHaveLength(UNDO_LIMIT);
     expect(new Set(modes(rig))).toEqual(new Set(['planning']));
-    rig.wallEdit.getState().openEdit();
-    moveFrame(rig.doc, 1);
+    rig.wallEdit.getState().openEdit('features');
+    moveSwitch(rig.doc, 1);
     expect(modes(rig).slice(-2)).toEqual(['planning', 'wall']);
   });
 
@@ -230,7 +239,7 @@ describe('gating', () => {
   /** Wall edits made in Edit wall, then a planning edit on top. */
   function planned(): Rig {
     const rig = setup();
-    rig.wallEdit.getState().openEdit();
+    rig.wallEdit.getState().openEdit('features');
     setWidth(rig.doc, inches(120));
     moveSwitch(rig.doc, 16);
     rig.wallEdit.getState().close();
@@ -248,7 +257,7 @@ describe('gating', () => {
 
     // The next step is the switch's move: a wall edit.
     expect(history.canUndoNow()).toBe(false);
-    expect(history.whyNot('undo')).toBe('Open Edit wall to undo changes to the wall.');
+    expect(history.whyNot('undo')).toBe('Open Room or Wall features to undo changes to the wall.');
     const before = doc.getState();
     expect(history.undo()).toBe(false);
     expect(doc.getState()).toBe(before);
@@ -266,17 +275,14 @@ describe('gating', () => {
   it('with the wall open, Undo steps through wall entries and is refused at a planning entry', () => {
     const rig = planned();
     const { history, doc, wallEdit } = rig;
-    wallEdit.getState().openEdit();
-    // The planning edit is on top: it cannot be skipped, so nothing under it can be undone from here.
-    expect(history.canUndoNow()).toBe(false);
-    expect(history.whyNot('undo')).toBe('Close Edit wall to undo changes to your pieces.');
-    expect(history.undo()).toBe(false);
-    expect(frameX(doc)).toBe(inches(20) + 16);
-
-    // Back in planning it goes; then the wall edits are reachable from Edit wall, newest first.
-    wallEdit.getState().close();
+    wallEdit.getState().openEdit('features');
+    // The planning edit on top touches only a piece, so it can be undone with the wall open too.
+    expect(history.canUndoNow()).toBe(true);
+    expect(history.whyNot('undo')).toBeNull();
     expect(history.undo()).toBe(true);
-    wallEdit.getState().openEdit();
+    expect(frameX(doc)).toBe(inches(20));
+
+    // Then the wall edits are reachable from the wall step, newest first.
     expect(history.whyNot('undo')).toBeNull();
     expect(history.undo()).toBe(true);
     expect(switchX(doc)).toBe(inches(100));
@@ -291,26 +297,44 @@ describe('gating', () => {
     const rig = planned();
     const { history, doc, wallEdit } = rig;
     history.undo();
-    wallEdit.getState().openEdit();
+    wallEdit.getState().openEdit('features');
     history.undo();
     history.undo();
     // Redo stack, next first: width, switch, frame.
     expect(redoModes(rig)).toEqual(['planning', 'wall', 'wall']);
     wallEdit.getState().close();
     expect(history.canRedoNow()).toBe(false);
-    expect(history.whyNot('redo')).toBe('Open Edit wall to redo changes to the wall.');
+    expect(history.whyNot('redo')).toBe('Open Room or Wall features to redo changes to the wall.');
     expect(history.redo()).toBe(false);
     expect(doc.getState().doc.wall.width).toBe(inches(144));
 
-    wallEdit.getState().openEdit();
+    wallEdit.getState().openEdit('features');
     expect(history.redo()).toBe(true);
     expect(history.redo()).toBe(true);
     expect(switchX(doc)).toBe(inches(100) + 16);
-    expect(history.canRedoNow()).toBe(false);
-    expect(history.whyNot('redo')).toBe('Close Edit wall to redo changes to your pieces.');
-    wallEdit.getState().close();
+    // The frame's move touches only a piece: it can be redone with the wall open too.
+    expect(history.canRedoNow()).toBe(true);
+    expect(history.whyNot('redo')).toBeNull();
     expect(history.redo()).toBe(true);
     expect(frameX(doc)).toBe(inches(20) + 16);
+  });
+
+  it('a planning edit that is more than a piece (an area) is refused with the wall open, with the reason', () => {
+    const rig = setup();
+    const { history, doc, wallEdit } = rig;
+    const area = addArea(doc, 'clear');
+    if (area === null) throw new Error('expected an area');
+    expect(modes(rig)).toEqual(['planning']);
+    wallEdit.getState().openEdit('features');
+    expect(history.canUndoNow()).toBe(false);
+    expect(history.whyNot('undo')).toBe('Leave this step to undo changes made outside it.');
+    expect(history.undo()).toBe(false);
+    wallEdit.getState().close();
+    expect(history.undo()).toBe(true);
+    wallEdit.getState().openEdit('features');
+    expect(history.canRedoNow()).toBe(false);
+    expect(history.whyNot('redo')).toBe('Leave this step to redo changes made outside it.');
+    expect(history.redo()).toBe(false);
   });
 
   it('never reorders: whatever is pressed in whichever mode, the edits applied are always the oldest ones, in order', () => {
@@ -319,7 +343,10 @@ describe('gating', () => {
     const depths = new Set<number>();
     // Every button in both modes, many times over, in a fixed scrambled order.
     for (let i = 0; i < 120; i++) {
-      if ((i * 7) % 5 < 2) (wallEdit.getState().open ? wallEdit.getState().close : wallEdit.getState().openEdit)();
+      if ((i * 7) % 5 < 2) {
+        if (wallEdit.getState().open) wallEdit.getState().close();
+        else wallEdit.getState().openEdit('features');
+      }
       if ((i * 11) % 3 === 0) history.redo();
       else history.undo();
       const s = doc.getState();
@@ -336,8 +363,8 @@ describe('gating', () => {
   });
 
   it('the sentences', () => {
-    expect(REFUSALS.wall.undo).toBe('Open Edit wall to undo changes to the wall.');
-    expect(REFUSALS.planning.undo).toBe('Close Edit wall to undo changes to your pieces.');
+    expect(REFUSALS.wall.undo).toBe('Open Room or Wall features to undo changes to the wall.');
+    expect(REFUSALS.planning.undo).toBe('Leave this step to undo changes made outside it.');
   });
 });
 
@@ -348,7 +375,7 @@ describe('the Undo and Redo keys', () => {
     const ui = createUiStore();
     const stores = { doc, ui, wallEdit };
     historyModesFor(doc, wallEdit);
-    wallEdit.getState().openEdit();
+    wallEdit.getState().openEdit('features');
     moveSwitch(doc, 16);
     wallEdit.getState().close();
     moveFrame(doc, 16);
@@ -359,13 +386,15 @@ describe('the Undo and Redo keys', () => {
     // The switch's move is next, and the wall is closed.
     expect(runCommand('undo', stores)).toBe(true);
     expect(switchX(doc)).toBe(inches(100) + 16);
-    expect(ui.getState().notice).toBe('Open Edit wall to undo changes to the wall.');
+    expect(ui.getState().notice).toBe('Open Room or Wall features to undo changes to the wall.');
     ui.getState().setNotice(null);
 
-    wallEdit.getState().openEdit();
+    wallEdit.getState().openEdit('features');
+    // The frame's move touches only a piece: with the wall open it redoes, with nothing to say.
     expect(runCommand('redo', stores)).toBe(true);
-    expect(frameX(doc)).toBe(inches(20));
-    expect(ui.getState().notice).toBe('Close Edit wall to redo changes to your pieces.');
+    expect(frameX(doc)).toBe(inches(20) + 16);
+    expect(ui.getState().notice).toBeNull();
+    expect(runCommand('undo', stores)).toBe(true);
     expect(runCommand('undo', stores)).toBe(true);
     expect(switchX(doc)).toBe(inches(100));
   });
@@ -374,15 +403,16 @@ describe('the Undo and Redo keys', () => {
 describe('areas and the ceiling margin', () => {
   const at = (...path: Array<string | number>) => ({ op: 'replace' as const, path, value: 0 });
 
-  it('every field of the doc is placed: the areas are planning, the wall, its spacing and its features are wall', () => {
-    expect(FIELD_MODES).toMatchObject({ areas: 'planning', areaOrder: 'planning', wall: 'wall', constraints: 'wall', fixtures: 'wall', items: 'either' });
+  it('every field of the doc is placed: the areas are either, the wall, its spacing and its features are wall', () => {
+    expect(FIELD_MODES).toMatchObject({ areas: 'either', areaOrder: 'either', wall: 'wall', constraints: 'wall', fixtures: 'wall', items: 'either' });
     expect(changesWall({ patches: [at('areas', 'a1', 'rect', 'x')] })).toBe(false);
     expect(changesWall({ patches: [at('areaOrder', 0)] })).toBe(false);
     expect(changesWall({ patches: [at('constraints', 'ceilingMargin')] })).toBe(true);
-    expect(changesOnlyPlan({ patches: [at('areas', 'a1', 'name'), at('areaOrder', 0), at('updatedAt')] })).toBe(true);
+    // No field is `planning` now: an area edit takes the mode it was made in, so this is false for everything.
+    expect(changesOnlyPlan({ patches: [at('areas', 'a1', 'name'), at('areaOrder', 0), at('updatedAt')] })).toBe(false);
     expect(changesOnlyPlan({ patches: [at('areas', 'a1', 'name'), at('items', 'a', 'rect')] })).toBe(false);
     expect(changesOnlyPlan({ patches: [at('updatedAt')] })).toBe(false);
-    expect(changesOnlyPlan({ patches: [at('positionRefs', 'a1')] }, (key) => key === 'a1')).toBe(true);
+    expect(changesOnlyPlan({ patches: [at('positionRefs', 'a1')] }, (key) => key === 'a1')).toBe(false);
     expect(changesOnlyPlan({ patches: [at('positionRefs', 'f1')] }, (key) => key === 'a1')).toBe(false);
   });
 
@@ -404,17 +434,23 @@ describe('areas and the ceiling margin', () => {
     expect(rig.doc.getState().doc.areaOrder).toEqual([]);
   });
 
-  it('an area edit made with the wall open is still a planning edit: it waits for planning to be undone', () => {
+  it('an area edit made with the wall open is a wall edit: it waits for the wall step to be undone', () => {
     const rig = setup();
-    rig.wallEdit.getState().openEdit();
+    rig.wallEdit.getState().openEdit('features');
     const area = addArea(rig.doc, 'clear');
     if (area === null) throw new Error('expected an area');
     moveSwitch(rig.doc, 16);
-    expect(modes(rig)).toEqual(['planning', 'wall']);
+    expect(modes(rig)).toEqual(['wall', 'wall']);
     expect(rig.history.undo()).toBe(true);
-    expect(rig.history.undo()).toBe(false);
-    expect(rig.history.whyNot('undo')).toBe(REFUSALS.planning.undo);
+    expect(rig.history.undo()).toBe(true);
+    expect(rig.doc.getState().doc.areas[area as AreaId]).toBeUndefined();
+    rig.history.redo();
+    rig.history.redo();
     rig.wallEdit.getState().close();
+    expect(rig.history.undo()).toBe(false);
+    expect(rig.history.whyNot('undo')).toBe(REFUSALS.wall.undo);
+    rig.wallEdit.getState().openEdit('features');
+    rig.history.undo();
     expect(rig.history.undo()).toBe(true);
     expect(rig.doc.getState().doc.areas[area as AreaId]).toBeUndefined();
   });

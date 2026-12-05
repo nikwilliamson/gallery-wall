@@ -12,6 +12,7 @@ import { TextField } from './fields';
 import { FieldRow, SELECT_CLASS } from './itemFields';
 import { LengthField } from './LengthField';
 import { PositionFields } from './PositionFields';
+import { StairsFields } from './StairsFields';
 
 interface FieldsProps<F extends Fixture> {
   fixture: F;
@@ -148,7 +149,7 @@ function SmallFields({ fixture, ctx, readOnly, change }: FieldsProps<SmallFixtur
           value={w}
           unit={unit}
           disabled={readOnly}
-          validate={checkDiameterFits('A fixture', ctx)}
+          validate={checkDiameterFits('A wall feature', ctx)}
           onCommit={(d) => change({ rect: resizedAboutCenter(fixture, d, d) })}
         />
       ) : (
@@ -158,7 +159,7 @@ function SmallFields({ fixture, ctx, readOnly, change }: FieldsProps<SmallFixtur
             value={w}
             unit={unit}
             disabled={readOnly}
-            validate={checkWidthFits('A fixture', ctx)}
+            validate={checkWidthFits('A wall feature', ctx)}
             onCommit={(width) => change({ rect: resizedAboutCenter(fixture, width, h) })}
           />
           <LengthField
@@ -166,7 +167,7 @@ function SmallFields({ fixture, ctx, readOnly, change }: FieldsProps<SmallFixtur
             value={h}
             unit={unit}
             disabled={readOnly}
-            validate={checkHeightFits('A fixture', ctx)}
+            validate={checkHeightFits('A wall feature', ctx)}
             onCommit={(height) => change({ rect: resizedAboutCenter(fixture, w, height) })}
           />
         </>
@@ -186,9 +187,8 @@ function ReadOnlyName({ value }: { value: string }) {
 
 /**
  * Every field of one fixture: name, type (a door), position and size. They are editable
- * only while the wall is open for editing (`canEditFixtures`): the Edit wall panel shows them for the
- * selected feature, and the inspector, which is only on screen while planning, shows them
- * read-only. Read-only, every box is disabled and nothing is committed; the position's
+ * only while the wall-features step is open (`canEditFixtures`), whose list shows them for the
+ * selected feature; anywhere else they are read-only. Read-only, every box is disabled and nothing is committed; the position's
  * reference selectors still work, since choosing what to measure to moves nothing.
  */
 export function FixtureFields({ fixture }: { fixture: Fixture }) {
@@ -197,7 +197,7 @@ export function FixtureFields({ fixture }: { fixture: Fixture }) {
   const readOnly = !useWallEditStore(canEditFixtures);
   const ctx: CheckContext = { wall: wallBounds(wall), unit };
   // Checked again when a change arrives, not only when the fields are drawn: a box that had
-  // focus when Edit wall closed commits on blur, after the lock is back on.
+  // focus when the wall-features step closed commits on blur, after the lock is back on.
   const change = (c: FixtureChange): void => {
     if (canEditFixtures(wallEditStore.getState())) updateFixture(docStore, fixture.id as FixtureId, c);
   };
@@ -209,6 +209,7 @@ export function FixtureFields({ fixture }: { fixture: Fixture }) {
       {fixture.type === 'door' && <DoorFields fixture={fixture} {...shared} />}
       {fixture.type === 'window' && <WindowFields fixture={fixture} {...shared} />}
       {fixture.type === 'fixture' && <SmallFields fixture={fixture} {...shared} />}
+      {fixture.type === 'stairs' && <StairsFields fixture={fixture} {...shared} />}
     </>
   );
 }

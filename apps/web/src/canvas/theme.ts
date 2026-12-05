@@ -66,6 +66,12 @@ export interface CanvasTheme {
   readonly casingFill: string;
   readonly doorFill: string;
   readonly windowFill: string;
+  /** Stairs: (the mass under the flight is hatched like a keep-clear area) the skirt board along it, the nosing marks and the rail. */
+  readonly stairsSkirtFill: string;
+  readonly stairsSkirtOpacity: number;
+  readonly stairsNosingStrokePx: number;
+  readonly stairsRailStroke: string;
+  readonly stairsRailStrokePx: number;
   /** Folding doors: the hinge line between two panels, and the heavier line where two pairs meet. */
   readonly doorFoldStrokePx: number;
   readonly doorMeetingStrokePx: number;
@@ -283,6 +289,11 @@ export const canvasTheme: CanvasTheme = {
   casingFill: '#fbfaf8',
   doorFill: '#e6e2d9',
   windowFill: '#dfe5e8',
+  stairsSkirtFill: '#cfc9bb',
+  stairsSkirtOpacity: 0.7,
+  stairsNosingStrokePx: 2,
+  stairsRailStroke: '#6b7079',
+  stairsRailStrokePx: 2,
   doorFoldStrokePx: 1,
   doorMeetingStrokePx: 2,
   doorPanelInset: 56,

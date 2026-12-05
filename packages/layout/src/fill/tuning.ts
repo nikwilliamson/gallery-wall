@@ -23,7 +23,7 @@ export const SIZE_BAND_LARGE_ABOVE = 384;
 export const PREFERENCE_WEIGHTS = {
   smaller: { small: 1, medium: 0.35, large: 0.1 },
   medium: { small: 0.35, medium: 1, large: 0.35 },
-  larger: { small: 0.1, medium: 0.45, large: 1 },
+  larger: { small: 0.1, medium: 0.25, large: 1 },
 } as const;
 /** How far the largest piece's centre may sit from the centerline before `centre` reaches 0: lower pulls it in harder. */
 export const CENTRE_REACH = 192;
@@ -37,7 +37,7 @@ export const CEILING_SPAN = 0.8;
 export const OFFERS_PLENTY = 4;
 /** Weight of each term in the score, per style: coverage leads so a timid fill scores badly. */
 export const FILL_WEIGHTS = {
-  mosaic: { coverage: 10, gapEven: 3, composition: 4, lines: 2, preference: 3, cost: 1, offers: 1 },
+  mosaic: { coverage: 10, gapEven: 3, composition: 4, lines: 2, preference: 7, cost: 1, offers: 1 },
   salon: { coverage: 10, gapEven: 2, composition: 5, lines: 3, preference: 3, cost: 1, offers: 1 },
 } as const;
 /** Most distinct fills Shuffle walks: more variety, more work per request. */
@@ -62,8 +62,14 @@ export const MOSAIC_PANEL_SLACK = 32;
 export const MOSAIC_SIDE_SHORTEST = 0.6;
 /** Narrowest the row of menu slots under a shorter owned frame may be, as a share of the frame's width: lower fills more such holes, with narrower rows. */
 export const MOSAIC_UNDER_NARROWEST = 0.75;
-/** Long side under which a frame is tiny (6"): none is added outside 'smaller', and under 'smaller' no row is only tiny frames. Higher keeps more small frames out. */
+/** Long side under which a frame is tiny (6"): no row is only tiny frames. Higher keeps more small frames out of rows. */
 export const MOSAIC_TINY_BELOW = 96;
+/**
+ * Long side under which a size is left out of the mosaic, per size preference (10", 6", 6"), unless no other size fits
+ * the space. 'smaller' wants every frame under 14" alike, so without its higher floor 5x7s tile the wall as a ruler.
+ * Higher gives fewer, larger frames.
+ */
+export const MOSAIC_SMALLEST = { smaller: 160, medium: 96, larger: 96 } as const;
 /** Band stacks drawn per panel per candidate, the largest outline kept: more covers better, slower. */
 export const MOSAIC_STACK_TRIES = 6;
 /** Anchor pieces a dense salon starts from, per preference: more anchors, fewer small frames. */
@@ -105,17 +111,44 @@ export const LOOSE_ANCHOR_SHARE = 0.6;
 export const LOOSE_ANCHOR_PULL = 2;
 /** Most a gap may stretch to close a cut under each looser look: higher lets larger frames close more lengths, with gaps less even. */
 export const LOOSE_STRETCH = { mixed: 6, organic: 10 } as const;
-/** How much narrower than its column a frame in a column one frame wide may be (3/4", centred): higher gives such columns more sizes, with edges less even. */
+/**
+ * How much narrower than its column a frame in a column one frame wide may be, and how much shorter than its slot a
+ * single frame in a row (3/4", centred): higher gives columns and rows more sizes, with edges less even. Without it a
+ * tall row under 'mixed' has only the one or two sizes of its exact height, and fills with stacks of small frames.
+ */
 export const LOOSE_RAGGED = 12;
 /** A panel side or a block width under this (18") is thin: two frames across it would both be small, so one is preferred. Higher gives more single rows and columns, with more wall left beside them. */
 export const LOOSE_THIN = 288;
+/** How near the best outline (by what it covers) another must come for a candidate to take it instead: lower varies Shuffle's fills more, covering a little less. */
+export const LOOSE_OUTLINE_NEAR = 0.9;
+/**
+ * Under each preference, a panel side under this is thin to its outline (as LOOSE_THIN is to a block): one frame may
+ * span it, a little short, where any closing that needs two frames across counts for less. Under 'larger' (40") two
+ * large frames do not fit across such a side with a gap between, so it would otherwise fill with pairs of medium ones.
+ */
+export const LOOSE_THIN_OUTLINE = { smaller: 288, medium: 288, larger: 640 } as const;
 /** Share of thin blocks wide enough for two frames that are tiled as a column of single frames all the same: higher gives fewer pairs of small frames. */
 export const LOOSE_COLUMN_SHARE = 0.6;
-/** Long side under which a size is left out of the looser looks, per size preference (8" and 10"): higher gives fewer, larger frames and leaves more corners bare. */
-export const LOOSE_SMALLEST = { smaller: 0, medium: 120, larger: 136 } as const;
+/**
+ * Long side under which a size is left out of the looser looks, per size preference (10", 7.5" and 14"): higher gives
+ * fewer, larger frames and leaves more corners bare. Under 'larger' it is the small band's edge (SIZE_BAND_SMALL_BELOW):
+ * a looser look cuts most of a wall into stacks of rows, which small sizes otherwise fill, so "Mostly larger" hung mostly
+ * small frames. Without them, those stacks take medium and large ones, and close the wall better.
+ */
+export const LOOSE_SMALLEST = { smaller: 160, medium: 120, larger: 224 } as const;
 /** Long side, in gaps, under which a size is also left out of the looser looks (at a 6" gap, under 12"): higher keeps small frames out of wide-gap fills, and leaves more corners bare. */
 export const LOOSE_SMALLEST_GAPS = 2.5;
 /** Lengths this close (1/2") read as the same when the looser looks avoid repeats: higher treats more sizes as one. */
 export const LOOSE_ALIKE = 8;
 /** Share of a panel's area its frames must cover without the smallest sizes; under it the panel is tiled again with them: higher brings small frames back more often. */
 export const LOOSE_BARE = 0.35;
+/**
+ * How far a focal frame's centre (`focal`, under 'organic') may sit from the space's centre across and from the centerline
+ * up and down (4"): where an obstacle or the space's edge keeps it off the exact centre, it may move this far and no
+ * further, else the next largest size is tried. Higher keeps larger focal frames on awkward walls, less centred.
+ */
+export const FOCAL_REACH: Sx = sx(64);
+/** Shortest a frame in a single row (`maxRows: 1`, under 'mixed') may be, as a share of the row's height: lower varies the row's heights more, with shorter frames beside tall ones. */
+export const LINE_SHORTEST = 0.6;
+/** Row heights a single row tries, drawn in turn, before its panel is left bare: more fills awkward panels more often, slower. */
+export const LINE_TRIES = 3;

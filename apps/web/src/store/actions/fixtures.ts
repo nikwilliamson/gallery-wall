@@ -2,9 +2,9 @@
  * Edits to doors, windows and small fixtures. Each function is one `commit`, so one undo
  * step. They do not validate; the fields that call them do.
  */
-import type { DoorStyle } from '@salon/geometry';
-import type { Draft } from 'immer';
-import { createWallFeature, fixtureOrigin, withOrigin } from '../../doc/fixtures';
+import type { DoorStyle, StairsFixture } from '@salon/geometry';
+import { castDraft, type Draft } from 'immer';
+import { createWallFeature, fixtureList, fixtureOrigin, withOrigin } from '../../doc/fixtures';
 import { addingProblem } from '../../doc/limits';
 import type { WallFeatureId } from '../../doc/presets';
 import type { Fixture, FixtureId, Pt, Rect, Sx, WallDoc } from '../../doc/types';
@@ -19,7 +19,7 @@ const keyOf = (fixture: Fixture): FixtureId => fixture.id as FixtureId;
 export function addFixture(store: DocStore, fixture: Fixture): boolean {
   if (addingProblem(store.getState().doc, { fixtures: 1 }) !== null) return false;
   store.getState().commit(`Add ${fixture.label}`, (draft) => {
-    draft.fixtures[keyOf(fixture)] = fixture;
+    draft.fixtures[keyOf(fixture)] = castDraft(fixture);
   });
   return true;
 }
@@ -30,7 +30,7 @@ export function addFixture(store: DocStore, fixture: Fixture): boolean {
  */
 export interface FixtureChange {
   label?: string;
-  /** Door, window: left edge of the opening. */
+  /** Door, window: left edge of the opening. Stairs: the first riser. */
   x?: Sx;
   /** Door, window. */
   width?: Sx;
@@ -42,12 +42,25 @@ export interface FixtureChange {
   sillHeight?: Sx;
   /** Small fixture only. */
   rect?: Rect;
+  /** Stairs only: which way they go up. */
+  rises?: StairsFixture['rises'];
+  /** Stairs only: the flight's build. `stairsChange` holds a change to the limits before it gets here. */
+  baseHeight?: Sx;
+  riserHeight?: Sx;
+  treadDepth?: Sx;
+  nosing?: Sx;
+  steps?: number;
+  landings?: StairsFixture['landings'];
+  /** Stairs only: null takes the finish away. */
+  skirt?: StairsFixture['skirt'];
+  rail?: StairsFixture['rail'];
 }
 
 const FIELDS = {
   door: ['label', 'x', 'width', 'height', 'casingWidth', 'style'],
   window: ['label', 'x', 'sillHeight', 'width', 'height', 'casingWidth'],
   fixture: ['label', 'rect'],
+  stairs: ['label', 'x', 'rises', 'baseHeight', 'riserHeight', 'treadDepth', 'nosing', 'steps', 'landings', 'skirt', 'rail'],
 } as const satisfies Record<Fixture['type'], ReadonlyArray<keyof FixtureChange>>;
 
 export function updateFixture(store: DocStore, id: FixtureId, change: FixtureChange): void {
@@ -96,9 +109,12 @@ export function moveFixture(store: DocStore, id: FixtureId, to: Pt): void {
   const next = fixtureOrigin(moved);
   if (from.x === next.x && from.y === next.y) return;
   store.getState().commit(`Move ${current.label}`, (draft) => {
-    draft.fixtures[id] = moved;
+    draft.fixtures[id] = castDraft(moved);
   });
 }
+
+/** Why a second flight of stairs is refused; also what the library says beside the disabled entry. */
+export const STAIRS_EXIST_REASON = 'This wall already has stairs.';
 
 /**
  * Adds a library entry (door, window, preset or custom shape) at its default position and
@@ -110,6 +126,10 @@ export function addWallFeature(store: DocStore, ui: UiStore, feature: WallFeatur
   const full = addingProblem(doc, { fixtures: 1 });
   if (full !== null) {
     ui.getState().setNotice(full);
+    return null;
+  }
+  if (feature === 'stairs' && fixtureList(doc).some((f) => f.type === 'stairs')) {
+    ui.getState().setNotice(STAIRS_EXIST_REASON);
     return null;
   }
   const fixture = createWallFeature(doc, feature);

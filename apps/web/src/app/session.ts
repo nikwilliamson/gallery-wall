@@ -17,10 +17,11 @@ import { bindScaleCue, forgetScaleCue } from '../store/scaleCuePrefs';
 import { docStore } from '../store/useDocStore';
 import { uiStore } from '../store/useUiStore';
 import { wallEditStore } from '../wallEdit/useWallEditStore';
-import { createDefaultWall } from '../doc/defaultRoom';
+import { createEmptyDoc } from '../doc/defaults';
+import { resumeStep } from '../store/actions/onboarding';
 import { bootPlanner } from './boot';
 import { safeLocalStorage } from './platform';
-import { createWallManager, type WallManager } from './walls';
+import { createWallManager, type OpenedHow, type WallManager } from './walls';
 
 export interface SessionState {
   readonly phase: 'loading' | 'ready';
@@ -96,11 +97,24 @@ function webLocks(): TabLocks | null {
   }
 }
 
+/**
+ * Which state a wall that has just been put on screen opens in. A new wall starts setup at
+ * step 0. Any other wall (opened, imported, duplicated, or loaded at start-up) that is still
+ * being set up (`setup` is `pending`) picks setup up again at `resumeStep`; a wall that is set
+ * up opens in planning.
+ */
+function openSetupFor(doc: WallDoc, how: OpenedHow): void {
+  const wallEdit = wallEditStore.getState();
+  if (how === 'new') wallEdit.startOnboarding('start');
+  else if (doc.setup === 'pending') wallEdit.startOnboarding(resumeStep(doc));
+  else wallEdit.close();
+}
+
 let started: Promise<void> | null = null;
 let manager: WallManager | null = null;
 let autosave: AutosaveHandle | null = null;
 
-/** The saved walls behind the File menu. There once the session is ready. */
+/** The saved walls behind the header's Open and the wall view's actions. There once the session is ready. */
 export function walls(): WallManager {
   if (manager === null) throw new Error('The session has not started');
   return manager;
@@ -139,8 +153,8 @@ export function startSession(): Promise<void> {
     if (locks !== null) holdTabLock(locks, repo.session);
 
     const boot = await bootPlanner(repo, docStore, {
-      // A first wall is the example room, not a blank rectangle.
-      createDoc: createDefaultWall,
+      // A first wall is blank and still to be set up: step 0 offers a prebuilt room.
+      createDoc: () => createEmptyDoc(),
       // Every change is copied to localStorage as it is made, so it survives the page closing before the save lands.
       autosave: { pending: createPendingStore(storage, repo.session) },
       recover: () => recoverPending(repo, storage, locks === null ? {} : { isAlive: tabIsAlive(locks) }),
@@ -157,8 +171,8 @@ export function startSession(): Promise<void> {
       onStale: (id) => sessionStore.setState({ stale: id !== null }),
     });
     autosave = boot.autosave;
-    // A wall made just now is the example room: walk the user through making it theirs, then choosing frames.
-    if (boot.source === 'created') wallEditStore.getState().startOnboarding();
+    // A wall made just now starts setup at step 0; one opened part-way through setup picks up where it left off.
+    openSetupFor(docStore.getState().doc, boot.source === 'created' ? 'new' : 'opened');
 
     // Another tab saved or deleted a wall. If it is the one open here and we have not seen that
     // revision, this tab is showing an old copy: say so now, before the user edits it.
@@ -180,8 +194,7 @@ export function startSession(): Promise<void> {
         cancelGesture();
         uiStore.getState().reset();
         sessionStore.setState({ savedDoc: doc, saveFailed: false });
-        if (how === 'new') wallEditStore.getState().startOnboarding();
-        else wallEditStore.getState().close();
+        openSetupFor(doc, how);
       },
       onRemoved: (id) => {
         forgetScaleCue(storage, id);

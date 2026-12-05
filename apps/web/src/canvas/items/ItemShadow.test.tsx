@@ -5,7 +5,7 @@ import { createMirror, createObject } from '../../doc/defaults';
 import { cornerRadiusOf } from '../../doc/objects';
 import type { GalleryItem } from '../../doc/types';
 import { canvasTheme } from '../theme';
-import { ItemShadow } from './ItemShadow';
+import { ItemShadow, shadowShapeOf } from './ItemShadow';
 
 const WALL_HEIGHT = 96 * 16;
 const layers = canvasTheme.shadowLayers;
@@ -60,6 +60,14 @@ describe('the piece shadow', () => {
     expect(polygons).toHaveLength(layers.length);
     const firstY = (tag: string) => Number(/points="[^,]+,([^ "]+)/.exec(tag)?.[1]);
     expect(firstY(polygons[1]!) - firstY(polygons[0]!)).toBeCloseTo(layers[1]!.dy - layers[0]!.dy, 1);
+  });
+
+  it("casts a sunburst's rays as a polygon", () => {
+    const item = createObject(rect(inches(10), inches(20), inches(24), inches(24)), { shape: 'radial' });
+    expect(shadowShapeOf(item, canvasTheme)).toMatchObject({ kind: 'polygon' });
+    const polygons = tags(draw(item), 'polygon');
+    expect(polygons).toHaveLength(layers.length);
+    expect(polygons[0]!.match(/points="([^"]+)"/)?.[1]?.split(' ')).toHaveLength(32);
   });
 
   it('is plain shapes with presentation attributes: no filter, class or style', () => {

@@ -7,10 +7,15 @@
 import { rect, sx } from '@salon/geometry';
 import { describe, expect, it } from 'vitest';
 import { clearSalonPoolCache, distribute, salonClear, salonLockedFrame, salonThirty, salonWindow, type LayoutItem, type LayoutResult } from '../src';
+import { clearGridCache } from '../src/look/grid';
+import { clearMixedCache } from '../src/look/mixed';
+import { clearOrganicCache } from '../src/look/organic';
 import { pack } from '../src/salon/pack';
 import { choosePlan, makeEnv } from '../src/salon/plan';
 import { CALL_EVALUATIONS, FALLBACK_EVALUATIONS } from '../src/salon/tuning';
 import { makeVariants, variantCount } from '../src/salon/variants';
+import { FILL_WALLS, fillRequestFor, runFill } from './fillHarness';
+import { FILL_MENU_BLACK } from './fillMenu';
 import { IN, median, salonOpts } from './salon.helpers';
 
 declare const performance: { now(): number };
@@ -62,6 +67,51 @@ describe('salon timing', () => {
     const zone = rect(0, 0, 400 * IN, 200 * IN);
     const { times, result } = time(() => distribute(frames(60), salonWindow.obstacles, zone, salonOpts(0)), 3);
     console.log(`salon, 60 frames, fits: median ${median(times).toFixed(1)} ms, max ${Math.max(...times).toFixed(1)} ms`);
+    expect(result.ok).toBe(true);
+    expect(Math.max(...times)).toBeLessThan(20000);
+  });
+
+  it('60 frames in Mixed, spread over the panels: under the same 20 seconds on any runner', { timeout: 300_000 }, () => {
+    // Arrange's Mixed look (look/mixed.ts) on Salon's 60-frame wall, under Salon's budget. The cache is cleared per run.
+    const zone = rect(0, 0, 400 * IN, 200 * IN);
+    const run = (): LayoutResult => {
+      clearMixedCache();
+      return distribute(frames(60), salonWindow.obstacles, zone, { mode: 'mixed', gap: sx(32), seed: 0, spread: true });
+    };
+    const { times, result } = time(run, 3);
+    console.log(`mixed, 60 frames: median ${median(times).toFixed(1)} ms, max ${Math.max(...times).toFixed(1)} ms`);
+    expect(result.ok).toBe(true);
+    expect(Math.max(...times)).toBeLessThan(20000);
+  });
+
+  it('60 frames in Organic, spread over the panels: under the same 20 seconds on any runner', { timeout: 300_000 }, () => {
+    // Arrange's Organic look (look/organic.ts) on the same wall, under Salon's budget. The cache is cleared per run.
+    const zone = rect(0, 0, 400 * IN, 200 * IN);
+    const run = (): LayoutResult => {
+      clearOrganicCache();
+      return distribute(frames(60), salonWindow.obstacles, zone, { mode: 'organic', gap: sx(32), seed: 0, spread: true });
+    };
+    const { times, result } = time(run, 3);
+    console.log(`organic, 60 frames: median ${median(times).toFixed(1)} ms, max ${Math.max(...times).toFixed(1)} ms`);
+    expect(result.ok).toBe(true);
+    expect(Math.max(...times)).toBeLessThan(20000);
+  });
+
+  it('Grid spread over the example room: a full Mixed fill\'s 34 pieces, carrying their places, under the same 20 seconds', { timeout: 300_000 }, () => {
+    // Arrange's Grid with `spread` (look/grid.ts) on the wall Task 2's pieces fill to 0.93: they carry where the fill
+    // hung them, as the app passes them, so the run takes swaps (look/swap.ts). The cache is cleared per run.
+    const room = FILL_WALLS.find((w) => w.name === 'example-room')!;
+    const base = fillRequestFor(room, 'mosaic', 'larger', FILL_MENU_BLACK);
+    const { result: fill } = runFill({ ...base, options: { ...base.options, look: 'mixed', gap: sx(64) } });
+    if (!fill.ok) throw new Error(`fill failed: ${fill.reason}`);
+    const pieces: LayoutItem[] = fill.additions.map((a) => ({ id: a.id, w: a.w, h: a.h, at: { x: a.x, y: a.y, w: a.w, h: a.h } }));
+    expect(pieces).toHaveLength(34);
+    const run = (): LayoutResult => {
+      clearGridCache();
+      return distribute(pieces, room.obstacles, room.spaces[0]!.rect, { mode: 'grid', gap: sx(64), seed: 0, spread: true, anchorY: sx(928) });
+    };
+    const { times, result } = time(run, 3);
+    console.log(`grid spread, example room, 34 pieces: median ${median(times).toFixed(1)} ms, max ${Math.max(...times).toFixed(1)} ms`);
     expect(result.ok).toBe(true);
     expect(Math.max(...times)).toBeLessThan(20000);
   });

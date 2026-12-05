@@ -15,10 +15,11 @@ import { validatePlacements } from '../src/validate';
 
 const IN = 16;
 
+/** seed picks from the pool (seed 0 is today's layout). */
 const options = (gap: number, extra: Partial<LayoutOptions> = {}): LayoutOptions => ({
   mode: 'grid',
   gap: sx(gap),
-  seed: 1,
+  seed: 0,
   ...extra,
 });
 

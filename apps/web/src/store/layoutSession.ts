@@ -64,21 +64,25 @@ import { areaOf } from '../doc/areas';
 import { groupOf } from '../doc/groups';
 import { AREA_ABOVE_CEILING_MARGIN, describeEngineError, layoutCommitLabel, NO_LAYOUT_AREA, type LayoutFitFailure, type LayoutGaps } from '../doc/layoutMessages';
 import { itemName } from '../doc/items';
+import { densityOf, lookGap, runMode } from '../doc/look';
 import { areaCombo, comboCount, comboIndex, comboSeeds, type AreaShown } from '../doc/shuffleCombos';
 import { selectLayoutArea } from '../doc/selectors';
 import { shelfOf } from '../doc/shelves';
-import { buildLayoutRequest, memberPlacements, movablePieces, recenterOnBox, type BuiltLayoutRequest, type LayoutScope, type RowAlign } from '../doc/toLayoutRequest';
+import { buildLayoutRequest, memberPlacements, movablePieces, recenterOnBox, wallRunAreas, type BuiltLayoutRequest, type LayoutRequestResult, type LayoutScope, type RowAlign } from '../doc/toLayoutRequest';
 import { areaOutcomes, areasCanCombine, usableAreas, validateAreasResult, type AreaOutcome, type AreaRun } from '../doc/toAreasRequest';
-import type { AreaId, LayoutMode, LayoutZone, Sx, WallDoc } from '../doc/types';
+import type { AreaId, ItemId, LayoutMode, LayoutZone, Sx, WallDoc } from '../doc/types';
 import { isAreasDone, isSuperseded, type LayoutJob, type LayoutOutcome } from '../worker/protocol';
-import type { DocStore } from './docStore';
+import type { DocStore, HistoryEntry } from './docStore';
 import { settleDraft } from './actions/commitDoc';
 import type { LayoutRunOwner, SelectableId, UiStore } from './uiStore';
 
 export interface RunOptions {
-  /** Salon: show the next layout in the ranked pool, not the one last shown. */
+  /** Show the next layout in the mode's pool, not the one last shown. */
   readonly shuffle?: boolean;
-  /** Left out: the wall's minimum gap. */
+  /**
+   * Left out: the wall's look gap (`lookGap`, never under the wall's minimum gap); a shelf run, the shelf's own.
+   * A layout area's own gap still wins in that area.
+   */
   readonly gap?: Sx;
   /** Grid only. */
   readonly gapX?: Sx;
@@ -89,6 +93,13 @@ export interface RunOptions {
   readonly lineWeight?: number;
   /** An area run: arrange at this gap and keep it as the area's own, in the same undo step (the fit failure's retry). */
   readonly areaGap?: Sx;
+  /**
+   * A whole-wall, selection or group run: arrange at this gap and keep it as the wall's look gap (`look.gap`, with the
+   * density it stands for), in the same undo step (the fit failure's retry). The run is at this gap; what is kept is
+   * raised to the wall's minimum gap.
+   * Ignored by area and shelf runs, and when `gap` is given.
+   */
+  readonly lookGap?: Sx;
 }
 
 /** How one call to `run` ended. The same story is in the UI store's `layout`, for the panel. */
@@ -111,8 +122,21 @@ export interface LayoutSessionDeps {
   readonly reportInvalid?: (message: string, details: unknown) => void;
 }
 
+/** The last result this session committed: what it was a run on, at which revision, and the undo step it committed. */
+export interface ShownRun {
+  readonly revision: number;
+  readonly kind: LayoutScope['kind'];
+  readonly key: string;
+  /** The undo step the run committed. A step folded into another since (onboarding's "add and arrange") is not it. */
+  readonly step: HistoryEntry | undefined;
+  /** The wall as the run left it. */
+  readonly doc: WallDoc;
+}
+
 export interface LayoutSession {
   run(scope: LayoutScope, mode: LayoutMode, options?: RunOptions): Promise<RunOutcome>;
+  /** The last result this session committed, or null before the first. */
+  shownRun(): ShownRun | null;
 }
 
 export const NOTHING_TO_ARRANGE = 'There are no unlocked pieces to arrange.';
@@ -129,6 +153,8 @@ export const SHELF_LOCKED = 'This shelf is locked, so its pieces stay where they
 export const NOTHING_ON_SHELF_TO_ARRANGE = 'There are no unlocked pieces on this shelf to arrange.';
 export const NOTHING_IN_AREA_TO_ARRANGE = 'There are no unlocked pieces in this area to arrange.';
 export const INVALID_LAYOUT = 'The layout engine returned an invalid layout, so nothing was moved. Please report this.';
+/** A climbing run with no band above the stairs to arrange in, or none of whose layouts survived the lift onto them. */
+export const STAIRS_NO_ROOM = "There isn't enough room above the stairs for these pieces. Turn off Follow the stairs to hang them level.";
 
 /**
  * The seed a run uses (A-16). A plain run of the mode last used repeats its stored seed, so
@@ -137,12 +163,13 @@ export const INVALID_LAYOUT = 'The layout engine returned an invalid layout, so 
  * same mode; asked for in another mode, there is nothing to follow on from, so it is a
  * plain run.
  *
- * `poolSize` is how many different layouts the last result said there are (Salon's
- * `variants.count`). With it, Shuffle wraps: after the last layout comes the first again,
+ * `poolSize` is how many different layouts the last result said there are (its
+ * `variants.count`, which every mode reports). With it, Shuffle wraps: after the last layout comes the first again,
  * so the seed never runs past the pool and "Layout N of M" never shows N above M.
  */
 export function seedFor(zone: Pick<LayoutZone, 'lastMode' | 'seed'>, mode: LayoutMode, shuffle: boolean, poolSize?: number): number {
-  if (zone.lastMode !== mode) return 0;
+  // A mode stored as Salon (an older doc) is Organic.
+  if (runMode(zone.lastMode) !== runMode(mode)) return 0;
   if (!shuffle) return zone.seed;
   return poolSize !== undefined && poolSize > 0 ? (((zone.seed + 1) % poolSize) + poolSize) % poolSize : zone.seed + 1;
 }
@@ -205,10 +232,21 @@ export function blockersOf(doc: WallDoc, request: Pick<BuiltLayoutRequest, 'obst
   return features && pieces ? 'both' : pieces ? 'pieces' : features ? 'features' : undefined;
 }
 
-/** Whether a keep-clear area reaches into the zone of a blocked run: the message names it beside the other blockers. */
+/**
+ * Whether a keep-clear area reaches into the zone of a blocked run: the message names it beside
+ * the other blockers. The voids a climbing run steps the ceiling down with
+ * (`stairs-ceiling:*`, see `flattenRequest`) are not keep-clear areas.
+ */
 export function keepClearOf(request: Pick<BuiltLayoutRequest, 'obstacles' | 'zone'>): boolean {
   const { zone } = request;
-  return request.obstacles.some((o) => o.role === 'void' && o.rect.x < zone.x + zone.w && o.rect.x + o.rect.w > zone.x && o.rect.y < zone.y + zone.h && o.rect.y + o.rect.h > zone.y);
+  return request.obstacles.some(
+    (o) => o.role === 'void' && !o.id.startsWith('stairs-ceiling:') && o.rect.x < zone.x + zone.w && o.rect.x + o.rect.w > zone.x && o.rect.y < zone.y + zone.h && o.rect.y + o.rect.h > zone.y,
+  );
+}
+
+/** What a blocked run was really up against: a climbing run's real obstacles and zone (its `tilt`), not the flattened ones. */
+function realFrameOf(request: Pick<BuiltLayoutRequest, 'obstacles' | 'zone' | 'tilt'>): Pick<BuiltLayoutRequest, 'obstacles' | 'zone'> {
+  return request.tilt === undefined ? request : { obstacles: [...request.tilt.obstacles], zone: request.tilt.zone };
 }
 
 /**
@@ -223,7 +261,7 @@ export function areaSeedsFor(
   shown?: ReadonlyArray<AreaShown & { readonly id: AreaId }>,
   runGap: Sx = doc.constraints.minGap,
 ): Record<string, number> {
-  const usable = usableAreas(doc);
+  const usable = wallRunAreas(doc, mode, runGap);
   // Shuffle steps to the next combination of the areas' layouts when the result on show says every usable
   // area's pool and place (and each is following the mode Shuffle runs), and no two areas come close enough for one's
   // pieces to be obstacles in the other (`areasCanCombine`: then an area's pool depends on its neighbour's layout, and
@@ -231,7 +269,7 @@ export function areaSeedsFor(
   if (shuffle && shown !== undefined && areasCanCombine(doc, runGap)) {
     const entries = usable.map(({ area }) => shown.find((entry) => entry.id === area.id));
     const known = entries.every((entry) => entry !== undefined);
-    const following = usable.every(({ area }) => (area.layoutMode ?? doc.zone.lastMode) === (area.layoutMode ?? mode));
+    const following = usable.every(({ area }) => runMode(area.layoutMode ?? doc.zone.lastMode) === runMode(area.layoutMode ?? mode));
     const combo = known && following && entries.length > 0 ? areaCombo(entries as AreaShown[], mode) : null;
     if (combo !== null) {
       const seeds = comboSeeds((comboIndex(combo.indices, combo.pools) + 1) % comboCount(combo.pools), combo.pools);
@@ -288,9 +326,22 @@ export function createLayoutSession(deps: LayoutSessionDeps): LayoutSession {
 
   /**
    * The run whose result the UI is showing: what kind of scope it had, on what, and the
-   * mode and seed it ended on. `revision` ties it to that result (`layout.revision`).
+   * mode and seed it ended on. `revision` ties it to that result (`layout.revision`). `base` is the wall the series
+   * of runs started from: a plain run's own starting wall, kept through the Shuffles that follow it, so each Shuffle
+   * hands the engine the same starting positions and reading order and so walks one pool (as Fill's `baseDoc`).
    */
-  let shown: { readonly revision: number; readonly kind: LayoutScope['kind']; readonly key: string; readonly mode: LayoutMode; readonly seed: number } | null = null;
+  let shown: {
+    readonly revision: number;
+    readonly kind: LayoutScope['kind'];
+    readonly key: string;
+    readonly mode: LayoutMode;
+    readonly seed: number;
+    readonly step: HistoryEntry | undefined;
+    readonly doc: WallDoc;
+    readonly base: WallDoc;
+    /** The run would have climbed the stairs but hung level (`LayoutRequestOptions.level`): its Shuffles do too. */
+    readonly level: boolean;
+  } | null = null;
 
   const keyOf = (scope: LayoutScope): string => layoutScopeKey(doc.getState().doc, scope);
 
@@ -305,6 +356,8 @@ export function createLayoutSession(deps: LayoutSessionDeps): LayoutSession {
     areaGap: Sx | undefined,
     areaSeeds: ReadonlyArray<{ readonly id: string; readonly seed: number }> = [],
     modes?: readonly LayoutMode[],
+    keptLookGap?: Sx,
+    from?: WallDoc['items'],
   ): void {
     const { opts, scope } = request;
     const gridGap = mode === 'grid' && opts.gapX !== undefined && opts.gapY !== undefined ? { x: opts.gapX, y: opts.gapY } : null;
@@ -315,11 +368,13 @@ export function createLayoutSession(deps: LayoutSessionDeps): LayoutSession {
     const label = shelf !== undefined ? `Arrange pieces along ${itemName(shelf)}` : layoutCommitLabel(request.movable.length, mode, group?.name, area?.name, modes);
     doc.getState().commit(label, (draft) => {
       // A block's move goes to each of its members: a group's pieces keep their places in it.
+      // A Shuffle's moves are from where the series started (`from`), not from the arrangement on show.
       for (const move of moves) {
         const item = draft.items[move.id];
         if (item === undefined) continue;
-        item.rect.x = sx(item.rect.x + move.dx);
-        item.rect.y = sx(item.rect.y + move.dy);
+        const start = from?.[move.id]?.rect ?? item.rect;
+        item.rect.x = sx(start.x + move.dx);
+        item.rect.y = sx(start.y + move.dy);
       }
       if (scope.kind === 'shelf') {
         // The gap the pieces were spaced at is the shelf's gap from here on.
@@ -331,6 +386,8 @@ export function createLayoutSession(deps: LayoutSessionDeps): LayoutSession {
       }
       // A piece arranged off its shelf is released, one arranged onto a shelf adopted.
       settleDraft(draft);
+      // A gap asked for as the wall's look gap (the retry) is kept with the result.
+      if (keptLookGap !== undefined) draft.look = { ...draft.look, gap: keptLookGap, density: densityOf(keptLookGap) };
       if (scope.kind === 'group') {
         // GROUP-3: the group carries its own mode and seed; the wall's are left alone.
         const target = draft.groups[scope.id];
@@ -365,9 +422,21 @@ export function createLayoutSession(deps: LayoutSessionDeps): LayoutSession {
   }
 
   return {
-    async run(scope, mode, options = {}) {
+    shownRun() {
+      return shown === null ? null : { revision: shown.revision, kind: shown.kind, key: shown.key, step: shown.step, doc: shown.doc };
+    },
+    async run(scope, asked, options = {}) {
       const mine = ++current;
       const before = doc.getState();
+      // A stored Salon (an older doc's area or group, say) runs as Organic.
+      const mode = runMode(asked);
+      // The look's gap, unless the run asks for one; a shelf run spaces at the shelf's own gap.
+      // The retry's gap: the run is at it, as the fit failure offered, and it is kept as the look's gap, raised to the
+      // wall's minimum gap, as the look's gap always is.
+      const retryGap = options.gap === undefined && scope.kind !== 'shelf' && scope.kind !== 'area' ? options.lookGap : undefined;
+      const keptLookGap = retryGap === undefined ? undefined : lookGap({ ...before.doc.look, gap: retryGap }, before.doc.constraints.minGap);
+      const runGap = options.gap ?? retryGap ?? (scope.kind === 'shelf' ? undefined : lookGap(before.doc.look, before.doc.constraints.minGap));
+      const atLeastMinGap = (gap: Sx): Sx => (gap < before.doc.constraints.minGap ? before.doc.constraints.minGap : gap);
       const groupId = ownerOf(scope);
       const tag = groupId === undefined ? {} : { groupId };
       const group = scope.kind !== 'group' ? undefined : groupOf(before.doc, scope.id);
@@ -393,60 +462,95 @@ export function createLayoutSession(deps: LayoutSessionDeps): LayoutSession {
                 ? { lastMode: area?.layoutMode ?? null, seed: area?.layoutSeed ?? 0 }
                 : { lastMode: group?.layoutMode ?? null, seed: group?.layoutSeed ?? 0 };
       // The pool size is that result's: never one from another kind of run, whose pool is not this one.
-      const poolSize = same !== null && last.status === 'done' && last.summary.mode === 'salon' ? last.summary.variants?.count : undefined;
+      const poolSize = same !== null && last.status === 'done' && runMode(last.summary.mode) === mode ? last.summary.variants?.count : undefined;
       const seed = seedFor(stored, mode, options.shuffle === true, poolSize);
-      // A whole-wall run over layout areas: each area's own seed, and the pool its last result had.
+      // A Shuffle of the arrangement on show starts from where that series started, so its starting positions and reading
+      // order, and so its pool, are the first run's (and the engine's memo hits). A plain run starts from the wall as it is.
+      const base = same !== null && options.shuffle === true ? same.base : before.doc;
+      const startDoc = base === before.doc ? before.doc : { ...before.doc, items: base.items };
+      // A whole-wall run over layout areas: each area's own seed, and the pool its last result had. Worked out from the wall
+      // the request is built from (`startDoc`), so the two agree on whether the areas count (`wallRunAreas`).
       const pools: Record<string, number> = {};
       if (same !== null && last.status === 'done') for (const entry of last.summary.areas ?? []) if (entry.variants !== undefined) pools[entry.id] = entry.variants.count;
-      const areaSeeds = scope.kind === 'wall' ? areaSeedsFor(before.doc, mode, options.shuffle === true, pools, same !== null && last.status === 'done' ? last.summary.areas : undefined, options.gap ?? before.doc.constraints.minGap) : undefined;
+      const areaSeeds = scope.kind === 'wall' ? areaSeedsFor(startDoc, mode, options.shuffle === true, pools, same !== null && last.status === 'done' ? last.summary.areas : undefined, runGap ?? before.doc.constraints.minGap) : undefined;
       const fail = (failMode: LayoutMode, message: string): void => {
         ui.getState().setLayout({ status: 'error', mode: failMode, message, revision: doc.getState().revision, ...tag });
       };
-      const request = buildLayoutRequest(before.doc, scope, {
+      // A run that would climb the stairs but cannot place the pieces climbing hangs them level instead (`level`), and
+      // says so. A Shuffle of a series that hung level stays level, without trying to climb first each time.
+      let level = same !== null && options.shuffle === true && same.level === true;
+      const buildRequest = (): LayoutRequestResult => buildLayoutRequest(startDoc, scope, {
         mode,
         seed,
-        ...(options.gap === undefined ? {} : { gap: options.gap }),
-        ...(options.gapX === undefined ? {} : { gapX: options.gapX }),
-        ...(options.gapY === undefined ? {} : { gapY: options.gapY }),
+        ...(runGap === undefined ? {} : { gap: runGap }),
+        // Grid's own horizontal and vertical gaps (the panel's) are never under the wall's minimum gap.
+        ...(options.gapX === undefined ? {} : { gapX: atLeastMinGap(options.gapX) }),
+        ...(options.gapY === undefined ? {} : { gapY: atLeastMinGap(options.gapY) }),
         ...(options.rowAlign === undefined ? {} : { rowAlign: options.rowAlign }),
         ...(options.lineWeight === undefined ? {} : { lineWeight: options.lineWeight }),
         ...(options.areaGap === undefined || scope.kind !== 'area' ? {} : { areaGap: options.areaGap }),
         ...(areaSeeds === undefined ? {} : { areaSeeds }),
+        ...(level ? { level: true } : {}),
       });
-      if (!request.ok) {
+      let built = buildRequest();
+      // Stairs that leave no room to climb above them: the pieces can still hang level, with the stairs kept clear.
+      if (!built.ok && built.reason === 'stairs-no-room') {
+        level = true;
+        built = buildRequest();
+      }
+      if (!built.ok) {
+        const request = built;
         const tv = request.reason === 'nothing-to-arrange' && request.tvsInScope > 0;
         const message =
-          request.reason === 'no-layout-area'
-            ? NO_LAYOUT_AREA
-            : request.reason === 'area-above-ceiling'
-              ? AREA_ABOVE_CEILING_MARGIN
-              : request.reason === 'group-locked'
-                ? GROUP_LOCKED
-                : request.reason === 'shelf-locked'
-                  ? SHELF_LOCKED
-                  : scope.kind === 'shelf'
-                    ? NOTHING_ON_SHELF_TO_ARRANGE
-                    : scope.kind === 'selection'
-                      ? tv
-                        ? NOTHING_SELECTED_TO_ARRANGE_TV
-                        : NOTHING_SELECTED_TO_ARRANGE
-                      : scope.kind === 'group'
-                        ? NOTHING_IN_GROUP_TO_ARRANGE
-                        : scope.kind === 'area'
-                          ? tv
-                            ? NOTHING_IN_AREA_TO_ARRANGE_TV
-                            : NOTHING_IN_AREA_TO_ARRANGE
-                          : tv
-                            ? NOTHING_TO_ARRANGE_TV
-                            : NOTHING_TO_ARRANGE;
+          request.reason === 'stairs-no-room'
+            ? STAIRS_NO_ROOM
+            : request.reason === 'no-layout-area'
+              ? NO_LAYOUT_AREA
+              : request.reason === 'area-above-ceiling'
+                ? AREA_ABOVE_CEILING_MARGIN
+                : request.reason === 'group-locked'
+                  ? GROUP_LOCKED
+                  : request.reason === 'shelf-locked'
+                    ? SHELF_LOCKED
+                    : scope.kind === 'shelf'
+                      ? NOTHING_ON_SHELF_TO_ARRANGE
+                      : scope.kind === 'selection'
+                        ? tv
+                          ? NOTHING_SELECTED_TO_ARRANGE_TV
+                          : NOTHING_SELECTED_TO_ARRANGE
+                        : scope.kind === 'group'
+                          ? NOTHING_IN_GROUP_TO_ARRANGE
+                          : scope.kind === 'area'
+                            ? tv
+                              ? NOTHING_IN_AREA_TO_ARRANGE_TV
+                              : NOTHING_IN_AREA_TO_ARRANGE
+                            : tv
+                              ? NOTHING_TO_ARRANGE_TV
+                              : NOTHING_TO_ARRANGE;
         fail(mode, message);
         return 'nothing';
       }
 
       ui.getState().setLayout({ status: 'running', mode, since: now(), ...tag });
-      const { items, obstacles, zone, opts } = request;
-      const job: LayoutJob = request.areas === undefined ? { items, obstacles, zone, opts } : { items, obstacles, areas: request.areas.map((run) => run.spec), opts };
-      const outcome = await runLayout(job);
+      let request: BuiltLayoutRequest = built;
+      let outcome: LayoutOutcome;
+      for (;;) {
+        const job: LayoutJob =
+          request.areas !== undefined
+            ? { items: request.items, obstacles: request.obstacles, areas: request.areas.map((run) => run.spec), opts: request.opts }
+            : request.tilt === undefined
+              ? { items: request.items, obstacles: request.obstacles, zone: request.zone, opts: request.opts }
+              : { items: request.items, obstacles: request.obstacles, zone: request.zone, opts: request.opts, tilt: request.tilt };
+        outcome = await runLayout(job);
+        // A climbing run that could not place the pieces (as one group they do not fit, at any gap, or no layout survived
+        // the lift): the same run once more, level. Anything else, including a newer run or an edit meanwhile, goes on below.
+        const climbFailed = request.tilt !== undefined && mine === current && !isSuperseded(outcome) && outcome.ok && !isAreasDone(outcome) && !outcome.result.ok;
+        if (!climbFailed || doc.getState().revision !== before.revision) break;
+        level = true;
+        const again = buildRequest();
+        if (!again.ok) break;
+        request = again;
+      }
 
       // A newer run owns the panel now; this one says nothing.
       if (mine !== current) return 'superseded';
@@ -472,17 +576,23 @@ export function createLayoutSession(deps: LayoutSessionDeps): LayoutSession {
         return 'error';
       }
       const result: LayoutResult | AreasResult = isAreasDone(outcome) ? outcome.areas : outcome.result;
+      const { items, obstacles, zone, opts, tilt } = request;
       const gaps: LayoutGaps = {
         gap: opts.gap,
         ...(opts.gapX !== undefined && opts.gapY !== undefined ? { gapX: opts.gapX, gapY: opts.gapY } : {}),
         ...(opts.rowAlign === undefined ? {} : { rowAlign: opts.rowAlign }),
       };
       if (!result.ok) {
+        // A climbing run none of whose layouts survived the lift onto the stairs: there is no gap or size to suggest.
+        if (result.reason === 'stairs') {
+          fail(mode, STAIRS_NO_ROOM);
+          return 'failed';
+        }
         const only = request.blocks.length === 1 ? request.blocks[0] : undefined;
         const onlyItem = only === undefined ? undefined : before.doc.items[only.id as keyof typeof before.doc.items];
         const pieceLabel = only === undefined ? undefined : onlyItem !== undefined ? itemName(onlyItem) : groupOf(before.doc, only.id)?.name;
-        const blockers = result.reason === 'blocked' ? blockersOf(before.doc, request) : undefined;
-        const keepClear = result.reason === 'blocked' && keepClearOf(request);
+        const blockers = result.reason === 'blocked' ? blockersOf(before.doc, realFrameOf(request)) : undefined;
+        const keepClear = result.reason === 'blocked' && keepClearOf(realFrameOf(request));
         ui.getState().setLayout({
           status: 'failed',
           revision: before.revision,
@@ -507,10 +617,13 @@ export function createLayoutSession(deps: LayoutSessionDeps): LayoutSession {
       }
 
       // The engine's contract, checked again on this side of the worker before anything moves.
+      // A climbing run's placements were lifted onto the stairs: they answer to the real frame the tilt carries.
       const violations: Violation[] =
         request.areas !== undefined && 'assignment' in result
           ? validateAreasResult(items, obstacles, request.areas, result)
-          : validatePlacements(items, result.placements, obstacles, zone, request.minItemGap);
+          : tilt !== undefined
+            ? validatePlacements(items, result.placements, tilt.obstacles, tilt.zone, tilt.gap)
+            : validatePlacements(items, result.placements, obstacles, zone, request.minItemGap);
       if (violations.length > 0) {
         reportInvalid('Auto-distribute: the engine returned an invalid layout; nothing was committed.', {
           violations,
@@ -530,8 +643,13 @@ export function createLayoutSession(deps: LayoutSessionDeps): LayoutSession {
       // Over layout areas the wall's own seed is not used (each area keeps its own), so it is not advanced: Shuffle would
       // otherwise leave a large one behind for the first plain run once the areas are gone. It goes back to 0, the best layout.
       const kept = perArea !== undefined ? 0 : single?.variants === undefined ? seed : single.variants.index;
+      // Every piece where it hung before the run: a person would see nothing happen, so the summary says why.
+      const unchanged = placements.length > 1 && placements.every((p) => {
+        const item = before.doc.items[p.id as ItemId];
+        return item !== undefined && item.rect.x === p.x && item.rect.y === p.y;
+      });
       const modes = perArea === undefined ? undefined : [...new Set(perArea.filter((outcome) => outcome.pieces > 0).map((outcome) => outcome.mode))];
-      commit(request, mode, kept, placements, scope.kind === 'area' ? options.areaGap : undefined, perArea === undefined ? [] : areaSeedsToWrite(request.areas ?? [], perArea, seed), modes);
+      commit(request, mode, kept, placements, scope.kind === 'area' ? options.areaGap : undefined, perArea === undefined ? [] : areaSeedsToWrite(request.areas ?? [], perArea, seed), modes, keptLookGap, base === before.doc ? undefined : base.items);
       const after = doc.getState();
       // The gap really used: the one asked for, rounded up to the grid the pieces were placed on.
       // Over layout areas, the one asked for is the smallest own gap among the areas that got pieces.
@@ -544,7 +662,8 @@ export function createLayoutSession(deps: LayoutSessionDeps): LayoutSession {
           return size === undefined ? [] : [{ x: p.x, y: p.y, w: size.w, h: size.h }];
         }),
       );
-      shown = { revision: after.revision, kind: scope.kind, key, mode, seed: kept };
+      // A result that moved nothing commits no step: the step on top is someone else's, not this run's.
+      shown = { revision: after.revision, kind: scope.kind, key, mode, seed: kept, step: after.revision !== before.revision ? after.undoStack.at(-1) : undefined, doc: after.doc, base, level };
       // A group run leaves the selection as it is: the group, or whatever is picked inside it. So does a shelf run: the shelf.
       if (scope.kind === 'wall' || scope.kind === 'selection') ui.getState().setSelection(request.movable as SelectableId[]);
       ui.getState().setLayout({
@@ -568,7 +687,12 @@ export function createLayoutSession(deps: LayoutSessionDeps): LayoutSession {
           ...(single?.variants === undefined ? {} : { variants: single.variants }),
           ...(perArea === undefined ? {} : { areas: perArea }),
           ...(request.skippedAreas === undefined ? {} : { skippedAreas: true }),
+          // The full-wall rule left the areas out: the wall was arranged as one space, as the fill hung it.
+          ...(scope.kind === 'wall' && request.areas === undefined && usableAreas(startDoc).length > 0 ? { acrossAreas: true } : {}),
           ...(request.areasAboveCeiling === undefined ? {} : { skippedAboveCeiling: request.areasAboveCeiling }),
+          // Set only for a run that would have climbed the stairs.
+          ...(level ? { leveled: true } : {}),
+          ...(unchanged ? { unchanged: true } : {}),
           scope: { kind: scope.kind, key },
         },
       });

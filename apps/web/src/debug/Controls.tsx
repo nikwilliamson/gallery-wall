@@ -23,16 +23,14 @@ export function Controls({ mode, params, onRun, onChange }: ControlsProps) {
         <button type="button" aria-pressed={mode === 'grid'} onClick={() => onRun('grid')}>
           Grid
         </button>
+        <button type="button" aria-pressed={mode === 'mixed'} title="Each seed picks a layout from the pool (seed mod count)" onClick={() => onRun('mixed')}>
+          Mixed
+        </button>
+        <button type="button" aria-pressed={mode === 'organic'} title="Each seed picks a layout from the pool (seed mod count)" onClick={() => onRun('organic')}>
+          Organic
+        </button>
         <button type="button" aria-pressed={mode === 'row'} onClick={() => onRun('row')}>
           Row
-        </button>
-        <button
-          type="button"
-          aria-pressed={mode === 'salon'}
-          title="Seed 0 is the best layout; each next seed is the next best distinct one"
-          onClick={() => onRun('salon')}
-        >
-          Salon
         </button>
         <button
           type="button"

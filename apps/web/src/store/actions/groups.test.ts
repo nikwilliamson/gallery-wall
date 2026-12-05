@@ -605,7 +605,7 @@ describe('Escape, one thing per press', () => {
     select(ui, 'g1', 'd');
     groupSelection(store, ui, () => 'g2');
     const wallEdit = createWallEditStore();
-    wallEdit.getState().openEdit();
+    wallEdit.getState().openEdit('features');
     const stores = { doc: store, ui, wallEdit };
     ui.getState().setEnteredGroup(gid('g1'));
     select(ui, 'a');

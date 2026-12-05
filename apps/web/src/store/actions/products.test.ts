@@ -1,10 +1,9 @@
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import { sx } from '@salon/geometry';
 import { describe, expect, it } from 'vitest';
 import { buildCatalog, entriesOfSize, sizeKey, type CatalogEntry } from '../../doc/catalog';
 import { createCanvas, createEmptyDoc } from '../../doc/defaults';
-import { parseFrameCatalog } from '../../doc/frameCatalog';
+import { inventoryRows } from '../../doc/inventory';
+import { inventory } from '../../doc/inventoryData';
 import { productFrameItem, productRefOf } from '../../doc/product';
 import { shelfWall } from '../../doc/shelfTesting';
 import { parentShelf } from '../../doc/shelves';
@@ -17,8 +16,7 @@ import { swapProduct } from './products';
 import { groupSelection } from './groups';
 import { rotatePieces, setItemsLocked } from './selection';
 
-const csv = readFileSync(fileURLToPath(new URL('../../../../../items/frameInventory.csv', import.meta.url)), 'utf8');
-const catalog = buildCatalog(parseFrameCatalog(csv));
+const catalog = buildCatalog(inventoryRows(inventory));
 const entry = (id: string): CatalogEntry => {
   const found = catalog.byId.get(id);
   if (found === undefined) throw new Error(`no catalogue entry ${id}`);
@@ -151,7 +149,7 @@ describe('swapProduct', () => {
     const frame = productFrameItem(store.getState().doc, wood('white'), 'portrait', at(0, 0));
     addItem(store, frame);
     swapProduct(store, frame.id, wood('dark walnut'));
-    expect(store.getState().undoStack.at(-1)?.label).toBe('Swap Frame 1 for Wood Gallery Frames, dark walnut');
+    expect(store.getState().undoStack.at(-1)?.label).toBe('Swap Frame 1 for Wood Gallery Frames, Dark Walnut');
   });
 
   it('keeps its group, its place in the stacking order and its neighbours', () => {

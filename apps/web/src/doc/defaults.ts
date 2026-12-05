@@ -1,4 +1,5 @@
 import { DEFAULT_CONSTRAINTS, inches, sx } from '@salon/geometry';
+import { DEFAULT_LOOK } from './look';
 import { newDocId, newItemId } from './ids';
 import { defaultCornerRadius } from './objects';
 import { defaultBrackets } from './shelves';
@@ -47,6 +48,8 @@ export interface EmptyDocOptions {
   width?: Sx;
   height?: Sx;
   displayUnit?: UnitSystem;
+  /** Whether the wall is still to be set up (`WallDoc.setup`). Defaults to `pending`: a new wall opens in onboarding. */
+  setup?: WallDoc['setup'];
 }
 
 /** A bare 12' x 8' wall with no trim, fixtures or items. */
@@ -54,7 +57,9 @@ export function createEmptyDoc(opts: EmptyDocOptions = {}): WallDoc {
   const now = opts.now ?? new Date().toISOString();
   const height = opts.height ?? DEFAULT_WALL_HEIGHT;
   return {
-    schemaVersion: 5,
+    schemaVersion: 10,
+    setup: opts.setup ?? 'pending',
+    look: { ...DEFAULT_LOOK },
     id: opts.id ?? newDocId(),
     name: opts.name ?? DEFAULT_DOC_NAME,
     createdAt: now,
@@ -71,6 +76,8 @@ export function createEmptyDoc(opts: EmptyDocOptions = {}): WallDoc {
     fixtures: {},
     items: {},
     itemOrder: [],
+    unplaced: {},
+    unplacedOrder: [],
     groups: {},
     areas: {},
     areaOrder: [],
@@ -174,6 +181,8 @@ export function createObject(rect: Rect, overrides: ItemOverrides<ObjectItem> = 
     shape,
     cornerRadius: shape === 'roundedRect' ? defaultCornerRadius(rect) : null,
     points: null,
+    catalogRef: null,
+    colorFamily: null,
     ...overrides,
   };
 }

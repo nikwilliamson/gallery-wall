@@ -130,7 +130,7 @@ describe('idb repository', () => {
     const raw = createStore(dbName, 'docs');
     const doc = createSampleDoc();
     await set('old', { ...structuredClone(doc), id: 'old', schemaVersion: 3 }, raw);
-    expect(await repo.load(docId('old'))).toEqual({ ...doc, id: 'old', schemaVersion: 5 });
+    expect(await repo.load(docId('old'))).toEqual({ ...doc, id: 'old', schemaVersion: 10, setup: 'done' });
   });
 
   it('rejects a record from a newer version, or one that is not a doc at all', async () => {

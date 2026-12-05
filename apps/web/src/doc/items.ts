@@ -39,16 +39,29 @@ export function itemName(item: Pick<GalleryItem, 'label' | 'type'>): string {
   return item.label === '' ? ITEM_TYPE_NAMES[item.type] : item.label;
 }
 
+/** Every label in use: the pieces on the wall and those in My frames, not placed. */
+const labelsInUse = (doc: WallDoc): Set<string> =>
+  new Set([...Object.values(doc.items), ...Object.values(doc.unplaced)].map((item) => item.label));
+
 /**
  * The label a new item gets: `Frame 1`, `Canvas 1`, `Mirror 1`…, numbered per type with the
- * lowest number no item of any type is already using.
+ * lowest number no item of any type is already using, on the wall or in My frames.
  */
 export function nextItemLabel(doc: WallDoc, type: ItemType): string {
-  const used = new Set(Object.values(doc.items).map((item) => item.label));
+  const used = labelsInUse(doc);
   const base = ITEM_TYPE_NAMES[type];
   let n = 1;
   while (used.has(`${base} ${n}`)) n++;
   return `${base} ${n}`;
+}
+
+/** `name` when no item (on the wall or in My frames) has that label, else `name 2`, `name 3` and so on. */
+export function nextNamedLabel(doc: WallDoc, name: string): string {
+  const used = labelsInUse(doc);
+  if (!used.has(name)) return name;
+  let n = 2;
+  while (used.has(`${name} ${n}`)) n++;
+  return `${name} ${n}`;
 }
 
 /** The left/bottom corner, on the 1/8" grid, that centres a `w` x `h` box on `center`. */
@@ -174,7 +187,9 @@ function nearestClearX(startX: number, minX: number, maxX: number, rowY: number,
  * and 3 look along a row a step of 1" at a time: right as far as the layout area goes, then
  * from the area's left edge back up to the start.
  * If every row is taken, it goes at the starting spot: nothing ever refuses a piece (A-7).
- * Trim is left to the collision warnings, since no sideways step gets a piece off a band.
+ * Trim is left to the collision warnings, since no sideways step gets a piece off a band. Stairs
+ * are kept clear like any feature, though their keep-outs are kind 'trim': a step sideways does
+ * get a piece off a flight.
  */
 export function defaultItemRect(doc: WallDoc, w: Sx, h: Sx): Rect {
   const wall = wallBounds(doc.wall);
@@ -198,7 +213,7 @@ export function defaultItemRect(doc: WallDoc, w: Sx, h: Sx): Rect {
     if (y - k * rowStep >= minY) ys.push(y - k * rowStep);
   }
   const features: Blocker[] = selectKeepOuts(doc)
-    .filter((o) => o.kind !== 'trim')
+    .filter((o) => o.kind !== 'trim' || o.id.startsWith('stairs:'))
     .map((o) => ({ rect: o.rect, clearance: o.clearance }));
 
   // What a piece keeps from one already there: the minimum gap, or from a TV its larger clearance.

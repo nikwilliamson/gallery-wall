@@ -217,7 +217,7 @@ test('the library lists every standard and A-series frame size, the canvases and
   await expect(inspector(page).getByRole('combobox', { name: 'Standard size' }).getByRole('option')).toHaveCount(FRAME_SIZES.length + 1);
 
   // Metric reformats the sizes.
-  await page.getByRole('radio', { name: 'Metric' }).click();
+  await page.getByRole('radio', { name: 'Metric', exact: true }).click();
   await expect(piece(page, 'mirror:round').locator('[data-part="size"]')).toHaveText('610 mm dia.');
   await expect(field(inspector(page), 'Width')).toHaveValue('297 mm');
 });

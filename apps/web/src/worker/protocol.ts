@@ -1,5 +1,5 @@
 import type { Rect } from '@salon/geometry';
-import type { AreasResult, FillRequest, FillResult, LayoutAreaSpec, LayoutItem, LayoutOptions, LayoutResult, Obstacle } from '@salon/layout';
+import type { AreasResult, FillRequest, FillResult, LayoutAreaSpec, LayoutItem, LayoutOptions, LayoutResult, Obstacle, TiltSpec } from '@salon/layout';
 
 /**
  * The engine arguments for one run. Everything here is plain data and survives structured clone.
@@ -12,6 +12,11 @@ export interface ZoneJob {
   readonly obstacles: readonly Obstacle[];
   readonly zone: Rect;
   readonly opts: LayoutOptions;
+  /**
+   * A climbing run on a stairs wall: the request above is in the flattened frame, and the worker
+   * lifts the engine's layout back onto the stairs with `applyTilt` (see `handleRequest`).
+   */
+  readonly tilt?: TiltSpec;
   readonly areas?: undefined;
   readonly fill?: undefined;
 }
@@ -22,6 +27,7 @@ export interface AreasJob {
   readonly areas: readonly LayoutAreaSpec[];
   readonly opts: LayoutOptions;
   readonly zone?: undefined;
+  readonly tilt?: undefined;
   readonly fill?: undefined;
 }
 

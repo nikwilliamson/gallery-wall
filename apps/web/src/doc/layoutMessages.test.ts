@@ -11,7 +11,7 @@ import {
   describeSymmetricSeed,
   describeWarning,
   layoutCommitLabel,
-  SHUFFLE_ONE_LAYOUT,
+  shuffleOneLayout,
   SHUFFLE_STEPS_AREAS,
   shownFor,
   shuffleBlockedReason,
@@ -70,6 +70,17 @@ describe('describeSummary', () => {
   it('says how many pieces were arranged', () => {
     expect(describeSummary(summary, 'imperial')).toEqual(['Arranged 12 pieces.']);
     expect(describeSummary({ ...summary, pieces: 1 }, 'imperial')).toEqual(['Arranged 1 piece.']);
+  });
+
+  it('says why nothing moved: another layout is a Shuffle away, or the wall is too full for one', () => {
+    expect(describeSummary({ ...summary, unchanged: true, variants: { index: 0, count: 4 } }, 'imperial')).toEqual([
+      'Arranged 12 pieces.',
+      'Nothing moved: this layout is already on the wall. Shuffle for another.',
+    ]);
+    expect(describeSummary({ ...summary, unchanged: true, variants: { index: 0, count: 1 } }, 'imperial')).toEqual([
+      'Arranged 12 pieces.',
+      'Nothing moved: the pieces fill the wall too closely to hang any other way. Take a piece off or narrow the gap, then try again.',
+    ]);
   });
 
   it('translates the engine’s warnings and counts the locked pieces left in place', () => {
@@ -139,6 +150,10 @@ describe('describeSummary', () => {
     expect(describeSummary(one, 'imperial')).toEqual(['Arranged 4 pieces.', '4 in Wall.']);
   });
 
+  it('says when a whole-wall run left the areas out, the wall being one space as the fill hung it', () => {
+    expect(describeSummary({ ...summary, acrossAreas: true }, 'imperial')).toEqual(['Arranged 12 pieces.', 'Arranged across the whole wall, as the fill hung it.']);
+  });
+
   it('says when overlapping areas were skipped, with or without areas used', () => {
     expect(describeSummary({ ...summary, skippedAreas: true }, 'imperial')).toEqual(['Arranged 12 pieces.', 'Overlapping areas were skipped.']);
     const used = { ...summary, skippedAreas: true, areas: [{ id: 'a' as AreaId, name: 'Left', pieces: 12, warnings: [] }] };
@@ -159,14 +174,14 @@ describe('describeSummary', () => {
 
   it('says why a mirrored layout could not be made, in the engine’s words, and what was done instead', () => {
     const fallback = (detail: string): string => describeWarning({ code: 'symmetric-fallback', detail }, summary, 'imperial');
-    expect(fallback('3 pieces have no matching partner.')).toBe("Couldn't make a mirrored layout: 3 pieces have no matching partner. Arranged as Salon instead.");
+    expect(fallback('3 pieces have no matching partner.')).toBe("Couldn't make a mirrored layout: 3 pieces have no matching partner. Arranged as Organic instead.");
     // The reason follows a colon, so its first letter is lowered.
-    expect(fallback('A fixture on the left breaks the mirror.')).toBe("Couldn't make a mirrored layout: a fixture on the left breaks the mirror. Arranged as Salon instead.");
-    expect(fallback('Not enough room for a mirrored layout')).toBe("Couldn't make a mirrored layout: not enough room for a mirrored layout. Arranged as Salon instead.");
-    expect(fallback('  ')).toBe("Couldn't make a mirrored layout. Arranged as Salon instead.");
+    expect(fallback('A fixture on the left breaks the mirror.')).toBe("Couldn't make a mirrored layout: a fixture on the left breaks the mirror. Arranged as Organic instead.");
+    expect(fallback('Not enough room for a mirrored layout')).toBe("Couldn't make a mirrored layout: not enough room for a mirrored layout. Arranged as Organic instead.");
+    expect(fallback('  ')).toBe("Couldn't make a mirrored layout. Arranged as Organic instead.");
     expect(
       describeSummary({ ...summary, mode: 'symmetric', pieces: 5, warnings: [{ code: 'symmetric-fallback', detail: '5 pieces have no matching partner.' }] }, 'imperial'),
-    ).toEqual(['Arranged 5 pieces.', "Couldn't make a mirrored layout: 5 pieces have no matching partner. Arranged as Salon instead."]);
+    ).toEqual(['Arranged 5 pieces.', "Couldn't make a mirrored layout: 5 pieces have no matching partner. Arranged as Organic instead."]);
   });
 
   it('explains the marks when the gap is under the wall’s minimum', () => {
@@ -241,14 +256,14 @@ describe('describeFailure', () => {
     const one = describeFailure({ ...failure, pieces: 1, pieceLabel: 'Big canvas', overflowW: inches(0), overflowH: inches(124.6875), gapThatFits: null }, 'imperial');
     expect(one).toEqual({
       text: 'Big canvas is larger than the wall.',
-      advice: 'It needs 124 11/16" more height inside the wall’s margins. Make it smaller, or change the wall’s size in Edit wall.',
+      advice: 'It needs 124 11/16" more height inside the wall’s margins. Make it smaller, or change the wall’s size under Room basics.',
       gapAction: null,
       wallAction: null,
     });
     expect(`${one.text} ${one.advice}`).not.toMatch(/fewer|0" more/);
     // Without a name it is still one piece, and still not "select fewer".
     expect(describeFailure({ ...failure, pieces: 1 }, 'imperial').text).toBe('This piece is larger than the wall.');
-    expect(describeFailure({ ...failure, pieces: 1 }, 'imperial').advice).toBe('It needs 14" more width inside the wall’s margins. Make it smaller, or change the wall’s size in Edit wall.');
+    expect(describeFailure({ ...failure, pieces: 1 }, 'imperial').advice).toBe('It needs 14" more width inside the wall’s margins. Make it smaller, or change the wall’s size under Room basics.');
   });
 
   it('blocked: says what is in the way, wall features or locked pieces (G8)', () => {
@@ -393,22 +408,17 @@ describe('shuffleBlockedReason', () => {
 
   const never = 'Arrange first.';
 
-  it('Salon always has another layout; nothing arranged yet has none', () => {
-    expect(shuffleBlockedReason('salon', undefined, never)).toBeNull();
-    expect(shuffleBlockedReason('salon', { index: 0, count: 1 }, never)).toBeNull();
+  it('blocks Shuffle only for a pool of one', () => {
+    for (const mode of ['grid', 'row', 'mixed', 'organic', 'symmetric'] as const) {
+      expect(shuffleBlockedReason(mode, undefined, never)).toBeNull();
+      expect(shuffleBlockedReason(mode, { index: 0, count: 3 }, never)).toBeNull();
+    }
+    expect(shuffleBlockedReason('grid', { index: 0, count: 1 }, never)).toBe('These pieces have one layout in Grid.');
+    expect(shuffleBlockedReason('organic', { index: 0, count: 1 }, never)).toBe('These pieces have one layout in Organic.');
+    expect(shuffleBlockedReason('symmetric', { index: 0, count: 1 }, never)).toBe(shuffleOneLayout('symmetric'));
+    // A stored Salon is Organic.
+    expect(shuffleBlockedReason('salon', { index: 0, count: 1 }, never)).toBe('These pieces have one layout in Organic.');
     expect(shuffleBlockedReason(null, undefined, never)).toBe(never);
-  });
-
-  it('Symmetric has another unless the engine said there is only one', () => {
-    expect(shuffleBlockedReason('symmetric', { index: 0, count: 3 }, never)).toBeNull();
-    // After a reload the count is not known: Shuffle is offered, and the engine wraps.
-    expect(shuffleBlockedReason('symmetric', undefined, never)).toBeNull();
-    expect(shuffleBlockedReason('symmetric', { index: 0, count: 1 }, never)).toBe(SHUFFLE_ONE_LAYOUT);
-  });
-
-  it('Grid and Row have one result', () => {
-    expect(shuffleBlockedReason('grid', undefined, never)).toMatch(/Grid and Row have one result/);
-    expect(shuffleBlockedReason('row', undefined, never)).toMatch(/Salon and Symmetric/);
   });
 });
 
@@ -442,79 +452,100 @@ describe('describeFailure for a group run', () => {
 });
 
 describe('shuffleHints (G7)', () => {
-  const NEVER = 'Arrange with Salon or Symmetric first, then shuffle for another layout.';
-  const salonRun = { mode: 'salon', seed: 2, variants: { index: 2, count: 7 } } as const;
+  const NEVER = 'Arrange first, then shuffle for another layout.';
+  const organicRun = { mode: 'organic', seed: 2, variants: { index: 2, count: 7 } } as const;
+
+  it("Shuffle follows the wall's layout and counts for Grid", () => {
+    const gridRun = { mode: 'grid', seed: 1, variants: { index: 1, count: 5 } } as const;
+    expect(shuffleHints('wall', { lastMode: 'grid', seed: 1 }, gridRun, NEVER, false, true, 'grid')).toEqual({
+      lastMode: 'grid',
+      shuffleMode: 'grid',
+      shuffleBlocked: null,
+      layoutHint: 'Layout 2 of 5',
+    });
+    // The wall's layout has changed since: Shuffle runs the new one, from its first layout, and is not blocked by the old pool.
+    expect(shuffleHints('wall', { lastMode: 'grid', seed: 0 }, { mode: 'grid', seed: 0, variants: { index: 0, count: 1 } }, NEVER, false, true, 'mixed')).toMatchObject({
+      shuffleMode: 'mixed',
+      shuffleBlocked: null,
+    });
+    // Row and Mixed count too.
+    expect(shuffleHints('selection', null, { mode: 'row', seed: 0, variants: { index: 0, count: 4 } }, NEVER, false, true, 'row').layoutHint).toBe('Layout 1 of 4');
+    expect(shuffleHints('selection', null, { mode: 'mixed', seed: 3, variants: { index: 3, count: 9 } }, NEVER, false, true, 'mixed').layoutHint).toBe('Layout 4 of 9');
+  });
 
   it('a selection reads everything off the result on show: its mode, and the engine’s own count', () => {
     // The wall's stored values are another run's and are not looked at.
-    expect(shuffleHints('selection', { lastMode: 'grid', seed: 9 }, salonRun, NEVER)).toEqual({
-      lastMode: 'salon',
-      shuffleMode: 'salon',
+    expect(shuffleHints('selection', { lastMode: 'grid', seed: 9 }, organicRun, NEVER)).toEqual({
+      lastMode: 'organic',
+      shuffleMode: 'organic',
       shuffleBlocked: null,
       layoutHint: 'Layout 3 of 7',
     });
-    expect(shuffleHints('selection', { lastMode: 'salon', seed: 9 }, { mode: 'grid', seed: 0 }, NEVER)).toEqual({
+    expect(shuffleHints('selection', { lastMode: 'organic', seed: 9 }, { mode: 'grid', seed: 0, variants: { index: 0, count: 1 } }, NEVER)).toEqual({
       lastMode: 'grid',
-      shuffleMode: 'salon',
-      shuffleBlocked: 'Grid and Row have one result. Shuffle is for Salon and Symmetric.',
+      shuffleMode: 'grid',
+      shuffleBlocked: 'These pieces have one layout in Grid.',
+      // A pool of one gives no "Layout 1 of 1".
       layoutHint: null,
     });
   });
 
   it('a selection with no result of its own on show knows nothing, whatever the wall was last arranged with', () => {
-    expect(shuffleHints('selection', { lastMode: 'salon', seed: 4 }, null, NEVER)).toEqual({
+    expect(shuffleHints('selection', { lastMode: 'organic', seed: 4 }, null, NEVER, false, true, 'mixed')).toEqual({
       lastMode: null,
-      shuffleMode: 'salon',
+      shuffleMode: 'mixed',
       shuffleBlocked: NEVER,
       layoutHint: null,
     });
   });
 
-  it('the whole wall falls back to its stored mode for Shuffle, and gives no layout hint without a result', () => {
+  it('the whole wall falls back to its stored mode, and gives no layout hint without a result; a stored Salon is Organic', () => {
     // After an undo of an arrange, or a reload: Shuffle can still follow on, but there is no count to show.
-    expect(shuffleHints('wall', { lastMode: 'salon', seed: 0 }, null, NEVER)).toEqual({ lastMode: 'salon', shuffleMode: 'salon', shuffleBlocked: null, layoutHint: null });
+    expect(shuffleHints('wall', { lastMode: 'salon', seed: 0 }, null, NEVER)).toEqual({ lastMode: 'organic', shuffleMode: 'organic', shuffleBlocked: null, layoutHint: null });
     expect(shuffleHints('wall', { lastMode: 'symmetric', seed: 1 }, null, NEVER)).toMatchObject({ shuffleMode: 'symmetric', shuffleBlocked: null, layoutHint: null });
+    expect(shuffleHints('wall', { lastMode: 'grid', seed: 1 }, null, NEVER)).toMatchObject({ shuffleMode: 'grid', shuffleBlocked: null, layoutHint: null });
     expect(shuffleHints('wall', { lastMode: null, seed: 0 }, null, NEVER)).toMatchObject({ lastMode: null, shuffleBlocked: NEVER, layoutHint: null });
     // With its own result on show, the count is the engine's: never "of up to 16".
-    expect(shuffleHints('wall', { lastMode: 'salon', seed: 2 }, salonRun, NEVER).layoutHint).toBe('Layout 3 of 7');
-    for (const stored of [0, 1, 5, 17]) expect(shuffleHints('wall', { lastMode: 'salon', seed: stored }, null, NEVER).layoutHint).toBeNull();
+    expect(shuffleHints('wall', { lastMode: 'organic', seed: 2 }, organicRun, NEVER).layoutHint).toBe('Layout 3 of 7');
+    for (const stored of [0, 1, 5, 17]) expect(shuffleHints('wall', { lastMode: 'organic', seed: stored }, null, NEVER).layoutHint).toBeNull();
   });
 
   it('a group likewise: its own stored mode for Shuffle, a count only from its own result', () => {
-    expect(shuffleHints('group', { lastMode: 'salon', seed: 3 }, null, NEVER)).toEqual({ lastMode: 'salon', shuffleMode: 'salon', shuffleBlocked: null, layoutHint: null });
-    expect(shuffleHints('group', { lastMode: 'salon', seed: 3 }, { mode: 'salon', seed: 3, variants: { index: 3, count: 5 } }, NEVER).layoutHint).toBe('Layout 4 of 5');
+    expect(shuffleHints('group', { lastMode: 'organic', seed: 3 }, null, NEVER)).toEqual({ lastMode: 'organic', shuffleMode: 'organic', shuffleBlocked: null, layoutHint: null });
+    expect(shuffleHints('group', { lastMode: 'organic', seed: 3 }, { mode: 'organic', seed: 3, variants: { index: 3, count: 5 } }, NEVER).layoutHint).toBe('Layout 4 of 5');
     expect(shuffleHints('group', null, null, NEVER)).toMatchObject({ lastMode: null, shuffleBlocked: NEVER });
   });
 
-  it('Symmetric: its count when the engine gave one, the one layout it has blocks Shuffle, and Salon without a count says nothing', () => {
+  it('Symmetric: its count when the engine gave one, the one layout it has blocks Shuffle; without a count other modes say nothing', () => {
     expect(shuffleHints('selection', null, { mode: 'symmetric', seed: 1, variants: { index: 1, count: 3 } }, NEVER)).toMatchObject({ shuffleMode: 'symmetric', shuffleBlocked: null, layoutHint: 'Layout 2 of 3' });
-    expect(shuffleHints('selection', null, { mode: 'symmetric', seed: 0, variants: { index: 0, count: 1 } }, NEVER)).toMatchObject({ shuffleBlocked: SHUFFLE_ONE_LAYOUT, layoutHint: 'Layout 1 of 1' });
+    expect(shuffleHints('selection', null, { mode: 'symmetric', seed: 0, variants: { index: 0, count: 1 } }, NEVER)).toMatchObject({ shuffleBlocked: shuffleOneLayout('symmetric'), layoutHint: null });
     expect(shuffleHints('selection', null, { mode: 'symmetric', seed: 1 }, NEVER).layoutHint).toBe('Layout 2');
-    expect(shuffleHints('wall', { lastMode: 'salon', seed: 4 }, { mode: 'salon', seed: 4 }, NEVER).layoutHint).toBeNull();
-    expect(shuffleHints('wall', { lastMode: 'salon', seed: 4 }, { mode: 'salon', seed: 4, variants: { index: 0, count: 0 } }, NEVER).layoutHint).toBeNull();
+    expect(shuffleHints('wall', { lastMode: 'organic', seed: 4 }, { mode: 'organic', seed: 4 }, NEVER).layoutHint).toBeNull();
+    expect(shuffleHints('wall', { lastMode: 'organic', seed: 4 }, { mode: 'organic', seed: 4, variants: { index: 0, count: 0 } }, NEVER).layoutHint).toBeNull();
   });
 
   it('an area run is like a group run: its own stored mode, a count only from its own result', () => {
-    expect(shuffleHints('area', { lastMode: 'salon', seed: 3 }, null, NEVER)).toEqual({ lastMode: 'salon', shuffleMode: 'salon', shuffleBlocked: null, layoutHint: null });
-    expect(shuffleHints('area', { lastMode: 'salon', seed: 1 }, { mode: 'salon', seed: 1, variants: { index: 1, count: 4 } }, NEVER).layoutHint).toBe('Layout 2 of 4');
-    expect(shuffleHints('area', { lastMode: 'grid', seed: 0 }, null, NEVER).shuffleBlocked).not.toBeNull();
+    expect(shuffleHints('area', { lastMode: 'organic', seed: 3 }, null, NEVER)).toEqual({ lastMode: 'organic', shuffleMode: 'organic', shuffleBlocked: null, layoutHint: null });
+    expect(shuffleHints('area', { lastMode: 'organic', seed: 1 }, { mode: 'organic', seed: 1, variants: { index: 1, count: 4 } }, NEVER).layoutHint).toBe('Layout 2 of 4');
+    expect(shuffleHints('area', { lastMode: 'grid', seed: 0 }, { mode: 'grid', seed: 0, variants: { index: 0, count: 1 } }, NEVER).shuffleBlocked).not.toBeNull();
   });
 
   it('the wall over layout areas: never one "Layout N of M", Shuffle steps each area, blocked only when no area has another layout', () => {
     const area = (count: number, pieces = 3) => ({ id: 'a' as AreaId, name: 'A', pieces, warnings: [], variants: { index: 0, count } });
-    // Stored Salon, nothing on show (after a reload): the hint still says what Shuffle does, with no count.
-    expect(shuffleHints('wall', { lastMode: 'salon', seed: 2 }, null, NEVER, true)).toEqual({ lastMode: 'salon', shuffleMode: 'salon', shuffleBlocked: null, layoutHint: SHUFFLE_STEPS_AREAS });
+    // Stored Organic, nothing on show (after a reload): the hint still says what Shuffle does, with no count.
+    expect(shuffleHints('wall', { lastMode: 'organic', seed: 2 }, null, NEVER, true)).toEqual({ lastMode: 'organic', shuffleMode: 'organic', shuffleBlocked: null, layoutHint: SHUFFLE_STEPS_AREAS });
     // A Symmetric run in which every area that got pieces has one layout: nothing to shuffle. An area with no pieces does not count.
     const oneEach = { mode: 'symmetric', seed: 0, areas: [area(1), area(9, 0)] } as const;
-    expect(shuffleHints('wall', { lastMode: 'symmetric', seed: 0 }, oneEach, NEVER, true)).toMatchObject({ shuffleBlocked: SHUFFLE_ONE_LAYOUT, layoutHint: null });
+    expect(shuffleHints('wall', { lastMode: 'symmetric', seed: 0 }, oneEach, NEVER, true)).toMatchObject({ shuffleBlocked: shuffleOneLayout('symmetric'), layoutHint: null });
     expect(shuffleHints('wall', { lastMode: 'symmetric', seed: 0 }, { ...oneEach, areas: [area(1), area(3)] }, NEVER, true).shuffleBlocked).toBeNull();
-    // Every pool known: a count over the combinations. One pool unknown (a Salon area with pieces and no count): today's wording.
-    const shownWithAreas = (pairs: Array<[number, number]>) => ({ mode: 'salon' as const, seed: 0, areas: pairs.map(([index, count]) => ({ ...area(count), variants: { index, count } })) });
-    expect(shuffleHints('wall', { lastMode: 'salon', seed: 0 }, shownWithAreas([[1, 3], [1, 2]]), NEVER, true).layoutHint).toBe('Layout 2 of 6');
-    expect(shuffleHints('wall', { lastMode: 'salon', seed: 0 }, { mode: 'salon', seed: 0, areas: [area(3), { id: 'b' as AreaId, name: 'B', pieces: 2, warnings: [] }] }, NEVER, true).layoutHint).toBe(SHUFFLE_STEPS_AREAS);
-    // Nothing arranged, or Grid last: no hint, and Shuffle is blocked as on any wall.
+    // Every pool known: a count over the combinations. One pool unknown (an area with pieces and no count): today's wording.
+    const shownWithAreas = (mode: 'organic' | 'grid', pairs: Array<[number, number]>) => ({ mode, seed: 0, areas: pairs.map(([index, count]) => ({ ...area(count), variants: { index, count } })) });
+    expect(shuffleHints('wall', { lastMode: 'organic', seed: 0 }, shownWithAreas('organic', [[1, 3], [1, 2]]), NEVER, true).layoutHint).toBe('Layout 2 of 6');
+    expect(shuffleHints('wall', { lastMode: 'organic', seed: 0 }, { mode: 'organic', seed: 0, areas: [area(3), { id: 'b' as AreaId, name: 'B', pieces: 2, warnings: [] }] }, NEVER, true).layoutHint).toBe(SHUFFLE_STEPS_AREAS);
+    // Grid counts over areas too.
+    expect(shuffleHints('wall', { lastMode: 'grid', seed: 0 }, shownWithAreas('grid', [[0, 2], [1, 2]]), NEVER, true, true, 'grid').layoutHint).toBe('Layout 3 of 4');
+    // Nothing arranged: no hint, and Shuffle is blocked as on any wall.
     expect(shuffleHints('wall', { lastMode: null, seed: 0 }, null, NEVER, true)).toMatchObject({ layoutHint: null, shuffleBlocked: NEVER });
-    expect(shuffleHints('wall', { lastMode: 'grid', seed: 0 }, null, NEVER, true).layoutHint).toBeNull();
   });
 });
 

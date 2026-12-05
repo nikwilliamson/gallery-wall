@@ -28,7 +28,7 @@ describe('setOwned', () => {
     const before = docOf(store);
     setOwned(store, ['item7'], true);
     expect(owned(store)).toEqual(['item7']);
-    expect(labels(store)).toEqual(['Mark Frame as owned']);
+    expect(labels(store)).toEqual(['Mark Frame as yours']);
     valid(store);
     store.getState().undo();
     expect(docOf(store)).toEqual({ ...before, updatedAt: expect.any(String) });
@@ -41,7 +41,7 @@ describe('setOwned', () => {
     const store = fresh();
     setOwned(store, ['item7', 'item3', 'item5'], true);
     expect(owned(store)).toEqual(['item3', 'item5', 'item7']);
-    expect(labels(store)).toEqual(['Mark 3 pieces as owned']);
+    expect(labels(store)).toEqual(['Mark 3 pieces as yours']);
     store.getState().undo();
     expect(owned(store)).toEqual([]);
   });
@@ -50,7 +50,7 @@ describe('setOwned', () => {
     const store = fresh();
     setOwned(store, ['item7'], true);
     setOwned(store, ['item7', 'item3', 'item5'], true);
-    expect(labels(store)).toEqual(['Mark Frame as owned', 'Mark 2 pieces as owned']);
+    expect(labels(store)).toEqual(['Mark Frame as yours', 'Mark 2 pieces as yours']);
     setOwned(store, ['item7', 'item3'], true);
     setOwned(store, ['item1'], false);
     setOwned(store, ['nope', 'fixture1'], true);
@@ -63,7 +63,7 @@ describe('setOwned', () => {
     const before = docOf(store);
     setOwned(store, ['item7', 'item3'], true);
     setOwned(store, ['item7', 'item3', 'item1'], false);
-    expect(labels(store)[1]).toBe('Mark 2 pieces as not owned');
+    expect(labels(store)[1]).toBe('Mark 2 pieces as not yours');
     expect(docOf(store).items).toEqual(before.items);
     expect('owned' in (docOf(store).items[id('item3')] ?? {})).toBe(false);
     valid(store);
@@ -75,11 +75,11 @@ describe('setOwned', () => {
     const store = fresh();
     setOwned(store, ['group1'], true);
     expect(owned(store)).toEqual(['item1', 'item2', 'item3']);
-    expect(labels(store)).toEqual(['Mark 3 pieces as owned']);
+    expect(labels(store)).toEqual(['Mark 3 pieces as yours']);
     // A group and what is inside it named together: each piece once.
     setOwned(store, ['group1', 'item2', 'group2'], false);
     expect(owned(store)).toEqual([]);
-    expect(labels(store)[1]).toBe('Mark 3 pieces as not owned');
+    expect(labels(store)[1]).toBe('Mark 3 pieces as not yours');
     valid(store);
   });
 
@@ -120,7 +120,7 @@ describe('"already on the wall" and owned', () => {
     setMountFixed(store, id('item7'), true);
     setMountFixed(store, id('item7'), false);
     expect(docOf(store).items[id('item7')]).toMatchObject({ mountFixed: false, owned: true });
-    // Marked as not owned by hand, then taken off the wall again: still not owned.
+    // Marked as not yours by hand, then taken off the wall again: still not owned.
     setMountFixed(store, id('item7'), true);
     setOwned(store, ['item7'], false);
     setMountFixed(store, id('item7'), false);

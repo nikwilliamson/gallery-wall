@@ -26,7 +26,7 @@ export interface ScenePiece {
   readonly rect: Box;
   /**
    * A locked piece can be selected but not moved: a locked item (SEL-1), and every fixture
-   * outside Edit wall (`canEditFixtures`).
+   * outside the wall-features step (`canEditFixtures`).
    */
   readonly locked: boolean;
   /** `'x'`: a door, which slides along the floor and never moves up or down. */
@@ -56,8 +56,9 @@ export interface ScenePiece {
   /** Set with `carrier`: a lock holds that unit, so it does not move and neither does this piece. */
   readonly carrierLocked?: boolean;
   /**
-   * A fixture with casing: its rect with the casing included, which is what has to stay on
-   * the wall when it is dragged. Left out, `rect` is all there is of it.
+   * What of a fixture has to stay on the wall when it is dragged: a door or window's rect
+   * with the casing included, or a flight's first riser (a line of no width at its x).
+   * Left out, `rect` is all there is of it.
    */
   readonly outer?: Box;
 }
@@ -132,8 +133,10 @@ export function sceneOf(doc: WallDoc, setup: WallEditAccess = PLANNING, enteredG
       kind: 'fixture',
       rect: fixtureBody(f),
       locked: fixturesLocked,
-      axes: f.type === 'door' ? 'x' : 'xy',
-      ...(f.type !== 'fixture' && f.casingWidth > 0 ? { outer: fixtureRect(f) } : {}),
+      axes: f.type === 'door' || f.type === 'stairs' ? 'x' : 'xy',
+      ...((f.type === 'door' || f.type === 'window') && f.casingWidth > 0 ? { outer: fixtureRect(f) } : {}),
+      // A flight may run off the wall past either edge: only its first riser has to stay on it.
+      ...(f.type === 'stairs' ? { outer: { x: f.x, y: 0, w: 0, h: 0 } } : {}),
     }),
   );
   const areas = areaList(doc).map((area): ScenePiece => ({ id: area.id, kind: 'area', rect: area.rect, locked: false, axes: 'xy' }));

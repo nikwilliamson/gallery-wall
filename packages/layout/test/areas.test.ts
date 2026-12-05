@@ -223,8 +223,8 @@ describe('distributeAreas: the default room', () => {
     }
     const right = r.areas.find((a) => a.id === RIGHT.id)!;
     expect(right.variants!.index).toBe(3 % right.variants!.count);
-    // Grid has no variants; Salon's seed came from the run.
-    expect(r.areas.find((a) => a.id === BETWEEN.id)!.variants).toBeUndefined();
+    // Grid's seed came from the run (0): its pool's first layout, today's grid.
+    expect(r.areas.find((a) => a.id === BETWEEN.id)!.variants?.index).toBe(0);
   });
 });
 

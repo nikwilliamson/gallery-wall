@@ -1,5 +1,5 @@
 import { rect, sx } from '@salon/geometry';
-import { distribute, type AreasResult, type FillRequest, type FillResult, type LayoutFn, type LayoutResult } from '@salon/layout';
+import { distribute, type AreasResult, type FillRequest, type FillResult, type LayoutFn, type LayoutOptions, type LayoutResult, type TiltSpec } from '@salon/layout';
 import { describe, expect, it } from 'vitest';
 import { handleRequest, type AreasFn } from './handleRequest';
 import { JobTracker } from './jobTracker';
@@ -153,6 +153,65 @@ describe('handleRequest', () => {
       throw 'boom';
     };
     expect(handleRequest(request, engine)).toMatchObject({ ok: false, error: 'boom' });
+  });
+});
+
+describe('handleRequest on a climbing job', () => {
+  // A flat lift of 10" across the wall; a 4" ceiling void at y 150" means a piece placed above 130" can't be lifted.
+  const tilt: TiltSpec = {
+    profile: [[0, 160], [1600, 160]],
+    obstacles: [{ id: 'ceiling', rect: rect(0, 2400, 1600, 64), clearance: sx(0), role: 'void' }],
+    zone: rect(0, 0, 1600, 2400),
+    gap: sx(32),
+    quantum: sx(2),
+  };
+  const climbing = (mode: LayoutOptions['mode'], seed: number): LayoutRequest => ({
+    jobId: 9,
+    items: [{ id: 'a', w: sx(160), h: sx(160) }],
+    obstacles: [],
+    zone: rect(0, 0, 1600, 1600),
+    opts: { mode, gap: sx(32), seed },
+    tilt,
+  });
+  /** A stub engine: at seed s it places 'a' at y = ys[s mod n], with Salon's variants unless `row`. */
+  const stub = (ys: readonly number[], variants = true) => {
+    const seeds: number[] = [];
+    const engine: LayoutFn = (_items, _obstacles, _zone, opts) => {
+      seeds.push(opts.seed);
+      const index = opts.seed % ys.length;
+      return { ok: true, placements: [{ id: 'a', x: sx(0), y: sx(ys[index] ?? 0) }], warnings: [], ...(variants ? { variants: { index, count: ys.length } } : {}) };
+    };
+    return { engine, seeds };
+  };
+
+  it('skips a seed whose lift fails and returns the next one that passes, lifted, with its variant index', () => {
+    // Seed 0 at 2200 lifts to 2360: its top (2520) is past the zone. Seed 1 at 400 lifts to 560.
+    const { engine, seeds } = stub([2200, 400, 400]);
+    const response = handleRequest(climbing('salon', 0), engine);
+    expect(seeds).toEqual([0, 1]);
+    expect(response).toMatchObject({ ok: true, result: { ok: true, placements: [{ id: 'a', x: 0, y: 560 }], variants: { index: 1, count: 3 } } });
+  });
+
+  it('answers a stairs failure when no seed survives the lift', () => {
+    const { engine, seeds } = stub([2200, 2300, 2250]);
+    const response = handleRequest(climbing('salon', 1), engine);
+    expect(seeds).toEqual([1, 2, 3]);
+    expect(response).toMatchObject({
+      ok: true,
+      result: { ok: false, reason: 'stairs', overflowW: 0, overflowH: 0, unplaced: [], suggestion: { gapThatFits: null, zoneGrowth: null } },
+    });
+  });
+
+  it('tries a result with no variants once', () => {
+    const { engine, seeds } = stub([2200], false);
+    const response = handleRequest(climbing('row', 0), engine);
+    expect(seeds).toEqual([0]);
+    expect(response).toMatchObject({ ok: true, result: { ok: false, reason: 'stairs' } });
+  });
+
+  it('returns an engine failure as it is', () => {
+    const failure: LayoutResult = { ok: false, reason: 'overflow', overflowW: sx(16), overflowH: sx(0), unplaced: ['a'], suggestion: { gapThatFits: null, zoneGrowth: null } };
+    expect(handleRequest(climbing('salon', 0), () => failure)).toMatchObject({ ok: true, result: failure });
   });
 });
 

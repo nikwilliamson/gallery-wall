@@ -2,14 +2,15 @@ import { sx } from '@salon/geometry';
 import { resizedAboutCenter } from '../../doc/items';
 import { checkPolygonSides, cornerRadiusOf, OBJECT_SHAPE_NAMES, OBJECT_SHAPES, polygonSides, regularPointsFor, shapeChange, type ObjectShape } from '../../doc/objects';
 import type { ObjectItem } from '../../doc/types';
+import { WALL_OBJECT_CATEGORY_NOUN } from '../../doc/wallObjects';
 import { checkCornerRadius } from '../../doc/validate';
 import { Section, WholeNumberField } from './fields';
 import { FieldRow, PlacementFields, SELECT_CLASS, type ItemFieldsProps } from './itemFields';
 import { LengthField } from './LengthField';
 
 /** Position and size. A circle is as wide as it is tall, so it has one Diameter field, like a round mirror. */
-export function ObjectPlacement({ item, unit, change }: ItemFieldsProps<ObjectItem>) {
-  return <PlacementFields item={item} unit={unit} change={change} diameter={item.shape === 'circle'} />;
+export function ObjectPlacement({ item, unit, change, position }: ItemFieldsProps<ObjectItem>) {
+  return <PlacementFields item={item} unit={unit} change={change} position={position} diameter={item.shape === 'circle'} />;
 }
 
 /**
@@ -26,6 +27,11 @@ export function ObjectStyle({ item, unit, change }: ItemFieldsProps<ObjectItem>)
   };
   return (
     <Section title="Object">
+      {item.catalogRef !== null && (
+        <p data-testid="catalogue-piece" className="text-xs text-muted-foreground">
+          {item.catalogRef.name} · {WALL_OBJECT_CATEGORY_NOUN[item.catalogRef.category]}
+        </p>
+      )}
       <FieldRow label="Shape">
         {(labelId) => (
           <select

@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { canvasSettled, clearSavedWalls, fileCommand, fileDownload, closeEditWall, openFileMenu, openRecent, pieceRects, pressAndDrag, screenshot, onboardingPanel, gotoBlankWall, showAnySizes } from './helpers';
+import { arrangeIn, canvasSettled, clearSavedWalls, fileCommand, fileDownload, closeEditWall, openFileMenu, openRecent, pieceRects, pressAndDrag, screenshot, onboardingPanel, gotoBlankWall, showAnySizes } from './helpers';
 
 test.beforeEach(async ({ page }) => {
   await clearSavedWalls(page);
@@ -187,7 +187,7 @@ test('screenshot: the planner with the person for scale and the File menu open',
   for (const size of ['16x20', '11x14', '11x14', '8x10', '8x10', '6x8']) await library(page).locator(`[data-piece="frame:${size}"]`).click();
   await expect(items(page)).toHaveCount(6);
   await page.getByRole('complementary', { name: 'Inspector' }).getByRole('button', { name: 'Arrange automatically' }).click();
-  await page.getByTestId('auto-arrange').getByRole('group', { name: 'Layout' }).getByRole('button', { name: 'Salon', exact: true }).click();
+  await arrangeIn(page, 'Organic');
   await expect(page.getByTestId('layout-status')).toHaveAttribute('data-status', 'done');
   await expect(page.getByTestId('save-status')).toHaveText('Saved');
   await page.keyboard.press('Escape');

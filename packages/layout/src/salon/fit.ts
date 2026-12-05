@@ -52,7 +52,9 @@ export function grownZone(zone: Rect, f: number): Rect {
 /**
  * `env` is the failed call's, so the gap and quantum here are already normalized. `closest` are
  * the frames its best attempt left out. `exhausted` says the call ran out of budget: then none of
- * the questions can be answered either, and they are not asked.
+ * the questions can be answered either, and they are not asked. `fitsWith`, for the other modes
+ * that search (look/mixed.ts), answers "do the frames fit here?" by that mode's own layout instead
+ * of Salon's `firstFit`; each answer costs one evaluation of the question's budget.
  */
 export function explainFailure(
   items: readonly LayoutItem[],
@@ -62,10 +64,16 @@ export function explainFailure(
   env: Env,
   closest: readonly LayoutItem[],
   exhausted = false,
+  fitsWith?: (obstacles: readonly Obstacle[], zone: Rect, gap: number) => boolean,
 ): LayoutFailure {
   const { gap, q } = env;
   const scale = exhausted ? 0 : 1;
   const fits = (obs: readonly Obstacle[], z: Rect, g: number, budget: { left: number }): boolean => {
+    if (fitsWith !== undefined) {
+      if (budget.left <= 0) return false;
+      budget.left--;
+      return fitsWith(obs, z, g);
+    }
     const e = makeEnv(obs, z, { ...opts, gap: sx(g), quantum: sx(q) });
     return firstFit(e, choosePlan(e, items), items, budget);
   };

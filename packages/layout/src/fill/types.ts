@@ -64,6 +64,23 @@ export interface FillOptions {
   readonly look?: FillLook;
   /** Positions are multiples of this. Default 2 (1/8"). */
   readonly quantum?: Sx;
+  /**
+   * The most rows a fill may use in each space: a whole number, at least 1. Absent: no cap. Read only under 'mixed', and
+   * only 1 changes a fill today: each clear panel that meets the centerline takes one row of frames of differing heights,
+   * side by side, each crossing the centerline (none above or below another). A larger cap is accepted and changes nothing.
+   */
+  readonly maxRows?: number;
+  /**
+   * The largest share of each space's width a single-row fill may cover, centred: over 0, at most 1. Absent: all of it.
+   * Read only with `maxRows: 1` under 'mixed'. Owned frames too wide for that share are hung across the whole space.
+   */
+  readonly rowSpan?: number;
+  /**
+   * When true, the fill hangs one of its largest sizes first, centred on the space and the centerline (within
+   * FOCAL_REACH), and tiles the rest round it as it does round owned frames: a large-band size when one fits there,
+   * else the largest that does. Read only under 'organic'. Absent: false.
+   */
+  readonly focal?: boolean;
 }
 
 export interface FillRequest {

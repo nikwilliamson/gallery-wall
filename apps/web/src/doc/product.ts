@@ -5,7 +5,8 @@
  * entries it is given. Lengths are sixteenths of an inch; prices are whole cents.
  */
 import { rect } from '@salon/geometry';
-import { rowFamily, type CatalogEntry, type FinishFamily } from './catalog';
+import type { CatalogEntry } from './catalog';
+import { guessFamily, type ColorFamily } from './colorFamilies';
 import { FRAME_COLORS, oriented, resolveColor, sizePresetFor, type Orientation } from './framing';
 import { newItemId } from './ids';
 import { nextItemLabel } from './items';
@@ -85,47 +86,60 @@ export function productFrameItem(doc: WallDoc, entry: CatalogEntry, orientation:
   };
 }
 
-const PALETTE_FAMILY: Readonly<Record<string, FinishFamily>> = {
-  black: 'black',
-  white: 'white',
-  'natural-oak': 'natural-wood',
-  walnut: 'dark-wood',
-  gold: 'brass-gold',
-  silver: 'silver-chrome',
+/** The palette frame colour each family is nearest, where the palette has one (`FRAME_COLORS`). */
+const PALETTE_OF_FAMILY: Readonly<Partial<Record<ColorFamily, string>>> = {
+  Black: 'black',
+  White: 'white',
+  Cream: 'white',
+  'Light Wood': 'natural-oak',
+  'Medium Wood': 'natural-oak',
+  'Dark Wood': 'walnut',
+  Gold: 'gold',
+  Bronze: 'gold',
+  Silver: 'silver',
 };
 
-/** The palette frame colour that stands for a finish family (`black`, `natural-oak`), or null for one the palette has none for (colour, other). */
-export function colourOfFamily(family: FinishFamily | undefined): string | null {
-  return Object.entries(PALETTE_FAMILY).find(([, f]) => f === family)?.[0] ?? null;
+/** The palette frame colour that stands for a colour family (`black`, `natural-oak`), or null for one the palette has none for. */
+export function colourOfFamily(family: ColorFamily | undefined): string | null {
+  return family === undefined ? null : (PALETTE_OF_FAMILY[family] ?? null);
 }
 
-/** The finish family of each palette frame colour, by the colour it draws: a palette id and the same colour as hex are one. */
-const FAMILY_OF_COLOR: ReadonlyMap<string, FinishFamily> = new Map(
-  FRAME_COLORS.flatMap((c): Array<[string, FinishFamily]> => {
-    const family = PALETTE_FAMILY[c.id];
-    return family === undefined ? [] : [[c.hex, family]];
+/** The colour family of each palette frame colour, by the colour it draws: a palette id and the same colour as hex are one. */
+const FAMILY_OF_COLOR: ReadonlyMap<string, ColorFamily> = new Map(
+  FRAME_COLORS.flatMap((c): Array<[string, ColorFamily]> => {
+    const family = guessFamily(c.id);
+    return family === null ? [] : [[c.hex, family]];
   }),
 );
 
+/** Where a product frame's tags are looked up: the catalogue, or any entries by id. */
+export interface FamilyLookup {
+  readonly byId: ReadonlyMap<string, CatalogEntry>;
+}
+
+/** A product's colour family: its catalogue entry's first, else one guessed from the finish and product it kept (a product that has left the list). */
+function productFamily(ref: ProductRef, catalog: FamilyLookup | null): ColorFamily | null {
+  return catalog?.byId.get(ref.id)?.families[0] ?? guessFamily(ref.finish) ?? guessFamily(ref.product);
+}
+
 /**
- * The finish family a frame reads as: its product's (a blank finish reads the product name,
- * as the catalogue does), or else that of the palette colour it is drawn in, whether stored
- * as the palette id or as its hex (a product frame that has been detached keeps its hex). Any
- * other colour has none.
+ * The colour family a frame reads as: its product's (`productFamily`), or else that of the
+ * palette colour it is drawn in, whether stored as the palette id or as its hex (a product
+ * frame that has been detached keeps its hex). Any other colour has none.
  */
-export function frameFamily(item: FrameItem): FinishFamily | null {
-  if (item.productRef !== undefined) return rowFamily(item.productRef);
+export function frameFamily(item: FrameItem, catalog: FamilyLookup | null): ColorFamily | null {
+  if (item.productRef !== undefined) return productFamily(item.productRef, catalog);
   return FAMILY_OF_COLOR.get(resolveColor(item.frameColor)) ?? null;
 }
 
-/** The products (by `productKeyOf`) and finish families the frames on the wall already have. */
-export function wallFinishes(doc: WallDoc): { readonly productKeys: ReadonlySet<string>; readonly families: ReadonlySet<FinishFamily> } {
+/** The products (by `productKeyOf`) and colour families the frames on the wall already have. */
+export function wallFinishes(doc: WallDoc, catalog: FamilyLookup | null): { readonly productKeys: ReadonlySet<string>; readonly families: ReadonlySet<ColorFamily> } {
   const productKeys = new Set<string>();
-  const families = new Set<FinishFamily>();
+  const families = new Set<ColorFamily>();
   for (const item of Object.values(doc.items)) {
     if (item.type !== 'frame') continue;
     if (item.productRef !== undefined) productKeys.add(productKeyOf(item.productRef));
-    const family = frameFamily(item);
+    const family = frameFamily(item, catalog);
     if (family !== null) families.add(family);
   }
   return { productKeys, families };
@@ -136,15 +150,15 @@ const compare = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 /**
  * The entries a frame of this product can be swapped for: `sameSize` (the entries of its outer
  * size, see `entriesOfSize`) in the order a shopper wants them. The product's own other
- * finishes first, in the order the list gives them; then those in the same finish family;
+ * finishes first, in the order the list gives them; then those in its colour family;
  * then the cheapest first, unpriced last; then by id. The product itself is among them, in
  * its place (the caller marks it). Works from what the frame saved, so a product that has left
  * the list still gets its choices.
  */
 export function swapOptions(sameSize: readonly CatalogEntry[], current: ProductRef): CatalogEntry[] {
   const line = `${current.retailer}\u0000${current.product}`;
-  const family = rowFamily(current);
-  const rank = (e: CatalogEntry): number => (e.lineKey === line ? 0 : e.family === family ? 1 : 2);
+  const family = productFamily(current, { byId: new Map(sameSize.map((e) => [e.id, e])) });
+  const rank = (e: CatalogEntry): number => (e.lineKey === line ? 0 : family !== null && e.families.includes(family) ? 1 : 2);
   const order = new Map(sameSize.map((e, i) => [e.id, i]));
   return [...sameSize].sort((a, b) => {
     if (rank(a) !== rank(b)) return rank(a) - rank(b);

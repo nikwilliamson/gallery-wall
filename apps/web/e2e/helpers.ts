@@ -380,3 +380,28 @@ export async function areaRects(page: Page): Promise<AreaRect[]> {
     });
   });
 }
+
+/** The inspector's Look section: the wall's Style, Layout, Size, Density and Gap, which Arrange and Fill follow. */
+export const lookSection = (page: Page): Locator => page.getByRole('complementary', { name: 'Inspector' }).getByTestId('look-section');
+
+/** One of the Look's five layouts (Grid, Mixed, Organic, Row, Symmetric). */
+export const lookLayout = (page: Page, name: string): Locator => lookSection(page).getByRole('radiogroup', { name: 'Layout' }).getByRole('radio', { name, exact: true });
+
+/** Arrange automatically's one Arrange button, which runs the wall's layout. */
+export const arrangeButton = (page: Page): Locator => page.getByRole('complementary', { name: 'Inspector' }).getByTestId('auto-arrange').getByRole('button', { name: 'Arrange', exact: true });
+
+/**
+ * Sets the wall's layout in the Look section, if it is not that already, then presses Arrange: what pressing a mode
+ * button did before the Look. Choosing a layout is an undo step of its own. While the wall's arrangement is on show,
+ * choosing another layout arranges the wall again in its place: a test that means that clicks `lookLayout` itself
+ * and does not press Arrange.
+ */
+export async function arrangeIn(page: Page, layout: string): Promise<void> {
+  const radio = lookLayout(page, layout);
+  if ((await radio.getAttribute('aria-checked')) !== 'true') {
+    await radio.click();
+    await expect(radio).toHaveAttribute('aria-checked', 'true');
+    await expect(page.locator('[data-testid="layout-status"][data-status="running"]')).toHaveCount(0);
+  }
+  await arrangeButton(page).click();
+}

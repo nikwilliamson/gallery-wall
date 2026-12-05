@@ -5,7 +5,7 @@
  */
 import { inches, rect, sx, type DoorStyle } from '@salon/geometry';
 import { newFixtureId } from './ids';
-import type { DoorFixture, FixtureId, Pt, Rect, SmallFixture, Sx, WindowFixture } from './types';
+import type { DoorFixture, FixtureId, Pt, Rect, SmallFixture, StairsFixture, Sx, WindowFixture } from './types';
 
 /** Where a preset conventionally goes on the wall, or null when there is no convention. */
 export type PresetMount =
@@ -130,12 +130,27 @@ export const CUSTOM_FIXTURE_SIZE: Sx = inches(6);
 
 export const CUSTOM_FIXTURE_NAMES = { rect: 'Custom rectangle', circle: 'Custom circle' } as const;
 
+/** A straight flight as built: 7 1/2" risers, 10" treads with a 1" nosing, 13 steps, a 9 1/4" skirt and a 34" rail. */
+export const STAIRS_DEFAULTS = {
+  label: 'Stairs',
+  rises: 'right',
+  baseHeight: sx(0),
+  riserHeight: inches(7.5),
+  treadDepth: inches(10),
+  nosing: inches(1),
+  steps: 13,
+  landings: [],
+  skirt: { height: inches(9.25) },
+  rail: { height: inches(34) },
+} as const satisfies Omit<StairsFixture, 'type' | 'id' | 'x'>;
+
 /** Everything the library offers to add while the wall is open for editing, in display order. */
 export type WallFeatureId =
   | 'door'
   | 'folding-door'
   | 'double-folding-door'
   | 'window'
+  | 'stairs'
   | FixturePresetId
   | 'custom-rect'
   | 'custom-circle';
@@ -153,6 +168,7 @@ export const WALL_FEATURES: readonly WallFeature[] = [
   { id: 'folding-door', name: 'Single folding door', shape: 'rect', width: FOLDING_DOOR_DEFAULTS.width, height: FOLDING_DOOR_DEFAULTS.height },
   { id: 'double-folding-door', name: 'Double folding doors', shape: 'rect', width: DOUBLE_FOLDING_DOOR_DEFAULTS.width, height: DOUBLE_FOLDING_DOOR_DEFAULTS.height },
   { id: 'window', name: WINDOW_DEFAULTS.label, shape: 'rect', width: WINDOW_DEFAULTS.width, height: WINDOW_DEFAULTS.height },
+  { id: 'stairs', name: STAIRS_DEFAULTS.label, shape: 'rect', width: sx((STAIRS_DEFAULTS.steps - 1) * STAIRS_DEFAULTS.treadDepth), height: sx(STAIRS_DEFAULTS.steps * STAIRS_DEFAULTS.riserHeight) },
   ...FIXTURE_PRESETS.map(({ id, name, shape, width, height }) => ({ id, name, shape, width, height })),
   { id: 'custom-rect', name: CUSTOM_FIXTURE_NAMES.rect, shape: 'rect', width: CUSTOM_FIXTURE_SIZE, height: CUSTOM_FIXTURE_SIZE },
   { id: 'custom-circle', name: CUSTOM_FIXTURE_NAMES.circle, shape: 'circle', width: CUSTOM_FIXTURE_SIZE, height: CUSTOM_FIXTURE_SIZE },
@@ -175,6 +191,20 @@ export function createDoor(x: Sx, overrides: Partial<Omit<DoorFixture, 'type'>> 
 /** A window whose own left edge (not its casing's) is at `x`. */
 export function createWindow(x: Sx, overrides: Partial<Omit<WindowFixture, 'type'>> = {}): WindowFixture {
   return { type: 'window', id: newFixtureId(), ...WINDOW_DEFAULTS, x, ...overrides };
+}
+
+/** A flight of stairs whose first riser is at `x`. Its landings and finishes are copied, so no two flights share them. */
+export function createStairs(x: Sx, overrides: Partial<Omit<StairsFixture, 'type'>> = {}): StairsFixture {
+  return {
+    type: 'stairs',
+    id: newFixtureId(),
+    ...STAIRS_DEFAULTS,
+    landings: [],
+    skirt: { ...STAIRS_DEFAULTS.skirt },
+    rail: { ...STAIRS_DEFAULTS.rail },
+    x,
+    ...overrides,
+  };
 }
 
 /**

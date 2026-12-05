@@ -11,7 +11,7 @@ import {
 import { createArea, withArea } from './areas';
 import { createCanvas, createEmptyDoc, createFrame, createShelf, createTv } from './defaults';
 import { newItemId } from './ids';
-import { createDoor, createFixtureFromPreset } from './presets';
+import { createDoor, createFixtureFromPreset, createStairs } from './presets';
 import type { FixtureId, GalleryItem, ItemId, Rect, WallDoc } from './types';
 
 const id = (raw: string): ItemId => newItemId(() => raw);
@@ -263,5 +263,41 @@ describe('keep-clear areas', () => {
     const [c] = selectCollisions(doc);
     expect(describeCollision(doc, c!)).toBe('In Hall, which is kept clear');
     expect(describeCollision(doc, { itemId: 'a', severity: 'amber', kind: 'keep-clear', otherId: 'gone' })).toBe('In a fixture, which is kept clear');
+  });
+});
+
+describe('stairs collisions', () => {
+  /** Stairs rising right from x 10", 7 1/2" risers, 10" treads, so tread 3 spans x 30"..40" at a nosing line 22 1/2" high. */
+  const withStairs = (over: Parameters<typeof createStairs>[1] = {}): WallDoc => {
+    const doc = wall([frame('a', rect(inches(31), inches(20), inches(6), inches(8)))]);
+    doc.fixtures['stairs' as FixtureId] = createStairs(inches(10), { id: 'stairs', skirt: null, rail: null, ...over });
+    return doc;
+  };
+
+  it('flags a frame at 20" over tread 3', () => {
+    expect(selectCollisions(withStairs()).map((c) => [c.itemId, c.severity, c.kind])).toContainEqual(['a', 'red', 'trim-overlap']);
+  });
+
+  it('names the stairs, not a fixture, in the warning', () => {
+    const doc = withStairs();
+    const overlap = selectCollisions(doc).find((c) => c.kind === 'trim-overlap');
+    expect(overlap?.otherId).toMatch(/^stairs:stairs:\d+$/);
+    expect(describeCollision(doc, overlap!)).toBe('Overlaps Stairs');
+  });
+
+  it('shows new warnings when steps are raised or a rail is added, without moving anything', () => {
+    // Above the flight, clear of the nosing line and its clearance.
+    const clear = wall([frame('a', rect(inches(40), inches(34), inches(6), inches(8)))]);
+    clear.fixtures['stairs' as FixtureId] = createStairs(inches(10), { id: 'stairs', steps: 3, skirt: null, rail: null });
+    expect(selectCollisions(clear)).toEqual([]);
+
+    const taller = structuredClone(clear);
+    taller.fixtures['stairs' as FixtureId] = createStairs(inches(10), { id: 'stairs', steps: 6, skirt: null, rail: null });
+    expect(selectCollisions(taller).length).toBeGreaterThan(0);
+
+    const railed = structuredClone(clear);
+    railed.fixtures['stairs' as FixtureId] = createStairs(inches(10), { id: 'stairs', steps: 3, skirt: null, rail: { height: inches(34) } });
+    expect(selectCollisions(railed).length).toBeGreaterThan(0);
+    expect(taller.items).toEqual(clear.items);
   });
 });

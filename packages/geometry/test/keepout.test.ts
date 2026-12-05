@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { fixtureRect, keepOuts } from '../src/keepout';
 import { rect } from '../src/rect';
+import { stairsObstacles } from '../src/stairs';
 import { inches } from '../src/units';
 import { DEFAULT_CONSTRAINTS, doorStyle, wallBounds, type DoorFixture, type DoorStyle, type Fixture, type Wall } from '../src/wall';
 
@@ -175,6 +176,33 @@ describe('keepOuts', () => {
       'trim:chair-rail',
       'trim:crown',
     ]);
+  });
+
+  it('gives stairs their stepped trim keep-out, in their place, instead of an opening', () => {
+    const wall = { ...makeWall(), width: inches(200), heightLeft: inches(216), heightRight: inches(216) };
+    const f13: Fixture = {
+      type: 'stairs',
+      id: 'stairs-1',
+      label: 'Stairs',
+      rises: 'right',
+      x: inches(40),
+      baseHeight: inches(0),
+      riserHeight: inches(7.5),
+      treadDepth: inches(10),
+      nosing: inches(1),
+      steps: 13,
+      landings: [],
+      skirt: { height: inches(9.25) },
+      rail: null,
+    };
+    const stairs = stairsObstacles(f13, wall.width, c.edgeMargin);
+    const out = keepOuts(wall, [switchPlate, f13, door], c);
+    expect(out).toEqual([out[0], ...stairs, out.at(-1)]);
+    expect(out[0]?.id).toBe('switch-1');
+    expect(out.at(-1)?.id).toBe('door-1');
+    expect(stairs.length).toBeGreaterThan(0);
+    for (const o of stairs) expect(o).toMatchObject({ kind: 'trim', clearance: c.edgeMargin });
+    expect(out.some((o) => o.id === 'stairs-1')).toBe(false);
   });
 });
 

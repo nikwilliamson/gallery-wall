@@ -68,9 +68,9 @@ export function checkPositionLimit(axis: 'x' | 'y', unit: UnitSystem): (to: Rect
   };
 }
 
-/** Baseboard height, crown depth, chair rail height: trim can't be taller than the wall. */
+/** Baseboard height, crown depth, chair rail height: trim cannot be taller than the wall. */
 export function checkTrimHeight(name: string, ctx: CheckContext): Check {
-  return (value) => (value > ctx.wall.h ? `${name} can't be taller than the wall (${high(ctx)})` : null);
+  return (value) => (value > ctx.wall.h ? `${name} cannot be taller than the wall (${high(ctx)})` : null);
 }
 
 /**
@@ -88,7 +88,7 @@ export function checkWallHeight(trim: Wall['trim'], unit: UnitSystem): Check {
   return (value) => {
     // The tallest one that does not fit: fixing that one fixes the message.
     const tallest = parts.filter((part) => part.size > value).sort((a, b) => b.size - a.size)[0];
-    return tallest === undefined ? null : `The wall can't be lower than ${tallest.name} (${formatDocLength(tallest.size, unit)})`;
+    return tallest === undefined ? null : `The wall cannot be lower than ${tallest.name} (${formatDocLength(tallest.size, unit)})`;
   };
 }
 
@@ -107,40 +107,40 @@ export function checkFeatureOnWall(name: string, cased: boolean, ctx: CheckConte
   };
 }
 
-/** A chair rail band can't be thicker than the rail is high. */
+/** A chair rail band cannot be thicker than the rail is high. */
 export function checkRailThickness(railHeight: Sx, unit: UnitSystem): Check {
   return (value) =>
-    value > railHeight ? `The rail can't be thicker than its height (${formatDocLength(railHeight, unit)})` : null;
+    value > railHeight ? `The rail cannot be thicker than its height (${formatDocLength(railHeight, unit)})` : null;
 }
 
-/** A door, window or fixture can't be wider than the wall. `name` is "A door", "A window"… */
+/** A door, window or fixture cannot be wider than the wall. `name` is "A door", "A window"… */
 export function checkWidthFits(name: string, ctx: CheckContext): Check {
-  return (value) => (value > ctx.wall.w ? `${name} can't be wider than the wall (${wide(ctx)})` : null);
+  return (value) => (value > ctx.wall.w ? `${name} cannot be wider than the wall (${wide(ctx)})` : null);
 }
 
-/** A door, window or fixture can't be taller than the wall. */
+/** A door, window or fixture cannot be taller than the wall. */
 export function checkHeightFits(name: string, ctx: CheckContext): Check {
-  return (value) => (value > ctx.wall.h ? `${name} can't be taller than the wall (${high(ctx)})` : null);
+  return (value) => (value > ctx.wall.h ? `${name} cannot be taller than the wall (${high(ctx)})` : null);
 }
 
 /** A circle has to fit the wall both ways. */
 export function checkDiameterFits(name: string, ctx: CheckContext): Check {
   const limit = Math.min(ctx.wall.w, ctx.wall.h);
-  return (value) => (value > limit ? `${name} can't be bigger than the wall (${wide(ctx)} × ${high(ctx)})` : null);
+  return (value) => (value > limit ? `${name} cannot be bigger than the wall (${wide(ctx)} × ${high(ctx)})` : null);
 }
 
 /** Casing wider than the opening it frames is a typo, not a door. */
 export function checkCasing(openingWidth: Sx, unit: UnitSystem): Check {
   return (value) =>
-    value > openingWidth ? `Casing can't be wider than the opening (${formatDocLength(openingWidth, unit)})` : null;
+    value > openingWidth ? `Casing cannot be wider than the opening (${formatDocLength(openingWidth, unit)})` : null;
 }
 
 /** An area's width (`'w'`) or height (`'h'`): at least `MIN_AREA_SIDE`, and no bigger than the wall that way. */
 export function checkAreaSide(axis: 'w' | 'h', ctx: CheckContext): Check {
   return (value) => {
     if (value < MIN_AREA_SIDE) return `An area is at least ${formatDocLength(MIN_AREA_SIDE, ctx.unit)} each way`;
-    if (axis === 'w' && value > ctx.wall.w) return `An area can't be wider than the wall (${wide(ctx)})`;
-    if (axis === 'h' && value > ctx.wall.h) return `An area can't be taller than the wall (${high(ctx)})`;
+    if (axis === 'w' && value > ctx.wall.w) return `An area cannot be wider than the wall (${wide(ctx)})`;
+    if (axis === 'h' && value > ctx.wall.h) return `An area cannot be taller than the wall (${high(ctx)})`;
     return null;
   };
 }
@@ -206,7 +206,7 @@ const behind = (utility: TvUtility): string => `the ${TV_UTILITY_NAMES[utility.k
 export function checkTvDiagonal(bezel: Sx, aspect: number, utility: TvUtility | null): (diagonalInches: number) => string | null {
   return (diagonal) => {
     if (!Number.isFinite(diagonal) || diagonal <= 0) return 'Enter a diagonal greater than zero';
-    if (diagonal > MAX_TV_DIAGONAL) return `A TV can't be bigger than ${MAX_TV_DIAGONAL}"`;
+    if (diagonal > MAX_TV_DIAGONAL) return `A TV cannot be bigger than ${MAX_TV_DIAGONAL}"`;
     const outer = tvOuterSize(diagonal, bezel, aspect);
     if (tvScreenOf(outer.w, outer.h, bezel) === null) return 'Enter a bigger diagonal';
     if (utility !== null && (utility.offset.w > outer.w || utility.offset.h > outer.h)) return `A TV that small doesn't cover ${behind(utility)}`;
@@ -259,7 +259,7 @@ export function checkTvUtility(utility: TvUtility, outer: Size, unit: UnitSystem
 /** A rounded rectangle's corners can be no rounder than half its shorter side. */
 export function checkCornerRadius(size: Size, unit: UnitSystem): Check {
   const limit = maxCornerRadius(size);
-  return (value) => (value > limit ? `The radius can't be more than half the shorter side (${formatDocLength(limit, unit)})` : null);
+  return (value) => (value > limit ? `The radius cannot be more than half the shorter side (${formatDocLength(limit, unit)})` : null);
 }
 
 /** A shelf's outer brackets are set in from its ends, and must not meet in the middle. */

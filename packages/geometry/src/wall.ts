@@ -107,7 +107,35 @@ export interface SmallFixture {
   readonly rect: Rect;
 }
 
-export type Fixture = DoorFixture | WindowFixture | SmallFixture;
+/**
+ * A straight flight of stairs seen in elevation. Its geometry (profile, nosing line,
+ * keep-out) lives in `stairs.ts`. At most one per wall.
+ */
+export interface StairsFixture {
+  readonly type: 'stairs';
+  readonly id: string;
+  readonly label: string;
+  /** Which way the stairs go up, seen facing the wall. */
+  readonly rises: 'right' | 'left';
+  /** x of the bottom step's riser face (the first riser), in wall coordinates. */
+  readonly x: Sx;
+  /** Floor height at the foot of the stairs. 0 unless the wall starts partway up. */
+  readonly baseHeight: Sx;
+  readonly riserHeight: Sx;
+  readonly treadDepth: Sx;
+  /** How far each tread's front edge sticks out past the riser. Drawn only. */
+  readonly nosing: Sx;
+  /** Total risers, landings excluded. */
+  readonly steps: number;
+  /** Flat stretches part-way up: after riser `afterStep` (1..steps-1), flat for `depth`. Sorted, unique afterStep. */
+  readonly landings: ReadonlyArray<{ readonly afterStep: number; readonly depth: Sx }>;
+  /** Board running along the stair line; its top is `height` above the nosing line. */
+  readonly skirt: { readonly height: Sx } | null;
+  /** Optional. When set, everything from the nosing line up to `height` above it is kept clear. */
+  readonly rail: { readonly height: Sx } | null;
+}
+
+export type Fixture = DoorFixture | WindowFixture | SmallFixture | StairsFixture;
 
 /**
  * The wall as a rectangle in wall coordinates: width x the lower of the two ceiling heights.

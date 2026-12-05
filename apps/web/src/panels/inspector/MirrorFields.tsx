@@ -23,13 +23,14 @@ const glassLeft = (apply: (v: Sx) => { w: Sx; h: Sx; frameWidth: Sx }): Check =>
     return { size: { w, h }, band: frameWidth };
   });
 
-export function MirrorPlacement({ item, unit, change }: ItemFieldsProps<MirrorItem>) {
+export function MirrorPlacement({ item, unit, change, position }: ItemFieldsProps<MirrorItem>) {
   const { rect, frameWidth } = item;
   return (
     <PlacementFields
       item={item}
       unit={unit}
       change={change}
+      position={position}
       diameter={item.shape === 'round'}
       checkWidth={glassLeft((w) => ({ w, h: item.shape === 'round' ? w : rect.h, frameWidth }))}
       checkHeight={glassLeft((h) => ({ w: rect.w, h, frameWidth }))}

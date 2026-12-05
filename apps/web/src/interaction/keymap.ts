@@ -56,7 +56,7 @@ export interface KeyContext {
   readonly hasDraft: boolean;
   /**
    * Focus is on a control that moves with the arrow keys itself (a set of radio buttons, a
-   * Layers row that is not selected): an arrow key belongs to it, not to the selection.
+   * list row that is not selected): an arrow key belongs to it, not to the selection.
    */
   readonly arrowsTaken?: boolean;
 }
@@ -220,7 +220,7 @@ export const COMMAND_INFO: Record<Command, { readonly section: ShortcutSection; 
   selectAll: { section: 'Edit', label: 'Select every unlocked piece' },
   duplicate: { section: 'Edit', label: 'Duplicate' },
   delete: { section: 'Edit', label: 'Delete' },
-  escape: { section: 'Edit', label: 'Cancel a drag, clear the selection, leave a group or Edit wall' },
+  escape: { section: 'Edit', label: 'Cancel a drag, clear the selection, leave a group or close a step' },
   nudgeLeft: { section: 'Move and arrange', label: 'Nudge by 1/8"' },
   nudgeRight: { section: 'Move and arrange', label: 'Nudge by 1/8"' },
   nudgeUp: { section: 'Move and arrange', label: 'Nudge by 1/8"' },

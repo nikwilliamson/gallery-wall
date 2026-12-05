@@ -3,8 +3,8 @@
  * position is refused when it would not be, and a drag stops at the wall's edge. But the
  * wall can still be made smaller under what is already on it, and then nothing is moved or
  * deleted for the user: every feature that no longer fits is flagged "Off the wall", in the
- * Wall features list and on the canvas, and Edit wall says how many features and pieces are
- * now outside. Pure.
+ * Wall features list and on the canvas, and the room step says how many features and pieces
+ * are now outside. Pure.
  */
 import { fixtureRect, wallBounds } from '@salon/geometry';
 import { fixtureList } from './fixtures';
@@ -18,8 +18,10 @@ export function leavesWall(rect: Rect, wall: Rect): 'x' | 'y' | null {
   return null;
 }
 
-/** True when the feature, with its casing, is not wholly on the wall. */
+/** True when the feature, with its casing, is not wholly on the wall. Stairs are off it only when the first riser is. */
 export function isFeatureOffWall(fixture: Fixture, wall: Rect): boolean {
+  // Stairs run off the wall's edge, and their skirt and rail past the ceiling, by design: only where they start counts.
+  if (fixture.type === 'stairs') return fixture.x < wall.x || fixture.x > wall.x + wall.w;
   return leavesWall(fixtureRect(fixture), wall) !== null;
 }
 
